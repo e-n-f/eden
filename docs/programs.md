@@ -30,6 +30,13 @@ function:  header | code (F2/F3 byte block) | names (F0/F1 value block)
          | parameters (list) | environment (dict: where it was defined)
 ```
 
+**As built (step 5):** a function is a closure, `header | environment |
+code block | offset`: the environment it was made in, the byte block
+holding the line it was typed in, and the offset of its `FUNC` token
+there. The parameters and the number of locals are operands of that
+token. Environments are blocks of values (the parent, then one slot per
+local), not dicts. See step 5 in `docs/implementation.md`.
+
 * **Code** is the function's text as tokens (below), stored as a byte
   string. It contains no heap pointers, so the collector never scans
   it.
@@ -98,9 +105,14 @@ The token numbers are in `src/lang/lang.s`.
 | `NAME` | length, characters | A method name (for now) |
 | `COMMENT` | length, text | `//` and the rest of the line |
 
-Floats and strings are in the code for now; they move to the names
-table with functions (step 5). So will names, as a `VAR` token with the
-name's index in the table and a remembered entry number:
+Floats and strings are in the code for now. The plan was for them to
+move to a names table with functions (step 5), and for names to become a
+`VAR` token with the name's index in the table and a remembered entry
+number, as below. **As built (step 5)**, names stay in the code, followed
+by two bytes: the slot of a local variable and how many functions out it
+is, found when the line is parsed, or $FF for a global or a key (see
+step 5 in `docs/implementation.md`). Locals then need no lookup at all;
+remembered entry numbers would still help globals.
 
 **Remembered entry numbers.** A `VAR` token's second byte is where the
 lookup found the name last time (see "Environments" in

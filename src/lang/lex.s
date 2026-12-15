@@ -59,7 +59,10 @@ NEXT:           lda     PARSING
 @tend:          lda     TOK
                 cmp     #T_COMMENT      ; a comment ends the line
                 beq     @lex
-                rts
+                lda     #$FF            ; a name: where its variable is,
+                jsr     EMIT            ; filled in by RESOLVE ($FF: a
+                lda     #0              ; global)
+                jmp     EMIT
 
 ; Read the token at CODEP into TOK (and A), and move CODEP past it.
 RDTOK:          jsr     GETB
@@ -71,11 +74,20 @@ RDTOK:          jsr     GETB
                 lda     TOK
                 cmp     #N_STR
                 beq     @len
-                cmp     #T_COMMENT + 1
+                cmp     #T_FUNC
+                beq     @func
+                cmp     #T_COMMENT
+                beq     @len
                 bcs     @done
                 cmp     #T_NAME
-                bcs     @len            ; T_NAME, T_COMMENT
-                cmp     #N_FLOAT + 1
+                bne     @lit
+                jsr     GETB            ; a name: length, characters, and
+                inc     a               ; slot and depth
+                inc     a
+                bra     @skip
+@func:          lda     #4
+                bra     @skip
+@lit:           cmp     #N_FLOAT + 1
                 bcs     @done
                 tax
                 lda     OPLENS,x
@@ -189,7 +201,7 @@ LEX:            ldy     LEXP
 
 LEXOPS:          .byte   "<<", N_SHL, "<=", N_LE, "<", 0, N_LT
                 .byte   ">>", N_SHR, ">=", N_GE, ">", 0, N_GT
-                .byte   "==", N_EQ, "=", 0, T_ASSIGN
+                .byte   "=>", T_ARROW, "==", N_EQ, "=", 0, T_ASSIGN
                 .byte   "!=", N_NE, "!", 0, N_NOT
                 .byte   "&&", N_AND, "&", 0, N_BAND
                 .byte   "||", N_OR, "|", 0, N_BOR
@@ -363,6 +375,7 @@ KWTAB:          .byte   4, "true", N_TRUE
                 .byte   2, "in", T_IN
                 .byte   5, "break", T_BREAK
                 .byte   8, "continue", T_CONTINUE
+                .byte   6, "return", T_RETURN
                 .byte   0
 
 ; Add byte A to the code.  Keeps X and Y.

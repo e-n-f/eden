@@ -21,7 +21,9 @@ TG_STR   = $90                          ; short string in the main heap
 TG_LSTR  = $92                          ; long string (256+ characters)
 TG_LIST  = $A0                          ; list in the main heap
 TG_DICT  = $B0                          ; dict in the main heap
+TG_FUNC  = $C0                          ; function (a closure)
 TG_BLK   = $F0                          ; block of values (internal)
+TG_BYTES = $F2                          ; block of bytes (internal)
 
 C_NULL   = 0                            ; constants (payload of TG_CONST)
 C_FALSE  = 1
@@ -42,6 +44,18 @@ LISTSIZE = 9
 ; The count is of values in the block, two to an entry.
 D_PARENT = 12
 DICTSIZE = 15
+
+; Functions (src/lang/funcs.s): a closure is the environment it was made
+; in, the code block and the offset of its T_FUNC token there.  A call's
+; environment is a block of values: the parent environment, then the
+; local variables, parameters first.
+F_ENV    = 3                            ; closure: environment (a value)
+F_CODE   = 6                            ; the code block (a value)
+F_OFS    = 9                            ; offset of T_FUNC (2 bytes)
+FUNCSIZE = 11
+E_SLOTS  = 6                            ; environment: the first local
+MAXLOC   = 80                           ; locals in one function
+MAXFN    = 15                           ; functions inside functions
 
 ; ---------------------------------------------------------------------------
 ; Tokens, as they are kept in the code (docs/programs.md): a byte, then
@@ -101,6 +115,10 @@ T_BREAK  = $44
 T_CONTINUE = $45
 T_BLOCK  = $46                          ; { and } of a block (the lexer
 T_ENDBLK = $47                          ; gives T_LBRACE and T_RBRACE)
+T_RETURN = $48                          ; (a keyword too)
+T_ARROW  = $49                          ; =>
+T_FUNC   = $4A                          ; the ( of a function: locals,
+                                        ; parameters, length (2 bytes)
 T_OPEQ   = $40                          ; ORed with N_ADD-N_BXOR: += … ^=
 
 ; Error numbers: index into ERRTAB (main.s).  ERROV and ERRDV0 are the
@@ -120,8 +138,6 @@ ERRUNDEF = 11
 ERRDUP   = 12
 
 ; Temporaries for packed floats.
-TOKF     = $50                          ; a float literal from the lexer
-TMPF     = $55                          ; left operand of a float operation
 TMPF2    = $6B                          ; right operand, for %
 SAVEV    = $0340                        ; string views saved by indexOf
 
@@ -139,11 +155,12 @@ SAVEV    = $0340                        ; string views saved by indexOf
         .include "fp.s"
         .include "main.s"
         .include "lex.s"
+        .include "listing.s"
 
         .segment "LANG2"
         .include "stmt.s"
+        .include "funcs.s"
         .include "expr.s"
-        .include "listing.s"
         .include "value.s"
         .include "ops.s"
         .include "lists.s"

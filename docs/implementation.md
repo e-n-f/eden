@@ -5,7 +5,7 @@ Working notes on how to start building the language described in
 
 ## Status
 
-Steps 1 to 4 are done (`make lang`, `make testlang`).
+Steps 1 to 5 are done (`make lang`, `make testlang`).
 
 * **Step 1:** the prompt checks an expression as it tokenizes it into
   the code form, lists it back, evaluates it and prints the result. Integers, floats, strings,
@@ -95,6 +95,54 @@ Steps 1 to 4 are done (`make lang`, `make testlang`).
   keeps a pointer to the loop variable and doesn't look it up at all.
   Speeding this up is left until the rest of the steps are done.
 
+* **Step 5:** functions and closures: `(a, b) => expression` and
+  `(a, b) => { statements }`, calls `f(x)`, `return` and `return value`,
+  and `d.f(x)`, which calls the function in field `f` of dict `d`
+  (without telling it about `d`). A function prints as its code:
+  `(x) => x * x`. A block body without `return` gives `null`. Calling
+  something that isn't a function is a `type error`, and the wrong number
+  of arguments an `argument count` error.
+
+  Choices made along the way:
+
+  * **Local variables are slots, not dict entries.** When a line is
+    parsed, each name used as a variable inside a function is looked up
+    among the parameters and `let`s of that function and the functions
+    around it, and the code notes its slot and how many functions out it
+    is (two bytes after the name's characters; $FF for a global). A call
+    makes an environment: a block of values holding the parent
+    environment (the closure's) and one slot per local, parameters first.
+    So finding a local takes no search, and closures work as in
+    JavaScript: `mk = () => { let n = 0; return () => { n += 1; return n } }`
+    gives a counter. Globals are still found by name in the global dict,
+    so a function can use a global declared after it.
+  * A name refers to a local only after its `let` (in the text): before
+    that it is the global or outer variable of that name.
+  * `let` twice for the same name in one function is a `duplicate name`
+    error when the line is parsed, as planned.
+  * **A function's code stays in its line.** A line that makes a
+    function is copied to the heap before it runs, and a closure records
+    that block, the offset of the function in it, and its environment.
+    The function's `(` becomes a `FUNC` token followed by the number of
+    locals, the number of parameters and the function's length, so making
+    a closure jumps over the body. There is no separate table of names
+    and constants yet.
+  * **Calls copy the 6502 stack** in use to the value stack and run the
+    function with the 6502 stack empty, as planned below ("The evaluator
+    and the 6502 stack"). `return` resets the stack pointer to go back to
+    the call. Recursion is limited by memory: `r(300)` with
+    `r = (n) => n == 0 ? 0 : 1 + r(n - 1)` works, and `r(2000)` runs out
+    of memory cleanly.
+  * Each call allocates its environment, and nothing frees it until the
+    collector (step 6).
+  * Fixed: a name in the side of `?:`, `&&`, `||` or `??` that isn't
+    used replaced the result (`true ? 1 : x` gave `"x"`), since step 3.
+
+  A call costs about 10 ms: `fib(15)`, 1,973 calls, takes 20–30 seconds.
+  The biggest single cost is now the call itself (copying the stack and
+  making the environment), then reading tokens, much of it in the side
+  of `?:` that isn't used.
+
 The heap now lasts from one line to the next, since variables keep
 values, but there is no collector yet (step 6): everything a line
 allocates stays until memory runs out, and then only a cold start
@@ -133,7 +181,9 @@ What is different from the plan, for now:
 | Floating point (`fp.s`) | 2,382 |
 | Steps 1 to 3 | about 5,780 |
 | Step 4 | about 720 |
-| **Free** in $D000–$F7FF | **about 1,360** |
+| Step 5 | about 1,220 |
+| `LOG`, `SQR`, `EXP`, `RND`, `SIN`, `COS`, `TAN`, `ATN` (left out) | about −720 |
+| **Free** in $D000–$F7FF | **about 855** |
 
 Steps 1 and 2 were first written with a parse tree, which left about
 2,070 bytes free. Then the lister and some of the list code were moved
@@ -165,6 +215,12 @@ A pass over the code after step 3 saved about 750 bytes:
 
 Step 4 took about 720 bytes: about 670 for the statements
 (`src/lang/stmt.s`) and the rest for the keywords and listing them.
+
+Step 5 took about 1,220 bytes, about 920 of them in `src/lang/funcs.s`,
+which didn't fit. So the transcendental functions and `RND` are now left
+out of `fp.s` (assembled only if `FPMATH` is defined): nothing in the
+language could call them yet, and the plan below was already to load
+them from disk with a `math` package. That freed about 720 bytes.
 What is left probably won't hold steps 5–7.
 Options are in "ROM space" below.
 
@@ -209,6 +265,7 @@ cheapest:
   fixed memory, as `os` will be, keeping only the core language in ROM.
 * **Move the transcendental functions out of ROM** (`SIN`, `COS`, `TAN`,
   `ATN`, `LOG`, `EXP`, `SQR`: about 0.6K) into a `math` package from disk.
+  Done for step 5: they are left out unless `FPMATH` is defined.
 * **The $Cxxx space** freed above (about 1K) for self-contained pieces
   that can run with the internal $Cxxx ROM switched in, such as the
   collector.

@@ -7,11 +7,18 @@ LISTCODE:       lda     #<CODEBUF
                 sta     CODEP
                 lda     #>CODEBUF
                 sta     CODEP + 1
-                stz     T3              ; nonzero after an operand
+                lda     CODEW
+                sta     LEND
+                lda     CODEW + 1
+                sta     LEND + 1
+; List from CODEP up to LEND.
+LISTFROM:       stz     T3              ; nonzero after an operand
                 stz     T2              ; a bit for each ? and {
-@loop:          jsr     RDTOK
+@loop:          jsr     ATEND
+                bcs     @done
+                jsr     RDTOK
                 bne     @1
-                jmp     CROUT
+@done:          rts
 @1:             cmp     #N_NULL + 1
                 bcs     @notlit
                 asl     a
@@ -106,7 +113,9 @@ LISTCODE:       lda     #<CODEBUF
                 stz     T3
                 jmp     @loop
 @comma:         jsr     PROP            ; ", " and "; ", but no space
-@sep:           lda     (CODEP)         ; before ] ) } ; or the end
+@sep:           jsr     ATEND           ; before ] ) } ; or the end
+                bcs     @nosp
+                lda     (CODEP)
                 beq     @nosp
                 cmp     #T_SEMI
                 beq     @nosp
@@ -127,28 +136,38 @@ LISTCODE:       lda     #<CODEBUF
                 lda     #' '
                 jmp     PRCH
 @nosp2:         rts
-@kws:           cmp     #T_BLOCK        ; keywords, and a block's braces
-                beq     @block
+@kws:           cmp     #T_BLOCK        ; keywords, a block's braces,
+                beq     @block          ; and functions
                 cmp     #T_ENDBLK
                 beq     @endblk
-                pha
+                cmp     #T_ARROW
+                bne     @notarr
+                jmp     @spaced
+@notarr:        cmp     #T_FUNC
+                bne     @kw
+                lda     #T_LP
+                jmp     @plain
+@kw:            pha
                 jsr     @sp
                 pla
-                pha
                 jsr     PRKW
-                pla
-                cmp     #T_BREAK
-                bcc     @kwsp
-                jmp     @operand        ; break, continue
+                bra     @sep
 @block:         jsr     @sp
                 lda     #'{'
                 jsr     PRCH
-@kwsp:          lda     #' '
+                lda     #' '
                 jmp     @last
 @endblk:        jsr     @sp
                 lda     #'}'
                 jsr     PRCH
                 bra     @sep
+
+; C set if the lister has reached LEND.
+ATEND:          lda     CODEP
+                cmp     LEND
+                lda     CODEP + 1
+                sbc     LEND + 1
+                rts
 
 ; Print operator or punctuation token A, from the lexer's table.
 PROP:           ldx     #0

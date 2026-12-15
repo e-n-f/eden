@@ -5,22 +5,26 @@
 ; The value stack.
 
 ; Push R0.
-PUSH:           lda     VSP
+PUSH:           lda     #3
+                jsr     VALLOC
+                ldy     #2
+@copy:          lda     R0,y
+                sta     (VSP),y
+                dey
+                bpl     @copy
+                rts
+
+; Make room for A bytes on the value stack.  Keeps X.
+VALLOC:         eor     #$FF            ; VSP - A
                 sec
-                sbc     #3
+                adc     VSP
                 sta     VSP
                 bcs     @1
                 dec     VSP + 1
 @1:             cmp     HEAPNX          ; mustn't run into the heap
                 lda     VSP + 1
                 sbc     HEAPNX + 1
-                bcs     @ok
-                jmp     MEMERR
-@ok:            ldy     #2
-@copy:          lda     R0,y
-                sta     (VSP),y
-                dey
-                bpl     @copy
+                bcc     MEMERR
                 rts
 
 ; Pop into R0.

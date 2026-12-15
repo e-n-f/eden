@@ -58,6 +58,8 @@ STMT:           tsx                     ; leave room on the 6502 stack
                 beq     @brk
                 cmp     #T_CONTINUE
                 beq     @brk
+                cmp     #T_RETURN
+                beq     @ret
                 lda     #1              ; an expression or assignment
                 sta     STMTOK
                 jsr     EXPR
@@ -72,6 +74,12 @@ STMT:           tsx                     ; leave room on the 6502 stack
                 sta     QUIET
                 sec
                 rts
+@ret:           jsr     INFN            ; only in a function
+                bcs     @notfn
+                jmp     RETURN
+@notfn:         lda     PARSING
+                bne     SYN
+                jmp     RETURN
 @brk:           ldx     LOOPD           ; only in a loop
                 beq     SYN
                 pha
@@ -87,6 +95,7 @@ STMT:           tsx                     ; leave room on the 6502 stack
                 lda     TOK
                 cmp     #T_NAME
                 bne     SYN
+                jsr     DECLARE
                 jsr     NAMER0
                 jsr     PUSHV
                 jsr     NEXT
@@ -307,8 +316,7 @@ FORIN:          jsr     NEXT
                 ldy     #8
                 jsr     PEEKY
                 jsr     R0TOR1
-                jsr     LOOKUP
-                jsr     SETVAL
+                jsr     SETVAR
                 jsr     RUNBODY
                 beq     @done
                 tsx

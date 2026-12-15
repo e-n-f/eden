@@ -1,0 +1,543 @@
+; Functions: (a, b) => expression, or (a, b) => { statements }.
+;
+; A function's code stays where it was typed, in the line's tokens: a line
+; that makes a function is copied to the heap before it runs, and a
+; closure points at its T_FUNC token there.  T_FUNC is followed by the
+; number of local variables, the number of parameters, and the length of
+; the function from its operands, so making a closure skips the body.
+;
+; Local variables are found when the line is parsed, not by name: each
+; T_NAME has two more bytes after its characters, the variable's slot and
+; how many functions out it is, or $FF for a global (or a key).  A call
+; makes an environment, a block of values holding the parent environment
+; (the closure's) and the slots.  Parameters are the first slots.
+;
+; A call copies the part of the 6502 stack in use to the value stack, and
+; starts the function with the 6502 stack empty, so recursion is limited
+; by the value stack, not the 6502 stack (docs/implementation.md).
+
+; ---------------------------------------------------------------------------
+; Parsing.
+
+; Whether the ( just read starts a function: names and commas, ), =>.
+; C clear if so.
+ISARROW:        ldy     LEXP
+@par:           lda     IN,y
+                iny
+                cmp     #' '
+                beq     @par
+                cmp     #','
+                beq     @par
+                cmp     #')'
+                beq     @close
+                jsr     ISALNUM
+                bcc     @par
+                rts
+@close:         lda     IN,y
+                iny
+                cmp     #' '
+                beq     @close
+                cmp     #'='
+                bne     @no
+                lda     IN,y
+                cmp     #'>'
+                beq     @yes
+@no:            sec
+                rts
+@yes:           clc
+                rts
+
+; (params) => body, while parsing: TOK is the (.  Make it T_FUNC, with room
+; for its operands, then read the parameters and the body as a new scope.
+FUNCDEF:        ldx     #T_LP
+                lda     #T_FUNC
+                jsr     FIXTOK
+                lda     LOOPD           ; break can't leave a function
+                pha
+                stz     LOOPD
+                lda     CODEW           ; where the operands go
+                pha
+                lda     CODEW + 1
+                pha
+                ldx     #4
+@room:          jsr     EMIT
+                dex
+                bne     @room
+                ldx     FDEPTH          ; a new scope
+                cpx     #MAXFN
+                bcs     @cpx
+                inx
+                stx     FDEPTH
+                lda     NNAMES
+                sta     FBASE,x
+                stx     HASFN           ; (nonzero)
+                jsr     NEXT
+@par:           lda     TOK             ; the parameters
+                cmp     #T_RP
+                beq     @pend
+                cmp     #T_NAME
+                bne     @syn
+                jsr     DECLARE
+                jsr     NEXT
+                lda     TOK
+                cmp     #T_COMMA
+                bne     @pend
+                jsr     NEXT
+                bra     @par
+@pend:          lda     #T_RP
+                jsr     EXPECT
+                jsr     NLOCAL
+                pha
+                lda     #T_ARROW
+                jsr     EXPECT
+                jsr     FBODY
+                jsr     NLOCAL          ; the end of the scope
+                sta     T0
+                ldx     FDEPTH
+                lda     FBASE,x
+                sta     NNAMES
+                dec     FDEPTH
+                pla                     ; the operands: locals,
+                sta     T1
+                pla
+                sta     PTR2 + 1
+                pla
+                sta     PTR2
+                pla
+                sta     LOOPD
+                lda     T0
+                sta     (PTR2)
+                ldy     #1              ; parameters,
+                lda     T1
+                sta     (PTR2),y
+                jsr     HERE            ; and the length from here
+                sec
+                sbc     PTR2
+                pha
+                tya
+                sbc     PTR2 + 1
+                ldy     #3
+                sta     (PTR2),y
+                dey
+                pla
+                sta     (PTR2),y
+                rts
+@syn:           jmp     SYNERR
+@cpx:           jmp     CPXERR
+
+; A = how many locals the function being parsed has so far.
+NLOCAL:         ldx     FDEPTH
+                lda     NNAMES
+                sec
+                sbc     FBASE,x
+                rts
+
+; A function's body, after =>: a block (R0 = null) or an expression.
+FBODY:          ldx     #T_LBRACE
+                lda     #T_BLOCK
+                jsr     FIXTOK
+                cmp     #T_BLOCK
+                bne     @expr
+                jsr     BLOCK
+                jmp     ENULL
+@expr:          lda     #1
+                jmp     EXPR
+
+; let name, or a parameter, while parsing: the name at TOKP is a new local
+; of the function being parsed (none at the prompt: globals are found by
+; name).  Two in one function is an error.
+DECLARE:        jsr     INFN
+                bcs     @done
+                ldx     FDEPTH
+                lda     FBASE,x
+                jsr     FINDIN
+                bcs     @dup
+                ldx     NNAMES
+                bmi     @cpx
+                lda     TOKP
+                sta     SCOPES,x
+                lda     TOKP + 1
+                sta     SCOPES + $80,x
+                inc     NNAMES
+                jsr     NLOCAL
+                dec     a
+                cmp     #MAXLOC
+                bcs     @cpx
+                ldx     #0
+                bra     SETWHERE
+@dup:           ldx     #ERRDUP
+                jmp     ERROR
+@cpx:           jmp     CPXERR
+@done:          rts
+
+; C clear if parsing a function.
+INFN:           lda     PARSING
+                beq     @no
+                lda     FDEPTH
+                beq     @no
+                clc
+                rts
+@no:            sec
+                rts
+
+; A name used as a variable, while parsing: if it is a local of this
+; function or one it is in, note its slot and how many functions out.
+RESOLVE:        jsr     INFN
+                bcs     WHERERTS
+                lda     FBASE + 1       ; all the functions' names
+                jsr     FINDIN
+                bcc     WHERERTS        ; a global
+                ldy     FDEPTH          ; which function has it?
+@out:           txa
+                cmp     FBASE,y
+                bcs     @found
+                dey
+                bra     @out
+@found:         sbc     FBASE,y         ; the slot
+                pha
+                sty     T0
+                lda     FDEPTH
+                sec
+                sbc     T0
+                tax                     ; how many functions out
+                pla
+; Note slot A, depth X for the name at TOKP.
+SETWHERE:       pha
+                lda     (TOKP)
+                tay
+                iny
+                pla
+                sta     (TOKP),y
+                iny
+                txa
+                sta     (TOKP),y
+WHERERTS:       rts
+
+; Look for the name at TOKP among SCOPES from entry A up, latest first.
+; C set if it is there, with X its entry.
+FINDIN:         sta     T2
+                ldx     NNAMES
+@entry:         cpx     T2
+                beq     @no
+                dex
+                lda     SCOPES,x
+                sta     PTR2
+                lda     SCOPES + $80,x
+                sta     PTR2 + 1
+                lda     (PTR2)          ; length, then characters
+                tay
+@cmp:           lda     (PTR2),y
+                cmp     (TOKP),y
+                bne     @entry
+                dey
+                cpy     #$FF
+                bne     @cmp
+                sec
+                rts
+@no:            clc
+                rts
+
+; ---------------------------------------------------------------------------
+; Running.
+
+; T_FUNC at TOKP, when running: R0 = a closure (unless skipping), and go on
+; after the function.
+DOFUNC:         ldx     SKIPN
+                bne     @skip
+                jsr     HERE            ; the offset of T_FUNC
+                sec
+                sbc     CODEBLK
+                sta     T2
+                tya
+                sbc     CODEBLK + 1
+                sta     T3
+                lda     #FUNCSIZE
+                sta     T0
+                stz     T1
+                lda     #TG_FUNC
+                jsr     ALLOCH
+                jsr     SETR0
+                ldy     #F_ENV          ; the environment
+@env:           lda     FENV - F_ENV,y
+                sta     (PTR1),y
+                iny
+                cpy     #F_ENV + 3
+                bne     @env
+                lda     #TG_BYTES       ; the code block
+                sta     (PTR1),y
+                iny
+                lda     CODEBLK
+                sta     (PTR1),y
+                iny
+                lda     CODEBLK + 1
+                sta     (PTR1),y
+                iny
+                lda     T2
+                sta     (PTR1),y
+                iny
+                lda     T3
+                sta     (PTR1),y
+@skip:          ldy     #2              ; skip the function
+                lda     (TOKP),y
+                clc
+                adc     TOKP
+                pha
+                iny
+                lda     (TOKP),y
+                adc     TOKP + 1
+                tay
+                pla
+                jmp     GOTO
+
+; Call the function under A - 1 arguments on the value stack (A counts the
+; function).  R0 = what it returns.
+CALL:           jsr     IFRUN
+                dec     a
+                sta     NARGS
+                asl     a
+                adc     NARGS
+                adc     #2
+                tay
+                jsr     PEEKY           ; R0 = the function
+                lda     R0
+                cmp     #TG_FUNC
+                beq     @fn
+                jmp     TYPERR
+@fn:            lda     R0 + 1
+                sta     OBJ
+                lda     R0 + 2
+                sta     OBJ + 1
+                jsr     FNCODE          ; PTR2 = its T_FUNC token
+                ldy     #2              ; the parameters
+                lda     (PTR2),y
+                cmp     NARGS
+                beq     @nargs
+                ldx     #ERRARGS
+                jmp     ERROR
+@nargs:         dey                     ; an environment for the locals
+                lda     (PTR2),y
+                sta     T0
+                asl     a
+                adc     T0
+                adc     #E_SLOTS
+                sta     T0
+                stz     T1
+                lda     #TG_BLK
+                jsr     ALLOCH
+                ldy     #F_ENV + 2      ; its parent: the closure's
+@par:           lda     (OBJ),y
+                sta     (PTR1),y
+                dey
+                cpy     #F_ENV
+                bcs     @par
+                ldy     #E_SLOTS        ; locals are null
+@null:          cpy     T0
+                bcs     @arg
+                lda     #TG_CONST
+                sta     (PTR1),y
+                iny
+                lda     #C_NULL
+                sta     (PTR1),y
+                iny
+                sta     (PTR1),y
+                iny
+                bra     @null
+@arg:           dec     NARGS           ; parameters are the arguments
+                bmi     @argend
+                jsr     POP
+                lda     NARGS
+                asl     a
+                adc     NARGS
+                adc     #E_SLOTS
+                tay
+                ldx     #0
+@byte:          lda     R0,x
+                sta     (PTR1),y
+                iny
+                inx
+                cpx     #3
+                bne     @byte
+                bra     @arg
+@argend:        lda     #3              ; and the function
+                jsr     DROP
+                jsr     HERE            ; come back to this token
+                sta     CODEP
+                sty     CODEP + 1
+                ldx     #SAVEEND - SAVETAB - 1
+@save:          ldy     SAVETAB,x       ; save the caller's state
+                lda     a:0,y
+                pha
+                dex
+                bpl     @save
+                lda     #TG_BLK         ; the new state
+                jsr     SETR0
+                ldx     #R0
+                ldy     #FENV
+                jsr     MOVR
+                ldy     #F_CODE + 1
+                lda     (OBJ),y
+                sta     CODEBLK
+                iny
+                lda     (OBJ),y
+                sta     CODEBLK + 1
+                lda     PTR2
+                sta     CODEP
+                lda     PTR2 + 1
+                sta     CODEP + 1
+                stz     LOOPD
+                tsx                     ; move the 6502 stack in use
+                txa                     ; to the value stack
+                eor     #$FF
+                sta     T0              ; (how many bytes)
+                inc     a
+                jsr     VALLOC
+                lda     T0
+                sta     (VSP)
+                tsx
+                ldy     #0
+@spill:         inx
+                iny
+                lda     $0100,x
+                sta     (VSP),y
+                cpx     #$FF
+                bne     @spill
+                lda     VSP
+                sta     FRAMEV
+                lda     VSP + 1
+                sta     FRAMEV + 1
+                ldx     #$FF            ; and run the function on an
+                txs                     ; empty one
+                jsr     RUNFN
+                lda     FRAMEV          ; return goes back to here
+                sta     VSP
+                lda     FRAMEV + 1
+                sta     VSP + 1
+                lda     (VSP)           ; put the 6502 stack back
+                eor     #$FF
+                tax
+                ldy     #0
+@unspill:       inx
+                iny
+                lda     (VSP),y
+                sta     $0100,x
+                cpx     #$FF
+                bne     @unspill
+                lda     (VSP)
+                tay
+                eor     #$FF
+                tax
+                txs
+                tya
+                inc     a
+                jsr     DROP
+                ldx     #0
+@restore:       ldy     SAVETAB,x
+                pla
+                sta     a:0,y
+                inx
+                cpx     #SAVEEND - SAVETAB
+                bne     @restore
+                jmp     NEXT
+
+; What a call saves of the caller's state.
+SAVETAB:        .byte   CODEP, CODEP + 1, CODEBLK, CODEBLK + 1
+                .byte   FENV, FENV + 1, FENV + 2, FRAMEV, FRAMEV + 1
+                .byte   LOOPD, QUIET
+SAVEEND:
+
+; Run the function whose T_FUNC token is at CODEP, with the 6502 stack
+; empty, so return can go back to CALL from anywhere in it.
+RUNFN:          jsr     NEXT
+@par:           jsr     NEXT            ; past the parameters
+                lda     TOK
+                cmp     #T_ARROW
+                bne     @par
+                jsr     NEXT
+                jmp     FBODY
+
+; return, or return value: R0 = the value, and go back to CALL.
+RETURN:         jsr     NEXT
+                jsr     ENULL
+                lda     TOK
+                cmp     #T_SEMI
+                beq     @go
+                cmp     #T_RBRACE
+                beq     @go
+                cmp     #T_ENDBLK
+                beq     @go
+                lda     #1
+                jsr     EXPR
+@go:            clc                     ; (a statement: C clear)
+                jsr     IFRUN
+                ldx     #$FD            ; RUNFN's return address
+                txs
+                rts
+
+; If the name R1 is a local variable, C clear, with PTR2 pointing at it.
+LOCAL:          lda     R1 + 1
+                sta     PTR2
+                lda     R1 + 2
+                sta     PTR2 + 1
+                ldy     #HDRLEN         ; the length
+                lda     (PTR2),y
+                clc
+                adc     #HDRLEN + 1
+                tay
+                lda     (PTR2),y        ; the slot
+                cmp     #$FF
+                beq     @no
+                sta     T0
+                iny
+                lda     (PTR2),y        ; how many functions out
+                tax
+                lda     FENV + 1
+                ldy     FENV + 2
+@out:           sta     PTR2
+                sty     PTR2 + 1
+                dex
+                bmi     @at
+                ldy     #F_ENV + 2      ; (an environment's parent is
+                lda     (PTR2),y        ; where a closure's is)
+                pha
+                dey
+                lda     (PTR2),y
+                ply
+                bra     @out
+@at:            lda     T0
+                asl     a
+                adc     T0
+                adc     #E_SLOTS
+                jsr     ADDP2
+                clc
+@no:            rts
+
+; PTR2 = the T_FUNC token of the function in R0.
+FNCODE:         ldy     #F_CODE + 1
+                lda     (R0 + 1),y
+                ldy     #F_OFS
+                clc
+                adc     (R0 + 1),y
+                sta     PTR2
+                ldy     #F_CODE + 2
+                lda     (R0 + 1),y
+                ldy     #F_OFS + 1
+                adc     (R0 + 1),y
+                sta     PTR2 + 1
+                rts
+
+; Print the function in R0 as its code.
+PRFN:           jsr     FNCODE
+                lda     PTR2
+                sta     CODEP
+                lda     PTR2 + 1
+                sta     CODEP + 1
+                ldy     #3              ; it ends at the length from its
+                lda     (CODEP),y       ; operands
+                sec                     ; (+ 1)
+                adc     CODEP
+                sta     LEND
+                ldy     #4
+                lda     (CODEP),y
+                adc     CODEP + 1
+                sta     LEND + 1
+                jmp     LISTFROM

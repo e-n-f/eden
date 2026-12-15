@@ -39,6 +39,13 @@ LOOP:           ldx     #$FF
                 stz     PARSING
                 stz     LOOPD
                 stz     LOOPF
+                stz     NNAMES
+                stz     FDEPTH
+                stz     HASFN
+                lda     #TG_CONST       ; at the prompt, not in a function
+                sta     FENV
+                stz     FENV + 1
+                stz     FENV + 2
                 lda     #'>' | $80
                 sta     PROMPT
                 jsr     GETLN           ; X = length; ends with a return
@@ -68,6 +75,7 @@ LOOP:           ldx     #$FF
                 lda     ECHO
                 beq     @eval
                 jsr     LISTCODE
+                jsr     CROUT
 @eval:          ldy     #L_LEN + 1      ; what let may set again
                 lda     (ENV + 1),y
                 sta     LETBASE
@@ -76,9 +84,37 @@ LOOP:           ldx     #$FF
                 sta     LETBASE + 1
                 lda     #<CODEBUF
                 sta     CODEP
+                sta     A1L
                 lda     #>CODEBUF
                 sta     CODEP + 1
-                jsr     NEXT
+                sta     A1L + 1
+                lda     HASFN           ; a line that makes a function runs
+                beq     @run            ; from a copy in the heap, which
+                lda     CODEW           ; the function can point into
+                sta     A2L
+                sec
+                sbc     #<(CODEBUF - HDRLEN - 1)
+                sta     T0
+                lda     CODEW + 1
+                sta     A2L + 1
+                sbc     #>(CODEBUF - HDRLEN - 1)
+                sta     T1
+                lda     #TG_BYTES
+                jsr     ALLOCH
+                lda     PTR1
+                sta     CODEBLK
+                clc
+                adc     #HDRLEN
+                sta     A4L
+                sta     CODEP
+                lda     PTR1 + 1
+                sta     CODEBLK + 1
+                adc     #0
+                sta     A4L + 1
+                sta     CODEP + 1
+                ldy     #0
+                jsr     MOVE
+@run:           jsr     NEXT
                 jsr     LINE
                 lda     QUIET
                 bne     @quiet
@@ -188,7 +224,7 @@ MSGS:           MSG     "syntax"
                 MSG     "undefined name"
                 MSG     "duplicate name"
                 MSG     " error"
-                MSG     "NEW LANGUAGE, STEP 4"
+                MSG     "NEW LANGUAGE, STEP 5"
 
 ; CHRGET and the initial random number seed, copied to $B1-$CD.
 CHRIMG:         inc     CHRGET + 7

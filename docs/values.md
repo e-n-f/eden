@@ -375,7 +375,10 @@ on variables.
 
 * **The global environment** is a dict. Each function call creates a
   dict for its locals, whose parent is the environment the function was
-  defined in. Looking up a name searches the local dict, then its
+  defined in. (As built in step 5, a call's environment is a block of
+  values, one slot per local, with the slots found when the code is
+  parsed; only the global environment is a dict. See step 5 in
+  `docs/implementation.md`.) Looking up a name searches the local dict, then its
   parent, and so on out to the global dict.
 * **Names are strings.** A name of 1 or 2 characters (`I`, `X1`) is an
   inline string, so comparing it with a key is a 3-byte comparison.

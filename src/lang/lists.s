@@ -237,6 +237,8 @@ DOMCALL:        jsr     IFRUN
                 cpx     #3
                 bne     @obj
                 lda     R0              ; which column of METHTAB
+                cmp     #TG_DICT
+                beq     @dict
                 cmp     #TG_LIST
                 bne     @notlist
                 jsr     LISTINFO
@@ -302,6 +304,31 @@ DOMCALL:        jsr     IFRUN
                 jmp     ERROR
 @args:          ldx     #ERRARGS
                 jmp     ERROR
+; d.f(args) calls the function in d.f (without telling it about d).
+@dict:          lda     MNAME           ; R1 = the name (NAMER0)
+                sec
+                sbc     #HDRLEN + 1
+                sta     R1 + 1
+                lda     MNAME + 1
+                sbc     #0
+                sta     R1 + 2
+                lda     #TG_NAME
+                sta     R1
+                jsr     GETC
+                lda     NARGS           ; it takes the dict's place
+                asl     a
+                adc     NARGS
+                tay
+                ldx     #0
+@fn:            lda     R0,x
+                sta     (VSP),y
+                iny
+                inx
+                cpx     #3
+                bne     @fn
+                lda     NARGS
+                inc     a
+                jmp     CALL
 
 ; R1 = argument A (from 0) of a method call.
 GETARG:         eor     #$FF            ; NARGS - 1 - A

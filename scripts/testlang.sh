@@ -374,7 +374,7 @@ check "dict errors" '{LBRACE}a: 1{RBRACE}\n[1].x\n{LBRACE}{RBRACE}.f()\n({LBRACE
 ?syntax error
 >({}).f()
 ({}).f()
-?unknown method error'
+?type error'
 
 P='((((((((((((((((((((((((((((((((((((((((('
 Q=')))))))))))))))))))))))))))))))))))))))))'
@@ -498,6 +498,104 @@ if (1) { }
 >else {}
  ^
 ?syntax error'
+
+check "functions" 'let sq = (x) => x * x; sq(7)
+sq
+let sum = (l) => {LBRACE} let s = 0; for (let x in l) {LBRACE} s += x {RBRACE} return s {RBRACE}
+{WAIT}sum([1, 2, 3]); [sq, sum([])]
+let o = {LBRACE}inc: (k) => k + 1{RBRACE}; o.inc(4)
+let nb = () => {LBRACE} 1 {RBRACE}; nb()
+' \
+'>let sq = (x) => x * x; sq(7)
+let sq = (x) => x * x; sq(7)
+49
+>sq
+sq
+(x) => x * x
+>let sum = (l) => { let s = 0; for (let
+x in l) { s += x } return s }
+let sum = (l) => { let s = 0; for (let x
+ in l) { s += x } return s }
+>sum([1, 2, 3]); [sq, sum([])]
+sum([1, 2, 3]); [sq, sum([])]
+[(x) => x * x, 0]
+>let o = {inc: (k) => k + 1}; o.inc(4)
+let o = {inc: (k) => k + 1}; o.inc(4)
+5
+>let nb = () => { 1 }; nb()
+let nb = () => { 1 }; nb()
+null'
+
+check "closures and recursion" 'let mk = () => {LBRACE} let n = 0; return () => {LBRACE} n += 1; return n {RBRACE} {RBRACE}
+let c = mk(); c(); c(); c()
+let add = (a) => (b) => a + b; add(1)
+add(2)(3)
+let f = (n) => n < 2 ? 1 : n * f(n-1)
+f(10)
+' \
+'>let mk = () => { let n = 0; return () =
+> { n += 1; return n } }
+let mk = () => { let n = 0; return () =>
+ { n += 1; return n } }
+>let c = mk(); c(); c(); c()
+let c = mk(); c(); c(); c()
+3
+>let add = (a) => (b) => a + b; add(1)
+let add = (a) => (b) => a + b; add(1)
+(b) => a + b
+>add(2)(3)
+add(2)(3)
+5
+>let f = (n) => n < 2 ? 1 : n * f(n-1)
+let f = (n) => n < 2 ? 1 : n * f(n - 1)
+>f(10)
+f(10)
+3628800'
+
+check "scope" 'let z = 1; let g = () => {LBRACE} let z = 2; return z {RBRACE}; g() + z
+let w = () => later; let later = 9; w()
+let fs = []; for (let i = 0; i < 3; i += 1) {LBRACE} fs.push(() => i) {RBRACE} fs[0]()
+' \
+'>let z = 1; let g = () => { let z = 2; r
+eturn z }; g() + z
+let z = 1; let g = () => { let z = 2; re
+turn z }; g() + z
+3
+>let w = () => later; let later = 9; w()
+
+let w = () => later; let later = 9; w()
+9
+>let fs = []; for (let i = 0; i < 3; i +
+= 1) { fs.push(() => i) } fs[0]()
+let fs = []; for (let i = 0; i < 3; i +=
+ 1) { fs.push(() => i) } fs[0]()
+3'
+
+check "function errors" 'return 5
+let h = (a) => a; h(1, 2)
+5(1)
+let d = (a, a) => a
+for (;;) {LBRACE} let q = () => {LBRACE} break {RBRACE} {RBRACE}
+let x = 5; true ? 1 : x
+' \
+'>return 5
+ ^
+?syntax error
+>let h = (a) => a; h(1, 2)
+let h = (a) => a; h(1, 2)
+?argument count error
+>5(1)
+5(1)
+?type error
+>let d = (a, a) => a
+             ^
+?duplicate name error
+>for (;;) { let q = () => { break } }
+                            ^
+?syntax error
+>let x = 5; true ? 1 : x
+let x = 5; true ? 1 : x
+1'
 
 check "too complex" "${P}1${Q}\n2+2\n" \
 '>(((((((((((((((((((((((((((((((((((((((

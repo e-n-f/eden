@@ -317,8 +317,7 @@ PRVAL:          tsx                     ; lists in lists
                 beq     PRLIST
                 cmp     #TG_DICT
                 beq     PRLIST
-                lda     #'?'            ; (nothing else exists yet)
-                jmp     PRCH
+                jmp     PRFN            ; a function
 
 ; Print the list or dict in R0: [a, b, …] or {k: v, …}.
 PRLIST:         jsr     LISTINFO

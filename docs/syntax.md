@@ -50,6 +50,8 @@ Consequences and details:
 * Within a function, the duplicate-`let` check is made by the parser,
   when the function is entered, since both declarations are in the same
   function's code. At the prompt, it is made when the `let` runs.
+* (Step 5) Inside a function, a name means a local only after its `let`
+  in the text; before it, the name is the outer or global variable.
 * Redefining a function after changing it is an ordinary assignment to
   the existing global: `f = (x) => …;`.
 * Typing (or pasting) the same `let` at the prompt a second time is an

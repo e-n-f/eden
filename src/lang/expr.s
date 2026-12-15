@@ -207,7 +207,8 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
                 lda     TOK
                 cmp     #T_NAME
                 bne     @prim
-                jsr     NAMER0          ; a variable
+                jsr     RESOLVE         ; a variable
+                jsr     NAMER0
                 jsr     NEXT
                 lda     #1
                 bra     @kind
@@ -219,6 +220,8 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
                 beq     @sub
                 cmp     #T_DOT
                 beq     @sub
+                cmp     #T_LP
+                beq     @call
                 tsx
                 lda     $0102,x
                 beq     @fetch
@@ -245,6 +248,12 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
                 jsr     FETCH
                 pla
                 rts
+@call:          pla                     ; f(args)
+                jsr     FETCH
+                jsr     PUSHV
+                jsr     ARGS
+                jsr     CALL
+                bra     @value
 @sub:           pla                     ; the value, on the value stack
                 jsr     FETCH
                 jsr     PUSHV
@@ -275,33 +284,14 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
                 pla
 @key:           lda     #2
                 pha
-                bra     @loop
-@method:        jsr     NEXT
-                lda     #1              ; count the object
-                pha
-@arg:           lda     TOK             ; and the arguments
-                cmp     #T_RP
-                beq     @close
-                lda     #1
-                jsr     EXPR
-                jsr     PUSHV
-                pla
-                inc     a
-                pha
-                lda     TOK
-                cmp     #T_COMMA
-                bne     @close
-                jsr     NEXT
-                bra     @arg
-@close:         lda     #T_RP
-                jsr     EXPECT
-                pla
+                jmp     @loop
+@method:        jsr     ARGS
                 plx
                 stx     MNAME
                 plx
                 stx     MNAME + 1
                 jsr     DOMCALL
-                lda     #0
+@value:         lda     #0
                 pha
                 jmp     @loop
 @syn:           jmp     SYNERR
@@ -341,10 +331,37 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
                 inc     QUIET
                 rts
 
-; A literal, a list or a parenthesized expression.
+; (args), pushed on the value stack: A = how many, plus 1.
+ARGS:           jsr     NEXT
+                lda     #1
+                pha
+@arg:           lda     TOK
+                cmp     #T_RP
+                beq     @close
+                lda     #1
+                jsr     EXPR
+                jsr     PUSHV
+                pla
+                inc     a
+                pha
+                lda     TOK
+                cmp     #T_COMMA
+                bne     @close
+                jsr     NEXT
+                bra     @arg
+@close:         lda     #T_RP
+                jsr     EXPECT
+                pla
+                rts
+
+; A literal, a list, a function or a parenthesized expression.
 PRIMARY:        lda     TOK
                 cmp     #T_LP
                 beq     @paren
+                cmp     #T_FUNC
+                bne     @nofn
+                jmp     DOFUNC
+@nofn:
                 cmp     #T_LB
                 beq     @list
                 cmp     #T_LBRACE
@@ -361,7 +378,12 @@ PRIMARY:        lda     TOK
 @next:          jmp     NEXT
 @lit:           jmp     (LITTAB - 2,x)
 @syn:           jmp     SYNERR
-@paren:         jsr     NEXT
+@paren:         lda     PARSING         ; (a, b) => …?
+                beq     @expr
+                jsr     ISARROW
+                bcs     @expr
+                jmp     FUNCDEF
+@expr:          jsr     NEXT
                 lda     #1
                 jsr     EXPR
                 lda     #T_RP

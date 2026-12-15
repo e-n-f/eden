@@ -141,7 +141,8 @@ ADDITEM:        jsr     IFRUN
 
 ; R0 = the name at TOKP, as a TG_NAME value.  It points 3 bytes before
 ; the length, so it looks like a short string's header to VIEW.
-NAMER0:         lda     #TG_NAME
+NAMER0:         jsr     IFRUN           ; (not when skipping: R0 may
+                lda     #TG_NAME        ; be the result)
                 sta     R0
                 lda     TOKP
                 sec
@@ -173,10 +174,30 @@ GETC:           lda     R0
                 bcs     GETNEXT
                 jmp     ENULL
 ; R0 = the variable named R1.
-GETVAR:         jsr     LOOKUP
+GETVAR:         jsr     LOCAL
+                bcs     @global
+                ldy     #2
+@copy:          lda     (PTR2),y
+                sta     R0,y
+                dey
+                bpl     @copy
+                rts
+@global:        jsr     LOOKUP
 GETNEXT:        inc     IDX             ; the value after the key
                 jmp     GETELEM
 GDONE:          rts
+
+; Set the variable named R1 to R2.
+SETVAR:         jsr     LOCAL
+                bcc     SETP2
+                jsr     LOOKUP
+                jmp     SETVAL
+SETP2:          ldy     #2              ; (local: PTR2 points at it)
+@copy:          lda     R2,y
+                sta     (PTR2),y
+                dey
+                bpl     @copy
+                rts
 
 ; Store R0 through reference A (1 or 2).  The name or key is on top of
 ; the value stack, with what it is in under it.
@@ -202,8 +223,7 @@ STORE:          jsr     IFRUN
                 ldx     #R1
                 jsr     NORMIDX
                 jmp     SETELEM
-@var:           jsr     LOOKUP
-                jmp     SETVAL
+@var:           jmp     SETVAR
 @type:          jmp     TYPERR
 
 ; let name = value: name on the value stack, the value in R0.  The name
@@ -215,6 +235,8 @@ DOLET:          jsr     IFRUN
                 jsr     MOVR
                 jsr     POP
                 jsr     R0TOR1
+                jsr     LOCAL           ; a local: just set it
+                bcc     SETP2
                 ldx     #ENV
                 ldy     #R0
                 jsr     MOVR

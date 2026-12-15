@@ -73,6 +73,10 @@ GETLN   = $FD6A
 COUT    = $FDED
 CROUT   = $FD8E
 PRBYTE  = $FDDA
+MOVE    = $FE2C                         ; copy A1 through A2 to A4 (Y = 0)
+A1L     = $3C
+A2L     = $3E
+A4L     = $42
 
 ; ---------------------------------------------------------------------------
 ; The interpreter's own zero page.  The floating-point code only uses
@@ -128,11 +132,26 @@ QUIET   = $7B                           ; set if a line has nothing to print
 LOOPD   = $7C                           ; how many loops deep
 LOOPF   = $7D                           ; T_BREAK or T_CONTINUE: on the way out
 LETBASE = $7E                           ; ENV's count when the line started
+FENV    = $80                           ; the running function's environment
+                                        ; (a value: null at the prompt)
+TOKF    = $50                           ; a float literal from the lexer
+TMPF    = $55                           ; left operand of a float operation
+FRAMEV  = $5A                           ; the value stack when the running
+                                        ; function was called
+NNAMES  = $5C                           ; parsing: names in SCOPES,
+FDEPTH  = $5D                           ; and how many functions deep
+CODEBLK = $EA                           ; the code block being run
+LEND    = $EE                           ; where the lister stops
+HASFN   = $FC                           ; parsing: the line has a function
 
 ; ---------------------------------------------------------------------------
 ; Memory.
 
 CODEBUF = $0800                         ; tokenized code for the prompt
 CODEEND = $1000
+SCOPES  = $1000                         ; parsing: the names of the locals
+                                        ; (their addresses in the code,
+                                        ; low bytes, then high at +$80),
+FBASE   = $1100                         ; and where each function's start
 HEAPLO  = $6000                         ; the heap, upwards from here
 VSTOP   = $C000                         ; value stack, downwards from here
