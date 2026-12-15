@@ -26,9 +26,11 @@ NEXT:           lda     PARSING
                 beq     @float
                 cmp     #N_STR
                 beq     @str
+                cmp     #T_COMMENT + 1
+                bcs     @none
                 cmp     #T_NAME
                 bcs     @text           ; T_NAME, T_COMMENT
-                rts
+@none:          rts
 @hex:           lda     TOKX
                 jsr     EMIT
 @int:           lda     TOKV
@@ -69,6 +71,8 @@ RDTOK:          jsr     GETB
                 lda     TOK
                 cmp     #N_STR
                 beq     @len
+                cmp     #T_COMMENT + 1
+                bcs     @done
                 cmp     #T_NAME
                 bcs     @len            ; T_NAME, T_COMMENT
                 cmp     #N_FLOAT + 1
@@ -168,8 +172,17 @@ LEX:            ldy     LEXP
                 bra     @search
 @two:           iny
 @one:           iny
-                sty     LEXP
                 lda     LEXOPS + 2,x
+                cmp     #N_ADD          ; + - * / % << >> & | ^ then =
+                bcc     @set
+                cmp     #N_BXOR + 1
+                bcs     @set
+                ldx     IN,y
+                cpx     #'='
+                bne     @set
+                iny
+                ora     #T_OPEQ
+@set:           sty     LEXP
                 sta     TOK
                 rts
 @syn:           jmp     SYNERR
@@ -186,6 +199,7 @@ LEXOPS:          .byte   "<<", N_SHL, "<=", N_LE, "<", 0, N_LT
                 .byte   "~", 0, N_BNOT, ":", 0, T_COLON, "(", 0, T_LP
                 .byte   ")", 0, T_RP, ";", 0, T_SEMI, "[", 0, T_LB
                 .byte   "]", 0, T_RB, ",", 0, T_COMMA, ".", 0, T_DOT
+                .byte   "{", 0, T_LBRACE, "}", 0, T_RBRACE
                 .byte   0
 
 ; C clear if A is a digit.
@@ -458,6 +472,7 @@ IDENT:          iny
 KWTAB:          .byte   4, "true", N_TRUE
                 .byte   5, "false", N_FALSE
                 .byte   4, "null", N_NULL
+                .byte   3, "let", T_LET
                 .byte   0
 
 ; Add byte A to the code.  Keeps X and Y.

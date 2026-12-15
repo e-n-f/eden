@@ -297,11 +297,84 @@ check "method errors" '[1,2].foo()\n[1].push()\n5.length()\n"ab".push(1)\n"x".y\
 "ab".push(1)
 ?unknown method error
 >"x".y
-      ^
-?syntax error
+"x".y
+?type error
 >[,]
   ^
 ?syntax error'
+
+check "variables" 'let x = 5\nx = x + 1; x\nx += 10\nlet x = 1\nx\ny\nlet s = "ab"; s += "cd"; s // ok\n' \
+'>let x = 5
+let x = 5
+>x = x + 1; x
+x = x + 1; x
+6
+>x += 10
+x += 10
+>let x = 1
+let x = 1
+?duplicate name error
+>x
+x
+16
+>y
+y
+?undefined name error
+>let s = "ab"; s += "cd"; s // ok
+let s = "ab"; s += "cd"; s // ok
+"abcd"'
+
+check "assignment errors" 'y = 2\n-x = 1\nx = y = 1\nlet true = 1\n(x) = 1\n"ab"[0] = "c"\n' \
+'>y = 2
+y = 2
+?undefined name error
+>-x = 1
+    ^
+?syntax error
+>x = y = 1
+       ^
+?syntax error
+>let true = 1
+     ^
+?syntax error
+>(x) = 1
+     ^
+?syntax error
+>"ab"[0] = "c"
+"ab"[0] = "c"
+?type error'
+
+check "dicts" 'let d = {LBRACE}a: 1, "b c": [2], 7: true,{RBRACE}\nd\n(d.z ?? 10) + d.a + d["a"]\nd.n = 1; d.n <<= 2; d[7] = false; d\nlet e = {LBRACE}x: d, y: true ? 2 : 3{RBRACE}; e.x.n += e.y; d.n\n' \
+'>let d = {a: 1, "b c": [2], 7: true,}
+let d = {a: 1, "b c": [2], 7: true,}
+>d
+d
+{"a": 1, "b c": [2], 7: true}
+>(d.z ?? 10) + d.a + d["a"]
+(d.z ?? 10) + d.a + d["a"]
+12
+>d.n = 1; d.n <<= 2; d[7] = false; d
+d.n = 1; d.n <<= 2; d[7] = false; d
+{"a": 1, "b c": [2], 7: false, "n": 4}
+>let e = {x: d, y: true ? 2 : 3}; e.x.n
++= e.y; d.n
+let e = {x: d, y: true ? 2 : 3}; e.x.n +
+= e.y; d.n
+6'
+
+check "dict errors" '{LBRACE}a: 1{RBRACE}\n[1].x\n{LBRACE}{RBRACE}.f()\n({LBRACE}{RBRACE}).f()\n' \
+'>{a: 1}
+ ^
+?syntax error
+>[1].x
+[1].x
+?type error
+>{}.f()
+ ^
+?syntax error
+>({}).f()
+({}).f()
+?unknown method error'
 
 P='((((((((((((((((((((((((((((((((((((((((('
 Q=')))))))))))))))))))))))))))))))))))))))))'
@@ -309,7 +382,7 @@ check "too complex" "${P}1${Q}\n2+2\n" \
 '>(((((((((((((((((((((((((((((((((((((((
 ((1)))))))))))))))))))))))))))))))))))))
 ))))
-                            ^
+                         ^
 ?too complex error
 >2+2
 2 + 2

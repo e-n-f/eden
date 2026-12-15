@@ -24,18 +24,35 @@ PUSH:           lda     VSP
                 rts
 
 ; Pop into R0.
-POP:            ldy     #2
-@copy:          lda     (VSP),y
-                sta     R0,y
-                dey
-                bpl     @copy
-                lda     VSP
-                clc
-                adc     #3
+POP:            jsr     PEEK
+                lda     #3
+; Drop A bytes from the value stack.
+DROP:           clc
+                adc     VSP
                 sta     VSP
                 bcc     @1
                 inc     VSP + 1
 @1:             rts
+
+; R0 = the value on top of the value stack, or (PEEKY) the one whose last
+; byte is Y bytes from the top.
+PEEK:           ldy     #2
+PEEKY:          ldx     #2
+@copy:          lda     (VSP),y
+                sta     R0,x
+                dey
+                dex
+                bpl     @copy
+                rts
+
+; Copy the register at X to the one at Y.
+MOVR:           lda     0,x
+                sta     a:0,y
+                lda     1,x
+                sta     a:1,y
+                lda     2,x
+                sta     a:2,y
+                rts
 
 ; ---------------------------------------------------------------------------
 ; The heap.  Step 1 has no collector: allocation just moves HEAPNX up.
@@ -325,6 +342,8 @@ VIEW:           lda     0,x
                 rts
 @heap:          cmp     #TG_STR
                 beq     @str
+                cmp     #TG_NAME        ; (laid out like a short string)
+                beq     @str
                 cmp     #TG_LSTR
                 bne     @no
 @str:           lda     1,x
@@ -387,7 +406,7 @@ COPYV:          jsr     GETCH
 MKSTR:          stz     SBL
                 stz     SBL + 1
 ; R0 = the strings at SA and SB, one after the other.  The result is built
-; in R2 or on the heap before R0 is changed, since the views may point
+; in IV or on the heap before R0 is changed, since the views may point
 ; into R0 and R1.
 CONCAT:         lda     SAL
                 clc
@@ -402,15 +421,15 @@ CONCAT:         lda     SAL
                 cmp     #3
                 bcs     @heap
                 adc     #TG_STR0        ; (C clear) inline
-                sta     R2
-                stz     R2 + 1
-                stz     R2 + 2
-                lda     #R2 + 1
+                sta     IV
+                stz     IV + 1
+                stz     IV + 2
+                lda     #IV + 1
                 sta     PTR2
                 stz     PTR2 + 1
                 jsr     COPYAB
                 ldx     #2
-@r0:            lda     R2,x
+@r0:            lda     IV,x
                 sta     R0,x
                 dex
                 bpl     @r0

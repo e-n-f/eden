@@ -17,6 +17,15 @@ COLD:           cld
                 sta     PWREDUP
                 lda     #1              ; list each line back, for now
                 sta     ECHO
+                jsr     EMPTY           ; an empty heap
+                lda     #<HEAPLO
+                sta     HEAPNX
+                lda     #>HEAPLO
+                sta     HEAPNX + 1
+                jsr     NEWDICT         ; and the global environment
+                ldx     #R0
+                ldy     #ENV
+                jsr     MOVR
                 jsr     CROUT
                 lda     #<BANNER
                 ldy     #>BANNER
@@ -27,14 +36,7 @@ COLD:           cld
 WARM:           cld
 LOOP:           ldx     #$FF
                 txs
-                lda     #<VSTOP         ; empty value stack
-                sta     VSP
-                lda     #>VSTOP
-                sta     VSP + 1
-                lda     #<HEAPLO        ; empty heap (no variables yet)
-                sta     HEAPNX
-                lda     #>HEAPLO
-                sta     HEAPNX + 1
+                jsr     EMPTY
                 stz     PARSING
                 lda     #'>' | $80
                 sta     PROMPT
@@ -72,9 +74,18 @@ LOOP:           ldx     #$FF
                 sta     CODEP + 1
                 jsr     NEXT
                 jsr     LINE
+                lda     QUIET
+                bne     @quiet
                 jsr     PRVAL
                 jsr     CROUT
-                jmp     LOOP
+@quiet:         jmp     LOOP
+
+; Empty the value stack.
+EMPTY:          lda     #<VSTOP
+                sta     VSP
+                lda     #>VSTOP
+                sta     VSP + 1
+                rts
 
 ; Report error X and go back to the prompt.  A syntax error while parsing
 ; also shows where it was found.
@@ -140,13 +151,13 @@ PRSPC:          pha
                 lda     #' '
                 jmp     PRCH
 
-BANNER:         .byte   "NEW LANGUAGE, STEP 2", 0
+BANNER:         .byte   "NEW LANGUAGE, STEP 3", 0
 ERRWORD:        .byte   " error", 0
 
 ERRTABL:        .byte   <ESYN, <ETYPE, <EOV, <EDV0, <EFC, <EMEM, <ECPX, <ELONG
-                .byte   <ERANGE, <EMETH, <EARGS
+                .byte   <ERANGE, <EMETH, <EARGS, <EUNDEF, <EDUP
 ERRTABH:        .byte   >ESYN, >ETYPE, >EOV, >EDV0, >EFC, >EMEM, >ECPX, >ELONG
-                .byte   >ERANGE, >EMETH, >EARGS
+                .byte   >ERANGE, >EMETH, >EARGS, >EUNDEF, >EDUP
 ESYN:           .byte   "syntax", 0
 ETYPE:          .byte   "type", 0
 EOV:            .byte   "overflow", 0
@@ -158,6 +169,8 @@ ELONG:          .byte   "string too long", 0
 ERANGE:         .byte   "bad index", 0
 EMETH:          .byte   "unknown method", 0
 EARGS:          .byte   "argument count", 0
+EUNDEF:         .byte   "undefined name", 0
+EDUP:           .byte   "duplicate name", 0
 
 ; CHRGET and the initial random number seed, copied to $B1-$CD.
 CHRIMG:         inc     CHRGET + 7

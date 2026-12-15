@@ -11,6 +11,7 @@
 --                   {^X}       control + letter
 --                   {OA-LEFT}  Open-Apple + key, {SA-...} Solid-Apple + key
 --                   {WAIT}     pause half a second
+--                   {LBRACE} {RBRACE}  the characters { and }
 --   ALTROM_AFTER  seconds to run after typing finishes (default 2)
 --   ALTROM_PEEK   optional hex range (e.g. 6000-603F) to dump after the
 --                 screen
@@ -72,6 +73,9 @@ while pos <= #text do
     if not s then break end
     if code == "WAIT" then
         actions[#actions + 1] = { kind = "wait", t = 0.5 }
+    elseif code == "LBRACE" or code == "RBRACE" then
+        actions[#actions + 1] = { kind = "text",
+            text = code == "LBRACE" and "{" or "}" }
     else
         local mods = {}
         while true do

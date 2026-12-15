@@ -396,12 +396,19 @@ PRVAL:          tsx                     ; lists in lists
 @null:          jmp     LNULL
 @other:         cmp     #TG_LIST
                 beq     PRLIST
+                cmp     #TG_DICT
+                beq     PRLIST
                 lda     #'?'            ; (nothing else exists yet)
                 jmp     PRCH
 
-; Print the list in R0: [a, b, …]
+; Print the list or dict in R0: [a, b, …] or {k: v, …}.
 PRLIST:         jsr     LISTINFO
                 lda     #'['
+                ldx     R0
+                cpx     #TG_LIST
+                beq     @open
+                lda     #'{'
+@open:          pha                     ; ('[' + 2 is ']', '{' + 2 is '}')
                 jsr     PRCH
                 stz     IDX
                 stz     IDX + 1
@@ -415,7 +422,19 @@ PRLIST:         jsr     LISTINFO
                 lda     IDX
                 ora     IDX + 1
                 beq     @first
-                jsr     COMMA
+                pla
+                pha
+                cmp     #'{'
+                bne     @comma
+                lda     IDX             ; a dict: key: value, …
+                lsr     a
+                bcc     @comma
+                lda     #':'
+                jsr     PRCH
+                lda     #' '
+                jsr     PRCH
+                bra     @first
+@comma:         jsr     COMMA
 @first:         jsr     GETELEM
                 lda     OBJ             ; the item may be a list too
                 pha
@@ -438,7 +457,9 @@ PRLIST:         jsr     LISTINFO
                 bne     @item
                 inc     IDX + 1
                 bra     @item
-@end:           lda     #']'
+@end:           pla
+                inc     a
+                inc     a
                 jmp     PRCH
 
 ; Print the SAL characters at SA in quotes, with escapes.

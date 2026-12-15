@@ -5,7 +5,7 @@ Working notes on how to start building the language described in
 
 ## Status
 
-Steps 1 and 2 are done (`make lang`, `make testlang`).
+Steps 1 to 3 are done (`make lang`, `make testlang`).
 
 * **Step 1:** the prompt checks an expression as it tokenizes it into
   the code form, lists it back, evaluates it and prints the result. Integers, floats, strings,
@@ -29,10 +29,35 @@ Steps 1 and 2 are done (`make lang`, `make testlang`).
   Lists compare by identity, so `[1] == [1]` is `false`. New errors:
   `bad index`, `unknown method` and `argument count`.
 
-The heap is emptied before each line, since nothing can keep a value yet.
-That also means a list can't be changed and then looked at, or a string
-over 255 characters be built, from the prompt yet: both need variables
-(step 3).
+* **Step 3:** variables in the global environment (`let x = 1;`,
+  `x = 2;`), dict literals (`{name: "x", "two words": 2, 7: true}`, with
+  an optional trailing comma), fields (`d.name`, the same as
+  `d["name"]`), assignment to variables, fields and list elements, and
+  the compound assignments `+=`, `-=`, `*=`, `/=`, `%=`, `<<=`, `>>=`,
+  `&=`, `|=` and `^=`. A line can hold several statements separated by
+  `;`; the prompt prints the value of the last one if it is an
+  expression. New errors: `undefined name` (reading or assigning a
+  variable that was never declared) and `duplicate name` (a second
+  `let`).
+
+  Choices made along the way:
+
+  * Reading a field a dict doesn't have gives `null`, so `d.x ?? 0`
+    works.
+  * Dicts print with their keys as values: `{"a": 1, 7: true}`, which
+    reads back as the same dict.
+  * A `{` at the start of a statement is a block (step 4), not a dict,
+    so `{a: 1}` alone is a syntax error; `({a: 1})` or `let d = {a: 1}`
+    work.
+  * Assigning outside a list (`a[5] = 1` on a shorter list) is a
+    `bad index` error; lists grow only with `push`.
+  * Dicts compare by identity, like lists.
+
+The heap now lasts from one line to the next, since variables keep
+values, but there is no collector yet (step 6): everything a line
+allocates stays until memory runs out, and then only a cold start
+empties it. A cold start is Ctrl-B from the Monitor (or turning the
+machine off); Reset and Ctrl-C keep the variables.
 
 What is different from the plan, for now:
 
@@ -51,6 +76,13 @@ What is different from the plan, for now:
   An integer multiply would be faster.
 * **Only `//` comments**, to the end of the line. They are kept in the
   code and listed back.
+* **Names are in the code** too, as a length and the characters. A
+  variable or field is found by comparing the name with each key of the
+  dict in turn; nothing is allocated to look it up. Neither the index of
+  large dicts nor remembered entry numbers are done yet.
+* **A dict's count** is the number of values in its entries block (two
+  for each entry), not the number of entries, so that the list code can
+  grow it.
 
 ### Space
 
@@ -58,7 +90,8 @@ What is different from the plan, for now:
 |---|---|
 | Floating point (`fp.s`) | 2,382 |
 | Steps 1 and 2 | about 5,490 |
-| **Free** in $D000–$F7FF | **about 2,360** |
+| Step 3 (dicts, variables, assignment) | about 1,030 |
+| **Free** in $D000–$F7FF | **about 1,330** |
 
 Steps 1 and 2 were first written with a parse tree, which left about
 2,070 bytes free. Then the lister and some of the list code were moved
@@ -66,7 +99,7 @@ to a compact virtual machine, which cost about 360 bytes more than it
 saved (`docs/vm.md`) and was taken out. Storing tokens instead of a tree
 (`docs/programs.md`) saved about 300 bytes.
 
-What is left won't hold steps 3–7.
+What is left won't hold steps 4–7.
 Options are in "ROM space" below.
 
 ## The build
@@ -99,8 +132,8 @@ mostly in the internal $Cxxx ROM ($C4C7–$C7FF and $CF37–$CFFE, which are
 only visible while the internal $Cxxx ROM is switched in); `make freespace`
 lists it for the Applesoft build.
 
-**Open question: fitting the rest.** After step 2 about 2.3K is free in
-$D000–$F7FF, and steps 3–7 need more than that. Ways to make room, from
+**Open question: fitting the rest.** After step 3 about 1.3K is free in
+$D000–$F7FF, and steps 4–7 need more than that. Ways to make room, from
 cheapest:
 
 * **Tighter code** as it is written: shared helpers for the repeated

@@ -1,10 +1,9 @@
 ; The new language: replaces Applesoft at $D000-$F7FF.
 ;
 ; Design: docs/values.md, docs/programs.md, docs/syntax.md and
-; docs/implementation.md.  This is step 2 of docs/implementation.md: a
-; prompt that tokenizes an expression, lists it back, evaluates it and
-; prints the result, with lists, indexing and methods.  There are no variables
-; yet, and no garbage collector: the heap is emptied before each line.
+; docs/implementation.md.  This is step 3 of docs/implementation.md: a
+; prompt that tokenizes a line, lists it back and runs it, with lists,
+; dicts, methods and global variables.  There is no garbage collector yet.
 
         .setcpu "65C02"
         .include "edasm.inc"
@@ -16,10 +15,12 @@
 
 TG_STR0  = $04                          ; "" ($05: 1 char, $06: 2 chars)
 TG_CONST = $07                          ; null, false, true
+TG_NAME  = $08                          ; internal: a name in the code
 TG_FLOAT = $80                          ; float in the main-memory heap
 TG_STR   = $90                          ; short string in the main heap
 TG_LSTR  = $92                          ; long string (256+ characters)
 TG_LIST  = $A0                          ; list in the main heap
+TG_DICT  = $B0                          ; dict in the main heap
 TG_BLK   = $F0                          ; block of values (internal)
 
 C_NULL   = 0                            ; constants (payload of TG_CONST)
@@ -36,6 +37,11 @@ HDRLEN   = 3
 L_LEN    = 3                            ; offset of the length value
 L_BLK    = 6                            ; offset of the block value
 LISTSIZE = 9
+
+; A dict: header, count, entries block, index and parent (docs/values.md).
+; The count is of values in the block, two to an entry.
+D_PARENT = 12
+DICTSIZE = 15
 
 ; ---------------------------------------------------------------------------
 ; Tokens, as they are kept in the code (docs/programs.md): a byte, then
@@ -84,6 +90,10 @@ T_COMMA  = $38
 T_DOT    = $39
 T_NAME   = $3A                          ; len chars: a name
 T_COMMENT = $3B                         ; len chars: // and the text
+T_LBRACE = $3C
+T_RBRACE = $3D
+T_LET    = $3E
+T_OPEQ   = $40                          ; ORed with N_ADD-N_BXOR: += … ^=
 
 ; Error numbers: index into ERRTAB (main.s).  ERROV and ERRDV0 are the
 ; names the floating-point code uses.
@@ -98,6 +108,8 @@ ERRLONG  = 7
 ERRRANGE = 8
 ERRMETH  = 9
 ERRARGS  = 10
+ERRUNDEF = 11
+ERRDUP   = 12
 
 ; Temporaries for packed floats.
 TOKF     = $50                          ; a float literal from the lexer
@@ -127,3 +139,4 @@ SAVEV    = $0340                        ; string views saved by indexOf
         .include "value.s"
         .include "ops.s"
         .include "lists.s"
+        .include "dicts.s"

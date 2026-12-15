@@ -8,6 +8,7 @@ LISTCODE:       lda     #<CODEBUF
                 lda     #>CODEBUF
                 sta     CODEP + 1
                 stz     T3              ; nonzero after an operand
+                stz     T2              ; a bit for each ? and {
 @loop:          jsr     RDTOK
                 bne     @1
                 jmp     CROUT
@@ -36,7 +37,9 @@ LISTCODE:       lda     #<CODEBUF
                 jsr     PRCH
                 jsr     PRTEXT
                 bra     @loop
-@op:            cmp     #N_SUB
+@op:            cmp     #T_OPEQ
+                bcs     @opeq
+                cmp     #N_SUB
                 bne     @notsub
                 ldx     T3
                 beq     @plain          ; unary minus
@@ -45,9 +48,9 @@ LISTCODE:       lda     #<CODEBUF
                 cmp     #N_LAST + 1
                 bcc     @spaced
                 cmp     #T_QUEST
-                beq     @spaced
+                beq     @quest
                 cmp     #T_COLON
-                beq     @spaced
+                beq     @colon
                 cmp     #T_ASSIGN
                 beq     @spaced
                 cmp     #T_RP
@@ -56,11 +59,46 @@ LISTCODE:       lda     #<CODEBUF
                 beq     @closer
                 cmp     #T_COMMA
                 beq     @comma
+                cmp     #T_SEMI
+                beq     @comma
+                cmp     #T_LBRACE
+                beq     @lbrace
+                cmp     #T_RBRACE
+                beq     @rbrace
+                cmp     #T_LET
+                bne     @plain
+                lda     #<WLET
+                ldy     #>WLET
+                jsr     STROUT
+                bra     @nosp
+@lbrace:        asl     T2
 @plain:         jsr     PROP            ; ( [ . ; and unary operators
                 stz     T3
-                bra     @loop
+                jmp     @loop
+@rbrace:        lsr     T2
 @closer:        jsr     PROP
-                bra     @operand
+                jmp     @operand
+; T2 has a 1 for each ? waiting for its :, and a 0 for each open {, so
+; a : in a dict is "a: b" and one after ? is "a ? b : c".
+@quest:         sec
+                rol     T2
+                bra     @spaced
+@colon:         lsr     T2
+                bcs     @spaced
+                asl     T2
+                jsr     PROP
+                lda     #' '
+                bra     @last
+@opeq:          and     #<~T_OPEQ       ; op=
+                pha
+                lda     #' '
+                jsr     PRCH
+                pla
+                jsr     PROP
+                lda     #'='
+                jsr     PRCH
+                lda     #' '
+                bra     @last
 @spaced:        pha
                 lda     #' '
                 jsr     PRCH
@@ -70,11 +108,16 @@ LISTCODE:       lda     #<CODEBUF
 @last:          jsr     PRCH
                 stz     T3
                 jmp     @loop
-@comma:         jsr     PROP            ; ", ", but "," before ] or )
-                lda     (CODEP)
+@comma:         jsr     PROP            ; ", " and "; ", but no space
+                lda     (CODEP)         ; before ] ) } or the end
+                beq     @nosp
+                cmp     #T_COMMENT
+                beq     @nosp
                 cmp     #T_RB
                 beq     @nosp
                 cmp     #T_RP
+                beq     @nosp
+                cmp     #T_RBRACE
                 beq     @nosp
                 lda     #' '
                 bra     @last
@@ -168,3 +211,4 @@ PRHEX           = $FDE3
 WTRUE:          .byte   "true", 0
 WFALSE:         .byte   "false", 0
 WNULL:          .byte   "null", 0
+WLET:           .byte   "let ", 0

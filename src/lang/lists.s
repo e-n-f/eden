@@ -342,12 +342,7 @@ DOMCALL:        dec     a
                 sta     T0
                 asl     a
                 adc     T0
-                clc
-                adc     VSP
-                sta     VSP
-                bcc     @1
-                inc     VSP + 1
-@1:             rts
+                jmp     DROP
 @next:          lda     (PTR1)          ; length + 7
                 clc
                 adc     #7
@@ -404,7 +399,14 @@ MLENGTH:        lda     LEN
 ; a.push(x): returns the new length.
 LPUSH:          lda     #0
                 jsr     GETARG          ; R1 = x
-                lda     LEN             ; it goes at the end
+                ldx     #R1
+                ldy     #R0
+                jsr     MOVR
+                jsr     APPEND
+                bra     MLENGTH
+
+; Add R0 at the end of the list at OBJ, LEN long (or of a dict's entries).
+APPEND:         lda     LEN
                 sta     IDX
                 lda     LEN + 1
                 sta     IDX + 1
@@ -413,15 +415,14 @@ LPUSH:          lda     #0
                 jsr     GROW
 @store:         jsr     ELEMAT
                 ldy     #2
-@copy:          lda     R1,y
+@copy:          lda     R0,y
                 sta     (PTR2),y
                 dey
                 bpl     @copy
                 inc     LEN
                 bne     @1
                 inc     LEN + 1
-@1:             jsr     SETLEN
-                bra     MLENGTH
+@1:             jmp     SETLEN
 
 ; C set if the block of the list at OBJ has room for element IDX.
 ROOM:           ldy     #L_BLK
