@@ -42,10 +42,11 @@ as it grows.
   (`make lang`). The Applesoft build is still there (`make`).
 * It starts from the stock ROM with Microsoft's comments merged into
   Applesoft (`main` as of a6bfd04), plus the floating-point fixes from
-  the `lined` branch (f77e741 and 2018d8e). None of the line editor or
+  the `lined` branch (f77e741 and 2018d8e) and the removal of cassette
+  support and the mini-assembler (3eda87f). None of the line editor or
   the other Applesoft changes are included.
-* The Monitor and the internal $Cxxx firmware are stock, including the
-  stock `GETLN`.
+* The Monitor and the internal $Cxxx firmware are otherwise stock,
+  including the stock `GETLN`.
 * Applesoft's floating-point routines are kept, unchanged, unless there
   turns out to be a good reason to replace them.
 
@@ -56,10 +57,11 @@ $E7A0–$F10B: `FADD`, `FSUB`, `FMULT`, `FDIV`, `FCOMP`, `INT`,
 `FIN` (text to number), `FOUT` (number to text), `SQR`, `FPWRT`, `EXP`,
 `LOG`, `RND`, `SIN`, `COS`, `TAN`, `ATN`, and the routines that move
 numbers between memory and the FAC. That is about 2.5K. The rest of
-Applesoft (about 7.5K) is replaced by the new interpreter. Cassette
-support and the mini-assembler are still in this ROM; removing them (as
-the `lined` branch does) would free about 800 bytes, mostly in the
-internal $Cxxx ROM.
+Applesoft (about 7.5K) is replaced by the new interpreter. Removing
+cassette support and the mini-assembler freed about 800 bytes, mostly in
+the internal $Cxxx ROM ($C4C7–$C5FF and $CF37–$CFFE, which are only
+visible while the internal $Cxxx ROM is switched in); `make freespace`
+lists it for the Applesoft build.
 
 The floating-point code is a copy in `src/lang/fp.s` (see the comments
 there for what changed), assembled wherever the linker puts it.

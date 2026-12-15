@@ -2,7 +2,8 @@
 # Headless tests of the new language's ROM ("make testlang") in MAME.
 #
 # Each test boots the ROM with no disk, types some lines at the prompt and
-# compares the screen below the banner with what is expected.  The prompt
+# compares the screen below the banner with what is expected.  Last, it
+# runs the built-in self-test.  The prompt
 # lists each line back before printing its value (step 1).
 #
 # In the typed text, \n is Return; to type a backslash followed by n, use
@@ -204,5 +205,14 @@ check "too complex" "${P}1${Q}\n2+2\n" \
 >2+2
 2 + 2
 4'
+
+# The built-in self-test checks the ROM checksums.
+if ALTROM_MAMEDIR=build/lang/mame scripts/mame.sh -sl6 "" -video none \
+    -sound none -nothrottle -autoboot_script scripts/selftest.lua 2>/dev/null |
+    grep -q 'System OK'; then
+    echo "PASS: self-test"
+else
+    echo "FAIL: self-test"; fail=1
+fi
 
 exit $fail
