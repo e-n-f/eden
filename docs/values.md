@@ -136,11 +136,12 @@ Further constants can be added as needed.
 The heap is a few separate regions, and no object crosses from one to
 another.
 
-* **Main:** $0800 up to HIMEM (below the ProDOS file buffers), excluding
-  the hi-res page(s) while they are in use.
-* **Aux:** $0800–$BFFF, excluding aux $0400–$07FF if 80-column text is in
-  use and aux $2000–$3FFF for double hi-res. ProDOS's /RAM driver must be
+* **Main:** $0800 up to HIMEM, which sits below the ProDOS file buffers.
+* **Aux:** $0800–$BFFF. Aux $0400–$07FF is the other half of the
+  80-column text screen and is never heap. ProDOS's /RAM driver must be
   disconnected, as BASIC.SYSTEM users already do.
+* The graphics pages in both banks are heap until a program reserves
+  them (see "Reserved areas" below).
 * **Language card RAM is not used for the heap.**
   * Main LC belongs to ProDOS.
   * Aux LC needs ALTZP, which also swaps zero page and the stack.
@@ -153,6 +154,69 @@ RAMWRT switch $0200–$BFFF but not the ROM at $D000–$FFFF, so code running
 from ROM can switch banks freely. The interpreter's own state has to be
 in main zero page, though, not in main $0200–$BFFF, or it disappears
 whenever RAMRD selects aux.
+
+### Reserved areas
+
+Some memory is heap only until something else needs it:
+
+| Area | Main | Aux | Needed for |
+|------|------|-----|------------|
+| Hi-res page 1 | $2000–$3FFF | $2000–$3FFF | `HGR` (main); double hi-res (both) |
+| Hi-res page 2 | $4000–$5FFF | $4000–$5FFF | `HGR2` (main); double hi-res page 2 (both) |
+| File buffers | top of main, 1K each | — | each open ProDOS file |
+
+Text page 2 ($0800–$0BFF in each bank) could be handled the same way if
+it turns out to be wanted.
+
+To keep reserving cheap, the heap is divided into fixed regions whose
+boundaries fall on the edges of the reservable areas, and no object
+crosses a region boundary. In each bank the regions are:
+
+```
+$0800–$1FFF   $2000–$3FFF   $4000–$5FFF   $6000–top
+              (hi-res 1)    (hi-res 2)
+```
+
+where top is HIMEM in main and $BFFF in aux.
+
+The compactor fills regions in a fixed order, which puts the reservable
+areas last:
+
+1. main $0800–$1FFF, main $6000–HIMEM
+2. aux $0800–$1FFF, aux $6000–$BFFF
+3. aux hi-res 2, aux hi-res 1
+4. main hi-res 2, main hi-res 1
+
+Objects only move to earlier positions in this order, so compaction
+remains a single sliding pass even though objects can move between
+regions and between banks. A program that doesn't use graphics gets all
+of its memory, and the graphics pages only fill up after everything
+else is full.
+
+**Reserving an area** (for example, when the program enters a hi-res
+mode) removes its region from the list of places compaction may put
+objects, then runs a collection. Because the reserved regions are at the
+end of the order, every live object in them has a place earlier in the
+order to move to. If there isn't enough room, the reservation fails with
+an out-of-memory error and the heap is left as it was. Clearing the
+screen happens after the area is empty.
+
+**Releasing an area** returns it to the heap. This is explicit, or done
+by `NEW`/`RUN`, not automatic when the program goes back to text mode,
+because a program can switch to text and back and expect the picture to
+still be there.
+
+**File buffers** use the same mechanism from the other end. Opening a
+file lowers the top of the main $6000–HIMEM region by 1K, evacuating
+anything in the way, and puts the file buffer in the space freed.
+Closing the file raises it again once the buffers above it are also
+closed. This is how BASIC.SYSTEM already places file buffers below
+HIMEM. The buffers are then outside the heap, so the collector never
+moves memory that ProDOS is using.
+
+**When objects move between banks**, the bank bit in every tag that
+points to them changes along with the address. Compaction updates whole
+tagged values, so this costs nothing extra.
 
 ### Static objects
 
@@ -190,9 +254,19 @@ Tag `$E` is reserved for mutable byte buffers: `BLOAD`/`BSAVE`, file I/O
 and screen data. They might turn out to be no different from strings
 except for mutability, in which case strings and buffers could share a
 representation with a flag in the header. If so, buffers would get the
-same short/long split, distinguished by bit 1 of the tag. ProDOS I/O buffers have to be
-page-aligned in main memory, so the allocator needs a "main,
-page-aligned" request either way.
+same short/long split, distinguished by bit 1 of the tag.
+
+ProDOS can only read and write main memory:
+
+* **`READ`/`WRITE` data buffers** can be at any address, but only in
+  main memory. The allocator needs a "main only" request. A buffer in aux
+  would have to be copied through a staging area in main. A buffer in
+  main can still be moved by the collector, because no collection
+  happens while a ProDOS call is in progress.
+* **`OPEN` file buffers** are 1024 bytes, page-aligned, in main memory,
+  and stay in use for as long as the file is open. They are not heap
+  objects; they come from the top of main memory (see "Reserved areas"
+  above).
 
 ## Garbage collection
 
@@ -222,5 +296,8 @@ held in zero page.
 * The compiled program form: tokens, bytecode, or threaded code.
 * The header format, chosen together with the collector.
 * Whether byte buffers and strings share a representation.
+* What happens to the region order when a program allocates many
+  main-only buffers: they would want to come before aux regions.
+* The language statements that reserve and release graphics pages.
 * Struct layout: fixed fields by position, or named fields.
 * What a closure captures and how.
