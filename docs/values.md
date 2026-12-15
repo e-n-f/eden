@@ -40,7 +40,8 @@ FF LL HH   integer -65536 .. -1         ┘ tag is the top byte
 06 AA BB   2-character string           ┘
 07 nn --   constant: nn = nil, false, true, eof, …
 8b LL HH   float                        ┐
-9b LL HH   string                       │
+9b LL HH   short string (3–255 chars)   │
+9b+2       long string (256+ chars)     │ i.e. 92/93
 Ab LL HH   list                         │ heap pointer to address HHLL
 Bb LL HH   struct                       │ b = bank: 0 main, 1 aux
 Cb LL HH   function / closure           │
@@ -58,6 +59,8 @@ Useful tests:
   works as well.
 * **Bank:** `LDA tag / LSR` puts the bank bit in carry.
 * **String length (inline):** `LDA tag / AND #3`.
+* **Long string?** Tag `$92` or `$93`: within the string family, bit 1
+  of the tag. Dispatch on the high nibble still sees one string type.
 
 ## Integers
 
@@ -82,9 +85,28 @@ No 16-bit float format is precise enough to be worth having inline.
 Strings are immutable. A string of 0, 1 or 2 characters is always inline;
 anything longer is on the heap (or static in ROM, below).
 
+There are two heap string types:
+
+* **Short strings** (tag `$90`/`$91`), 3 to 255 characters, have a 1-byte
+  length. A whole short string can be walked with `LDA (ptr),Y`, with
+  `Y` counting up to the length and no page crossings to handle. This is
+  the case nearly every string will be, as in Applesoft.
+* **Long strings** (tag `$92`/`$93`), 256 characters or more, have a
+  2-byte length. Code that walks one has to advance the pointer's high
+  byte each time `Y` wraps.
+
+Applesoft's 255-character limit goes away without slowing down the
+common case. As with inline strings, the representation is canonical: a
+result of 255 characters or fewer is always a short string, and only a
+result of 256 or more is long. So concatenation can turn two short
+strings into a long one, and `MID$` of a long string can give a short
+or inline one.
+
 String routines work on a view of a string: (pointer, length, bank).
 
-* For a heap string, the pointer and length come from the object.
+* For a heap string, the pointer and length come from the object. The
+  length is 16 bits, with a high byte of zero for short strings, so
+  routines that can only handle short strings can check one byte.
 * For an inline string held in zero page at `v`, the pointer is `v+1`, the
   length is `tag & 3` and the bank is main.
 
@@ -167,7 +189,8 @@ when it is stored into a variable, list element or struct field.
 Tag `$E` is reserved for mutable byte buffers: `BLOAD`/`BSAVE`, file I/O
 and screen data. They might turn out to be no different from strings
 except for mutability, in which case strings and buffers could share a
-representation with a flag in the header. ProDOS I/O buffers have to be
+representation with a flag in the header. If so, buffers would get the
+same short/long split, distinguished by bit 1 of the tag. ProDOS I/O buffers have to be
 page-aligned in main memory, so the allocator needs a "main,
 page-aligned" request either way.
 
