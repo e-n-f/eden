@@ -287,6 +287,12 @@ value block:   header | value 0 | value 1 | …     capacity comes from the size
   own overhead per operation.
 * The header and the block can be in different banks. An empty list has
   no block. The collector can shrink blocks that have spare capacity.
+* **A block is always contiguous**, so it has to fit in one heap region.
+  The largest region is 24K ($6000–$BFFF in aux), which is room for about
+  8,000 values; the others are 6K and 8K. That is the limit on the size of
+  a list, and on the number of entries in a dict (each entry is two
+  values). Growing a list that is already that large fails with an
+  out-of-memory error, even if there is free space in total.
 
 The alternative considered was to grow a list by copying it and leaving
 a forwarding stub in the old object, which the next collection removes
@@ -327,9 +333,15 @@ index:         header | slot | slot | …     (hash table of entry numbers)
   by identity. This needs numbers to be canonical: a float result that
   is an integer from -65536 to 65535 is stored as an inline integer, so
   `1.0` and `1` are the same key.
-* Strings used as keys would be faster to hash if each heap string kept
-  a 1-byte hash in its header, computed when the string is created.
-  Whether that is worth a byte per string is an open question.
+* **Heap strings don't store a hash.** A key's hash is computed when it
+  is needed, which is only when looking up in, or rebuilding, a dict that
+  has an index. Storing one would cost a byte in every heap string, most
+  of which are never dict keys, to save a pass over the string that a
+  lookup partly makes anyway to compare it. Comparing lengths first
+  already rejects most mismatched string keys without reading their
+  characters. Constant keys in a program (`d.name`) can have their hash
+  worked out once, when the program is entered. Adding a stored hash later
+  would change only the string header, not the value format.
 
 ### Byte buffers
 
@@ -383,11 +395,6 @@ held in zero page.
 * What happens to the region order when a program allocates many
   main-only buffers: they would want to come before aux regions.
 * The language statements that reserve and release graphics pages.
-* Block size is limited by the heap regions: 6K at $0800–$1FFF, 8K for
-  each hi-res page, 24K at $6000–$BFFF. A single value block holds at most
-  about 8,000 values, and large blocks may not find room. Very large
-  lists could use a two-level layout (a block of block pointers).
-* Whether heap strings carry a 1-byte hash.
 * The exact numbers: the dict size at which an index is built, and the
   growth factor for blocks.
 * What a closure captures and how.
