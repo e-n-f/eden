@@ -485,27 +485,11 @@ ECONST:         sta     R0 + 1
                 rts
 
 ; Unary operators, on R0.
-NEGR0:          lda     R0
-                beq     @int
-                cmp     #$FF
-                bne     @float
-@int:           sec                     ; 0 - R0
-                lda     #0
-                sbc     R0 + 1
-                sta     R0 + 1
-                lda     #0
-                sbc     R0 + 2
-                sta     R0 + 2
-                lda     #0
-                sbc     R0
-                sta     R0
-                jmp     INTCHK          ; -(-65536) doesn't fit
-@float:         ldx     #R0
-                jsr     VAL2FAC
-                lda     FACSGN
-                eor     #$FF
-                sta     FACSGN
-                jmp     FAC2VAL
+NEGR0:          jsr     R0TOR1          ; 0 - R0
+                stz     R0
+                stz     R0 + 1
+                stz     R0 + 2
+                jmp     OPSUB
 
 NOTR0:          jsr     BOOLR0
                 eor     #C_FALSE ^ C_TRUE

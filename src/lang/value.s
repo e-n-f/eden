@@ -114,11 +114,13 @@ BOOLR0:         lda     R0
 
 ; R0 must be an integer; make it the unsigned 16-bit integer with the
 ; same low 16 bits.
-INTR0:          lda     R0
+INTR0:          ldx     #R0
+; The same for the register at X.
+INTX:           lda     0,x
                 beq     @ok
                 cmp     #$FF
                 bne     @bad
-                stz     R0
+                stz     0,x
 @ok:            rts
 @bad:           jmp     TYPERR
 

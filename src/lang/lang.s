@@ -115,7 +115,6 @@ ERRDUP   = 12
 TOKF     = $50                          ; a float literal from the lexer
 TMPF     = $55                          ; left operand of a float operation
 TMPF2    = $6B                          ; right operand, for %
-NUMBUF   = $0300                        ; a number's text, for FIN
 SAVEV    = $0340                        ; string views saved by indexOf
 
 ; ---------------------------------------------------------------------------

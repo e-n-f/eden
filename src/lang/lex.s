@@ -234,114 +234,16 @@ ISALNUM:        jsr     ISALPHA
                 jmp     ISDIGIT
 @yes:           rts
 
-; A number starting at Y.  Digits only, up to 65535, make N_INT;
-; anything else goes through FIN and becomes N_FLOAT (or N_INT, if FIN's
-; result is a whole number that fits).
-NUMBER:         stz     IV
-                stz     IV + 1
-                stz     IV + 2
-                stz     T0              ; set if it doesn't fit in 16 bits
-@digit:         lda     IN,y
-                sec
-                sbc     #'0'
-                cmp     #10
-                bcs     @enddig
-                pha
-                asl     IV              ; IV = IV * 10 + digit
-                rol     IV + 1
-                rol     IV + 2
-                lda     IV
-                ldx     IV + 1
-                phx
-                ldx     IV + 2
-                asl     IV
-                rol     IV + 1
-                rol     IV + 2
-                asl     IV
-                rol     IV + 1
-                rol     IV + 2
-                clc
-                adc     IV
-                sta     IV
-                pla
-                adc     IV + 1
-                sta     IV + 1
-                txa
-                adc     IV + 2
-                sta     IV + 2
-                pla
-                clc
-                adc     IV
-                sta     IV
-                bcc     @nc
-                inc     IV + 1
-                bne     @nc
-                inc     IV + 2
-@nc:            lda     IV + 2
-                beq     @fits
-                sta     T0
-@fits:          iny
-                bra     @digit
-@enddig:        lda     IN,y            ; a fraction or exponent?
-                cmp     #'.'
-                bne     @notdot
-                lda     IN + 1,y
-                jsr     ISDIGIT
-                bcc     @float
-                lda     IN,y
-@notdot:        and     #$DF
-                cmp     #'E'
-                bne     @noexp
-                jsr     EXPDIG
-                bcc     @float
-@noexp:         lda     T0
-                bne     @float
-                sty     LEXP
-                lda     IV
-                sta     TOKV
-                lda     IV + 1
-                sta     TOKV + 1
-                lda     #N_INT
-                sta     TOK
-                rts
-
-; Here when the number needs FIN: Y is somewhere in it.  Find its end,
-; copy it to NUMBUF and convert it.
-@float:         ldy     TOKS
-                ldx     #0
-@copy:          lda     IN,y
-                jsr     ISDIGIT
-                bcc     @store
-                cmp     #'.'
-                beq     @store
-                and     #$DF
-                cmp     #'E'
-                bne     @end
-                jsr     EXPDIG          ; only if a digit follows
-                bcs     @end
-                lda     #'E'
-                sta     NUMBUF,x
-                inx
-                iny
-                lda     IN,y
-                cmp     #'+'
-                beq     @store
-                cmp     #'-'
-                bne     @copy
-@store:         sta     NUMBUF,x
-                inx
-                iny
-                cpx     #30
-                bcc     @copy
-                jmp     SYNERR
-@end:           stz     NUMBUF,x
-                sty     LEXP
-                lda     #<(NUMBUF - 1)
-                sta     TXTPTR
-                lda     #>(NUMBUF - 1)
+; A number starting at Y: FIN reads it straight from IN.  N_INT if it is
+; a whole number from 0 to 65535, otherwise N_FLOAT.  (Our copy of CHRGET
+; doesn't skip spaces, so "1 2" is two numbers.)
+NUMBER:         sty     TXTPTR          ; (IN is page-aligned)
+                lda     #>IN
                 sta     TXTPTR + 1
-                jsr     CHRGET
+                jsr     CHRGOT
                 jsr     FIN
+                lda     TXTPTR
+                sta     LEXP
                 jsr     FACINT          ; a whole number that fits?
                 bcc     @isfloat
                 lda     IV + 2          ; (FIN's result is never negative)
@@ -359,16 +261,6 @@ NUMBER:         stz     IV
                 lda     #N_FLOAT
                 sta     TOK
                 rts
-
-; At Y is an 'e' or 'E': C clear if an exponent follows (digits, perhaps
-; after a sign).
-EXPDIG:         lda     IN + 1,y
-                cmp     #'+'
-                beq     @sign
-                cmp     #'-'
-                bne     @dig
-@sign:          lda     IN + 2,y
-@dig:           jmp     ISDIGIT
 
 ; A hex number: '$' and 1-4 hex digits.
 HEXNUM:         iny

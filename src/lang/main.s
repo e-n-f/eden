@@ -179,7 +179,7 @@ CHRIMG:         inc     CHRGET + 7
                 lda     $EA60           ; TXTPTR
                 cmp     #':'
                 bcs     CHRIMG + 23
-                cmp     #' '
+                cmp     #$FF            ; (Applesoft's skips spaces here)
                 beq     CHRIMG
                 sec
                 sbc     #'0'

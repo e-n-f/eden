@@ -5,8 +5,8 @@
 ; Arithmetic.
 
 OPADD:          jsr     BOTHINT
-                bcs     @notint
-                clc
+                bcs     ADDSTR
+ADDINT:         clc
                 lda     R0 + 1
                 adc     R1 + 1
                 sta     R0 + 1
@@ -17,7 +17,7 @@ OPADD:          jsr     BOTHINT
                 adc     R1
                 sta     R0
                 jmp     INTCHK
-@notint:        ldx     #R0             ; two strings?
+ADDSTR:         ldx     #R0             ; two strings?
                 ldy     #0
                 jsr     VIEW
                 bcs     @num
@@ -31,17 +31,9 @@ OPADD:          jsr     BOTHINT
 
 OPSUB:          jsr     BOTHINT
                 bcs     @notint
-                sec
-                lda     R0 + 1
-                sbc     R1 + 1
-                sta     R0 + 1
-                lda     R0 + 2
-                sbc     R1 + 2
-                sta     R0 + 2
-                lda     R0
-                sbc     R1
-                sta     R0
-                jmp     INTCHK
+                ldx     #R1             ; a + -b (in 24 bits, -b fits)
+                jsr     NEG24
+                bra     ADDINT
 @notint:        ldx     #2
                 bra     NUMOP
 
@@ -57,12 +49,11 @@ NUMOP:          phx
                 jmp     FLOATOP
 @bad:           jmp     TYPERR
 
-; a % b: the remainder has the sign of a, as in JavaScript.
-OPMOD:          jsr     BOTHINT
-                bcc     @int
-                jsr     BOTHNUM
+; a % b: a - b * trunc(a / b), so the remainder has the sign of a, as in
+; JavaScript.  Integers go this way too: FDIV gives an exact quotient
+; when there is one.
+OPMOD:          jsr     BOTHNUM
                 bcs     @bad
-                ; floats: a - b * trunc(a / b)
                 ldx     #R1
                 jsr     VAL2FAC
                 ldx     #<TMPF2
@@ -86,60 +77,7 @@ OPMOD:          jsr     BOTHINT
                 jsr     FSUB            ; a - that
                 jmp     FAC2VAL
 @bad:           jmp     TYPERR
-@int:           lda     R1 + 1
-                ora     R1 + 2
-                ora     R1              ; (-65536 has a zero low part)
-                bne     @nonzero
-                ldx     #ERRDV0
-                jmp     ERROR
-@nonzero:       lda     R0              ; sign of the result
-                pha
-                ldx     #R0
-                jsr     ABS24
-                ldx     #R1
-                jsr     ABS24
-                stz     IV              ; remainder
-                stz     IV + 1
-                stz     IV + 2
-                ldx     #24
-@bit:           asl     R0 + 1          ; next bit of a into the remainder
-                rol     R0 + 2
-                rol     R0
-                rol     IV
-                rol     IV + 1
-                rol     IV + 2
-                lda     IV              ; remainder >= b?
-                cmp     R1 + 1
-                lda     IV + 1
-                sbc     R1 + 2
-                lda     IV + 2
-                sbc     R1
-                bcc     @next
-                lda     IV              ; subtract b
-                sbc     R1 + 1
-                sta     IV
-                lda     IV + 1
-                sbc     R1 + 2
-                sta     IV + 1
-                lda     IV + 2
-                sbc     R1
-                sta     IV + 2
-@next:          dex
-                bne     @bit
-                lda     IV
-                sta     R0 + 1
-                lda     IV + 1
-                sta     R0 + 2
-                stz     R0
-                pla
-                bpl     @done
-                ldx     #R0
-                jmp     NEG24
-@done:          rts
 
-; Make the 24-bit integer in the register at X its absolute value.
-ABS24:          lda     0,x
-                bpl     N24RTS
 ; Negate the 24-bit integer in the register at X.
 NEG24:          sec
                 lda     #0
@@ -151,29 +89,14 @@ NEG24:          sec
                 lda     #0
                 sbc     0,x
                 sta     0,x
-N24RTS:         rts
+                rts
 
 ; ---------------------------------------------------------------------------
 ; Bitwise operators: on the low 16 bits of integers, giving 0-65535.
 
 BITARGS:        jsr     INTR0
-                ldx     #2
-@copy:          lda     R0,x            ; check R1 using INTR0 on R0
-                pha
-                lda     R1,x
-                sta     R0,x
-                dex
-                bpl     @copy
-                jsr     INTR0
-                ldx     #0
-@back:          lda     R0,x
-                sta     R1,x
-                pla
-                sta     R0,x
-                inx
-                cpx     #3
-                bne     @back
-                rts
+                ldx     #R1
+                jmp     INTX
 
 OPBAND:         jsr     BITARGS
                 lda     R0 + 1

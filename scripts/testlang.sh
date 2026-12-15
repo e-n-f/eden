@@ -283,15 +283,15 @@ check "string methods" '"hello".length()\n"hello".slice(1,3)\n"hello".slice(-3)\
 [1, 2, 3].slice(1).indexOf(3)
 1'
 
-check "method errors" '[1,2].foo()\n[1].push()\n5.length()\n"ab".push(1)\n"x".y\n[,]\n' \
+check "method errors" '[1,2].foo()\n[1].push()\n(5).length()\n"ab".push(1)\n"x".y\n[,]\n' \
 '>[1,2].foo()
 [1, 2].foo()
 ?unknown method error
 >[1].push()
 [1].push()
 ?argument count error
->5.length()
-5.length()
+>(5).length()
+(5).length()
 ?unknown method error
 >"ab".push(1)
 "ab".push(1)
