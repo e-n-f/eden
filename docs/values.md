@@ -258,8 +258,18 @@ The type in a pointer's tag duplicates the type in the header. Keeping the
 copy lets the interpreter dispatch on a value without fetching from
 memory, which can mean a bank switch.
 
-The exact header format (size width, mark bit, forwarding field) depends
-on the collector.
+The header is 3 bytes, the same size as a value, which the collector
+relies on (see "Garbage collection"):
+
+```
+header:   type/mark | size low | size high
+```
+
+* The first byte holds the object's type and the mark bit. Its values
+  never overlap the internal "thread" tags `$F4`/`$F5` that the collector
+  uses, so the collector can always tell a header from a thread pointer.
+* The size is in bytes, including the header. The largest object is
+  limited by the largest region (24K), so 15 bits are enough.
 
 ### Floats
 
@@ -309,7 +319,7 @@ keyboard) can add a field to any dict at any time. There are no
 fixed-shape structs: dicts do that job.
 
 ```
-dict:          header | count (inline integer) | entries (F0/F1 or nil) | index (F2/F3 or nil)
+dict:          header | count (inline integer) | entries (F0/F1 or nil) | index (F2/F3 or nil) | parent (dict or nil)
 entries:       header | key 0 | value 0 | key 1 | value 1 | …
 index:         header | slot | slot | …     (hash table: entry number + hash byte)
 ```
@@ -353,6 +363,39 @@ index:         header | slot | slot | …     (hash table: entry number + hash b
   program is entered. Comparing lengths first rejects most mismatched
   string keys without reading their characters.
 
+The parent field is for environments (below). Whether ordinary dicts can
+have parents too, which would give prototype-style inheritance, is a
+language decision; their lookups ignore it for now.
+
+### Environments
+
+Environments are dicts. There is one way to associate a name with a
+value, and the same operations that list, change or search a dict work
+on variables.
+
+* **The global environment** is a dict. Each function call creates a
+  dict for its locals, whose parent is the environment the function was
+  defined in. Looking up a name searches the local dict, then its
+  parent, and so on out to the global dict.
+* **Names are strings.** A name of 1 or 2 characters (`I`, `X1`) is an
+  inline string, so comparing it with a key is a 3-byte comparison. Longer
+  names are interned when the program is entered: every occurrence of a
+  name in the program is the same heap string. A variable created by an
+  assignment in the program gets that string as its key, so a lookup
+  usually finds its key by comparing the 3-byte values and only falls
+  back to comparing characters for keys made some other way.
+* **Lookups can remember where they found a name.** Entry numbers in a
+  dict are stable, because deleting leaves a marker in place. A variable
+  reference in the program can store the entry number where it found its
+  name last time, and check that entry's key first. A function's locals
+  are created in the same order on every call, so the remembered entry
+  number is usually right on every call, not just the first. Where this
+  is stored depends on the program representation.
+* **Each call allocates** a dict (and an entries block once it has a
+  local variable). This is the main extra allocation cost of having
+  environments be dicts; small dicts are cheap to allocate, and the
+  collector is designed around many short-lived objects.
+
 ### Byte buffers
 
 Tag `$E` is reserved for mutable byte buffers: `BLOAD`/`BSAVE`, file I/O
@@ -375,32 +418,114 @@ ProDOS can only read and write main memory:
 
 ## Garbage collection
 
-The plan is a precise mark-compact collector, not reference counting.
+The collector is a precise, sliding mark-compact collector with
+Jonkers-style pointer threading. Allocation is a bump pointer.
 
-* **Reference counting is too expensive here.** Every copy of a value
-  becomes an increment and decrement, sometimes with a bank switch, which
-  costs both cycles and ROM bytes throughout the interpreter. It also
-  leaks the cycles that lists, dicts and closures will create.
+### Why this design
+
+* **Not reference counting.** Every copy of a value would become an
+  increment and decrement, sometimes with a bank switch, which costs
+  cycles and ROM bytes throughout the interpreter. It also leaks the
+  cycles that lists, dicts, closures and environments create.
+* **Not copying (semi-space).** A copying collector is simple and fast
+  but can only ever use half of memory.
+* **Not mark-sweep without moving.** It would leave free space
+  fragmented, the heap regions are small to begin with, and reserving a
+  hi-res page needs objects to move anyway.
 * **Precise moving collection is possible** because every value is
-  tagged. The collector can find and update every pointer, and its running
-  time grows linearly with the size of the heap.
-* **Marking has to fit a tiny stack.** The 6502 stack is 256 bytes, so
-  marking uses pointer reversal (Deutsch–Schorr–Waite) or a small mark
-  stack that rescans the heap when it overflows.
-* **Compaction slides objects down within each heap region.** Lisp-2
-  sliding compaction needs a forwarding field in each header. Jonkers-style
-  pointer threading needs no extra space but is more complicated code.
+  tagged: the collector can find and update every pointer.
 
-The roots are the interpreter's value stack, the variables and any values
-held in zero page.
+### Allocation
+
+After a collection, the live objects are packed at the start of the
+region order and all the free space is after them (plus a small tail at
+the end of each region, since objects can't cross region boundaries).
+Allocating is then a compare and add on a "next free" pointer, moving to
+the next region when an object doesn't fit, about 20 cycles. When no
+region has room, the collector runs, and if there still isn't room the
+allocation fails with an out-of-memory error.
+
+Cheap allocation matters because floats, environments and list blocks
+allocate often.
+
+### Marking
+
+Marking starts from the roots:
+
+* the global environment;
+* the interpreter's value stack, which holds the environments of active
+  calls and intermediate results;
+* the value registers in zero page;
+* the program, if it isn't already reachable from the global
+  environment.
+
+The collector sets the mark bit in each reachable object's header. To
+avoid recursion on the 256-byte 6502 stack, it keeps a small fixed mark
+stack of objects still to scan. If that overflows, it sets a flag and
+keeps going; afterwards it walks the heap looking for marked objects
+with unmarked children and resumes from there, repeating until nothing
+is left. This is simpler than pointer reversal (Deutsch–Schorr–Waite),
+and deep structures that overflow the stack should be rare.
+
+### Compaction by threading
+
+Lisp-2 style sliding compaction stores each object's new address in a
+forwarding field, which would cost 3 more bytes in every object. Jonkers'
+algorithm needs no extra space. It works because a header is the same
+size as a value:
+
+* To **thread** a pointer field that points to object O, swap the field's
+  contents with O's header. O's header now holds a thread pointer (tag
+  `$F4`/`$F5`) to the field, and the field holds what was in the header.
+  Threading every pointer to O builds a chain through all of them,
+  ending in O's original header.
+* To **unthread** O once its new address is known, follow the chain,
+  write the new address (as a value with O's type tag and new bank) into
+  every field on it, and put the original header back.
+
+Compaction makes two passes over the heap, in region order:
+
+1. Thread the roots. Then for each live object in order: work out its new
+   address (the next free position in region order), unthread it, which
+   fixes every pointer to it seen so far, and thread its own pointer
+   fields.
+2. For each live object in order: unthread it again, which fixes the
+   pointers to it from objects later in the order, and slide it to its
+   new address.
+
+Because objects move only towards the start of the region order, and
+the bank is part of the rewritten value, objects can move between
+regions and between banks in the same passes. Copying between banks
+sets RAMRD to the source bank and RAMWRT to the destination, so the copy
+loop itself doesn't switch banks.
+
+### Cost
+
+Marking takes time in proportion to the live data; the two compaction
+passes are proportional to the size of the heap. As a rough guess, a
+full collection of a 100K heap might take a few seconds at 1 MHz. That
+is much better than Applesoft's string collection, which can take
+minutes, but still noticeable. The interpreter can reduce how often it
+happens at awkward times by collecting while it waits at the prompt.
+
+### Rules for the interpreter
+
+Because objects move, interpreter code (and native code bindings) must
+never keep a raw heap address across anything that can allocate. Heap
+references live only in the roots: the value registers and the value
+stack. Code that needs to hold an object across an allocation pushes it
+on the value stack and reloads its address afterwards.
 
 ## Open questions
 
-* How variables and environments are stored and looked up. Uniform 3-byte
-  slots make arrays, stack frames and dict entries all the same shape.
-  Environments might simply be dicts.
-* The compiled program form: tokens, bytecode, or threaded code.
-* The header format, chosen together with the collector.
+* How a program is stored. It has to be a parse tree that can be printed
+  back in a form close to what was typed: either a tree of linked node
+  objects, or a compact prefix-order byte string per function with a
+  table of the names and constants it uses.
+* How programs are entered and edited.
+* Whether a program can get at environments as dicts (for example, list
+  the global variables), and whether ordinary dicts can have parents.
+* The size of the mark stack.
 * Whether byte buffers and strings share a representation.
 * What happens to the region order when a program allocates many
   main-only buffers: they would want to come before aux regions.
