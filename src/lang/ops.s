@@ -310,13 +310,9 @@ PRVAL:          tsx                     ; lists in lists
 @notstr:        lda     R0
                 cmp     #TG_CONST
                 bne     @other
-                lda     R0 + 1
-                beq     @null
-                cmp     #C_FALSE
-                beq     @false
-                jmp     LTRUE
-@false:         jmp     LFALSE
-@null:          jmp     LNULL
+                lda     R0 + 1          ; as its keyword
+                eor     #N_NULL ^ C_NULL
+                jmp     PRKW
 @other:         cmp     #TG_LIST
                 beq     PRLIST
                 cmp     #TG_DICT

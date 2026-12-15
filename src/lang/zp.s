@@ -113,7 +113,6 @@ T0      = $F8                           ; scratch bytes
 T1      = $F9
 T2      = $FA
 T3      = $FB
-INLEN   = $FC                           ; length of the line in IN
 PARSING = $FD                           ; nonzero while parsing (for ^)
 ECHO    = $FE                           ; nonzero: list each input back
 

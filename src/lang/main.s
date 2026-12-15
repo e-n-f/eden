@@ -27,9 +27,8 @@ COLD:           cld
                 ldy     #ENV
                 jsr     MOVR
                 jsr     CROUT
-                lda     #<BANNER
-                ldy     #>BANNER
-                jsr     STROUT
+                ldx     #MSGBANNER
+                jsr     PRMSG
                 jsr     CROUT
 
 ; Warm start, and the prompt loop.
@@ -41,7 +40,6 @@ LOOP:           ldx     #$FF
                 lda     #'>' | $80
                 sta     PROMPT
                 jsr     GETLN           ; X = length; ends with a return
-                stx     INLEN
                 stz     IN,x            ; end the line with a zero
 @strip:         dex                     ; and clear the high bits
                 bmi     @parse
@@ -108,12 +106,9 @@ ERROR:          cld
 @msg:           lda     #'?'
                 jsr     PRCH
                 plx
-                lda     ERRTABL,x
-                ldy     ERRTABH,x
-                jsr     STROUT
-                lda     #<ERRWORD
-                ldy     #>ERRWORD
-                jsr     STROUT
+                jsr     PRMSG
+                ldx     #MSGERROR
+                jsr     PRMSG
                 jsr     CROUT
                 jmp     LOOP
 
@@ -142,35 +137,50 @@ STROUT:         sta     PTR2
 PRCH:           ora     #$80
                 jmp     COUT
 
-; Print " A " where A is a character.
-PRSPC:          pha
-                lda     #' '
+; Print message X of MSGS.
+PRMSG:          ldy     #0
+@skip:          dex
+                bmi     @print
+@find:          lda     MSGS,y
+                iny
+                asl     a
+                bcc     @find
+                bra     @skip
+@print:         lda     MSGS,y
+                pha
                 jsr     PRCH
+                iny
                 pla
-                jsr     PRCH
-                lda     #' '
-                jmp     PRCH
+                bpl     @print
+                rts
 
-BANNER:         .byte   "NEW LANGUAGE, STEP 3", 0
-ERRWORD:        .byte   " error", 0
+; The messages, each with the high bit set on its last character: the
+; errors (in the order of their numbers in lang.s), then these.
+MSGERROR = ERRDUP + 1
+MSGBANNER = ERRDUP + 2
 
-ERRTABL:        .byte   <ESYN, <ETYPE, <EOV, <EDV0, <EFC, <EMEM, <ECPX, <ELONG
-                .byte   <ERANGE, <EMETH, <EARGS, <EUNDEF, <EDUP
-ERRTABH:        .byte   >ESYN, >ETYPE, >EOV, >EDV0, >EFC, >EMEM, >ECPX, >ELONG
-                .byte   >ERANGE, >EMETH, >EARGS, >EUNDEF, >EDUP
-ESYN:           .byte   "syntax", 0
-ETYPE:          .byte   "type", 0
-EOV:            .byte   "overflow", 0
-EDV0:           .byte   "division by zero", 0
-EFC:            .byte   "illegal quantity", 0
-EMEM:           .byte   "out of memory", 0
-ECPX:           .byte   "too complex", 0
-ELONG:          .byte   "string too long", 0
-ERANGE:         .byte   "bad index", 0
-EMETH:          .byte   "unknown method", 0
-EARGS:          .byte   "argument count", 0
-EUNDEF:         .byte   "undefined name", 0
-EDUP:           .byte   "duplicate name", 0
+.macro MSG s
+        .repeat .strlen(s) - 1, i
+                .byte   .strat(s, i)
+        .endrepeat
+                .byte   .strat(s, .strlen(s) - 1) | $80
+.endmacro
+
+MSGS:           MSG     "syntax"
+                MSG     "type"
+                MSG     "overflow"
+                MSG     "division by zero"
+                MSG     "illegal quantity"
+                MSG     "out of memory"
+                MSG     "too complex"
+                MSG     "string too long"
+                MSG     "bad index"
+                MSG     "unknown method"
+                MSG     "argument count"
+                MSG     "undefined name"
+                MSG     "duplicate name"
+                MSG     " error"
+                MSG     "NEW LANGUAGE, STEP 3"
 
 ; CHRGET and the initial random number seed, copied to $B1-$CD.
 CHRIMG:         inc     CHRGET + 7

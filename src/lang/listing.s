@@ -67,10 +67,9 @@ LISTCODE:       lda     #<CODEBUF
                 beq     @rbrace
                 cmp     #T_LET
                 bne     @plain
-                lda     #<WLET
-                ldy     #>WLET
-                jsr     STROUT
-                bra     @nosp
+                jsr     PRKW
+                lda     #' '
+                bra     @last
 @lbrace:        asl     T2
 @plain:         jsr     PROP            ; ( [ . ; and unary operators
                 stz     T3
@@ -151,7 +150,7 @@ PRTEXT:         lda     (TOKP)
                 bra     @loop
 @done:          rts
 
-LLITTAB:        .word   LINT, LHEX, LFLOAT, LSTR, LTRUE, LFALSE, LNULL
+LLITTAB:        .word   LINT, LHEX, LFLOAT, LSTR, LKW, LKW, LKW
 
 LINT:           lda     (TOKP)          ; LINPRT wants A high, X low
                 tax
@@ -189,15 +188,29 @@ LFLOAT:         lda     TOKP
 LSTR:           jsr     ESTRVIEW
                 jmp     PRQSTR
 
-LTRUE:          lda     #<WTRUE
-                ldy     #>WTRUE
-                jmp     STROUT
-LFALSE:         lda     #<WFALSE
-                ldy     #>WFALSE
-                jmp     STROUT
-LNULL:          lda     #<WNULL
-                ldy     #>WNULL
-                jmp     STROUT
+LKW:            lda     TOK             ; true, false, null
+; Print keyword token A, from the lexer's table.
+PRKW:           sta     T0
+                ldx     #0
+@find:          txa                     ; the token is after the length
+                sec                     ; and the characters
+                adc     KWTAB,x
+                tay
+                lda     KWTAB,y
+                cmp     T0
+                beq     @found
+                iny
+                tya
+                tax
+                bra     @find
+@found:         sty     T0
+@char:          inx
+                cpx     T0
+                beq     @done
+                lda     KWTAB,x
+                jsr     PRCH
+                bra     @char
+@done:          rts
 
 ; Print ", ".
 COMMA:          lda     #','
@@ -208,7 +221,3 @@ COMMA:          lda     #','
 ; Print a monitor hex digit (low 4 bits of A).
 PRHEX           = $FDE3
 
-WTRUE:          .byte   "true", 0
-WFALSE:         .byte   "false", 0
-WNULL:          .byte   "null", 0
-WLET:           .byte   "let ", 0
