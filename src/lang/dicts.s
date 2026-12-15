@@ -105,62 +105,27 @@ LOOKUP:         ldx     #ENV
 @undef:         ldx     #ERRUNDEF
                 jmp     ERROR
 
-; {k: v, …}: a new dict from the A values (keys and values in turn) on the
-; value stack.  A later key replaces an earlier one that is the same.
-DODICT:         sta     IDX
-                stz     IDX + 1
-                jsr     TIMES3          ; PTR2 = their size
-                jsr     NEWDICT
-                jsr     PUSH            ; the dict goes on top
-                lda     VSP             ; the first key: just below the
-                clc                     ; values
-                adc     PTR2
-                sta     START
-                lda     VSP + 1
-                adc     PTR2 + 1
-                sta     START + 1
-                lda     START           ; and where the stack will end
-                clc
-                adc     #3
-                sta     DST
-                lda     START + 1
-                adc     #0
-                sta     DST + 1
-@pair:          lda     START           ; up to the dict
-                cmp     VSP
-                bne     @add
-                lda     START + 1
-                cmp     VSP + 1
-                beq     @done
-@add:           ldx     #R1
-                jsr     @next           ; R1 = key
-                ldx     #R2
-                jsr     @next           ; R2 = value
+; Add R0 to the list on top of the value stack (A is T_RB), or set the key
+; on top of the value stack to R0 in the dict under it.
+ADDITEM:        jsr     IFRUN
+                pha
+                ldx     #R0
+                ldy     #R2
+                jsr     MOVR            ; R2 = the value
+                pla
+                cmp     #T_RB
+                beq     @list
+                jsr     POP
+                jsr     R0TOR1          ; R1 = the key
                 jsr     PEEK
                 jsr     LISTINFO
-                jsr     DSET
-                bra     @pair
-@done:          jsr     PEEK
-                lda     DST
-                sta     VSP
-                lda     DST + 1
-                sta     VSP + 1
-                rts
-; The register at X = the value at START, and START moves to the next.
-@next:          ldy     #0
-@copy:          lda     (START),y
-                sta     0,x
-                inx
-                iny
-                cpy     #3
-                bne     @copy
-                lda     START
-                sec
-                sbc     #3
-                sta     START
-                bcs     @1
-                dec     START + 1
-@1:             rts
+                jmp     DSET
+@list:          jsr     PEEK
+                jsr     LISTINFO
+                ldx     #R2
+                ldy     #R0
+                jsr     MOVR
+                jmp     APPEND
 
 ; ---------------------------------------------------------------------------
 ; References.  POSTFIX (expr.s) leaves one of these in R0, and A says
@@ -181,8 +146,7 @@ NAMER0:         lda     #TG_NAME
                 rts
 
 ; Make reference A into a value in R0.
-FETCH:          ldx     SKIPN
-                bne     GDONE
+FETCH:          jsr     IFRUN
                 cmp     #1
                 bcc     GDONE
                 pha
@@ -209,8 +173,7 @@ GDONE:          rts
 
 ; Store R0 through reference A (1 or 2).  The name or key is on top of
 ; the value stack, with what it is in under it.
-STORE:          ldx     SKIPN
-                bne     GDONE
+STORE:          jsr     IFRUN
                 pha
                 ldx     #R0             ; R2 = the value
                 ldy     #R2
@@ -237,7 +200,8 @@ STORE:          ldx     SKIPN
 @type:          jmp     TYPERR
 
 ; let name = value: name on the value stack, the value in R0.
-DOLET:          ldx     #R0
+DOLET:          jsr     IFRUN
+                ldx     #R0
                 ldy     #R2
                 jsr     MOVR
                 jsr     POP

@@ -207,26 +207,6 @@ CLAMP:          jsr     IDXOF
 ; ---------------------------------------------------------------------------
 ; Evaluating lists, indexes and method calls.
 
-; [a, b, …]: a new list of the A values on the value stack.
-DOLIST:         sta     CNT
-                stz     CNT + 1
-                jsr     NEWLIST
-                lda     CNT             ; fill it from the end
-                sta     IDX
-                stz     IDX + 1
-@fill:          lda     IDX
-                beq     @done
-                dec     IDX
-                jsr     ELEMAT
-                jsr     POP
-                ldy     #2
-@copy:          lda     R0,y
-                sta     (PTR2),y
-                dey
-                bpl     @copy
-                bra     @fill
-@done:          jmp     LISTR0
-
 ; R0[R1]: an element of a list, or a 1-character string.
 DOINDEX:        lda     R0
                 cmp     #TG_LIST
@@ -268,7 +248,8 @@ SALLEN:         lda     SAL
 ; the value stack, and MNAME points at the name (a length, then the
 ; characters).  Find the method for the object's type, and call it with
 ; R0 the object (and LEN its length; OBJ for a list, SA for a string).
-DOMCALL:        dec     a
+DOMCALL:        jsr     IFRUN
+                dec     a
                 sta     NARGS
                 lda     (MNAME)
                 sta     MLEN

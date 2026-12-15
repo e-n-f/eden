@@ -40,10 +40,7 @@ STMT:           stz     QUIET
                 lda     #1
                 jsr     EXPR
                 inc     QUIET
-                lda     SKIPN
-                bne     @done
                 jmp     DOLET
-@done:          rts
 SYN:            jmp     SYNERR
 
 ; Binary operator precedences, from N_ADD to N_NULLC.  The conditional
@@ -163,15 +160,19 @@ TRUTH:          lda     SKIPN
 @skip:          lda     #C_TRUE
                 rts
 
+; Return from the caller too, unless evaluating.  Keeps A and Y.
+IFRUN:          ldx     SKIPN
+                beq     @run
+                pla
+                pla
+@run:           rts
+
 ; Push R0, if evaluating.
-PUSHV:          lda     SKIPN
-                bne     @done
+PUSHV:          jsr     IFRUN
                 jmp     PUSH
-@done:          rts
 
 ; Binary operator A: the left operand on the value stack, the right in R0.
-APPLY:          ldx     SKIPN
-                bne     @done
+APPLY:          jsr     IFRUN
                 asl     a
                 sec
                 sbc     #N_ADD * 2
@@ -180,7 +181,6 @@ APPLY:          ldx     SKIPN
                 jsr     POP
                 plx
                 jmp     (OPTAB,x)
-@done:          rts
 
 OPTAB:          .word   OPADD, OPSUB, OPMUL, OPDIV, OPMOD, OPSHL, OPSHR
                 .word   OPBAND, OPBOR, OPBXOR, OPEQ, OPNE, OPLT, OPGT
@@ -214,16 +214,30 @@ UNARY:          tsx                     ; leave room on the 6502 stack
                 jsr     NEXT
                 jsr     UNARY
                 pla
-                ldx     SKIPN
-                bne     @done
-                cmp     #N_SUB
-                bne     @1
-                jmp     NEGR0
-@1:             cmp     #N_NOT
-                bne     @2
-                jmp     NOTR0
-@2:             jmp     BNOTR0
-@done:          rts
+                jsr     IFRUN
+                cmp     #N_NOT
+                beq     NOTR0
+                cmp     #N_BNOT
+                beq     BNOTR0
+NEGR0:          jsr     R0TOR1          ; 0 - R0
+                stz     R0
+                stz     R0 + 1
+                stz     R0 + 2
+                jmp     OPSUB
+
+NOTR0:          jsr     BOOLR0
+                eor     #C_FALSE ^ C_TRUE
+                sta     R0 + 1
+                rts
+
+BNOTR0:         jsr     INTR0
+                lda     R0 + 1
+                eor     #$FF
+                sta     R0 + 1
+                lda     R0 + 2
+                eor     #$FF
+                sta     R0 + 2
+                rts
 
 POSTFIX:        lda     STMTOK          ; may this be assigned to?
                 stz     STMTOK
@@ -240,9 +254,9 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
 @kind:          pha                     ; what R0 is (FETCH)
 @loop:          lda     TOK
                 cmp     #T_LB
-                beq     @index
+                beq     @sub
                 cmp     #T_DOT
-                beq     @dot
+                beq     @sub
                 tsx
                 lda     $0102,x
                 beq     @fetch
@@ -250,29 +264,31 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
                 beq     @fetch
                 lda     TOK
                 cmp     #T_ASSIGN
-                beq     @assign
+                beq     @asg
                 sec
                 sbc     #T_OPEQ + N_ADD
                 cmp     #N_BXOR - N_ADD + 1
-                bcc     @assign
+                bcs     @fetch
+@asg:           jmp     @assign
 @fetch:         pla
                 jsr     FETCH
                 pla
                 rts
-@index:         pla                     ; a[i]
+@sub:           pla                     ; the value, on the value stack
                 jsr     FETCH
                 jsr     PUSHV
+                lda     TOK
+                pha
                 jsr     NEXT
-                lda     #1
+                pla
+                cmp     #T_DOT
+                beq     @dot
+                lda     #1              ; a[i]
                 jsr     EXPR
                 lda     #T_RB
                 jsr     EXPECT
                 bra     @key
-@dot:           pla                     ; a.name, a.name(args)
-                jsr     FETCH
-                jsr     PUSHV
-                jsr     NEXT
-                lda     TOK
+@dot:           lda     TOK             ; a.name, a.name(args)
                 cmp     #T_NAME
                 bne     @syn
                 lda     TOKP + 1        ; the name, in the code
@@ -290,17 +306,31 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
                 pha
                 bra     @loop
 @method:        jsr     NEXT
-                lda     #T_RP
-                jsr     ITEMS           ; the arguments
-                inc     a               ; and the object
+                lda     #1              ; count the object
+                pha
+@arg:           lda     TOK             ; and the arguments
+                cmp     #T_RP
+                beq     @close
+                lda     #1
+                jsr     EXPR
+                jsr     PUSHV
+                pla
+                inc     a
+                pha
+                lda     TOK
+                cmp     #T_COMMA
+                bne     @close
+                jsr     NEXT
+                bra     @arg
+@close:         lda     #T_RP
+                jsr     EXPECT
+                pla
                 plx
                 stx     MNAME
                 plx
                 stx     MNAME + 1
-                ldx     SKIPN
-                bne     @value
                 jsr     DOMCALL
-@value:         lda     #0
+                lda     #0
                 pha
                 jmp     @loop
 @syn:           jmp     SYNERR
@@ -340,37 +370,6 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
                 inc     QUIET
                 rts
 
-; Expressions separated by commas (perhaps with one after the last), up to
-; the token A, onto the value stack.  A = how many.
-ITEMS:          pha                     ; the closer
-                lda     #0
-                pha                     ; the count
-                lda     TOK
-                tsx
-                cmp     $0102,x
-                beq     @close
-@item:          lda     #1
-                jsr     EXPR
-                jsr     PUSHV
-                pla
-                inc     a
-                pha
-                lda     TOK
-                cmp     #T_COMMA
-                bne     @close
-                jsr     NEXT
-                lda     TOK
-                tsx
-                cmp     $0102,x
-                bne     @item
-@close:         pla
-                plx
-                pha
-                txa
-                jsr     EXPECT
-                pla
-                rts
-
 ; A literal, a list or a parenthesized expression.
 PRIMARY:        lda     TOK
                 cmp     #T_LP
@@ -396,20 +395,35 @@ PRIMARY:        lda     TOK
                 jsr     EXPR
                 lda     #T_RP
                 jmp     EXPECT
-@list:          jsr     NEXT
-                lda     #T_RB
-                jsr     ITEMS
+@list:          lda     #T_RB
+                bra     @coll
+@dict:          lda     #T_RBRACE
+; [a, b, …] or {k: v, …}: A is the closing token.  An empty list or dict
+; goes on the value stack, and each item is added as it comes.
+@coll:          pha
+                jsr     NEXT
+                pla
+                pha
                 ldx     SKIPN
-                bne     @done
-                jmp     DOLIST
-@done:          rts
-@dict:          jsr     NEXT            ; {k: v, …}
-                lda     #0
-                pha                     ; how many values
-@pair:          lda     TOK
-                cmp     #T_RBRACE
-                beq     @dend
-                cmp     #T_NAME         ; a name is the key itself
+                bne     @item
+                cmp     #T_RB
+                bne     @newd
+                stz     CNT
+                stz     CNT + 1
+                jsr     NEWLIST
+                jsr     LISTR0
+                bra     @push
+@newd:          jsr     NEWDICT
+@push:          jsr     PUSH
+@item:          tsx
+                lda     TOK
+                cmp     $0101,x
+                beq     @end
+                lda     $0101,x
+                cmp     #T_RB
+                beq     @value
+                lda     TOK             ; a dict's key: a name is the
+                cmp     #T_NAME         ; key itself
                 bne     @kexpr
                 jsr     NAMER0
                 jsr     NEXT
@@ -419,24 +433,20 @@ PRIMARY:        lda     TOK
 @kdone:         jsr     PUSHV
                 lda     #T_COLON
                 jsr     EXPECT
-                lda     #1
+@value:         lda     #1
                 jsr     EXPR
-                jsr     PUSHV
                 pla
-                inc     a
-                inc     a
                 pha
+                jsr     ADDITEM
                 lda     TOK
                 cmp     #T_COMMA
-                bne     @dend
+                bne     @end
                 jsr     NEXT
-                bra     @pair
-@dend:          lda     #T_RBRACE
+                bra     @item
+@end:           pla
                 jsr     EXPECT
-                pla
-                ldx     SKIPN
-                bne     @done
-                jmp     DODICT
+                jsr     IFRUN
+                jmp     POP
 
 ; Literals: TOKP points at their operands.
 LITTAB:         .word   EINT, EHEX, EFLOAT, ESTR, EKW, EKW, EKW
@@ -484,23 +494,3 @@ ECONST:         sta     R0 + 1
                 stz     R0 + 2
                 rts
 
-; Unary operators, on R0.
-NEGR0:          jsr     R0TOR1          ; 0 - R0
-                stz     R0
-                stz     R0 + 1
-                stz     R0 + 2
-                jmp     OPSUB
-
-NOTR0:          jsr     BOOLR0
-                eor     #C_FALSE ^ C_TRUE
-                sta     R0 + 1
-                rts
-
-BNOTR0:         jsr     INTR0
-                lda     R0 + 1
-                eor     #$FF
-                sta     R0 + 1
-                lda     R0 + 2
-                eor     #$FF
-                sta     R0 + 2
-                rts
