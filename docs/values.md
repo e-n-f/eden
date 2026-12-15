@@ -40,10 +40,10 @@ FF LL HH   integer -65536 .. -1         ┘ tag is the top byte
 06 AA BB   2-character string           ┘
 07 nn --   constant: nn = nil, false, true, eof, …
 8b LL HH   float                        ┐
-9b LL HH   short string (3–255 chars)   │
-9b+2       long string (256+ chars)     │ i.e. 92/93
-Ab LL HH   list                         │ heap pointer to address HHLL
-Bb LL HH   struct                       │ b = bank: 0 main, 1 aux
+9b LL HH   short string (3–255 chars)   │ heap pointer to address HHLL
+9c LL HH   long string (256+ chars)     │ b = bank: 0 main, 1 aux
+Ab LL HH   list                         │ c = 2 + bank: 2 main, 3 aux
+Bb LL HH   struct                       │
 Cb LL HH   function / closure           │
 Db LL HH   native code binding          │
 Eb LL HH   byte buffer (reserved)       ┘
