@@ -7,7 +7,7 @@ design, beginning with what a value looks like in memory.
 ## Goals
 
 * Every value is the same size, 3 bytes, so variables, list elements,
-  struct fields and stack slots are all uniform 3-byte slots.
+  dict entries and stack slots are all uniform 3-byte slots.
 * Small, common values (integers, booleans, very short strings, nil) are
   stored inline and never allocate.
 * Everything else lives in a garbage-collected heap that spans both main
@@ -43,10 +43,12 @@ FF LL HH   integer -65536 .. -1         ┘ tag is the top byte
 9b LL HH   short string (3–255 chars)   │ heap pointer to address HHLL
 9c LL HH   long string (256+ chars)     │ b = bank: 0 main, 1 aux
 Ab LL HH   list                         │ c = 2 + bank: 2 main, 3 aux
-Bb LL HH   struct                       │
+Bb LL HH   dict                         │
 Cb LL HH   function / closure           │
 Db LL HH   native code binding          │
 Eb LL HH   byte buffer (reserved)       ┘
+F0/F1      internal: block of values    ┐ never visible to programs
+F2/F3      internal: block of bytes     ┘ (bank in bit 0)
 ```
 
 All other tags are unused for now. Bytes shown as `--` are ignored and
@@ -244,8 +246,13 @@ Each heap object starts with a header giving at least its size and type.
 Compaction walks the heap object by object, so it needs the size; it also
 needs the type to know whether the body contains values to scan:
 
-* floats, strings and byte buffers contain no values;
-* lists, structs and closures contain 3-byte values.
+* floats, strings, byte buffers and byte blocks contain no values;
+* lists, dicts, value blocks and closures contain only 3-byte values.
+
+Where an object needs a count or a pointer to another object, it stores
+it as a 3-byte value too (an inline integer, or an internal block tag), so
+the collector can scan every object of these types as a plain run of
+values.
 
 The type in a pointer's tag duplicates the type in the header. Keeping the
 copy lets the interpreter dispatch on a value without fetching from
@@ -259,7 +266,70 @@ on the collector.
 A heap float is the header plus Applesoft's 5-byte format. Every
 arithmetic result that is a float would otherwise allocate, so
 intermediate results stay in FAC/ARG in zero page. A float is boxed only
-when it is stored into a variable, list element or struct field.
+when it is stored into a variable, list element or dict entry.
+
+### Lists
+
+Lists are mutable and have to be able to grow, so a list is a fixed-size
+header that points to a separate block of elements:
+
+```
+list:          header | length (inline integer) | block (F0/F1 pointer, or nil)
+value block:   header | value 0 | value 1 | …     capacity comes from the size
+```
+
+* **Growing:** when the length reaches the capacity, allocate a block
+  about twice the size, copy the values and repoint the header. Only the
+  header's pointer changes, so no other references need fixing, and a
+  run of appends costs time in proportion to the number of appends.
+* **Access** costs one extra 3-byte read compared with elements stored in
+  the list itself: about 20–30 cycles, small next to the interpreter's
+  own overhead per operation.
+* The header and the block can be in different banks. An empty list has
+  no block. The collector can shrink blocks that have spare capacity.
+
+The alternative considered was to grow a list by copying it and leaving
+a forwarding stub in the old object, which the next collection removes
+by rewriting every reference. Ordinary access would be slightly faster,
+but every access, comparison and primitive would have to check for
+forwards, and chains build up when a list grows more than once between
+collections. Linked chunks were ruled out because indexing would get
+slower the further into the list it goes.
+
+### Dicts
+
+This is an interactive environment, so a program (or the person at the
+keyboard) can add a field to any dict at any time. There are no
+fixed-shape structs: dicts do that job.
+
+```
+dict:          header | count (inline integer) | entries (F0/F1 or nil) | index (F2/F3 or nil)
+entries:       header | key 0 | value 0 | key 1 | value 1 | …
+index:         header | slot | slot | …     (hash table of entry numbers)
+```
+
+* **Entries are kept in insertion order**, so listing a dict shows its
+  fields in the order they were added. The entries block grows the same
+  way a list's block does.
+* **Small dicts have no index** and are searched linearly. Most dicts
+  will be small, and comparing two keys is cheap when both are inline
+  (3 bytes) or are the same object.
+* **Larger dicts** (more than about 8 entries) get an index: an
+  open-addressing hash table whose slots hold entry numbers, 1 byte each
+  while there are fewer than 255 entries and 2 bytes after that. The
+  index holds no values, so the collector never scans it, and it can be
+  rebuilt from the entries at any time, for example after compaction or
+  when it gets too full.
+* **Deleting** a key replaces it in the entries block with an internal
+  "deleted" constant (tag `$07`), so entry numbers stay valid. The
+  deleted entries are squeezed out the next time the block is copied.
+* **Key equality:** numbers and strings compare by value, everything else
+  by identity. This needs numbers to be canonical: a float result that
+  is an integer from -65536 to 65535 is stored as an inline integer, so
+  `1.0` and `1` are the same key.
+* Strings used as keys would be faster to hash if each heap string kept
+  a 1-byte hash in its header, computed when the string is created.
+  Whether that is worth a byte per string is an open question.
 
 ### Byte buffers
 
@@ -305,12 +375,19 @@ held in zero page.
 ## Open questions
 
 * How variables and environments are stored and looked up. Uniform 3-byte
-  slots make arrays, stack frames and struct fields all the same shape.
+  slots make arrays, stack frames and dict entries all the same shape.
+  Environments might simply be dicts.
 * The compiled program form: tokens, bytecode, or threaded code.
 * The header format, chosen together with the collector.
 * Whether byte buffers and strings share a representation.
 * What happens to the region order when a program allocates many
   main-only buffers: they would want to come before aux regions.
 * The language statements that reserve and release graphics pages.
-* Struct layout: fixed fields by position, or named fields.
+* Block size is limited by the heap regions: 6K at $0800–$1FFF, 8K for
+  each hi-res page, 24K at $6000–$BFFF. A single value block holds at most
+  about 8,000 values, and large blocks may not find room. Very large
+  lists could use a two-level layout (a block of block pointers).
+* Whether heap strings carry a 1-byte hash.
+* The exact numbers: the dict size at which an index is built, and the
+  growth factor for blocks.
 * What a closure captures and how.
