@@ -311,7 +311,7 @@ fixed-shape structs: dicts do that job.
 ```
 dict:          header | count (inline integer) | entries (F0/F1 or nil) | index (F2/F3 or nil)
 entries:       header | key 0 | value 0 | key 1 | value 1 | …
-index:         header | slot | slot | …     (hash table of entry numbers)
+index:         header | slot | slot | …     (hash table: entry number + hash byte)
 ```
 
 * **Entries are kept in insertion order**, so listing a dict shows its
@@ -321,8 +321,9 @@ index:         header | slot | slot | …     (hash table of entry numbers)
   will be small, and comparing two keys is cheap when both are inline
   (3 bytes) or are the same object.
 * **Larger dicts** (more than about 8 entries) get an index: an
-  open-addressing hash table whose slots hold entry numbers, 1 byte each
-  while there are fewer than 255 entries and 2 bytes after that. The
+  open-addressing hash table whose slots hold an entry number (1 byte
+  while there are fewer than 255 entries, 2 bytes after that) and one
+  byte of the key's hash. The
   index holds no values, so the collector never scans it, and it can be
   rebuilt from the entries at any time, for example after compaction or
   when it gets too full.
@@ -333,15 +334,21 @@ index:         header | slot | slot | …     (hash table of entry numbers)
   by identity. This needs numbers to be canonical: a float result that
   is an integer from -65536 to 65535 is stored as an inline integer, so
   `1.0` and `1` are the same key.
-* **Heap strings don't store a hash.** A key's hash is computed when it
-  is needed, which is only when looking up in, or rebuilding, a dict that
-  has an index. Storing one would cost a byte in every heap string, most
-  of which are never dict keys, to save a pass over the string that a
-  lookup partly makes anyway to compare it. Comparing lengths first
-  already rejects most mismatched string keys without reading their
-  characters. Constant keys in a program (`d.name`) can have their hash
-  worked out once, when the program is entered. Adding a stored hash later
-  would change only the string header, not the value format.
+* **Hashes are kept in the index, not in the strings.** Only dicts that
+  are big enough to have an index pay for them, one byte per slot; heap
+  strings in general carry no hash. The hash byte in a slot does two
+  jobs:
+  * While probing, a slot whose hash byte doesn't match is skipped without
+    reading its key. Reading the key would mean following a pointer,
+    perhaps into the other bank, and comparing a string. Only about 1 in
+    256 non-matching slots gets that far.
+  * When the index grows, it is rebuilt from the old index's slots, and
+    each key's hash is already there. No key needs hashing again.
+
+  The key being looked up is hashed once per lookup. Constant keys in a
+  program (`d.name`) can have their hash worked out once, when the
+  program is entered. Comparing lengths first rejects most mismatched
+  string keys without reading their characters.
 
 ### Byte buffers
 
