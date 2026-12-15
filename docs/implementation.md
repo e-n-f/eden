@@ -3,35 +3,66 @@
 Working notes on how to start building the language described in
 `docs/values.md`, `docs/programs.md` and `docs/syntax.md`.
 
+## Status
+
+Step 1 is done (`make lang`, `make testlang`): the prompt parses an
+expression into the code form, lists it back, evaluates it and prints the
+result. Integers, floats, strings, `true`/`false`/`null`, and all the
+operators in `docs/syntax.md` except assignment work, with the error
+messages for syntax, type, overflow, division by zero, nesting that is too
+deep and strings that are too long. The heap is emptied before each line,
+since nothing can keep a value yet.
+
+What step 1 does differently from the plan, for now:
+
+* **Constants are in the code.** Float literals (5 bytes) and string
+  literals (a length and the characters) are stored in the code itself,
+  not in a table of names and constants. The code still contains no heap
+  pointers, but evaluating a string literal longer than 2 characters
+  makes a new heap string each time. The table comes with functions
+  (step 5).
+* **The prompt lists each line back** before printing its value, to show
+  the parse. This is a flag (`ECHO`) that will be turned off.
+* **Multiplication and division** of integers go through floating point.
+  An integer multiply would be faster.
+* **Strings are at most 255 characters**: long strings aren't
+  implemented yet.
+* **Only `//` comments to the end of the line**, which the parser drops.
+
+Space: the interpreter is about 3.9K so far, and the floating-point code
+about 2.4K, out of the 10K that Applesoft had. That is more than
+expected for this much of the language, so the code will need tightening
+as it grows.
+
 ## The build
 
 **Decided:**
 
-* The language is a separate build that replaces Applesoft. The existing
-  Applesoft ROM is not changed.
-* It starts from the stock ROM as of commit f8ac51b, not from `main`:
-  Apple's source with cassette support and the mini-assembler removed,
-  and Microsoft's comments merged into Applesoft. None of the line
-  editor or the Applesoft changes made since are included.
-* The Monitor and the internal $Cxxx firmware stay as they are at that
-  commit, including the stock `GETLN`.
+* The language is a separate build that replaces Applesoft
+  (`make lang`). The Applesoft build is still there (`make`).
+* It starts from the stock ROM with Microsoft's comments merged into
+  Applesoft (`main` as of a6bfd04), plus the floating-point fixes from
+  the `lined` branch (f77e741 and 2018d8e). None of the line editor or
+  the other Applesoft changes are included.
+* The Monitor and the internal $Cxxx firmware are stock, including the
+  stock `GETLN`.
 * Applesoft's floating-point routines are kept, unchanged, unless there
   turns out to be a good reason to replace them.
 
 ### ROM space
 
-At f8ac51b, Applesoft is $D000–$F7FF (10K). The floating-point routines
-are roughly $E7A0–$F1xx: `FADD`, `FSUB`, `FMULT`, `FDIV`, `FCOMP`, `INT`,
+Applesoft is $D000–$F7FF (10K). The floating-point routines are roughly
+$E7A0–$F10B: `FADD`, `FSUB`, `FMULT`, `FDIV`, `FCOMP`, `INT`,
 `FIN` (text to number), `FOUT` (number to text), `SQR`, `FPWRT`, `EXP`,
 `LOG`, `RND`, `SIN`, `COS`, `TAN`, `ATN`, and the routines that move
 numbers between memory and the FAC. That is about 2.5K. The rest of
-Applesoft (about 7.5K) is replaced by the new interpreter. There are
-another ~800 bytes free elsewhere (`make freespace`), mostly in the
+Applesoft (about 7.5K) is replaced by the new interpreter. Cassette
+support and the mini-assembler are still in this ROM; removing them (as
+the `lined` branch does) would free about 800 bytes, mostly in the
 internal $Cxxx ROM.
 
-To begin with, the floating-point code stays at its original addresses,
-in its original segments, so nothing in it changes. It can be moved and
-packed later.
+The floating-point code is a copy in `src/lang/fp.s` (see the comments
+there for what changed), assembled wherever the linker puts it.
 
 What the floating-point code needs from the rest of Applesoft:
 
