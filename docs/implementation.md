@@ -1,0 +1,174 @@
+# Implementation plan for the replacement language
+
+Working notes on how to start building the language described in
+`docs/values.md`, `docs/programs.md` and `docs/syntax.md`.
+
+## The build
+
+**Decided:**
+
+* The language is a separate build that replaces Applesoft. The existing
+  Applesoft ROM is not changed.
+* It starts from the stock ROM as of commit f8ac51b, not from `main`:
+  Apple's source with cassette support and the mini-assembler removed,
+  and Microsoft's comments merged into Applesoft. None of the line
+  editor or the Applesoft changes made since are included.
+* The Monitor and the internal $Cxxx firmware stay as they are at that
+  commit, including the stock `GETLN`.
+* Applesoft's floating-point routines are kept, unchanged, unless there
+  turns out to be a good reason to replace them.
+
+### ROM space
+
+At f8ac51b, Applesoft is $D000–$F7FF (10K). The floating-point routines
+are roughly $E7A0–$F1xx: `FADD`, `FSUB`, `FMULT`, `FDIV`, `FCOMP`, `INT`,
+`FIN` (text to number), `FOUT` (number to text), `SQR`, `FPWRT`, `EXP`,
+`LOG`, `RND`, `SIN`, `COS`, `TAN`, `ATN`, and the routines that move
+numbers between memory and the FAC. That is about 2.5K. The rest of
+Applesoft (about 7.5K) is replaced by the new interpreter. There are
+another ~800 bytes free elsewhere (`make freespace`), mostly in the
+internal $Cxxx ROM.
+
+To begin with, the floating-point code stays at its original addresses,
+in its original segments, so nothing in it changes. It can be moved and
+packed later.
+
+What the floating-point code needs from the rest of Applesoft:
+
+* **Its zero page:** the FAC and ARG, `FACOV`, `SGNFLG`, `ARISGN`,
+  `INDEX1`/`INDEX2`, `LOWTR`, the temporaries, and the `RND` seed.
+* **`CHRGET`:** `FIN` reads its digits through `CHRGET` and `TXTPTR`. The
+  simplest approach is to keep `CHRGET` in zero page and point
+  `TXTPTR` at the number in the text being parsed.
+* **`FBUFFR`:** `FOUT` builds its text at $0100, the bottom of the 6502
+  stack page, so the 6502 stack must never get that deep.
+* **Error exits:** overflow and division by zero jump to Applesoft's
+  `ERROR` routine. The new build provides a routine at that label that
+  reports the error in the new language's way.
+
+### Entry
+
+To begin with there is no ProDOS. Reset (with no disk), Ctrl-B and Ctrl-C
+from the Monitor enter the language at $E000 and $E003, as they enter
+Applesoft now, so the stock Monitor needs no changes.
+
+## Memory
+
+### Zero page
+
+Applesoft's zero page, $50–$FF, belongs to the new interpreter, except
+for what the floating-point code uses (above). The Monitor keeps
+$00–$4F. ProDOS can be fitted in later.
+
+The interpreter's own zero page:
+
+* **Value registers:** a few 3-byte values (say four), used for operands
+  and results. These are roots for the collector.
+* **Value stack pointer**, and the limit it can't grow past.
+* **Allocation:** the "next free" pointer and the end of the current
+  region.
+* **Code position:** the raw address of the next byte of code, plus the
+  code object and offset it came from (see "Moving objects without
+  handles" in `docs/values.md`).
+* **Collection count**, one byte.
+* **Pointers** for reading heap objects with `(zp),Y`, and scratch bytes.
+
+### Heap
+
+At first the heap is main memory only, using the regions from
+`docs/values.md`: $0800–$1FFF, then $6000 up to the value stack. The
+hi-res pages ($2000–$5FFF) are left out of the heap until reservations
+are implemented, and aux memory until the aux step.
+
+### Value stack
+
+**Decided:** the interpreter has its own value stack in memory, separate
+from the 6502 stack. All values the interpreter is holding live there or
+in the value registers, so the collector can find them.
+
+Proposal: it grows down from HIMEM ($C000 with no ProDOS; $9600 or so
+under ProDOS), and the heap grows up from $6000 towards it. Pushing
+checks that the stack doesn't run into the heap's "next free" pointer in
+that region; allocating checks the other way. When they meet, a
+collection runs, and if there still isn't room, it's an out-of-memory
+error ("stack overflow" if the stack was growing).
+
+Everything on the value stack is a 3-byte value, so the collector scans
+it like any other run of values. Things that aren't values, such as code
+offsets and saved 6502 stack contents (below), are stored as inline
+integers or behind a marker giving their length, so the collector can
+step over them.
+
+When ProDOS file buffers arrive, they lower HIMEM, which means moving the
+value stack down. Nothing points into the value stack except the stack
+pointer, so it can be moved with one copy.
+
+## The evaluator and the 6502 stack
+
+The 6502 stack is 256 bytes. A recursive interpreter that walks the code
+uses it for every level of nested expression and statement, and for every
+user function call.
+
+The problem with the obvious plan (recursion within a function, function
+calls kept on the value stack) is that most calls happen in the middle of
+an expression: in `return n * f(n - 1);` the call to `f` is made while
+the evaluation of `n * …` is still in progress on the 6502 stack. So
+calls can't avoid nesting on the 6502 stack unless the expression
+evaluator also avoids it.
+
+**Proposal: spill the 6502 stack on each call.**
+
+* Within one function, the interpreter is an ordinary recursive walker,
+  using the 6502 stack for return addresses and small bookkeeping only.
+  Values (including partial results such as the left side of `*`) are
+  always on the value stack, never on the 6502 stack.
+* When a user function is called, the interpreter copies the part of the
+  6502 stack used since the calling function started onto the value
+  stack (behind a length marker), and starts the called function with
+  the 6502 stack back at its base. When the call returns, the saved bytes
+  are copied back.
+* So the 6502 stack only ever holds one function's worth of nesting,
+  typically a few dozen bytes. User recursion is limited by the size of
+  the value stack, not by the 6502 stack.
+* Each function's frame on the value stack holds its local dict, the
+  caller's code object and offset, and the spilled bytes.
+
+The cost is copying a few dozen bytes per call, which is small next to
+allocating the local dict.
+
+Nesting within one function is limited by the 6502 stack. The
+interpreter checks the stack pointer when it recurses and reports
+"too complex" rather than crashing. The parser does the same.
+
+**Errors and Ctrl-C** reset the 6502 stack (`TXS`) and the value stack,
+and return to the prompt. The environments stay as they were. Continuing
+after a stop isn't planned for the first steps.
+
+## Steps
+
+Each step is usable on its own and tested in MAME.
+
+1. **A prompt with simple values.** Read a line, parse an expression into
+   the code byte string, print it back, evaluate it and print the
+   result. Integers, short strings, `true`/`false`/`null`, arithmetic,
+   comparison and bitwise operators. A bump allocator with no collector,
+   so that floats and long strings work too.
+2. **Lists**, indexing, and the string and list methods.
+3. **Dicts and environments:** `let`, assignment, `.`, and the global
+   environment.
+4. **Statements and blocks:** `if`/`else`, `for`, `break`/`continue`,
+   multi-line input at the prompt.
+5. **Functions and closures**, with the value-stack frames and stack
+   spilling above.
+6. **The collector.**
+7. **Aux memory**, and reserving the hi-res pages.
+8. **Built-in packages** (`con`, `hw`, `math`, `to`, `dict`), then ProDOS
+   and `os`.
+
+## Testing
+
+The headless MAME tests (`make test`) type input at the prompt and check
+the screen. That is enough for the first steps. The collector will need
+tests that fill memory and check what survives; those can still be
+driven from the prompt, though a small 6502 simulator that understands
+the RAMRD/RAMWRT switches may become worthwhile then.
