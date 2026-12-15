@@ -89,17 +89,38 @@ What is different from the plan, for now:
 | | Bytes |
 |---|---|
 | Floating point (`fp.s`) | 2,382 |
-| Steps 1 and 2 | about 5,490 |
-| Step 3 (dicts, variables, assignment) | about 1,030 |
-| **Free** in $D000–$F7FF | **about 1,330** |
+| Steps 1 to 3 | about 5,780 |
+| **Free** in $D000–$F7FF | **about 2,080** |
 
 Steps 1 and 2 were first written with a parse tree, which left about
 2,070 bytes free. Then the lister and some of the list code were moved
 to a compact virtual machine, which cost about 360 bytes more than it
 saved (`docs/vm.md`) and was taken out. Storing tokens instead of a tree
-(`docs/programs.md`) saved about 300 bytes.
+(`docs/programs.md`) saved about 300 bytes. Step 3 took about 1,030
+bytes, leaving about 1,330.
 
-What is left won't hold steps 4–7.
+A pass over the code after step 3 saved about 750 bytes:
+
+* FIN reads numbers straight from the input line, which replaces the
+  lexer's own decimal conversion. Our copy of `CHRGET` doesn't skip
+  spaces, so `1 2` is still two numbers, and FIN takes `e` as well as
+  `E`. One visible change: `5.length()` is a syntax error, since `5.` is
+  a number (as in JavaScript); `(5).length()` works.
+* Converting a float result to an integer when it is whole uses
+  Applesoft's `QINT` and a comparison, instead of its own shifting.
+* Unary minus is `0 - x`, `a - b` is `a + -b` for integers, and `%` on
+  integers goes through floating point, whose division is exact when
+  the quotient is a whole number.
+* List and dict literals are built as they are read, by the same loop,
+  instead of being collected on the value stack first; one routine
+  makes empty lists and dicts.
+* Routines that do nothing when only checking a line test for that
+  themselves (`IFRUN`), instead of every caller testing.
+* The error messages are one table of strings ending in a character with
+  the high bit set, and `true`, `false`, `null` and `let` are printed
+  from the lexer's keyword table.
+
+What is left probably won't hold steps 4–7.
 Options are in "ROM space" below.
 
 ## The build
@@ -132,7 +153,7 @@ mostly in the internal $Cxxx ROM ($C4C7–$C7FF and $CF37–$CFFE, which are
 only visible while the internal $Cxxx ROM is switched in); `make freespace`
 lists it for the Applesoft build.
 
-**Open question: fitting the rest.** After step 3 about 1.3K is free in
+**Open question: fitting the rest.** After step 3 about 2K is free in
 $D000–$F7FF, and steps 4–7 need more than that. Ways to make room, from
 cheapest:
 
@@ -147,6 +168,8 @@ cheapest:
   that can run with the internal $Cxxx ROM switched in, such as the
   collector.
 * **Cut features**, such as `?:` and `??`.
+* **`BRK` for errors**, with the error number in the byte after it: about
+  30 bytes, but it goes through the //e's interrupt handling.
 * **A compact virtual machine** (in the spirit of Sweet 16) for the parts
   where speed doesn't matter. Tried and taken out: see `docs/vm.md`. It
   saves 20–40% of the code it replaces but costs about 530 bytes itself,
@@ -280,8 +303,8 @@ Each step is usable on its own and tested in MAME.
 2. **Lists**, indexing, and the string and list methods.
 3. **Dicts and environments:** `let`, assignment, `.`, and the global
    environment.
-4. **Statements and blocks:** `if`/`else`, `for`, `break`/`continue`,
-   multi-line input at the prompt.
+4. **Statements and blocks:** `if`/`else`, `for`, `break`/`continue`.
+   (No multi-line input at the prompt: see `docs/syntax.md`.)
 5. **Functions and closures**, with the value-stack frames and stack
    spilling above.
 6. **The collector.**

@@ -261,24 +261,12 @@ the new length and `pop` of an empty list gives `null`.
   JavaScript or Python console. There is no `?` shortcut for printing.
 * The final `;` is optional at the prompt.
 
-**Proposal: input can span several lines.** As it reads a line, the
-prompt keeps count of unclosed `(`, `[` and `{`, and whether a string is
-still open. If the input isn't complete at the end of a line, it shows a
-continuation prompt and reads another line, as Python and Node do:
-
-```
-]for (i = 0; i < 3; i += 1) {
-...  con.print(i);
-...}
-0
-1
-2
-```
-
-The input is parsed once it is complete. Each line is edited with the
-ordinary line editor before it's added; changing an earlier line means
-starting again (or, later, a better editor). A blank line, or Ctrl-C,
-abandons incomplete input.
+**Decided: no multi-line input at the prompt.** A statement typed at the
+prompt has to fit on one input line (GETLN allows 255 characters), and
+several can go on a line, separated by `;`. Longer code goes in
+functions, whose editing is a separate question (`docs/programs.md`).
+(Continuing a line when brackets are still open, as Python and Node do,
+was considered and dropped.)
 
 ## Errors and stopping
 

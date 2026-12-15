@@ -268,17 +268,9 @@ HEXNUM:         iny
                 stz     TOKV + 1
                 stz     TOKX            ; digit count
 @digit:         lda     IN,y
-                jsr     ISDIGIT
-                bcc     @dec
-                and     #$DF
-                cmp     #'A'
-                bcc     @end
-                cmp     #'F' + 1
+                jsr     HEXVAL
                 bcs     @end
-                sbc     #'A' - 10 - 1   ; (C clear)
-                bra     @add
-@dec:           sbc     #'0' - 1        ; (C clear)
-@add:           ldx     TOKX
+                ldx     TOKX
                 cpx     #4
                 bcs     @syn
                 inc     TOKX
@@ -428,18 +420,26 @@ EMITSTR:        lda     CODEW           ; where the length goes
 ; The hex digit at IN,Y, as a number in A.  Advances Y.
 HEXDIG:         lda     IN,y
                 iny
-                jsr     ISDIGIT
+                jsr     HEXVAL
+                bcs     @syn
+                rts
+@syn:           jmp     SYNERR
+
+; The value of hex digit A, with C clear; C set if it isn't one.
+HEXVAL:         jsr     ISDIGIT
                 bcc     @dec
                 and     #$DF
                 cmp     #'A'
-                bcc     @syn
+                bcc     @no
                 cmp     #'F' + 1
-                bcs     @syn
+                bcs     @no
                 sbc     #'A' - 10 - 1   ; (C clear)
-                rts
+                bra     @ok
 @dec:           sbc     #'0' - 1        ; (C clear)
+@ok:            clc
                 rts
-@syn:           jmp     SYNERR
+@no:            sec
+                rts
 
 ; Escapes: the character after '\', and what it stands for.
 ESCTAB:         .byte   'n', $0D, 'r', $0D, 't', $09, 'a', $07
