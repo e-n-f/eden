@@ -246,11 +246,11 @@ NUMBER:         sty     TXTPTR          ; (IN is page-aligned)
                 sta     LEXP
                 jsr     FACINT          ; a whole number that fits?
                 bcc     @isfloat
-                lda     IV + 2          ; (FIN's result is never negative)
+                lda     IV              ; (FIN's result is never negative)
                 bne     @isfloat
-                lda     IV
-                sta     TOKV
                 lda     IV + 1
+                sta     TOKV
+                lda     IV + 2
                 sta     TOKV + 1
                 lda     #N_INT
                 sta     TOK

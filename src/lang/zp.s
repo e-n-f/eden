@@ -84,7 +84,7 @@ R1      = $05
 R2      = $08
 SKIPN   = $0B                           ; nonzero: check, don't evaluate
 TOKP    = $0E                           ; the current token's operands
-IV      = $12                           ; integer scratch (3 bytes)
+IV      = $12                           ; a scratch value (3 bytes)
 
 ; Pointers and counts.
 CODEP   = $D0                           ; reading code
@@ -119,7 +119,6 @@ ECHO    = $FE                           ; nonzero: list each input back
 
 ; Scratch in Applesoft's old TXTTAB...VARNAM ($67-$82), which the
 ; floating-point code doesn't use.  TMPF2 (lang.s) is $6B-$6F.
-MANT    = $67                           ; mantissa copy (4 bytes)
 MNAME   = $70                           ; a method call: the name,
 MLEN    = $72                           ; its length,
 NARGS   = $73                           ; the number of arguments,

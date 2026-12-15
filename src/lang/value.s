@@ -209,13 +209,9 @@ INT2FAC:        lda     0,x
 ; integer range, otherwise a new float on the heap.
 FAC2VAL:        jsr     FACINT
                 bcc     @float
-                lda     IV + 2
-                sta     R0
-                lda     IV
-                sta     R0 + 1
-                lda     IV + 1
-                sta     R0 + 2
-                rts
+                ldx     #IV
+                ldy     #R0
+                jmp     MOVR
 @float:         lda     #HDRLEN + 5
                 sta     T0
                 stz     T1
@@ -234,70 +230,38 @@ FAC2VAL:        jsr     FACINT
                 jmp     MOVMF
 
 ; C set if the FAC holds a whole number from -65536 to 65535, which is
-; then in IV (low, high, top) as a 24-bit integer.  Rounds the FAC.
-FACINT:         jsr     ROUND
-                stz     FACOV
-                lda     FACEXP
-                bne     @nonzero
-                stz     IV
-                stz     IV + 1
-                stz     IV + 2
-                sec
-                rts
-@nonzero:       cmp     #$81            ; less than 1?
-                bcc     @no
+; then in IV as an integer value.  Otherwise the FAC is left as it was
+; (rounded).  Uses TMPF.
+FACINT:         lda     FACEXP
                 cmp     #$92            ; 2^17 or more?
                 bcs     @no
-                sbc     #$80 - 1        ; (C clear) bits before the point
-                tax
-                ldy     #3
-@copy:          lda     FACHO,y
-                sta     MANT,y
-                dey
-                bpl     @copy
-                stz     IV
-                stz     IV + 1
-                stz     IV + 2
-@shift:         asl     MANT + 3        ; integer part into IV
-                rol     MANT + 2
-                rol     MANT + 1
-                rol     MANT
-                rol     IV
-                rol     IV + 1
-                rol     IV + 2
-                dex
-                bne     @shift
-                lda     MANT            ; any fraction left?
-                ora     MANT + 1
-                ora     MANT + 2
-                ora     MANT + 3
-                bne     @no
-                lda     FACSGN
-                bmi     @neg
-                lda     IV + 2          ; up to 65535
-                bne     @no
-                sec
-                rts
-@neg:           lda     IV + 2          ; down to -65536
-                beq     @negok
-                cmp     #1
-                bne     @no
-                lda     IV
-                ora     IV + 1
-                bne     @no
-@negok:         sec
-                lda     #0
-                sbc     IV
+                ldx     #<TMPF
+                ldy     #>TMPF
+                jsr     MOVMF           ; (rounds)
+                jsr     QINT            ; a 32-bit integer, rounded down
+                lda     FACMOH          ; its low 24 bits
                 sta     IV
-                lda     #0
-                sbc     IV + 1
+                lda     FACLO
                 sta     IV + 1
-                lda     #0
-                sbc     IV + 2
+                lda     FACMO
                 sta     IV + 2
-                sec
-                rts
+                ldx     #IV             ; the same number as before?
+                jsr     INT2FAC
+                lda     #<TMPF
+                ldy     #>TMPF
+                jsr     FCOMP
+                tax
+                bne     @back
+                lda     IV              ; and in range?
+                beq     @yes
+                inc     a
+                beq     @yes
+@back:          lda     #<TMPF
+                ldy     #>TMPF
+                jsr     MOVFM
 @no:            clc
+                rts
+@yes:           sec
                 rts
 
 ; Do a floating-point operation on R0 and R1: X is 0 (+), 2 (-), 4 (*)
