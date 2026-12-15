@@ -5,7 +5,7 @@ Working notes on how to start building the language described in
 
 ## Status
 
-Steps 1 to 5 are done (`make lang`, `make testlang`).
+Steps 1 to 6 are done (`make lang`, `make testlang`).
 
 * **Step 1:** the prompt checks an expression as it tokenizes it into
   the code form, lists it back, evaluates it and prints the result. Integers, floats, strings,
@@ -159,11 +159,55 @@ Steps 1 to 5 are done (`make lang`, `make testlang`).
   making the environment), then reading tokens, much of it in the side
   of `?:` that isn't used.
 
-The heap now lasts from one line to the next, since variables keep
-values, but there is no collector yet (step 6): everything a line
-allocates stays until memory runs out, and then only a cold start
-empties it. A cold start is Ctrl-B from the Monitor (or turning the
-machine off); Reset and Ctrl-C keep the variables.
+* **Step 6:** the garbage collector (`src/lang/gc.s`), as planned in
+  "Garbage collection" in `docs/values.md`: when an allocation doesn't
+  fit, it marks everything reachable and slides it to the start of the
+  heap, finding the pointers to each object by Jonkers' threading, with
+  no extra space in objects. "Out of memory" now means that what is
+  reachable doesn't fit. A cold start (Ctrl-B from the Monitor, or
+  turning the machine off) still empties the heap; Reset and Ctrl-C keep
+  the variables.
+
+  Choices made along the way:
+
+  * **The collector is in the internal $Cxxx ROM**, in the space freed
+    by removing the self-test ($C4C7–$C7FF), with the internal ROM
+    switched in while it runs; about 250 bytes of it that didn't fit are
+    in the main ROM. Its scratch memory is $1200–$14FF.
+  * **Code blocks stay put while a line runs.** Raw addresses point into
+    the code being run from zero page, the 6502 stack (loops keep where
+    their condition and step start) and names in values, so a
+    collection then keeps every code block where it is, filling the
+    space before one that nothing else can fill with a dead object.
+    After a line that collected, the prompt collects again before the
+    next line, when nothing points into code but closures, and then code
+    blocks move like everything else.
+  * **Raw pointers into objects.** `OBJ`, `SA` and `SB` can point into an
+    object across an allocation (a list being grown, the strings being
+    joined). The collector finds the object each one is in, keeps it
+    alive, and moves the pointer with it. They are cleared at the start
+    of each statement, since a stale one could keep a large structure
+    alive. Other raw pointers (such as `PTR2`) must not point into
+    anything that can move when something allocates.
+  * **New objects are zeroed**, so that a block of values that isn't
+    full yet (a list's spare room, an environment being filled in) holds
+    integers, which the collector can scan.
+  * A closure's offset is now an integer value, so that a closure is
+    three values like the other objects that hold values.
+  * The mark bit is the low bit of the object's type, and a thread is
+    the pointing value's tag without its top bit, then the value's
+    address, so a header (top bit set) and a thread can't be confused.
+  * The mark stack has 256 entries. When it overflows, the heap is
+    walked again for marked objects whose values aren't all marked.
+  * Allocation keeps 256 bytes free for the value stack, so that deep
+    recursion collects before the stack runs into the heap.
+
+  A collection of the full heap (24K) takes about 2 to 3 seconds. A
+  loop that does nothing but make garbage spends about a quarter of its
+  time collecting. Ways to make it faster: a bigger mark stack (a list
+  with more than 256 elements that hold values overflows it, which costs
+  a walk of the heap), and finding the raw pointers' objects in one walk
+  instead of one walk each.
 
 What is different from the plan, for now:
 
@@ -200,7 +244,10 @@ What is different from the plan, for now:
 | Step 4 | about 720 |
 | Step 5 | about 1,270 |
 | `LOG`, `SQR`, `EXP`, `RND`, `SIN`, `COS`, `TAN`, `ATN` (left out) | about −720 |
-| **Free** in $D000–$F7FF | **about 805** |
+| Step 6 in $D000–$F7FF | about 380 |
+| **Free** in $D000–$F7FF | **about 420** |
+| Step 6 in $C4C7–$C7FF (the collector) | about 780 |
+| **Free** in $C4C7–$C7FF | **about 45** |
 
 Steps 1 and 2 were first written with a parse tree, which left about
 2,070 bytes free. Then the lister and some of the list code were moved
@@ -240,6 +287,10 @@ language could call them yet, and the plan below was already to load
 them from disk with a `math` package. That freed about 720 bytes.
 What is left probably won't hold steps 5–7.
 Options are in "ROM space" below.
+
+Step 6 took about 1,160 bytes: the collector, about 1,030 of them,
+mostly in the internal $Cxxx ROM, and the rest for allocation (zeroing
+new objects, collecting when they don't fit) and the prompt.
 
 ## The build
 
@@ -287,7 +338,7 @@ cheapest:
   tighter code or the $Cxxx space makes room for them.
 * **The $Cxxx space** freed above (about 1K) for self-contained pieces
   that can run with the internal $Cxxx ROM switched in, such as the
-  collector.
+  collector. Done for step 6: the collector is at $C4C7.
 * **Cut features**, such as `?:` and `??`.
 * **`BRK` for errors**, with the error number in the byte after it: about
   30 bytes, but it goes through the //e's interrupt handling.
@@ -347,6 +398,11 @@ At first the heap is main memory only, using the regions from
 `docs/values.md`: $0800–$1FFF, then $6000 up to the value stack. The
 hi-res pages ($2000–$5FFF) are left out of the heap until reservations
 are implemented, and aux memory until the aux step.
+
+**As built (step 6)**, the heap is one region, $6000 up to the value
+stack. $0800–$1FFF holds the prompt's code ($0800–$0FFF), the parser's
+tables ($1000–$11FF) and the collector's mark stack and variables
+($1200–$14FF); the rest is free.
 
 ### Value stack
 

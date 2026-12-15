@@ -12,17 +12,17 @@ set -e
 cd "$(dirname "$0")/.."
 
 screen() {
-    ALTROM_MAMEDIR=build/lang/mame ALTROM_WAIT=3 ALTROM_AFTER=2 \
+    ALTROM_MAMEDIR=build/lang/mame ALTROM_WAIT=3 ALTROM_AFTER=${2:-2} \
     ALTROM_TYPE="$1" scripts/mame.sh -sl6 "" -video none -sound none \
         -nothrottle -autoboot_script scripts/screen.lua 2>/dev/null
 }
 
 fail=0
 
-# check NAME TYPED EXPECTED: EXPECTED is the screen between the banner and
-# the final prompt.
+# check NAME TYPED EXPECTED [SECONDS]: EXPECTED is the screen between the
+# banner and the final prompt, SECONDS (default 2) after the typing ends.
 check() {
-    out=$(screen "$2" | sed -n '/^----- screen/,/^-\{18\}$/p' | grep -v '^-----' |
+    out=$(screen "$2" "$4" | sed -n '/^----- screen/,/^-\{18\}$/p' | grep -v '^-----' |
           sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')
     got=$(printf "%s\n" "$out" | sed '1,/^NEW LANGUAGE/d' | sed '$d')
     if [ "$got" = "$3" ]; then
@@ -606,6 +606,59 @@ let m = (n) => n > 0 ? n + m(n - 1) : 0;
 >m(5)
 m(5)
 15'
+
+check "collector" 'let keep = []; for (let i = 0; i < 300; i += 1) {LBRACE} keep.push([i]) {RBRACE} keep.length()
+{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}let g = 0; for (let j = 0; j < 1600; j += 1) {LBRACE} g = [j, j] {RBRACE} [g, keep[0], keep[299], keep.length()]
+' \
+'>let keep = []; for (let i = 0; i < 300;
+ i += 1) { keep.push([i]) } keep.length(
+)
+let keep = []; for (let i = 0; i < 300;
+i += 1) { keep.push([i]) } keep.length()
+
+300
+>let g = 0; for (let j = 0; j < 1600; j
++= 1) { g = [j, j] } [g, keep[0], keep[2
+99], keep.length()]
+let g = 0; for (let j = 0; j < 1600; j +
+= 1) { g = [j, j] } [g, keep[0], keep[29
+9], keep.length()]
+[[1599, 1599], [0], [299], 300]' 60
+
+check "collector and functions" 'let mk = () => {LBRACE} let n = 0; return () => {LBRACE} n += 1; return n {RBRACE} {RBRACE}; let c = mk(); c()
+let junk = (k) => {LBRACE} let t = 0; for (let q = 0; q < k; q += 1) {LBRACE} t = [q, q] {RBRACE} return t {RBRACE}; let deep = (n) => n == 0 ? junk(1600)[0] : 1 + deep(n - 1); deep(20)
+{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}{WAIT}[c(), mk()(), c()]
+' \
+'>let mk = () => { let n = 0; return () =
+> { n += 1; return n } }; let c = mk();
+c()
+let mk = () => { let n = 0; return () =>
+ { n += 1; return n } }; let c = mk(); c
+()
+1
+>let junk = (k) => { let t = 0; for (let
+ q = 0; q < k; q += 1) { t = [q, q] } re
+turn t }; let deep = (n) => n == 0 ? jun
+k(1600)[0] : 1 + deep(n - 1); deep(20)
+let junk = (k) => { let t = 0; for (let
+q = 0; q < k; q += 1) { t = [q, q] } ret
+urn t }; let deep = (n) => n == 0 ? junk
+(1600)[0] : 1 + deep(n - 1); deep(20)
+1619
+>[c(), mk()(), c()]
+[c(), mk()(), c()]
+[2, 1, 3]'
+
+check "collector and strings" 'let s = ""; for (let k = 0; k < 1500; k += 1) {LBRACE} s = s + "abc"; if (s.length() > 60) {LBRACE} s = "xy" {RBRACE} {RBRACE} s
+' \
+'>let s = ""; for (let k = 0; k < 1500; k
+ += 1) { s = s + "abc"; if (s.length() >
+ 60) { s = "xy" } } s
+let s = ""; for (let k = 0; k < 1500; k
++= 1) { s = s + "abc"; if (s.length() >
+60) { s = "xy" } } s
+"xyabcabcabcabcabcabcabcabcabcabcabcabca
+bcabcabcabcabcabcabc"' 60
 
 check "function errors" 'return 5
 let h = (a) => a; h(1, 2)

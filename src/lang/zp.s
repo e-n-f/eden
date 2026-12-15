@@ -73,6 +73,9 @@ GETLN   = $FD6A
 COUT    = $FDED
 CROUT   = $FD8E
 PRBYTE  = $FDDA
+CLRCXROM = $C006                        ; slot ROMs at $C100-$CFFF
+SETCXROM = $C007                        ; the internal $Cxxx ROM there
+RDCXROM = $C015                         ; bit 7 set: the internal ROM
 MOVE    = $FE2C                         ; copy A1 through A2 to A4 (Y = 0)
 A1L     = $3C
 A2L     = $3E
@@ -144,6 +147,21 @@ CODEBLK = $EA                           ; the code block being run
 LEND    = $EE                           ; where the lister stops
 HASFN   = $FC                           ; parsing: the line has a function
 
+; The collector's zero page.  The Monitor's A1-A4 are free except while
+; the Monitor itself runs, and MOVE uses A1, A2 and A4.
+GCPIN   = $0C                           ; nonzero: code blocks stay put
+GMSP    = $15                           ; how full the mark stack is
+GOVF    = $FF                           ; nonzero: the mark stack overflowed
+GV      = $10                           ; walking the heap or value stack
+GP      = A1L                           ; an object
+GE      = A2L                           ; its end
+GR      = $40                           ; the object a value points to
+GF      = A4L                           ; where the next live object goes
+GTAG    = $67                           ; a thread: the tag, then
+GQ      = $68                           ; the value being looked at
+GT      = $4A                           ; scratch (2 bytes)
+NEWA    = $4C                           ; where the object at GV goes
+
 ; ---------------------------------------------------------------------------
 ; Memory.
 
@@ -153,5 +171,16 @@ SCOPES  = $1000                         ; parsing: the names of the locals
                                         ; (their addresses in the code,
                                         ; low bytes, then high at +$80),
 FBASE   = $1100                         ; and where each function's start
+GCRAM   = $1200                         ; the collector's (docs/values.md):
+MSTKLO  = GCRAM                         ; the mark stack, low bytes,
+MSTKHI  = GCRAM + $100                  ; and high bytes;
+DSLOT   = GCRAM + $200                  ; OBJ, SA and SB as values
+DOFLO   = DSLOT + 9                     ; (the objects they point into)
+DOFHI   = DOFLO + 3                     ; and offsets into them;
+GS      = DOFHI + 3                     ; an object's size;
+GVEC    = GS + 2                        ; what to do with each value
+RVEC    = GVEC + 2                      ; of an object, of the roots,
+WVEC    = RVEC + 2                      ; and each object in the heap;
+GCFLAG  = WVEC + 2                      ; collected while running a line
 HEAPLO  = $6000                         ; the heap, upwards from here
 VSTOP   = $C000                         ; value stack, downwards from here

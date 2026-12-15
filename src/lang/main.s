@@ -46,7 +46,16 @@ LOOP:           ldx     #$FF
                 sta     FENV
                 stz     FENV + 1
                 stz     FENV + 2
-                lda     #'>' | $80
+                stz     R0              ; nothing is kept from the last
+                stz     R1              ; line but variables
+                stz     R2
+                jsr     FORGET
+                lda     GCFLAG          ; collected while running the last
+                beq     @prompt         ; line: again, moving code blocks
+                stz     GCFLAG          ; too, which can only stay where
+                lda     #0              ; they are while code runs
+                jsr     COLLECT
+@prompt:        lda     #'>' | $80
                 sta     PROMPT
                 jsr     GETLN           ; X = length; ends with a return
                 stz     IN,x            ; end the line with a zero
@@ -84,23 +93,29 @@ LOOP:           ldx     #$FF
                 sta     LETBASE + 1
                 lda     #<CODEBUF
                 sta     CODEP
-                sta     A1L
+                sta     CODEBLK
                 lda     #>CODEBUF
                 sta     CODEP + 1
-                sta     A1L + 1
+                sta     CODEBLK + 1
                 lda     HASFN           ; a line that makes a function runs
                 beq     @run            ; from a copy in the heap, which
                 lda     CODEW           ; the function can point into
-                sta     A2L
                 sec
                 sbc     #<(CODEBUF - HDRLEN - 1)
                 sta     T0
                 lda     CODEW + 1
-                sta     A2L + 1
                 sbc     #>(CODEBUF - HDRLEN - 1)
                 sta     T1
                 lda     #TG_BYTES
                 jsr     ALLOCH
+                lda     #<CODEBUF
+                sta     A1L
+                lda     #>CODEBUF
+                sta     A1L + 1
+                lda     CODEW
+                sta     A2L
+                lda     CODEW + 1
+                sta     A2L + 1
                 lda     PTR1
                 sta     CODEBLK
                 clc
@@ -122,11 +137,20 @@ LOOP:           ldx     #$FF
                 jsr     CROUT
 @quiet:         jmp     LOOP
 
+; Forget raw pointers into objects, which would keep them from being
+; collected (gc.s): none is used from one statement to the next.
+FORGET:         stz     OBJ + 1
+                stz     SA + 1
+                stz     SB + 1
+                rts
+
 ; Empty the value stack.
 EMPTY:          lda     #<VSTOP
                 sta     VSP
+                sta     FRAMEV          ; (no calls)
                 lda     #>VSTOP
                 sta     VSP + 1
+                sta     FRAMEV + 1
                 rts
 
 ; Report error X and go back to the prompt.  A syntax error while parsing
@@ -224,7 +248,7 @@ MSGS:           MSG     "syntax"
                 MSG     "undefined name"
                 MSG     "duplicate name"
                 MSG     " error"
-                MSG     "NEW LANGUAGE, STEP 5"
+                MSG     "NEW LANGUAGE, STEP 6"
 
 ; CHRGET and the initial random number seed, copied to $B1-$CD.
 CHRIMG:         inc     CHRGET + 7

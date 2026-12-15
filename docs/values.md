@@ -564,6 +564,24 @@ regions and between banks in the same passes. Copying between banks
 sets RAMRD to the source bank and RAMWRT to the destination, so the copy
 loop itself doesn't switch banks.
 
+**As built (step 6)**, in `src/lang/gc.s`, with these details:
+
+* The mark bit is the low bit of the type byte (all types are even). A
+  thread in a header is the pointing value's tag without its top bit,
+  then the value's address; headers have the top bit set. So the tag of
+  each pointer is put back as it was, and the thread tags `$F4`/`$F5`
+  aren't needed.
+* The roots are the value registers `R0`–`R2`, the global and current
+  environments, every value on the value stack, and the environment
+  saved in each call's frame there (the frames are found from
+  `FRAMEV`, each of which saved the one before).
+* Code blocks don't move while a line runs: see "Moving objects without
+  handles" below.
+* Space that a code block keeps from being filled becomes a dead
+  string, or bytes of `$01` if there are only 1 or 2, which the heap
+  walks skip.
+* The mark stack is 256 entries in memory ($1200–$13FF).
+
 ### Cost
 
 Marking takes time in proportion to the live data; the two compaction
@@ -583,6 +601,26 @@ finds every one of them and rewrites it with the object's new address
 So a reference is always a direct pointer, and the only cost is
 discipline in the interpreter.
 
+**As built (step 6)**, there are exceptions:
+
+* **Code.** While a line runs, the interpreter holds raw addresses into
+  the code it is running: in zero page, in names (`TG_NAME` values),
+  and on the 6502 stack, where loops keep where their condition and
+  step start, and in the 6502 stacks that calls save. Rather than make
+  all of those offsets, a collection while a line runs keeps every code
+  block (`TG_BYTES`) alive and where it is. Then, after a line that
+  collected, the prompt collects again before the next line, when only
+  closures point at code, and code blocks move like any object. The
+  cost is the space that can't be filled before a code block until the
+  prompt; usually little, since a code block is made when its line
+  starts, and the line's own objects come after it.
+* **`OBJ`, `SA` and `SB`**, pointers that the list and string code holds
+  across allocations (the list being grown, the strings being joined),
+  may point into the middle of an object. The collector finds the
+  object each one is in (a walk of the heap), keeps it alive and moves
+  the pointer with it. They are cleared at the start of each statement,
+  so that a stale one doesn't keep a large structure alive.
+
 ### Rules for the interpreter
 
 Because objects move, interpreter code (and native code bindings) must
@@ -592,7 +630,9 @@ the value stack. Code that needs to hold an object across an allocation
 pushes it on the value stack and reloads its address afterwards.
 
 Some raw addresses are too useful to give up, the main one being the
-interpreter's position in the code it is running. For these, the
+interpreter's position in the code it is running. (As built, these are
+handled by keeping code blocks where they are while a line runs: see
+above.) For these, the plan was that the
 collector counts collections in a byte in zero page. The interpreter
 keeps the raw address together with the object and offset it came from;
 after anything that may have allocated, it compares the count with the

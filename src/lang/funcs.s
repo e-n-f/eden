@@ -271,6 +271,7 @@ DOFUNC:         ldx     SKIPN
                 iny
                 lda     CODEBLK + 1
                 sta     (PTR1),y
+                iny                     ; (an integer)
                 iny
                 lda     T2
                 sta     (PTR1),y

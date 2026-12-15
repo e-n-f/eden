@@ -33,7 +33,8 @@ function:  header | code (F2/F3 byte block) | names (F0/F1 value block)
 **As built (step 5):** a function is a closure, `header | environment |
 code block | offset`: the environment it was made in, the byte block
 holding the line it was typed in, and the offset of its `FUNC` token
-there. The parameters and the number of locals are operands of that
+there (an integer value, so the collector sees a closure as three
+values). The parameters and the number of locals are operands of that
 token. Environments are blocks of values (the parent, then one slot per
 local), not dicts. See step 5 in `docs/implementation.md`.
 

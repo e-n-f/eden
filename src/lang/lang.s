@@ -46,13 +46,14 @@ D_PARENT = 12
 DICTSIZE = 15
 
 ; Functions (src/lang/funcs.s): a closure is the environment it was made
-; in, the code block and the offset of its T_FUNC token there.  A call's
+; in, the code block and the offset of its T_FUNC token there (an integer
+; value, so that the collector can see a closure as three values).  A call's
 ; environment is a block of values: the parent environment, then the
 ; local variables, parameters first.
 F_ENV    = 3                            ; closure: environment (a value)
 F_CODE   = 6                            ; the code block (a value)
-F_OFS    = 9                            ; offset of T_FUNC (2 bytes)
-FUNCSIZE = 11
+F_OFS    = 10                           ; offset of T_FUNC (after a 0 tag)
+FUNCSIZE = 12
 E_SLOTS  = 6                            ; environment: the first local
 MAXLOC   = 80                           ; locals in one function
 MAXFN    = 15                           ; functions inside functions
@@ -165,3 +166,6 @@ SAVEV    = $0340                        ; string views saved by indexOf
         .include "ops.s"
         .include "lists.s"
         .include "dicts.s"
+
+        .segment "LANGCX"
+        .include "gc.s"

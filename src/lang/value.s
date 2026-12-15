@@ -59,36 +59,98 @@ MOVR:           lda     0,x
                 rts
 
 ; ---------------------------------------------------------------------------
-; The heap.  Step 1 has no collector: allocation just moves HEAPNX up.
+; The heap: allocation moves HEAPNX up, and when there isn't room, the
+; collector (gc.s) runs.  Anything that can allocate can move objects: see
+; "Rules for the interpreter" in docs/values.md.
 
-; Allocate A (low), X (high) bytes; their address is in PTR1.
-ALLOC:          ldy     HEAPNX
-                sty     PTR1
-                ldy     HEAPNX + 1
-                sty     PTR1 + 1
+RESERVE         = $100                  ; kept free for the value stack
+
+; Allocate an object of type A and size T0 (low), T1 (high), with its
+; header and the rest zero (so its values are integers); it is at PTR1.
+; Returns the type in A.  Keeps T0-T3 and PTR2 (which mustn't point into
+; anything that can move: see gc.s).
+ALLOCH:         pha
+                jsr     FITS
+                bcc     @fits
+                lda     #1              ; collect, with code blocks staying
+                jsr     COLLECT
+                jsr     FITS
+                bcs     MEMERR
+@fits:          jsr     @here
+                lda     #0
+                tay
+                ldx     T1              ; whole pages
+                beq     @part
+@page:          sta     (PTR1),y
+                iny
+                bne     @page
+                inc     PTR1 + 1
+                dex
+                bne     @page
+@part:          ldy     T0
+                beq     @zeroed
+@byte:          dey
+                sta     (PTR1),y
+                bne     @byte
+@zeroed:        jsr     @here
                 clc
+                lda     T0
                 adc     HEAPNX
                 sta     HEAPNX
-                txa
+                lda     T1
                 adc     HEAPNX + 1
                 sta     HEAPNX + 1
-                bcs     MEMERR
-                lda     VSP             ; mustn't run into the value stack
-                cmp     HEAPNX
-                lda     VSP + 1
-                sbc     HEAPNX + 1
-                bcc     MEMERR
+                pla
+                bra     SETHDR
+@here:          lda     HEAPNX
+                sta     PTR1
+                lda     HEAPNX + 1
+                sta     PTR1 + 1
                 rts
 MEMERR:         ldx     #ERRMEM
                 jmp     ERROR
 
-; Allocate an object of type A and size T0 (low), T1 (high), with its
-; header; it is at PTR1.  Returns the type in A.
-ALLOCH:         pha
-                lda     T0
-                ldx     T1
-                jsr     ALLOC
+; C clear if T0, T1 more bytes fit in the heap, leaving RESERVE for the
+; value stack.
+FITS:           lda     HEAPNX
+                clc
+                adc     T0
+                tax
+                lda     HEAPNX + 1
+                adc     T1
+                bcs     @rts
+                adc     #>RESERVE
+                bcs     @rts
+                cpx     VSP
+                sbc     VSP + 1
+@rts:           rts
+
+; Collect garbage, with the internal $Cxxx ROM switched in.  A nonzero:
+; code blocks stay where they are (while a line runs), and the prompt
+; collects again before the next line.  Keeps T0-T3.
+COLLECT:        sta     GCPIN
+                tax
+                beq     @1
+                sta     GCFLAG
+@1:             ldx     #3
+@save:          lda     T0,x
+                pha
+                dex
+                bpl     @save
+                lda     RDCXROM
+                pha
+                sta     SETCXROM
+                jsr     GC
                 pla
+                bmi     @in
+                sta     CLRCXROM
+@in:            ldx     #0
+@rest:          pla
+                sta     T0,x
+                inx
+                cpx     #4
+                bne     @rest
+                rts
 ; Write a heap header at PTR1: type A, size T0 (low), T1 (high).  Keeps A.
 SETHDR:         sta     (PTR1)
                 pha

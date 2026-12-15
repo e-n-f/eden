@@ -43,6 +43,7 @@ STMT:           tsx                     ; leave room on the 6502 stack
                 bcs     @room
                 jmp     CPXERR
 @room:          stz     QUIET
+                jsr     FORGET
                 ldx     #T_LBRACE       ; a block, not a dict
                 lda     #T_BLOCK
                 jsr     FIXTOK
