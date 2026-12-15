@@ -1,0 +1,203 @@
+# Value representation for a replacement language
+
+Working notes for the language that would eventually replace Applesoft.
+Nothing here is implemented yet; this is the starting point for the
+design, beginning with what a value looks like in memory.
+
+## Goals
+
+* Every value is the same size, 3 bytes, so variables, list elements,
+  struct fields and stack slots are all uniform 3-byte slots.
+* Small, common values (integers, booleans, very short strings, nil) are
+  stored inline and never allocate.
+* Everything else lives in a garbage-collected heap that spans both main
+  and auxiliary memory on a 128K //e.
+* Every value is tagged, so the collector knows exactly which words are
+  pointers. This allows a precise, compacting, linear-time collector, in
+  place of Applesoft's O(n²) string garbage collection.
+
+## Layout
+
+A value is a tag byte followed by two payload bytes:
+
+```
+  v+0   v+1   v+2
+  tag   LL    HH
+```
+
+Putting the tag first means that when a value sits in zero page at `v`,
+`v+1`/`v+2` is already a little-endian pointer: `LDA (v+1),Y` reads a heap
+object without copying the pointer anywhere. For an inline string, the
+characters are at `v+1`/`v+2`, so they can be addressed in place too.
+
+### Tags
+
+```
+00 LL HH   integer 0 .. 65535           ┐ 24-bit two's complement,
+FF LL HH   integer -65536 .. -1         ┘ tag is the top byte
+04 -- --   empty string ""              ┐
+05 AA --   1-character string           │ length = tag & 3
+06 AA BB   2-character string           ┘
+07 nn --   constant: nn = nil, false, true, eof, …
+8b LL HH   float                        ┐
+9b LL HH   string                       │
+Ab LL HH   list                         │ heap pointer to address HHLL
+Bb LL HH   struct                       │ b = bank: 0 main, 1 aux
+Cb LL HH   function / closure           │
+Db LL HH   native code binding          │
+Eb LL HH   byte buffer (reserved)       ┘
+```
+
+All other tags are unused for now. Bytes shown as `--` are ignored and
+should be written as zero so values can be compared bytewise.
+
+Useful tests:
+
+* **Heap pointer?** Tag in `$80`–`$EF`: `CMP #$80 / BCC immediate /
+  CMP #$F0 / BCS immediate`. A jump table indexed by the tag's high nibble
+  works as well.
+* **Bank:** `LDA tag / LSR` puts the bank bit in carry.
+* **String length (inline):** `LDA tag / AND #3`.
+
+## Integers
+
+Inline integers are 24-bit two's-complement numbers stored as
+`HH LL` = bits 15–0 and the tag byte = bits 23–16, limited to values whose
+top byte is `$00` or `$FF`. The range is -65536 to 65535.
+
+* Arithmetic is an ordinary 3-byte `ADC`/`SBC` chain (low, high, tag).
+  The result is still an inline integer if its top byte is `$00` or `$FF`;
+  otherwise the result is converted to a float.
+* The whole 0–65535 range fits, so `PEEK`, `POKE` and `CALL` take
+  addresses as written, with no negative-address workaround.
+* There are no boxed (heap) integers. Applesoft's 5-byte float has a
+  32-bit mantissa, so it represents every integer up to ±2³² exactly.
+  Boxed integers would only make 17–32-bit integer arithmetic faster, at
+  the cost of a fourth numeric representation in every arithmetic routine.
+
+No 16-bit float format is precise enough to be worth having inline.
+
+## Strings
+
+Strings are immutable. A string of 0, 1 or 2 characters is always inline;
+anything longer is on the heap (or static in ROM, below).
+
+String routines work on a view of a string: (pointer, length, bank).
+
+* For a heap string, the pointer and length come from the object.
+* For an inline string held in zero page at `v`, the pointer is `v+1`, the
+  length is `tag & 3` and the bank is main.
+
+Most string code then never needs to know whether a string was inline.
+Results of 0–2 characters must always be stored inline, so that equal
+strings have one representation.
+
+There is no separate character type: a character is a 1-character string.
+
+## Constants
+
+Tag `$07` holds small constants, chosen by the first payload byte:
+
+| `nn` | Value |
+|------|-------|
+| 0 | `nil`: no value, a missing field, a function that returns nothing |
+| 1 | `false` |
+| 2 | `true` |
+| 3 | end of file |
+
+Further constants can be added as needed.
+
+## Heap objects
+
+### Where the heap lives
+
+The heap is a few separate regions, and no object crosses from one to
+another.
+
+* **Main:** $0800 up to HIMEM (below the ProDOS file buffers), excluding
+  the hi-res page(s) while they are in use.
+* **Aux:** $0800–$BFFF, excluding aux $0400–$07FF if 80-column text is in
+  use and aux $2000–$3FFF for double hi-res. ProDOS's /RAM driver must be
+  disconnected, as BASIC.SYSTEM users already do.
+* **Language card RAM is not used for the heap.**
+  * Main LC belongs to ProDOS.
+  * Aux LC needs ALTZP, which also swaps zero page and the stack.
+  * LC RAM overlays the ROM the interpreter runs from, so only code in
+    $C100–$CFFF or in RAM could reach it.
+  * It may be useful later for something specific, such as a code cache.
+
+Reading and writing aux memory is cheap for the interpreter. RAMRD and
+RAMWRT switch $0200–$BFFF but not the ROM at $D000–$FFFF, so code running
+from ROM can switch banks freely. The interpreter's own state has to be
+in main zero page, though, not in main $0200–$BFFF, or it disappears
+whenever RAMRD selects aux.
+
+### Static objects
+
+A main-memory pointer to an address at or above $C000 points into ROM.
+Keywords, error messages and other constant strings can be static objects
+there. They take no heap space, and the collector skips any pointer at or
+above $C000.
+
+### Object header
+
+Each heap object starts with a header giving at least its size and type.
+Compaction walks the heap object by object, so it needs the size; it also
+needs the type to know whether the body contains values to scan:
+
+* floats, strings and byte buffers contain no values;
+* lists, structs and closures contain 3-byte values.
+
+The type in a pointer's tag duplicates the type in the header. Keeping the
+copy lets the interpreter dispatch on a value without fetching from
+memory, which can mean a bank switch.
+
+The exact header format (size width, mark bit, forwarding field) depends
+on the collector.
+
+### Floats
+
+A heap float is the header plus Applesoft's 5-byte format. Every
+arithmetic result that is a float would otherwise allocate, so
+intermediate results stay in FAC/ARG in zero page. A float is boxed only
+when it is stored into a variable, list element or struct field.
+
+### Byte buffers
+
+Tag `$E` is reserved for mutable byte buffers: `BLOAD`/`BSAVE`, file I/O
+and screen data. They might turn out to be no different from strings
+except for mutability, in which case strings and buffers could share a
+representation with a flag in the header. ProDOS I/O buffers have to be
+page-aligned in main memory, so the allocator needs a "main,
+page-aligned" request either way.
+
+## Garbage collection
+
+The plan is a precise mark-compact collector, not reference counting.
+
+* **Reference counting is too expensive here.** Every copy of a value
+  becomes an increment and decrement, sometimes with a bank switch, which
+  costs both cycles and ROM bytes throughout the interpreter. It also
+  leaks the cycles that lists, structs and closures will create.
+* **Precise moving collection is possible** because every value is
+  tagged. The collector can find and update every pointer, and its running
+  time grows linearly with the size of the heap.
+* **Marking has to fit a tiny stack.** The 6502 stack is 256 bytes, so
+  marking uses pointer reversal (Deutsch–Schorr–Waite) or a small mark
+  stack that rescans the heap when it overflows.
+* **Compaction slides objects down within each heap region.** Lisp-2
+  sliding compaction needs a forwarding field in each header. Jonkers-style
+  pointer threading needs no extra space but is more complicated code.
+
+The roots are the interpreter's value stack, the variables and any values
+held in zero page.
+
+## Open questions
+
+* How variables and environments are stored and looked up. Uniform 3-byte
+  slots make arrays, stack frames and struct fields all the same shape.
+* The compiled program form: tokens, bytecode, or threaded code.
+* The header format, chosen together with the collector.
+* Whether byte buffers and strings share a representation.
+* Struct layout: fixed fields by position, or named fields.
+* What a closure captures and how.
