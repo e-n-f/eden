@@ -1,8 +1,8 @@
 # Syntax for a replacement language
 
 Working notes, following on from `docs/values.md` and `docs/programs.md`.
-Nothing here is implemented. Items marked **Decided** are the user's
-choices; the rest are proposals.
+Nothing here is implemented. Items marked **Decided** have been agreed;
+the rest are proposals.
 
 ## Overall shape
 
@@ -10,166 +10,236 @@ choices; the rest are proposals.
 
 * Ordinary infix expressions with the usual precedence.
 * `{` and `}` for blocks.
-* Statements end with `;`. There is no automatic semicolon insertion.
-  (After a `}` that closes a block, no `;` is needed.)
+* Statements end with `;`. There is no automatic semicolon insertion in
+  programs. (After a `}` that closes a block, no `;` is needed.)
 * Arrow functions: `(a, b) => a + b` and `(a, b) => { … }`.
 * `if`/`else`, `for (init; cond; step)`, and `for (x in collection)`.
   There is no `while` and no `do`: `for (; cond;)` and `for (;;)` cover
   them.
+* `break`, `continue` and `return`. No labelled `break` or `continue`,
+  and no `goto`.
 * `.` reads and writes dict fields: `d.name` is the same as `d["name"]`.
+* Assignment is a statement, not an expression, so `if (x = 1)` is a
+  syntax error rather than a bug.
+* `//` comments to the end of the line. There is no `/* */`.
+
+**Not planned:** `switch`, classes, `this`, `new`, getters and setters,
+`===`, `undefined`, block scope, labelled `break`/`continue`, `goto`,
+`do`, `while`, and implicit type conversion.
+
+## Variables and scope
+
+**Decided:**
+
+* `let x = 1;` creates `x` in the current function's environment.
+* `x = 1;` changes the nearest existing `x`: in the current function, in
+  an enclosing function, or in the global environment, in that order. If
+  there is no `x` anywhere along that chain, it is an error. This
+  catches most misspelled names.
+* At the prompt, `x = 1;` with no existing `x` creates a global, so
+  interactive use doesn't need `let`.
+* Scope is per function, not per block. A block scope would need a new
+  dict each time a block is entered, which would cost an allocation on
+  every pass through a loop.
+
+Consequences:
+
+* Whether an assignment is an error is decided when it runs, not when
+  the function is entered, because globals can be created at any time.
+* A misspelled name that happens to match a global silently changes the
+  global. That can't be caught without declaring globals.
+* A `let` inside a loop body doesn't make a fresh variable on each pass,
+  so closures made inside a loop all share one variable (as with
+  JavaScript's `var`, unlike its `let`).
+* A second `let` of the same name in the same function could be an
+  error, or just an assignment. Proposal: an error, since it is usually a
+  mistake.
+
+## Functions
+
+**Decided:** there is no `this`.
+
+* A named function is a variable holding an arrow function:
+  `let square = (x) => x * x;`. The function itself has no name; listing
+  and editing go by the variable.
+* `return` returns from the innermost function.
+* A function stored in a dict can be called as `d.f(x)`; it just isn't
+  told about `d`. Closures do what objects with methods would do.
+
+## Values and operators
+
+### null and truth
+
+**Decided:** the empty value is spelled `null`.
+
+**Decided:** conditions must be booleans. `if`, `for` conditions, `!`,
+`&&`, `||` and `?:` accept only `true` and `false`, and anything else is
+an error. `0`, `""` and `null` are neither true nor false. This
+removes the class of bugs that comes from guessing what counts as false.
+
+Since `a || b` can then no longer supply a default for a missing value,
+proposal: a `??` operator, as in JavaScript: `a ?? b` is `a` unless `a`
+is `null`, in which case it is `b`.
+
+* Reading a missing dict field gives `null`.
+* Reading an undefined variable is an error.
+
+### Equality and comparison
+
+**Decided:** one `==` (and `!=`), with no type conversion, except that
+integers and floats compare as numbers.
+
+* Numbers and strings compare by value; lists, dicts and functions by
+  identity.
+* Integers and floats compare easily because numbers are canonical (see
+  "Dicts" in `docs/values.md`): a float that is a whole number from
+  -65536 to 65535 is always stored as an inline integer. So an integer
+  and a float are never equal, and `1.0 == 1` is true because `1.0` *is*
+  the integer 1. Only `<`, `>`, `<=` and `>=` need to convert an integer
+  to a float when the two kinds are mixed.
+* Comparing values of different types (other than numbers) with `==`
+  gives `false`. With `<` and the like it is an error.
+
+### Conversions
+
+**Decided:** no implicit conversion, so `"a" + 1` is an error.
+Conversions are explicit.
+
+Proposal: global conversion functions, rather than a special cast
+syntax:
+
+| Function | Result |
+|----------|--------|
+| `str(x)` | `x` as it would be printed |
+| `num(s)` | the number written in string `s`, or `null` if it isn't one |
+| `int(x)` | `x` rounded towards zero, an error if it doesn't fit |
+| `chr(n)` | the 1-character string with character code `n` |
+
+and `s.code(i)` for the character code at position `i` of a string.
+
+Function calls are as short as cast syntax would be, and need nothing new
+in the parser. `print(a, b, …)` converts its arguments itself, so
+output needs no conversions at all.
+
+### Arithmetic and bitwise operators
+
+* `/` always divides exactly (`7 / 2` is `3.5`); `%` is remainder.
+  Integer division is a separate operator or function.
+* `&`, `|`, `^`, `~`, `<<`, `>>` work on 16-bit unsigned integers,
+  matching addresses and bytes.
+* `&&`, `||`, `!`, and the conditional `c ? a : b`.
+
+**Decided:** compound assignments `+=`, `-=`, `*=` and so on. They are
+cheap: one node each, which finds the variable, element or field once,
+applies the operator and stores the result. Finding it once matters for
+`a[f()] += 1`, where `f` must only be called once.
+
+## Literals
+
+* **Numbers:** **Decided:** hex is written `$C000`, as on the Apple II.
+  `$` isn't allowed in names. The printer keeps whichever form was
+  typed.
+* **Lists:** `[1, 2, 3]`.
+* **Dicts:** `{name: "x", "two words": 2}`. **Decided:** a `{` at the
+  start of a statement starts a block; anywhere an expression is
+  expected, it starts a dict.
+* **Strings:** `"…"` with backslash escapes. Proposal: `'…'` as well,
+  as in JavaScript, since quotes inside strings are otherwise awkward.
+
+## Strings
+
+* `s[i]` gives a 1-character string. Strings are immutable, so
+  `s[i] = …` is an error.
+* Proposal: negative indexes count from the end (`a[-1]`), as in Python.
 
 ## Iteration
 
 **Decided:** `for (x in list)` gives the list's values, not its indexes
 (JavaScript would need `of`).
 
-Proposed for the other types:
-
 * A string gives its characters, as 1-character strings (which are
   inline, so this allocates nothing).
-* A dict gives its keys, in insertion order. `d[k]` gets the value.
-  Deleted entries are skipped.
-* Changing a list or dict while iterating over it: the loop sees entries
-  added at the end, and skips deleted ones, which falls out naturally from
-  iterating by entry number.
+* A dict gives its keys. `d[k]` gets the value.
+
+**Dicts are always iterated in insertion order**, including after they
+grow:
+
+* Entries are stored in the order they were added. Growing copies them
+  into a bigger block in the same order, and the hash index is rebuilt
+  to match.
+* Deleting leaves a marker in place, which iteration skips. When the
+  block is next copied, the markers are squeezed out and the remaining
+  entries keep their order.
+* A key that is deleted and then added again goes at the end, as in
+  JavaScript and Python.
+
+Changing a list or dict during a loop over it: the loop sees entries
+added at the end and skips deleted ones, which falls out of iterating by
+entry number. If the block is copied while squeezing out deleted entries,
+the entry numbers change, so the loop keeps its position in a way that
+survives this (for example, by counting live entries rather than
+positions). The details are for the implementation.
 
 There is no `range()`: counting loops use `for (i = 0; i < n; i += 1)`,
 which allocates nothing.
 
-## Methods, and the problem with dicts
+## Methods
 
 **Decided:** operations like `length` are methods on the value, not
-global functions.
+global functions, except on dicts.
 
-For lists and strings there is no conflict: they have no user-named
-fields, so `a.length()` or `s.slice(1, 3)` looks the name up in a
-built-in method dict for the type, in ROM.
+* Lists and strings have no user-named fields, so `a.length()` or
+  `s.slice(1, 3)` looks the name up in a built-in method dict for the
+  type, in ROM. Nothing a program does can hide these.
+* **Decided:** dicts have no methods, because `.` always means "field" on
+  a dict. Dict operations are functions in a built-in `dict` object, as
+  JavaScript does with `Object.keys(o)`:
 
-Dicts are the problem, because `.` already means "field". If dicts had
-methods too, a dict with a `keys` field (perhaps from data read from a
-file) would hide the `keys` method, and iterating over a dict would have
-to decide whether to include methods.
+  ```
+  dict.keys(d)      dict.has(d, k)      dict.remove(d, k)      dict.count(d)
+  ```
 
-**Proposal:** dicts have no methods. Dict operations are functions in a
-built-in `dict` object, as JavaScript does with `Object.keys(o)`:
+  So `d.anything` is always a field, and iterating over a dict gives
+  exactly its own entries.
 
-```
-dict.keys(d)      dict.has(d, k)      dict.remove(d, k)      dict.count(d)
-```
+Proposal: every method is called with parentheses, `a.length()`. A
+JavaScript-style `a.length` would need some built-ins marked as "call
+when read".
 
-So `d.anything` is always a field and nothing a program stores in a dict
-can clash with a built-in name.
+## The prompt
 
-**Methods on numbers:** probably none; conversions such as
-`str(n)` and `num(s)` are global functions, or methods on strings
-(`s.num()`).
-
-**Properties versus methods:** JavaScript has `a.length` without
-parentheses. Supporting that means marking some built-in bindings as
-"call when read". Proposal: everything is a method call with
-parentheses, `a.length()`, at least to begin with.
-
-## Things not yet covered
-
-These are the questions the syntax still has to answer, with proposals.
-
-### Declaring variables, and scope
-
-With environments as dicts, the question is what `x = 1` does when there
-is no `x` yet.
-
-* **Proposal:** `let x = 1;` creates `x` in the current function's
-  environment. `x = 1;` changes the nearest existing `x`, looking
-  outward, and is an error if there is none, which catches typos.
-* At the prompt, `x = 1;` with no existing `x` creates a global, so
-  interactive use doesn't need `let`.
-* Scope is per function, not per block. A block scope would need a new
-  dict on every entry to a block, which costs an allocation per loop
-  pass.
-* A `let` inside a loop body therefore doesn't make a fresh variable on
-  each pass. Closures made inside a loop all see the same variable,
-  as with JavaScript's `var` (but unlike its `let`).
-
-### Functions and `this`
-
-* A named function is just a variable holding an arrow function:
-  `let square = (x) => x * x;`. The function itself has no name; listing
-  and editing go by the variable.
-* `return` returns from the innermost function.
-* **Proposal:** no `this`. Arrow functions in JavaScript don't bind
-  `this` either, and closures can do what objects with methods would do.
-  A function stored in a dict can still be called as `d.f(x)`; it just
-  isn't told about `d`.
-
-### Values and operators
-
-* **nil:** spelled `null` or `nil`; there is only one (JavaScript has two,
-  `null` and `undefined`).
-* **Reading a missing dict field** gives `nil`. **Reading an undefined
-  variable** is an error.
-* **Truth:** only `false` and `nil` are false. `0` and `""` are true, as
-  in Lua and Ruby, which avoids JavaScript's surprises. Alternative:
-  require `if` conditions to be booleans.
-* **Equality:** one `==` (and `!=`), with no type conversion. Numbers and
-  strings compare by value; lists, dicts and functions by identity.
-  JavaScript's `===` isn't needed.
-* **No implicit conversion.** `"a" + 1` is an error, not `"a1"`; use
-  `"a" + str(1)`. This needs a convenient way to print several values
-  (below).
-* **Arithmetic:** `/` always divides exactly (`7 / 2` is `3.5`); `%` is
-  remainder; integer division is a separate operator or function.
-* **Bitwise operators** (`&`, `|`, `^`, `~`, `<<`, `>>`) matter for
-  hardware work. They work on 16-bit unsigned integers, matching
-  addresses and bytes.
-* `&&`, `||`, `!`, the conditional `c ? a : b`, and the compound
-  assignments `+=`, `-=` and so on. Proposal: `++` and `--` only as
-  statements, if at all.
-* **Assignment is a statement, not an expression**, so
-  `if (x = 1)` is a syntax error rather than a bug.
-
-### Literals
-
-* **Lists:** `[1, 2, 3]`. **Dicts:** `{name: "x", "two words": 2}`. A
-  `{` at the start of a statement starts a block; anywhere an expression
-  is expected, it starts a dict.
-* **Strings:** `"…"`, with backslash escapes. Proposal: `'…'` as well,
-  as in JavaScript, since quotes inside strings are otherwise awkward.
-* **Hex:** `0xC000` as in JavaScript, or `$C000` as on the Apple II, or
-  both. (`$` is allowed in JavaScript names, but needn't be here.) The
-  printer keeps whichever form was typed.
-* **Comments:** `//` to the end of the line. Proposal: no `/* */`, since
-  comments inside expressions aren't planned (see `docs/programs.md`).
-
-### Strings
-
-* `s[i]` gives a 1-character string. Strings are immutable, so
-  `s[i] = …` is an error.
-* Character codes: `s.code(i)` and a global `chr(n)`, or similar.
-* Proposal: negative indexes count from the end (`a[-1]`), as in Python.
-
-### The prompt
+**Decided:**
 
 * An expression typed at the prompt prints its value, as in a
-  JavaScript or Python console, so a separate `print` is rarely needed
-  interactively.
-* Proposal: the final `;` is optional at the prompt.
-* Printing in programs needs something short, because it is the most
-  common statement: a global `print(a, b, …)` that takes any values and
-  converts them. (Applesoft's `?` for `PRINT` could even survive at the
-  prompt.)
+  JavaScript or Python console. There is no `?` shortcut for printing.
+* The final `;` is optional at the prompt.
 
-### Errors and stopping
+**Proposal: input can span several lines.** As it reads a line, the
+prompt keeps count of unclosed `(`, `[` and `{`, and whether a string is
+still open. If the input isn't complete at the end of a line, it shows a
+continuation prompt and reads another line, as Python and Node do:
+
+```
+]for (i = 0; i < 3; i += 1) {
+...  print(i);
+...}
+0
+1
+2
+```
+
+The input is parsed once it is complete. Each line is edited with the
+ordinary line editor before it's added; changing an earlier line means
+starting again (or, later, a better editor). A blank line, or Ctrl-C,
+abandons incomplete input.
+
+## Errors and stopping
+
+**Decided:** `os` functions return an error value rather than raising
+errors, so programs can handle missing files and the like. That removes
+the main need for `try`/`catch`, which isn't planned for now.
 
 * An error, or Ctrl-C, stops the program and returns to the prompt with
   the environments intact, so the person can look at variables, as with
   Applesoft's `CONT`. Whether execution can resume depends on the
   interpreter's state being kept.
-* Proposal: no `try`/`catch` at first. `os` functions return an error
-  value (or `nil`) rather than raising errors, so programs can handle
-  missing files and the like. `try`/`catch` can be added later.
-
-### Not planned
-
-`switch`, classes, `this`, `new`, labelled `break`, getters and setters,
-`do`, `while`, block scope, `===`, `undefined`, and implicit type
-conversion.
