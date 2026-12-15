@@ -571,6 +571,42 @@ let fs = []; for (let i = 0; i < 3; i +=
  1) { fs.push(() => i) } fs[0]()
 3'
 
+check "globals" 'let g = 1; let f = () => g; f()
+let h = () => k; let k = 5; h()
+k = 6; h()
+g = [g]; f()
+let c = 0; let inc = () => {LBRACE} c += 1 {RBRACE}; inc(); inc(); c
+' \
+'>let g = 1; let f = () => g; f()
+let g = 1; let f = () => g; f()
+1
+>let h = () => k; let k = 5; h()
+let h = () => k; let k = 5; h()
+5
+>k = 6; h()
+k = 6; h()
+6
+>g = [g]; f()
+g = [g]; f()
+[1]
+>let c = 0; let inc = () => { c += 1 };
+inc(); inc(); c
+let c = 0; let inc = () => { c += 1 }; i
+nc(); inc(); c
+2'
+
+check "recursive globals" 'let m = (n) => n > 0 ? n + m(n - 1) : 0; m(4)
+m(5)
+' \
+'>let m = (n) => n > 0 ? n + m(n - 1) : 0
+; m(4)
+let m = (n) => n > 0 ? n + m(n - 1) : 0;
+ m(4)
+10
+>m(5)
+m(5)
+15'
+
 check "function errors" 'return 5
 let h = (a) => a; h(1, 2)
 5(1)

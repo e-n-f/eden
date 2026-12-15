@@ -182,7 +182,7 @@ GETVAR:         jsr     LOCAL
                 dey
                 bpl     @copy
                 rts
-@global:        jsr     LOOKUP
+@global:        jsr     GLOBAL
 GETNEXT:        inc     IDX             ; the value after the key
                 jmp     GETELEM
 GDONE:          rts
@@ -190,7 +190,7 @@ GDONE:          rts
 ; Set the variable named R1 to R2.
 SETVAR:         jsr     LOCAL
                 bcc     SETP2
-                jsr     LOOKUP
+                jsr     GLOBAL
                 jmp     SETVAL
 SETP2:          ldy     #2              ; (local: PTR2 points at it)
 @copy:          lda     R2,y

@@ -111,8 +111,10 @@ move to a names table with functions (step 5), and for names to become a
 number, as below. **As built (step 5)**, names stay in the code, followed
 by two bytes: the slot of a local variable and how many functions out it
 is, found when the line is parsed, or $FF for a global or a key (see
-step 5 in `docs/implementation.md`). Locals then need no lookup at all;
-remembered entry numbers would still help globals.
+step 5 in `docs/implementation.md`). Locals then need no lookup at all.
+A global's use is $FF, 0 until it runs and finds the name in the global
+dict; then the two bytes become the entry number, with $80 added to the
+high byte, and later runs use that entry without searching.
 
 **Remembered entry numbers.** A `VAR` token's second byte is where the
 lookup found the name last time (see "Environments" in

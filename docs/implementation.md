@@ -114,8 +114,22 @@ Steps 1 to 5 are done (`make lang`, `make testlang`).
     environment (the closure's) and one slot per local, parameters first.
     So finding a local takes no search, and closures work as in
     JavaScript: `mk = () => { let n = 0; return () => { n += 1; return n } }`
-    gives a counter. Globals are still found by name in the global dict,
-    so a function can use a global declared after it.
+    gives a counter. Globals are found by name in the global dict, so a
+    function can use a global declared after it.
+  * **Globals are found by name only once.** The first time a use of a
+    name finds it in the global dict, the entry's number is written into
+    the same two bytes (the high byte with $80 added, so it can't be
+    mistaken for a local), and from then on that use goes straight to the
+    entry. This happens when the code first runs, not when the function
+    is made, so it also covers a function that calls itself through the
+    global it is being assigned to, and globals declared after the
+    function. Entries are never removed from the global dict, and so
+    never renumbered; if that changes (the collector squeezing out
+    entries, say), the remembered numbers must be forgotten too. Only
+    uses in a function's code are remembered for long: a line without a
+    function runs from the line buffer, which the next line replaces.
+    This made an empty-bodied loop on globals about twice as fast and
+    `fib(15)` about a third faster.
   * A name refers to a local only after its `let` (in the text): before
     that it is the global or outer variable of that name.
   * `let` twice for the same name in one function is a `duplicate name`
@@ -138,7 +152,9 @@ Steps 1 to 5 are done (`make lang`, `make testlang`).
   * Fixed: a name in the side of `?:`, `&&`, `||` or `??` that isn't
     used replaced the result (`true ? 1 : x` gave `"x"`), since step 3.
 
-  A call costs about 10 ms: `fib(15)`, 1,973 calls, takes 20–30 seconds.
+  A call costs about 10 ms: `fib(15)`, 1,973 calls, took 20–30 seconds,
+  and takes 15–20 with globals remembered (above). A 1,000-pass loop
+  `for (let i = 0; i < 1000; i += 1) { s += i }` takes about 7 seconds.
   The biggest single cost is now the call itself (copying the stack and
   making the environment), then reading tokens, much of it in the side
   of `?:` that isn't used.
@@ -168,8 +184,9 @@ What is different from the plan, for now:
   code and listed back.
 * **Names are in the code** too, as a length and the characters. A
   variable or field is found by comparing the name with each key of the
-  dict in turn; nothing is allocated to look it up. Neither the index of
-  large dicts nor remembered entry numbers are done yet.
+  dict in turn; nothing is allocated to look it up. Uses of globals
+  remember the entry they found (step 5); the index of large dicts is not
+  done yet.
 * **A dict's count** is the number of values in its entries block (two
   for each entry), not the number of entries, so that the list code can
   grow it.
@@ -181,9 +198,9 @@ What is different from the plan, for now:
 | Floating point (`fp.s`) | 2,382 |
 | Steps 1 to 3 | about 5,780 |
 | Step 4 | about 720 |
-| Step 5 | about 1,220 |
+| Step 5 | about 1,270 |
 | `LOG`, `SQR`, `EXP`, `RND`, `SIN`, `COS`, `TAN`, `ATN` (left out) | about −720 |
-| **Free** in $D000–$F7FF | **about 855** |
+| **Free** in $D000–$F7FF | **about 805** |
 
 Steps 1 and 2 were first written with a parse tree, which left about
 2,070 bytes free. Then the lister and some of the list code were moved
@@ -265,7 +282,9 @@ cheapest:
   fixed memory, as `os` will be, keeping only the core language in ROM.
 * **Move the transcendental functions out of ROM** (`SIN`, `COS`, `TAN`,
   `ATN`, `LOG`, `EXP`, `SQR`: about 0.6K) into a `math` package from disk.
-  Done for step 5: they are left out unless `FPMATH` is defined.
+  Done for step 5: they are left out unless `FPMATH` is defined. The
+  hope is still to bring them back into ROM once the rest is built, if
+  tighter code or the $Cxxx space makes room for them.
 * **The $Cxxx space** freed above (about 1K) for self-contained pieces
   that can run with the internal $Cxxx ROM switched in, such as the
   collector.

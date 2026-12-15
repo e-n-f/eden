@@ -473,23 +473,21 @@ RETURN:         jsr     NEXT
                 txs
                 rts
 
-; If the name R1 is a local variable, C clear, with PTR2 pointing at it.
-LOCAL:          lda     R1 + 1
-                sta     PTR2
-                lda     R1 + 2
-                sta     PTR2 + 1
-                ldy     #HDRLEN         ; the length
-                lda     (PTR2),y
-                clc
-                adc     #HDRLEN + 1
-                tay
-                lda     (PTR2),y        ; the slot
-                cmp     #$FF
-                beq     @no
+; If where the variable named R1 is is known (a local, or a global found
+; before), C clear, with PTR2 pointing at it.  The two bytes after the
+; name's characters are the slot and how many functions out (a local),
+; or the entry in the global dict, with $80 added to the high byte (a
+; global found before), or $FF and 0 (not known: search for it).
+LOCAL:          jsr     NAMEPOS
+                lda     (R1 + 1),y      ; the slot
                 sta     T0
                 iny
-                lda     (PTR2),y        ; how many functions out
+                lda     (R1 + 1),y      ; how many functions out
+                bmi     @global
                 tax
+                lda     T0
+                cmp     #$FF
+                beq     @no             ; (C set)
                 lda     FENV + 1
                 ldy     FENV + 2
 @out:           sta     PTR2
@@ -510,6 +508,45 @@ LOCAL:          lda     R1 + 1
                 jsr     ADDP2
                 clc
 @no:            rts
+@global:        and     #$7F            ; the value after key T0, A
+                sta     IDX + 1
+                ldx     T0
+                inx
+                stx     IDX
+                lda     ENV + 1
+                sta     OBJ
+                lda     ENV + 2
+                sta     OBJ + 1
+                jsr     ELEMAT
+                clc
+                rts
+
+; Y = where the two bytes after the characters of the name R1 are.
+NAMEPOS:        ldy     #HDRLEN         ; the length
+                lda     (R1 + 1),y
+                clc
+                adc     #HDRLEN + 1
+                tay
+                rts
+
+; Find the global named R1, as LOOKUP does, and if it is in the global
+; dict, remember where in the code (LOCAL).  Its entry never changes,
+; since nothing is ever removed from the global dict.
+GLOBAL:         jsr     LOOKUP
+                lda     OBJ
+                cmp     ENV + 1
+                bne     @done
+                lda     OBJ + 1
+                cmp     ENV + 2
+                bne     @done
+                jsr     NAMEPOS
+                lda     IDX
+                sta     (R1 + 1),y
+                iny
+                lda     IDX + 1
+                ora     #$80
+                sta     (R1 + 1),y
+@done:          rts
 
 ; PTR2 = the T_FUNC token of the function in R0.
 FNCODE:         ldy     #F_CODE + 1
