@@ -82,49 +82,26 @@ PRBYTE  = $FDDA
 R0      = $02                           ; value registers: tag, low, high
 R1      = $05
 R2      = $08
-VZ      = $0B                           ; VM: zero if the last result was 0
-VC      = $0C                           ; VM: carry in bit 0
-VPC     = $0E                           ; VM: program counter
-VP      = $10                           ; VM: scratch pointer
+SKIPN   = $0B                           ; nonzero: check, don't evaluate
+TOKP    = $0E                           ; the current token's operands
 IV      = $12                           ; integer scratch (3 bytes)
 
-; The VM's registers (docs/vm.md): 16 words, which are also the
-; interpreter's own variables, so 6502 code and VM code share them.
-REGS    = $D0
-ACC     = REGS + 2 * 0                  ; the VM's accumulator
-CODEP   = REGS + 2 * 1                  ; reading code: eval, print, skip
-CODEW   = REGS + 2 * 2                  ; writing code: the parser
-PTR1    = REGS + 2 * 3                  ; scratch pointers
-PTR2    = REGS + 2 * 4
-SA      = REGS + 2 * 5                  ; string views: pointer, length
-SAL     = REGS + 2 * 6                  ; (SAL = SA + 2, SB = SA + 4)
-SB      = REGS + 2 * 7
-SBL     = REGS + 2 * 8
-LEN     = REGS + 2 * 9                  ; length of a list or string
-IDX     = REGS + 2 * 10                 ; an index into it
-OBJ     = REGS + 2 * 11                 ; the list being worked on
-CNT     = REGS + 2 * 12                 ; a count of elements or bytes
-START   = REGS + 2 * 13                 ; start of a slice
-DST     = REGS + 2 * 14                 ; a new list's block
-TOKV    = REGS + 2 * 15                 ; the token's value
-
-; Register numbers, for VM code.
-rACC    = 0
-rCODEP  = 1
-rCODEW  = 2
-rPTR1   = 3
-rPTR2   = 4
-rSA     = 5
-rSAL    = 6
-rSB     = 7
-rSBL    = 8
-rLEN    = 9
-rIDX    = 10
-rOBJ    = 11
-rCNT    = 12
-rSTART  = 13
-rDST    = 14
-rTOKV   = 15
+; Pointers and counts.
+CODEP   = $D0                           ; reading code
+CODEW   = $D2                           ; writing code
+PTR1    = $D4                           ; scratch pointers
+PTR2    = $D6
+SA      = $D8                           ; string views: pointer, length
+SAL     = $DA                           ; (SAL = SA + 2, SB = SA + 4)
+SB      = $DC
+SBL     = $DE
+LEN     = $E0                           ; length of a list or string
+IDX     = $E2                           ; an index into it
+OBJ     = $E4                           ; the list being worked on
+CNT     = $E6                           ; a count of elements or bytes
+START   = $E8                           ; start of a slice
+DST     = $EA                           ; a new list's block
+TOKV    = $EC                           ; the token's value
 
 VSP     = $F0                           ; value stack pointer (grows down)
 HEAPNX  = $F2                           ; next free byte of the heap
@@ -152,7 +129,7 @@ MH      = $75                           ; and the handler (2 bytes)
 ; ---------------------------------------------------------------------------
 ; Memory.
 
-CODEBUF = $0800                         ; parsed code for the prompt
+CODEBUF = $0800                         ; tokenized code for the prompt
 CODEEND = $1000
 HEAPLO  = $6000                         ; the heap, upwards from here
 VSTOP   = $C000                         ; value stack, downwards from here

@@ -47,11 +47,22 @@ LOOP:           ldx     #$FF
                 and     #$7F
                 sta     IN,x
                 bra     @strip
-@parse:         lda     #1
+; Check the line as it is tokenized into CODEBUF, then list it back, then
+; evaluate it from the tokens.
+@parse:         lda     #<CODEBUF
+                sta     CODEW
+                lda     #>CODEBUF
+                sta     CODEW + 1
+                stz     LEXP
+                lda     #1
                 sta     PARSING
-                jsr     PARSELINE       ; C set: nothing on the line
+                sta     SKIPN
+                jsr     NEXT
+                lda     TOK
+                beq     LOOP            ; nothing on the line
+                jsr     LINE
                 stz     PARSING
-                bcs     LOOP
+                stz     SKIPN
                 lda     ECHO
                 beq     @eval
                 jsr     LISTCODE
@@ -59,10 +70,11 @@ LOOP:           ldx     #$FF
                 sta     CODEP
                 lda     #>CODEBUF
                 sta     CODEP + 1
-                jsr     EVAL
+                jsr     NEXT
+                jsr     LINE
                 jsr     PRVAL
                 jsr     CROUT
-                bra     LOOP
+                jmp     LOOP
 
 ; Report error X and go back to the prompt.  A syntax error while parsing
 ; also shows where it was found.

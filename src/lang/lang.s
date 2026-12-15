@@ -2,15 +2,14 @@
 ;
 ; Design: docs/values.md, docs/programs.md, docs/syntax.md and
 ; docs/implementation.md.  This is step 2 of docs/implementation.md: a
-; prompt that parses an expression, lists it back, evaluates it and prints
-; the result, with lists, indexing and methods.  There are no variables
+; prompt that tokenizes an expression, lists it back, evaluates it and
+; prints the result, with lists, indexing and methods.  There are no variables
 ; yet, and no garbage collector: the heap is emptied before each line.
 
         .setcpu "65C02"
         .include "edasm.inc"
 
         .include "zp.s"
-        .include "vmmac.s"
 
 ; ---------------------------------------------------------------------------
 ; Value tags (docs/values.md).
@@ -39,26 +38,20 @@ L_BLK    = 6                            ; offset of the block value
 LISTSIZE = 9
 
 ; ---------------------------------------------------------------------------
-; Node kinds in the code (docs/programs.md).  Tokens use the same numbers
-; for literals and operators, plus the T_ tokens below.
+; Tokens, as they are kept in the code (docs/programs.md): a byte, then
+; the token's operands.
 
 N_INT    = $01                          ; lo hi: decimal integer 0-65535
 N_HEX    = $02                          ; digits lo hi: $hex literal
 N_FLOAT  = $03                          ; 5 bytes, packed float
-N_STR    = $04                          ; len bytes…: string literal
+N_STR    = $04                          ; len chars: string literal
 N_TRUE   = $05
 N_FALSE  = $06
 N_NULL   = $07
-N_PAREN  = $08                          ; (e)
-N_NEG    = $09                          ; -e
 N_NOT    = $0A                          ; !e
 N_BNOT   = $0B                          ; ~e
-N_COND   = $0C                          ; c ? a : b
-N_LIST   = $0D                          ; n items…: [a, b, …]
-N_INDEX  = $0E                          ; a[i]
-N_MCALL  = $0F                          ; n len name… obj args…: obj.name(args)
 N_ADD    = $10                          ; binary operators, in this order
-N_SUB    = $11
+N_SUB    = $11                          ; (and unary minus)
 N_MUL    = $12
 N_DIV    = $13
 N_MOD    = $14
@@ -89,7 +82,8 @@ T_LB     = $36                          ; [
 T_RB     = $37                          ; ]
 T_COMMA  = $38
 T_DOT    = $39
-T_NAME   = $3A                          ; a name: at TOKS, up to LEXP
+T_NAME   = $3A                          ; len chars: a name
+T_COMMENT = $3B                         ; len chars: // and the text
 
 ; Error numbers: index into ERRTAB (main.s).  ERROV and ERRDV0 are the
 ; names the floating-point code uses.
@@ -128,10 +122,8 @@ SAVEV    = $0340                        ; string views saved by indexOf
         .include "lex.s"
 
         .segment "LANG2"
-        .include "parse.s"
+        .include "expr.s"
         .include "listing.s"
-        .include "eval.s"
         .include "value.s"
         .include "ops.s"
         .include "lists.s"
-        .include "vm.s"

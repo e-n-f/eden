@@ -7,8 +7,8 @@ Working notes on how to start building the language described in
 
 Steps 1 and 2 are done (`make lang`, `make testlang`).
 
-* **Step 1:** the prompt parses an expression into the code form, lists
-  it back, evaluates it and prints the result. Integers, floats, strings,
+* **Step 1:** the prompt checks an expression as it tokenizes it into
+  the code form, lists it back, evaluates it and prints the result. Integers, floats, strings,
   `true`/`false`/`null`, and all the operators in `docs/syntax.md` except
   assignment work, with the error messages for syntax, type, overflow,
   division by zero, nesting that is too deep and strings that are too
@@ -46,30 +46,27 @@ What is different from the plan, for now:
   are looked up in a table in ROM (`METHTAB` in `src/lang/lists.s`) each
   time the call runs. They will move to the names table with the rest.
 * **The prompt lists each line back** before printing its value, to show
-  the parse. This is a flag (`ECHO`) that will be turned off.
+  the tokens. This is a flag (`ECHO`) that will be turned off.
 * **Multiplication and division** of integers go through floating point.
   An integer multiply would be faster.
-* **Only `//` comments to the end of the line**, which the parser drops.
-
-The code for step 2, as stored (see `docs/programs.md`):
-
-| Node | Operands | Children |
-|------|----------|----------|
-| `LIST` | count | the items |
-| `INDEX` | | the value, the index |
-| `MCALL` | children, name length, name | the object, the arguments |
+* **Only `//` comments**, to the end of the line. They are kept in the
+  code and listed back.
 
 ### Space
 
 | | Bytes |
 |---|---|
 | Floating point (`fp.s`) | 2,382 |
-| The rest of step 1 | about 3,930 |
-| Step 2 (lists, indexing, methods, long strings) | about 1,840 |
-| The VM, less what converting the lister and some list code saved | about 360 |
-| **Free** in $D000–$F7FF | **about 1,710** |
+| Steps 1 and 2 | about 5,490 |
+| **Free** in $D000–$F7FF | **about 2,360** |
 
-Step 2 took more than it should, and what is left won't hold steps 3–7.
+Steps 1 and 2 were first written with a parse tree, which left about
+2,070 bytes free. Then the lister and some of the list code were moved
+to a compact virtual machine, which cost about 360 bytes more than it
+saved (`docs/vm.md`) and was taken out. Storing tokens instead of a tree
+(`docs/programs.md`) saved about 300 bytes.
+
+What is left won't hold steps 3–7.
 Options are in "ROM space" below.
 
 ## The build
@@ -102,7 +99,7 @@ mostly in the internal $Cxxx ROM ($C4C7–$C7FF and $CF37–$CFFE, which are
 only visible while the internal $Cxxx ROM is switched in); `make freespace`
 lists it for the Applesoft build.
 
-**Open question: fitting the rest.** After step 2 about 2K is free in
+**Open question: fitting the rest.** After step 2 about 2.3K is free in
 $D000–$F7FF, and steps 3–7 need more than that. Ways to make room, from
 cheapest:
 
@@ -116,10 +113,11 @@ cheapest:
 * **The $Cxxx space** freed above (about 1K) for self-contained pieces
   that can run with the internal $Cxxx ROM switched in, such as the
   collector.
+* **Cut features**, such as `?:` and `??`.
 * **A compact virtual machine** (in the spirit of Sweet 16) for the parts
-  where speed doesn't matter. Tried: see `docs/vm.md`. It saves 20–40%
-  of the code it replaces but costs about 530 bytes itself, so it only
-  pays off for a lot of code.
+  where speed doesn't matter. Tried and taken out: see `docs/vm.md`. It
+  saves 20–40% of the code it replaces but costs about 530 bytes itself,
+  so it only pays off for a lot of code.
 
 The Monitor's disassembler stays.
 

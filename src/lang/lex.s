@@ -1,8 +1,108 @@
-; The lexer: NEXT reads the next token from the line in IN, starting at
+; Tokens.  A line is kept as tokenized text (docs/programs.md): each token
+; as a byte, followed by its operands.  NEXT gets the next token in TOK,
+; with TOKP pointing at its operands in the code.  While parsing, NEXT
+; lexes it from IN and adds it to the code at CODEW; otherwise it reads it
+; from the code at CODEP.  Comments are skipped either way.
+
+NEXT:           lda     PARSING
+                bne     @lex
+@read:          jsr     RDTOK
+                cmp     #T_COMMENT
+                beq     @read
+                rts
+@lex:           jsr     LEX
+                lda     TOK
+                jsr     EMIT
+                lda     CODEW
+                sta     TOKP
+                lda     CODEW + 1
+                sta     TOKP + 1
+                lda     TOK
+                cmp     #N_INT
+                beq     @int
+                cmp     #N_HEX
+                beq     @hex
+                cmp     #N_FLOAT
+                beq     @float
+                cmp     #N_STR
+                beq     @str
+                cmp     #T_NAME
+                bcs     @text           ; T_NAME, T_COMMENT
+                rts
+@hex:           lda     TOKX
+                jsr     EMIT
+@int:           lda     TOKV
+                jsr     EMIT
+                lda     TOKV + 1
+                jmp     EMIT
+@float:         ldx     #0
+@fl:            lda     TOKF,x
+                jsr     EMIT
+                inx
+                cpx     #5
+                bne     @fl
+                rts
+@str:           jmp     EMITSTR
+@text:          lda     LEXP            ; the length, then the characters
+                sec                     ; from TOKV to LEXP
+                sbc     TOKV
+                jsr     EMIT
+                ldy     TOKV
+@tc:            cpy     LEXP
+                beq     @tend
+                lda     IN,y
+                jsr     EMIT
+                iny
+                bra     @tc
+@tend:          lda     TOK
+                cmp     #T_COMMENT      ; a comment ends the line
+                beq     @lex
+                rts
+
+; Read the token at CODEP into TOK (and A), and move CODEP past it.
+RDTOK:          jsr     GETB
+                sta     TOK
+                lda     CODEP
+                sta     TOKP
+                lda     CODEP + 1
+                sta     TOKP + 1
+                lda     TOK
+                cmp     #N_STR
+                beq     @len
+                cmp     #T_NAME
+                bcs     @len            ; T_NAME, T_COMMENT
+                cmp     #N_FLOAT + 1
+                bcs     @done
+                tax
+                lda     OPLENS,x
+                bra     @skip
+@len:           jsr     GETB            ; a length, and that many bytes
+@skip:          jsr     SKIPA
+@done:          lda     TOK
+                rts
+
+OPLENS:         .byte   0, 2, 3, 5      ; EOF, N_INT, N_HEX, N_FLOAT
+
+; Next byte of code, in A.  Keeps X and Y.
+GETB:           lda     (CODEP)
+                inc     CODEP
+                bne     @1
+                inc     CODEP + 1
+@1:             rts
+
+; Move CODEP on by A bytes.
+SKIPA:          clc
+                adc     CODEP
+                sta     CODEP
+                bcc     @1
+                inc     CODEP + 1
+@1:             rts
+
+; The lexer: LEX reads the next token from the line in IN, starting at
 ; LEXP, and leaves it in TOK (with TOKV, TOKX, TOKF as needed).  TOKS is
 ; where the token started, for error messages.
 
-NEXT:           ldy     LEXP
+LEX:            ldy     LEXP
 @space:         lda     IN,y
                 cmp     #' '
                 bne     @start
@@ -34,15 +134,22 @@ NEXT:           ldy     LEXP
 @notstr:        jsr     ISALPHA
                 bcs     @notalpha
                 jmp     IDENT
-@notalpha:      cmp     #'/'            ; "//" comments out the rest
+@notalpha:      cmp     #'/'            ; "//": a comment, to the end
                 bne     @ops
                 lda     IN + 1,y
                 cmp     #'/'
                 bne     @ops0
+                iny
+                iny
+                sty     TOKV            ; the text after "//"
 @toend:         lda     IN,y
-                beq     @eof
+                beq     @cend
                 iny
                 bra     @toend
+@cend:          sty     LEXP
+                lda     #T_COMMENT
+                sta     TOK
+                rts
 @ops0:          lda     IN,y
 ; Operators: search LEXOPS for the character, and the one after it for the
 ; two-character operators (which come first in the table).
@@ -286,7 +393,7 @@ HEXNUM:         iny
                 rts
 @syn:           jmp     SYNERR
 
-; A string: '"' ... '"'.  The parser decodes the escapes (EMITSTR); here
+; A string: '"' ... '"'.  EMITSTR decodes the escapes; here
 ; we only find the end.  TOKV is where the characters start.
 STRING:         iny
                 sty     TOKV
@@ -342,7 +449,9 @@ IDENT:          iny
                 tax
                 inx
                 bra     @kw
-@name:          lda     #T_NAME
+@name:          lda     TOKS            ; the text: TOKV to LEXP
+                sta     TOKV
+                lda     #T_NAME
                 sta     TOK
                 rts
 
@@ -350,3 +459,82 @@ KWTAB:          .byte   4, "true", N_TRUE
                 .byte   5, "false", N_FALSE
                 .byte   4, "null", N_NULL
                 .byte   0
+
+; Add byte A to the code.  Keeps X and Y.
+EMIT:           sta     (CODEW)
+                inc     CODEW
+                bne     @1
+                inc     CODEW + 1
+@1:             pha
+                lda     CODEW + 1
+                cmp     #>CODEEND
+                pla
+                bcs     @full
+                rts
+@full:          jmp     CPXERR
+
+; Add a string literal's length and characters to the code, decoding the
+; escapes.  The characters start at TOKV in IN.
+EMITSTR:        lda     CODEW           ; where the length goes
+                sta     PTR1
+                lda     CODEW + 1
+                sta     PTR1 + 1
+                jsr     EMIT
+                stz     T1              ; length
+                ldy     TOKV
+@loop:          lda     IN,y
+                iny
+                cmp     #'"'
+                beq     @end
+                cmp     #'\'
+                bne     @char
+                lda     IN,y            ; an escape
+                iny
+                ldx     #ESCEND - ESCTAB - 2
+@esc:           cmp     ESCTAB,x
+                beq     @found
+                dex
+                dex
+                bpl     @esc
+                cmp     #'x'
+                bne     @syn
+                jsr     HEXDIG          ; \xHH
+                asl     a
+                asl     a
+                asl     a
+                asl     a
+                sta     T2
+                jsr     HEXDIG
+                ora     T2
+                bra     @char
+@found:         lda     ESCTAB + 1,x
+@char:          jsr     EMIT
+                inc     T1
+                bne     @loop
+                ldx     #ERRLONG
+                jmp     ERROR
+@end:           lda     T1
+                sta     (PTR1)
+                rts
+@syn:           jmp     SYNERR
+
+; The hex digit at IN,Y, as a number in A.  Advances Y.
+HEXDIG:         lda     IN,y
+                iny
+                jsr     ISDIGIT
+                bcc     @dec
+                and     #$DF
+                cmp     #'A'
+                bcc     @syn
+                cmp     #'F' + 1
+                bcs     @syn
+                sbc     #'A' - 10 - 1   ; (C clear)
+                rts
+@dec:           sbc     #'0' - 1        ; (C clear)
+                rts
+@syn:           jmp     SYNERR
+
+; Escapes: the character after '\', and what it stands for.
+ESCTAB:         .byte   'n', $0D, 'r', $0D, 't', $09, 'a', $07
+                .byte   'e', $1B, '0', $00, '\', '\', '"', '"'
+ESCEND:

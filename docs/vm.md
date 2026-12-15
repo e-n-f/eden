@@ -1,13 +1,15 @@
 # The VM
 
 A compact 16-bit virtual machine, in the spirit of Woz's Sweet 16, for the
-parts of the interpreter where code size matters more than speed. It is
-in `src/lang/vm.s`, with assembler macros for writing VM code in
-`src/lang/vmmac.s`.
+parts of the interpreter where code size matters more than speed.
 
-**Status: an experiment.** It works, and the lister and some of the list
-code use it, but so far it costs more ROM than it saves (see
-"Measurements" below).
+**Status: tried and taken out.** It worked, and the lister and some of
+the list code used it, but it cost more ROM than it saved (see
+"Measurements" below). Storing code as tokens instead of a parse tree
+(`docs/programs.md`) then made the lister much smaller, which left even
+less for the VM to save. The code is in commit 1345370 (`src/lang/vm.s`,
+with assembler macros for writing VM code in `src/lang/vmmac.s`). This
+note describes it as it was.
 
 ## Registers
 
