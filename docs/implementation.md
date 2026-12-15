@@ -81,13 +81,19 @@ Steps 1 to 4 are done (`make lang`, `make testlang`).
     a signed loop in the prompt; that is fixed.
 
   It is slow: `for (let i = 0; i < 1000; i += 1) {}` takes about 7
-  seconds, and adding `s += i` to the body about 14, against under 1 and
-  about 3.5 for the same loops in Applesoft. Sampling the 6502's program
-  counter shows no single hot spot: about a fifth of the time goes to
-  reading tokens, about a third to finding variables (comparing the name
-  in the code with each key of the environment), and most of the rest
-  to the expression code. Applesoft's `NEXT` keeps a pointer to the loop
-  variable and doesn't look it up at all.
+  seconds, and adding `s += i` to the body about 14 (`s` passes 65535 at
+  `i` = 362 and is a float after that), against under 1 and about 3.5
+  for the same loops in Applesoft. `for (x in l) {}` over a list is
+  about 2.5 ms a pass, against about 7 for the empty counting loop.
+  Integer arithmetic and comparison don't go through floating point, and
+  allocate nothing. Sampling the 6502's program counter shows that
+  finding variables is the biggest cost: each use of a name searches the
+  environment, comparing the name in the code with each key through the
+  general string routines (`VIEW`, `GETCH`, `STRCMP`). That is about a
+  third of the time in an empty loop and half in one whose body is
+  `s += i; s -= i`. Reading tokens is about a fifth. Applesoft's `NEXT`
+  keeps a pointer to the loop variable and doesn't look it up at all.
+  Speeding this up is left until the rest of the steps are done.
 
 The heap now lasts from one line to the next, since variables keep
 values, but there is no collector yet (step 6): everything a line
