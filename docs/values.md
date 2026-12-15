@@ -396,6 +396,27 @@ on variables.
   environments be dicts; small dicts are cheap to allocate, and the
   collector is designed around many short-lived objects.
 
+### Built-in objects
+
+The global environment starts with a few dicts of built-in operations,
+whose values are native code bindings (tag `$D`):
+
+* `os`: ProDOS calls, from thin wrappers around MLI calls up to
+  friendlier file operations built on them;
+* `hw`: hardware operations: memory access (`peek`, `poke`, `call`, and
+  access to aux memory), soft switches, the keyboard, paddles and the
+  speaker;
+* probably separate objects for graphics and for the console (text
+  output, cursor, input), since those are what most programs use.
+
+These dicts and their bindings can be static objects in ROM: they take no
+heap space and no time to set up at startup, and the collector skips
+them. A dict in ROM can't be changed, so adding to or changing one of
+these needs either an error or a copy made in the heap. For the same
+reason, a native code binding in ROM can point straight at its routine,
+with the number of arguments and other details stored in a few bytes
+just before the routine's entry point.
+
 ### Byte buffers
 
 Tag `$E` is reserved for mutable byte buffers: `BLOAD`/`BSAVE`, file I/O
@@ -526,6 +547,8 @@ on the value stack and reloads its address afterwards.
 * Whether a program can get at environments as dicts (for example, list
   the global variables), and whether ordinary dicts can have parents.
 * The size of the mark stack.
+* Names for the graphics and console objects, and what happens when a
+  program changes a built-in dict that is in ROM.
 * Whether byte buffers and strings share a representation.
 * What happens to the region order when a program allocates many
   main-only buffers: they would want to come before aux regions.
