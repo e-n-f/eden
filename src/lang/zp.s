@@ -92,21 +92,32 @@ TOKS    = $E4                           ; where the token started in IN
 PTR1    = $E5                           ; scratch pointers
 PTR2    = $E7
 SA      = $E9                           ; string views: pointer, length
-SAL     = $EB
-SB      = $EC
-SBL     = $EE
-T0      = $EF                           ; scratch bytes
-T1      = $F0
-T2      = $F1
-T3      = $F2
-INLEN   = $F3                           ; length of the line in IN
-PARSING = $F4                           ; nonzero while parsing (for ^)
-ECHO    = $F5                           ; nonzero: list each input back
-IV      = $F6                           ; integer scratch (3 bytes)
+SAL     = $EB                           ; (2 bytes)
+SB      = $ED
+SBL     = $EF
+T0      = $F1                           ; scratch bytes
+T1      = $F2
+T2      = $F3
+T3      = $F4
+INLEN   = $F5                           ; length of the line in IN
+PARSING = $F6                           ; nonzero while parsing (for ^)
+ECHO    = $F7                           ; nonzero: list each input back
+IV      = $F8                           ; integer scratch (3 bytes)
 
 ; Scratch in Applesoft's old TXTTAB...VARNAM ($67-$82), which the
-; floating-point code doesn't use.
+; floating-point code doesn't use.  TMPF2 (lang.s) is $6B-$6F.
 MANT    = $67                           ; mantissa copy (4 bytes)
+LEN     = $70                           ; length of a list or string
+IDX     = $72                           ; an index into it
+OBJ     = $74                           ; the list being worked on
+START   = $76                           ; start of a slice
+CNT     = $78                           ; a count of elements or bytes
+DST     = $7A                           ; a new list's block
+MNAME   = $7C                           ; a method call: the name,
+MLEN    = $7E                           ; its length,
+NARGS   = $7F                           ; the number of arguments,
+COL     = $80                           ; the receiver's kind (METHTAB),
+MH      = $81                           ; and the handler (2 bytes)
 
 ; ---------------------------------------------------------------------------
 ; Memory.

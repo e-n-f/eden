@@ -23,7 +23,7 @@ NEXT:           ldy     LEXP
                 bne     @notdot
                 lda     IN + 1,y        ; ".5" is a number
                 jsr     ISDIGIT
-                bcs     @syn
+                bcs     @ops            ; otherwise '.'
                 jmp     NUMBER
 @notdot:        cmp     #'$'
                 bne     @nothex
@@ -77,7 +77,8 @@ LEXOPS:          .byte   "<<", N_SHL, "<=", N_LE, "<", 0, N_LT
                 .byte   "+", 0, N_ADD, "-", 0, N_SUB, "*", 0, N_MUL
                 .byte   "/", 0, N_DIV, "%", 0, N_MOD, "^", 0, N_BXOR
                 .byte   "~", 0, N_BNOT, ":", 0, T_COLON, "(", 0, T_LP
-                .byte   ")", 0, T_RP, ";", 0, T_SEMI
+                .byte   ")", 0, T_RP, ";", 0, T_SEMI, "[", 0, T_LB
+                .byte   "]", 0, T_RB, ",", 0, T_COMMA, ".", 0, T_DOT
                 .byte   0
 
 ; C clear if A is a digit.
@@ -306,7 +307,7 @@ STRING:         iny
                 rts
 @syn:           jmp     SYNERR
 
-; A name.  Only the keywords so far: true, false, null.
+; A name: a keyword (true, false, null), or T_NAME.
 IDENT:          iny
                 lda     IN,y
                 jsr     ISALNUM
@@ -314,7 +315,7 @@ IDENT:          iny
                 sty     LEXP
                 ldx     #0              ; search KWTAB
 @kw:            lda     KWTAB,x         ; length
-                beq     @syn
+                beq     @name
                 sta     T0
                 tya
                 sec
@@ -341,7 +342,9 @@ IDENT:          iny
                 tax
                 inx
                 bra     @kw
-@syn:           jmp     SYNERR
+@name:          lda     #T_NAME
+                sta     TOK
+                rts
 
 KWTAB:          .byte   4, "true", N_TRUE
                 .byte   5, "false", N_FALSE

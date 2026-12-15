@@ -74,7 +74,9 @@ what happens for dicts too big to have entry numbers that fit in a byte.
 ### Expressions
 
 Operators are nodes with their operands as children: `ADD a b`,
-`NEG a`, `CALL f nargs args…`, `INDEX a i`, `FIELD d n`.
+`NEG a`, `CALL f nargs args…`, `INDEX a i`, `FIELD d n`. A method call
+`obj.name(args)` is `MCALL n name obj args…`, where `n` counts the
+object and the arguments.
 
 Parentheses the person typed are kept as a `PAREN e` node. The printer
 works out from precedence where other parentheses are needed, so the tree

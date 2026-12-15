@@ -5,15 +5,36 @@ Working notes on how to start building the language described in
 
 ## Status
 
-Step 1 is done (`make lang`, `make testlang`): the prompt parses an
-expression into the code form, lists it back, evaluates it and prints the
-result. Integers, floats, strings, `true`/`false`/`null`, and all the
-operators in `docs/syntax.md` except assignment work, with the error
-messages for syntax, type, overflow, division by zero, nesting that is too
-deep and strings that are too long. The heap is emptied before each line,
-since nothing can keep a value yet.
+Steps 1 and 2 are done (`make lang`, `make testlang`).
 
-What step 1 does differently from the plan, for now:
+* **Step 1:** the prompt parses an expression into the code form, lists
+  it back, evaluates it and prints the result. Integers, floats, strings,
+  `true`/`false`/`null`, and all the operators in `docs/syntax.md` except
+  assignment work, with the error messages for syntax, type, overflow,
+  division by zero, nesting that is too deep and strings that are too
+  long.
+* **Step 2:** list literals (`[1, 2, 3]`, with an optional trailing
+  comma), indexing of lists and strings (`a[i]`; negative indexes count
+  from the end), method calls, and long strings (256 characters or more).
+  The methods so far:
+
+  | Method | Lists | Strings |
+  |--------|-------|---------|
+  | `length()` | ✓ | ✓ |
+  | `push(x)`: adds `x` at the end, returns the new length | ✓ | |
+  | `pop()`: removes and returns the last value (`null` if empty) | ✓ | |
+  | `slice(start, end)`: both optional, as in JavaScript | ✓ | ✓ |
+  | `indexOf(x)`: the first index where `x` is, or -1 | ✓ | ✓ |
+
+  Lists compare by identity, so `[1] == [1]` is `false`. New errors:
+  `bad index`, `unknown method` and `argument count`.
+
+The heap is emptied before each line, since nothing can keep a value yet.
+That also means a list can't be changed and then looked at, or a string
+over 255 characters be built, from the prompt yet: both need variables
+(step 3).
+
+What is different from the plan, for now:
 
 * **Constants are in the code.** Float literals (5 bytes) and string
   literals (a length and the characters) are stored in the code itself,
@@ -21,18 +42,34 @@ What step 1 does differently from the plan, for now:
   pointers, but evaluating a string literal longer than 2 characters
   makes a new heap string each time. The table comes with functions
   (step 5).
+* **Method names are in the code**, as a length and the characters, and
+  are looked up in a table in ROM (`METHTAB` in `src/lang/lists.s`) each
+  time the call runs. They will move to the names table with the rest.
 * **The prompt lists each line back** before printing its value, to show
   the parse. This is a flag (`ECHO`) that will be turned off.
 * **Multiplication and division** of integers go through floating point.
   An integer multiply would be faster.
-* **Strings are at most 255 characters**: long strings aren't
-  implemented yet.
 * **Only `//` comments to the end of the line**, which the parser drops.
 
-Space: the interpreter is about 3.9K so far, and the floating-point code
-about 2.4K, out of the 10K that Applesoft had. That is more than
-expected for this much of the language, so the code will need tightening
-as it grows.
+The code for step 2, as stored (see `docs/programs.md`):
+
+| Node | Operands | Children |
+|------|----------|----------|
+| `LIST` | count | the items |
+| `INDEX` | | the value, the index |
+| `MCALL` | children, name length, name | the object, the arguments |
+
+### Space
+
+| | Bytes |
+|---|---|
+| Floating point (`fp.s`) | 2,382 |
+| The rest of step 1 | about 3,930 |
+| Step 2 (lists, indexing, methods, long strings) | about 1,840 |
+| **Free** in $D000–$F7FF | **about 2,070** |
+
+Step 2 took more than it should, and what is left won't hold steps 3–7.
+Options are in "ROM space" below.
 
 ## The build
 
@@ -63,6 +100,26 @@ cassette support, the mini-assembler and the self-test freed about 1.3K,
 mostly in the internal $Cxxx ROM ($C4C7–$C7FF and $CF37–$CFFE, which are
 only visible while the internal $Cxxx ROM is switched in); `make freespace`
 lists it for the Applesoft build.
+
+**Open question: fitting the rest.** After step 2 about 2K is free in
+$D000–$F7FF, and steps 3–7 need more than that. Ways to make room, from
+cheapest:
+
+* **Tighter code** as it is written: shared helpers for the repeated
+  load–store sequences, shorter messages, perhaps `BRK` with an error
+  number instead of `LDX #n / JMP ERROR`.
+* **Load the packages from disk** (`math`, `hw`, graphics, `dict`) into
+  fixed memory, as `os` will be, keeping only the core language in ROM.
+* **Move the transcendental functions out of ROM** (`SIN`, `COS`, `TAN`,
+  `ATN`, `LOG`, `EXP`, `SQR`: about 0.6K) into a `math` package from disk.
+* **The $Cxxx space** freed above (about 1K) for self-contained pieces
+  that can run with the internal $Cxxx ROM switched in, such as the
+  collector.
+* **A compact virtual machine** (in the spirit of Sweet 16) for the parts
+  where speed doesn't matter, such as the parser, the lister and error
+  reporting, at the cost of the interpreter for it.
+
+The Monitor's disassembler stays.
 
 The floating-point code is a copy in `src/lang/fp.s` (see the comments
 there for what changed), assembled wherever the linker puts it.

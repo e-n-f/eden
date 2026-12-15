@@ -79,10 +79,8 @@ PEXPR:          pha                     ; minimum precedence
                 jsr     NEXT
                 lda     #1
                 jsr     PEXPR
-                lda     TOK
-                cmp     #T_COLON
-                bne     @syn
-                jsr     NEXT
+                lda     #T_COLON
+                jsr     EXPECT
                 lda     #1              ; right associative
                 jsr     PEXPR
                 bra     @loop
@@ -90,12 +88,11 @@ PEXPR:          pha                     ; minimum precedence
                 pla
                 pla
                 rts
-@syn:           jmp     SYNERR
 
-; Parse a unary expression: a literal, a parenthesized expression, or a
-; unary operator and its operand.
+; Parse a unary expression: unary operators, then a primary expression
+; and any [index] or .method(args) after it.
 PUNARY:         tsx                     ; leave room on the 6502 stack
-                cpx     #$60
+                cpx     #$30            ; (for ERROR and the firmware)
                 bcs     @room
                 jmp     CPXERR
 @room:          lda     TOK
@@ -106,9 +103,103 @@ PUNARY:         tsx                     ; leave room on the 6502 stack
 @notneg:        cmp     #N_NOT
                 beq     @unary
                 cmp     #N_BNOT
-                beq     @unary
+                bne     @primary
+@unary:         jsr     EMIT
+                jsr     NEXT
+                bra     PUNARY
+@primary:       lda     CODEW + 1       ; where it starts: the postfix
+                pha                     ; operators go in front of it
+                lda     CODEW
+                pha
+                jsr     PPRIMARY
+@post:          lda     TOK
+                cmp     #T_LB
+                beq     @index
+                cmp     #T_DOT
+                beq     @method
+                pla
+                pla
+                rts
+@index:         jsr     @start
+                lda     #N_INDEX
+                jsr     INSERT
+                jsr     NEXT
+                lda     #1
+                jsr     PEXPR
+                lda     #T_RB
+                jsr     EXPECT
+                bra     @post
+@method:        jsr     NEXT
+                lda     TOK
+                cmp     #T_NAME
+                bne     @syn
+                lda     TOKS            ; the name: where it is in IN
+                pha
+                lda     LEXP            ; and its length
+                sec
+                sbc     TOKS
+                pha
+                jsr     NEXT
+                lda     #T_LP
+                jsr     EXPECT
+                lda     #1              ; children: the object, and
+                pha                     ; the arguments
+                lda     TOK
+                cmp     #T_RP
+                beq     @close
+@arg:           lda     #1
+                jsr     PEXPR
+                pla
+                inc     a
+                pha
+                lda     TOK
+                cmp     #T_COMMA
+                bne     @close
+                jsr     NEXT
+                bra     @arg
+@close:         lda     #T_RP
+                jsr     EXPECT
+                pla
+                sta     T2              ; children
+                pla
+                sta     T3              ; name length
+                pla
+                sta     T1              ; name position
+                jsr     @start
+                ldx     T3              ; insert: MCALL children length
+@name:          dex                     ; name, in reverse order
+                phx
+                txa
+                clc
+                adc     T1
+                tay
+                lda     IN,y
+                jsr     INSERT
+                plx
+                bne     @name
+                lda     T3
+                jsr     INSERT
+                lda     T2
+                jsr     INSERT
+                lda     #N_MCALL
+                jsr     INSERT
+                jmp     @post
+@syn:           jmp     SYNERR
+; PTR1 = the start saved on the stack.
+@start:         tsx
+                lda     $0103,x
+                sta     PTR1
+                lda     $0104,x
+                sta     PTR1 + 1
+                rts
+
+; Parse a primary expression: a literal, a list or a parenthesized
+; expression.
+PPRIMARY:       lda     TOK
                 cmp     #T_LP
                 beq     @paren
+                cmp     #T_LB
+                beq     @list
                 cmp     #N_INT
                 beq     @int
                 cmp     #N_HEX
@@ -124,18 +215,13 @@ PUNARY:         tsx                     ; leave room on the 6502 stack
                 jsr     EMIT            ; true, false, null
                 jmp     NEXT
 @syn:           jmp     SYNERR
-@unary:         jsr     EMIT
-                jsr     NEXT
-                bra     PUNARY
 @paren:         lda     #N_PAREN
                 jsr     EMIT
                 jsr     NEXT
                 lda     #1
                 jsr     PEXPR
-                lda     TOK
-                cmp     #T_RP
-                bne     @syn
-                jmp     NEXT
+                lda     #T_RP
+                jmp     EXPECT
 @hex:           jsr     EMIT
                 lda     TOKX
                 jsr     EMIT
@@ -157,6 +243,43 @@ PUNARY:         tsx                     ; leave room on the 6502 stack
 @str:           jsr     EMIT
                 jsr     EMITSTR
                 jmp     NEXT
+@list:          lda     #N_LIST
+                jsr     EMIT
+                lda     CODEW + 1       ; where the count goes
+                pha
+                lda     CODEW
+                pha
+                lda     #0
+                jsr     EMIT
+                jsr     NEXT
+@item:          lda     TOK
+                cmp     #T_RB
+                beq     @lend
+                lda     #1
+                jsr     PEXPR
+                tsx                     ; count it
+                lda     $0101,x
+                sta     PTR2
+                lda     $0102,x
+                sta     PTR2 + 1
+                lda     (PTR2)
+                inc     a
+                sta     (PTR2)
+                lda     TOK
+                cmp     #T_COMMA
+                bne     @lend
+                jsr     NEXT
+                bra     @item
+@lend:          pla
+                pla
+                lda     #T_RB
+                jmp     EXPECT
+
+; The current token must be A: go on to the next.
+EXPECT:         cmp     TOK
+                beq     @ok
+                jmp     SYNERR
+@ok:            jmp     NEXT
 
 ; Add byte A to the code.  Keeps X and Y.
 EMIT:           sta     (CODEW)

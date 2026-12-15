@@ -15,7 +15,7 @@ COLD:           cld
                 sta     SOFTEV + 1
                 eor     #$A5
                 sta     PWREDUP
-                lda     #1              ; step 1: list each line back
+                lda     #1              ; list each line back, for now
                 sta     ECHO
                 jsr     CROUT
                 lda     #<BANNER
@@ -128,11 +128,13 @@ PRSPC:          pha
                 lda     #' '
                 jmp     PRCH
 
-BANNER:         .byte   "NEW LANGUAGE, STEP 1", 0
+BANNER:         .byte   "NEW LANGUAGE, STEP 2", 0
 ERRWORD:        .byte   " error", 0
 
 ERRTABL:        .byte   <ESYN, <ETYPE, <EOV, <EDV0, <EFC, <EMEM, <ECPX, <ELONG
+                .byte   <ERANGE, <EMETH, <EARGS
 ERRTABH:        .byte   >ESYN, >ETYPE, >EOV, >EDV0, >EFC, >EMEM, >ECPX, >ELONG
+                .byte   >ERANGE, >EMETH, >EARGS
 ESYN:           .byte   "syntax", 0
 ETYPE:          .byte   "type", 0
 EOV:            .byte   "overflow", 0
@@ -141,6 +143,9 @@ EFC:            .byte   "illegal quantity", 0
 EMEM:           .byte   "out of memory", 0
 ECPX:           .byte   "too complex", 0
 ELONG:          .byte   "string too long", 0
+ERANGE:         .byte   "bad index", 0
+EMETH:          .byte   "unknown method", 0
+EARGS:          .byte   "argument count", 0
 
 ; CHRGET and the initial random number seed, copied to $B1-$CD.
 CHRIMG:         inc     CHRGET + 7

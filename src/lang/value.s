@@ -61,14 +61,23 @@ ALLOC:          ldy     HEAPNX
 MEMERR:         ldx     #ERRMEM
                 jmp     ERROR
 
-; Write a heap header at PTR1: type A, size T0 (low), T1 (high).
+; Allocate an object of type A and size T0 (low), T1 (high), with its
+; header; it is at PTR1.  Returns the type in A.
+ALLOCH:         pha
+                lda     T0
+                ldx     T1
+                jsr     ALLOC
+                pla
+; Write a heap header at PTR1: type A, size T0 (low), T1 (high).  Keeps A.
 SETHDR:         sta     (PTR1)
+                pha
                 ldy     #1
                 lda     T0
                 sta     (PTR1),y
                 iny
                 lda     T1
                 sta     (PTR1),y
+                pla
                 rts
 
 ; ---------------------------------------------------------------------------
@@ -191,11 +200,9 @@ FAC2VAL:        jsr     FACINT
 @float:         lda     #HDRLEN + 5
                 sta     T0
                 stz     T1
-                ldx     #0
-                jsr     ALLOC
                 lda     #TG_FLOAT
+                jsr     ALLOCH
                 sta     R0
-                jsr     SETHDR
                 lda     PTR1
                 sta     R0 + 1
                 clc
@@ -296,10 +303,11 @@ LEFTRIGHT:      ldx     #R0
                 jmp     VAL2FAC
 
 ; ---------------------------------------------------------------------------
-; Strings.
+; Strings.  A view of a string is a pointer and a 16-bit length: SA and
+; SAL, or SB and SBL (SB - SA = 4).
 
-; Point SA/SAL (Y = 0) or SB/SBL (Y = 3) at the characters of the string
-; in the register at X.  C set if it isn't a string.
+; Point SA/SAL (Y = 0) or SB/SBL (Y = 4) at the characters of the string
+; in the register at X.  C set if it isn't a string.  X becomes Y.
 VIEW:           lda     0,x
                 cmp     #TG_STR0
                 bcc     @no
@@ -307,107 +315,90 @@ VIEW:           lda     0,x
                 bcs     @heap
                 sbc     #TG_STR0 - 1    ; (C clear) inline: length
                 sta     SAL,y
+                lda     #0
+                sta     SAL + 1,y
+                sta     SA + 1,y
                 inx                     ; characters are in the register
                 txa
                 sta     SA,y
-                lda     #0
-                sta     SA + 1,y
                 clc
                 rts
 @heap:          cmp     #TG_STR
+                beq     @str
+                cmp     #TG_LSTR
                 bne     @no
-                lda     1,x
+@str:           lda     1,x
                 sta     PTR2
                 lda     2,x
                 sta     PTR2 + 1
+                lda     0,x
                 phy
-                ldy     #HDRLEN         ; length
+                plx                     ; X = which view
+                ldy     #HDRLEN
+                cmp     #TG_LSTR        ; C set: a long string
+                lda     (PTR2),y        ; length
+                sta     SAL,x
+                lda     #0
+                bcc     @short
+                iny
                 lda     (PTR2),y
-                ply
-                sta     SAL,y
-                lda     PTR2            ; characters follow it
+@short:         sta     SAL + 1,x
+                iny                     ; the characters follow
+                tya
                 clc
-                adc     #HDRLEN + 1
-                sta     SA,y
+                adc     PTR2
+                sta     SA,x
                 lda     PTR2 + 1
                 adc     #0
-                sta     SA + 1,y
+                sta     SA + 1,x
                 clc
                 rts
 @no:            sec
                 rts
 
-; Make a string value in R0 from the SAL characters at SA.  Up to 2
-; characters are stored in the value itself.
-MKSTR:          lda     SAL
-                cmp     #3
-                bcs     @heap
-                adc     #TG_STR0        ; (C clear)
-                sta     R0
-                stz     R0 + 1
-                stz     R0 + 2
-                ldy     SAL
-@inline:        dey
-                bmi     @done
-                lda     (SA),y
-                sta     R0 + 1,y
-                bra     @inline
-@heap:          jsr     NEWSTR
-                ldy     #0
-@copy:          cpy     SAL
-                beq     @made
-                lda     (SA),y
-                sta     (PTR2),y
-                iny
-                bra     @copy
-@made:          lda     #TG_STR
-                jmp     SETR0
+; The next character of view X (0 for SA, 4 for SB) in A, moving the view
+; on.  C set if there are none left.  Keeps X.
+GETCH:          lda     SAL,x
+                ora     SAL + 1,x
+                sec
+                beq     @end
+                lda     SAL,x
+                bne     @1
+                dec     SAL + 1,x
+@1:             dec     SAL,x
+                lda     (SA,x)
+                inc     SA,x
+                bne     @2
+                inc     SA + 1,x
+@2:             clc
+@end:           rts
+
+; Copy the rest of view X to PTR2, moving PTR2 on.
+COPYV:          jsr     GETCH
+                bcs     @done
+                sta     (PTR2)
+                inc     PTR2
+                bne     COPYV
+                inc     PTR2 + 1
+                bra     COPYV
 @done:          rts
 
-; Allocate a heap string of A characters.  PTR1 is the object, and PTR2
-; is where the characters go.
-NEWSTR:         pha
-                clc
-                adc     #HDRLEN + 1
-                sta     T0
-                lda     #0
-                adc     #0
-                sta     T1
-                tax
-                lda     T0
-                jsr     ALLOC
-                lda     #TG_STR
-                jsr     SETHDR
-                pla
-                ldy     #HDRLEN
-                sta     (PTR1),y
-                lda     PTR1
-                clc
-                adc     #HDRLEN + 1
-                sta     PTR2
-                lda     PTR1 + 1
-                adc     #0
-                sta     PTR2 + 1
-                rts
-
-; Point R0 at the heap object at PTR1, with tag A.
-SETR0:          sta     R0
-                lda     PTR1
-                sta     R0 + 1
-                lda     PTR1 + 1
-                sta     R0 + 2
-                rts
-
-; R0 + R1 for strings, whose views are in SA and SB.  The result is built
+; Make a string value in R0 from the view SA.
+MKSTR:          stz     SBL
+                stz     SBL + 1
+; R0 = the strings at SA and SB, one after the other.  The result is built
 ; in R2 or on the heap before R0 is changed, since the views may point
 ; into R0 and R1.
 CONCAT:         lda     SAL
                 clc
                 adc     SBL
-                bcc     @fits
-                ldx     #ERRLONG
-                jmp     ERROR
-@fits:          sta     T2
+                sta     CNT
+                lda     SAL + 1
+                adc     SBL + 1
+                sta     CNT + 1
+                bcs     @long
+                bne     @heap
+                lda     CNT
                 cmp     #3
                 bcs     @heap
                 adc     #TG_STR0        ; (C clear) inline
@@ -426,28 +417,74 @@ CONCAT:         lda     SAL
                 rts
 @heap:          jsr     NEWSTR
                 jsr     COPYAB
-                lda     #TG_STR
+                lda     (PTR1)
                 jmp     SETR0
+@long:          ldx     #ERRLONG
+                jmp     ERROR
 
-; Copy the characters of SA, then SB, to PTR2.
-COPYAB:         ldy     #0
-@a:             cpy     SAL
-                beq     @adone
-                lda     (SA),y
-                sta     (PTR2),y
-                iny
-                bra     @a
-@adone:         tya
+COPYAB:         ldx     #0
+                jsr     COPYV
+                ldx     #SB - SA
+                bra     COPYV
+
+; Allocate a heap string of CNT characters (3 or more).  PTR1 is the
+; object, and PTR2 is where the characters go.
+NEWSTR:         lda     CNT + 1
+                bne     @long
+                lda     CNT
                 clc
+                adc     #HDRLEN + 1
+                sta     T0
+                lda     #0
+                adc     #0
+                sta     T1
+                lda     #TG_STR
+                jsr     ALLOCH
+                ldy     #HDRLEN
+                lda     CNT
+                sta     (PTR1),y
+                lda     #HDRLEN + 1
+                bra     @chars
+@mem:           jmp     MEMERR
+@long:          lda     CNT
+                clc
+                adc     #HDRLEN + 2
+                sta     T0
+                lda     CNT + 1
+                adc     #0
+                sta     T1
+                bcs     @mem
+                lda     #TG_LSTR
+                jsr     ALLOCH
+                ldy     #HDRLEN
+                lda     CNT
+                sta     (PTR1),y
+                iny
+                lda     CNT + 1
+                sta     (PTR1),y
+                lda     #HDRLEN + 2
+@chars:         ldx     PTR1
+                stx     PTR2
+                ldx     PTR1 + 1
+                stx     PTR2 + 1
+; Add A to PTR2.
+ADDP2:          clc
                 adc     PTR2
                 sta     PTR2
-                bcc     @b0
+                bcc     @1
                 inc     PTR2 + 1
-@b0:            ldy     #0
-@b:             cpy     SBL
-                beq     @bdone
-                lda     (SB),y
-                sta     (PTR2),y
-                iny
-                bra     @b
-@bdone:         rts
+@1:             rts
+
+; Point R0 at the heap object at PTR1, with tag A.
+SETR0:          sta     R0
+                lda     PTR1
+                sta     R0 + 1
+                lda     PTR1 + 1
+                sta     R0 + 2
+                rts
+
+; R0 = the integer A (low), X (high), 0-65535.
+SETINT:         stz     R0
+                sta     R0 + 1
+                stx     R0 + 2
+                rts

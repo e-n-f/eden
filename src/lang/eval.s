@@ -16,7 +16,7 @@ EVAL:           tsx                     ; leave room on the 6502 stack
 
 EVALTAB:        .word   SYNERR, EINT, EHEX, EFLOAT, ESTR, ETRUE, EFALSE
                 .word   ENULL, EVAL, ENEG, ENOT, EBNOT, ECOND
-                .word   SYNERR, SYNERR, SYNERR
+                .word   ELIST, EINDEX, EMCALL
                 .word   EBIN, EBIN, EBIN, EBIN, EBIN, EBIN, EBIN, EBIN
                 .word   EBIN, EBIN, EBIN, EBIN, EBIN, EBIN, EBIN, EBIN
                 .word   ELAND, ELOR, ENULLC
@@ -39,6 +39,7 @@ EFLOAT:         lda     CODEP
 
 ESTR:           jsr     GETB            ; length
                 sta     SAL
+                stz     SAL + 1
                 lda     CODEP
                 sta     SA
                 lda     CODEP + 1
@@ -137,15 +138,7 @@ ENULLC:         jsr     EVAL
 
 ; Binary operators: left operand in R0, right in R1.
 EBIN:           phx                     ; kind * 2
-                jsr     EVAL
-                jsr     PUSH
-                jsr     EVAL
-                ldx     #2
-@copy:          lda     R0,x
-                sta     R1,x
-                dex
-                bpl     @copy
-                jsr     POP
+                jsr     EVAL2
                 pla
                 sec
                 sbc     #N_ADD * 2
@@ -156,21 +149,36 @@ OPTAB:          .word   OPADD, OPSUB, OPMUL, OPDIV, OPMOD, OPSHL, OPSHR
                 .word   OPBAND, OPBOR, OPBXOR, OPEQ, OPNE, OPLT, OPGT
                 .word   OPLE, OPGE
 
+; Evaluate two children: the first into R0, the second into R1.
+EVAL2:          jsr     EVAL
+                jsr     PUSH
+                jsr     EVAL
+                ldx     #2
+@copy:          lda     R0,x
+                sta     R1,x
+                dex
+                bpl     @copy
+                jmp     POP
+
 ; Skip the node at CODEP without evaluating it.
 SKIP:           jsr     GETB
                 tax
                 lda     NODEINFO,x
-                pha
+                lsr     a               ; children
+                lsr     a
+                lsr     a
+                lsr     a
+                cmp     #$0F            ; (or a count byte)
+                bne     @kids
+                jsr     GETB
+@kids:          pha
+                lda     NODEINFO,x
                 and     #$0F            ; operand bytes
                 cmp     #$0F            ; (or a length byte)
                 bne     @fixed
                 jsr     GETB
 @fixed:         jsr     SKIPA
                 pla
-                lsr     a               ; children
-                lsr     a
-                lsr     a
-                lsr     a
 @child:         beq     @done
                 pha
                 jsr     SKIP
@@ -179,10 +187,11 @@ SKIP:           jsr     GETB
                 bra     @child
 @done:          rts
 
-; For each node kind: children (high 4 bits), operand bytes (low 4 bits;
-; $F means a length byte and that many more).
+; For each node kind: children (high 4 bits; $F means a count byte that
+; gives them), then operand bytes (low 4 bits; $F means a length byte and
+; that many more).
 NODEINFO:       .byte   $00, $02, $03, $05, $0F, $00, $00, $00   ; 00-07
-                .byte   $10, $10, $10, $10, $30, $00, $00, $00   ; 08-0F
+                .byte   $10, $10, $10, $10, $30, $F0, $20, $FF   ; 08-0F
                 .byte   $20, $20, $20, $20, $20, $20, $20, $20   ; 10-17
                 .byte   $20, $20, $20, $20, $20, $20, $20, $20   ; 18-1F
                 .byte   $20, $20, $20                            ; 20-22

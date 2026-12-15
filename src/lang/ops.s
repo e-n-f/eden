@@ -277,27 +277,26 @@ COMPARE:        jsr     BOTHINT
                 jmp     STRCMP
 @bad:           jmp     TYPERR
 
-; Compare the strings at SA and SB, giving A as for COMPARE.
-STRCMP:         ldy     #0
-@loop:          cpy     SAL
-                beq     @lengths
-                cpy     SBL
-                beq     @lengths
-                lda     (SA),y
-                cmp     (SB),y
-                bne     @differ
-                iny
-                bra     @loop
-@lengths:       lda     SAL
-                cmp     SBL
-                beq     @equal
-@differ:        bcc     @less
-                lda     #1
+; Compare the strings at SA and SB, giving A as for COMPARE.  Uses up
+; the views.
+STRCMP:         ldx     #0
+                jsr     GETCH
+                bcs     @aend
+                sta     T0
+                ldx     #SB - SA
+                jsr     GETCH
+                bcs     @more           ; b ended first: a > b
+                cmp     T0
+                beq     STRCMP
+                bcs     @less           ; b's character is higher
+@more:          lda     #1
                 rts
+@aend:          ldx     #SB - SA
+                jsr     GETCH
+                lda     #0
+                bcs     @done           ; both ended: equal
 @less:          lda     #$FF
-                rts
-@equal:         lda     #0
-                rts
+@done:          rts
 
 ; Z set if R0 equals R1 for == and !=.  Numbers and strings compare by
 ; value.  Anything else is equal only to itself.  Values of different
@@ -369,7 +368,11 @@ OPGE:           jsr     COMPARE
 ; Printing values.
 
 ; Print R0 as it would be typed.
-PRVAL:          lda     R0
+PRVAL:          tsx                     ; lists in lists
+                cpx     #$50
+                bcs     @room
+                jmp     CPXERR
+@room:          lda     R0
                 jsr     ISNUM
                 bcs     @notnum
                 ldx     #R0
@@ -391,17 +394,59 @@ PRVAL:          lda     R0
                 jmp     LTRUE
 @false:         jmp     LFALSE
 @null:          jmp     LNULL
-@other:         lda     #'?'            ; (nothing else exists yet)
+@other:         cmp     #TG_LIST
+                beq     PRLIST
+                lda     #'?'            ; (nothing else exists yet)
+                jmp     PRCH
+
+; Print the list in R0: [a, b, …]
+PRLIST:         jsr     LISTINFO
+                lda     #'['
+                jsr     PRCH
+                stz     IDX
+                stz     IDX + 1
+@item:          lda     IDX             ; IDX < length?
+                ldy     #L_LEN + 1
+                cmp     (OBJ),y
+                lda     IDX + 1
+                iny
+                sbc     (OBJ),y
+                bcs     @end
+                lda     IDX
+                ora     IDX + 1
+                beq     @first
+                jsr     COMMA
+@first:         jsr     GETELEM
+                lda     OBJ             ; the item may be a list too
+                pha
+                lda     OBJ + 1
+                pha
+                lda     IDX
+                pha
+                lda     IDX + 1
+                pha
+                jsr     PRVAL
+                pla
+                sta     IDX + 1
+                pla
+                sta     IDX
+                pla
+                sta     OBJ + 1
+                pla
+                sta     OBJ
+                inc     IDX
+                bne     @item
+                inc     IDX + 1
+                bra     @item
+@end:           lda     #']'
                 jmp     PRCH
 
 ; Print the SAL characters at SA in quotes, with escapes.
 PRQSTR:         lda     #'"'
                 jsr     PRCH
-                ldy     #0
-@loop:          cpy     SAL
-                beq     @end
-                lda     (SA),y
-                iny
+@loop:          ldx     #0
+                jsr     GETCH
+                bcs     @end
                 ldx     #ESCEND - ESCTAB - 2
 @esc:           cmp     ESCTAB + 1,x
                 beq     @escape

@@ -12,10 +12,13 @@
 --                   {OA-LEFT}  Open-Apple + key, {SA-...} Solid-Apple + key
 --                   {WAIT}     pause half a second
 --   ALTROM_AFTER  seconds to run after typing finishes (default 2)
+--   ALTROM_PEEK   optional hex range (e.g. 6000-603F) to dump after the
+--                 screen
 
 local wait  = tonumber(os.getenv("ALTROM_WAIT") or "3")
 local text  = os.getenv("ALTROM_TYPE") or ""
 local after = tonumber(os.getenv("ALTROM_AFTER") or "2")
+local peek  = os.getenv("ALTROM_PEEK")
 
 local machine = manager.machine
 local mem = machine.devices[":maincpu"].spaces["program"]
@@ -151,6 +154,17 @@ local function tick()
         print("----- screen -----")
         dump()
         print("------------------")
+        if peek then
+            local from, to = peek:match("^(%x+)-(%x+)$")
+            from, to = tonumber(from, 16), tonumber(to, 16)
+            for a = from, to, 16 do
+                local line = { string.format("%04X:", a) }
+                for b = a, math.min(a + 15, to) do
+                    line[#line + 1] = string.format("%02X", mem:read_u8(b))
+                end
+                print(table.concat(line, " "))
+            end
+        end
         machine:exit()
     end
 end

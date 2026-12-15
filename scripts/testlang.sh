@@ -194,13 +194,122 @@ check "errors" '1 && 2\n"a" - 1\n1/0\n(1+2\n1 2\n"abc\n5 % 0\n' \
 5 % 0
 ?division by zero error'
 
+check "lists" '[1,2,3]\n[]\n[1,[2,"abc"],3.5,null]\n[1,2,]\n[1,2]==[1,2]\nfalse ? [1,[2,3]] : [4]\n' \
+'>[1,2,3]
+[1, 2, 3]
+[1, 2, 3]
+>[]
+[]
+[]
+>[1,[2,"abc"],3.5,null]
+[1, [2, "abc"], 3.5, null]
+[1, [2, "abc"], 3.5, null]
+>[1,2,]
+[1, 2]
+[1, 2]
+>[1,2]==[1,2]
+[1, 2] == [1, 2]
+false
+>false ? [1,[2,3]] : [4]
+false ? [1, [2, 3]] : [4]
+[4]'
+
+check "indexing" '[10,20,30][-1]\n[10,20,30][3]\n"hello"[1]\n"hello"[-1]\n[[1,2],[3,[4,5]]][1][1][0]\n-[5][0]\n[1]["a"]\n' \
+'>[10,20,30][-1]
+[10, 20, 30][-1]
+30
+>[10,20,30][3]
+[10, 20, 30][3]
+?bad index error
+>"hello"[1]
+"hello"[1]
+"e"
+>"hello"[-1]
+"hello"[-1]
+"o"
+>[[1,2],[3,[4,5]]][1][1][0]
+[[1, 2], [3, [4, 5]]][1][1][0]
+4
+>-[5][0]
+-[5][0]
+-5
+>[1]["a"]
+[1]["a"]
+?type error'
+
+check "list methods" '[1,2,3].length()\n[1,2].push(3)\n[].push(1)\n[1,2,3].pop()\n[].pop()\n[1,2,3,4,5].slice(1,-1)\n[1,"a",2.5].indexOf(2.5)\n' \
+'>[1,2,3].length()
+[1, 2, 3].length()
+3
+>[1,2].push(3)
+[1, 2].push(3)
+3
+>[].push(1)
+[].push(1)
+1
+>[1,2,3].pop()
+[1, 2, 3].pop()
+3
+>[].pop()
+[].pop()
+null
+>[1,2,3,4,5].slice(1,-1)
+[1, 2, 3, 4, 5].slice(1, -1)
+[2, 3, 4]
+>[1,"a",2.5].indexOf(2.5)
+[1, "a", 2.5].indexOf(2.5)
+2'
+
+check "string methods" '"hello".length()\n"hello".slice(1,3)\n"hello".slice(-3)\n"hi".slice(5)\n"banana".indexOf("nan")\n"ab".indexOf("x")\n[1,2,3].slice(1).indexOf(3)\n' \
+'>"hello".length()
+"hello".length()
+5
+>"hello".slice(1,3)
+"hello".slice(1, 3)
+"el"
+>"hello".slice(-3)
+"hello".slice(-3)
+"llo"
+>"hi".slice(5)
+"hi".slice(5)
+""
+>"banana".indexOf("nan")
+"banana".indexOf("nan")
+2
+>"ab".indexOf("x")
+"ab".indexOf("x")
+-1
+>[1,2,3].slice(1).indexOf(3)
+[1, 2, 3].slice(1).indexOf(3)
+1'
+
+check "method errors" '[1,2].foo()\n[1].push()\n5.length()\n"ab".push(1)\n"x".y\n[,]\n' \
+'>[1,2].foo()
+[1, 2].foo()
+?unknown method error
+>[1].push()
+[1].push()
+?argument count error
+>5.length()
+5.length()
+?unknown method error
+>"ab".push(1)
+"ab".push(1)
+?unknown method error
+>"x".y
+      ^
+?syntax error
+>[,]
+  ^
+?syntax error'
+
 P='((((((((((((((((((((((((((((((((((((((((('
 Q=')))))))))))))))))))))))))))))))))))))))))'
 check "too complex" "${P}1${Q}\n2+2\n" \
 '>(((((((((((((((((((((((((((((((((((((((
 ((1)))))))))))))))))))))))))))))))))))))
 ))))
-                       ^
+                    ^
 ?too complex error
 >2+2
 2 + 2

@@ -194,7 +194,9 @@ Indexing:
 
 * `s[i]` gives a 1-character string. Strings are immutable, so
   `s[i] = …` is an error.
-* Proposal: negative indexes count from the end (`a[-1]`), as in Python.
+* Negative indexes count from the end (`a[-1]`), as in Python. (This was
+  a proposal; step 2 does it, and `slice` takes them too, as in
+  JavaScript.)
 
 ## Iteration
 
@@ -248,7 +250,8 @@ global functions, except on dicts.
 
 Proposal: every method is called with parentheses, `a.length()`. A
 JavaScript-style `a.length` would need some built-ins marked as "call
-when read".
+when read". Step 2 does it this way. As in JavaScript, `push` returns
+the new length and `pop` of an empty list gives `null`.
 
 ## The prompt
 
