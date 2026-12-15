@@ -84,71 +84,56 @@ GETELEM:        jsr     ELEMAT
 
 ; A new list of CNT elements, with room for exactly that many, at OBJ.
 ; PTR2 points at its first element.
-NEWLIST:        stz     DST + 1         ; no block
-                lda     CNT
-                ora     CNT + 1
-                beq     @list
-                lda     CNT + 1
-                cmp     #$40
-                bcs     @mem
-                lda     CNT
-                sta     IDX
-                lda     CNT + 1
-                sta     IDX + 1
-                jsr     TIMES3
-                lda     #HDRLEN
-                jsr     ADDP2
-                lda     PTR2
-                sta     T0
-                lda     PTR2 + 1
-                sta     T1
-                lda     #TG_BLK
-                jsr     ALLOCH
-                lda     PTR1
-                sta     DST
-                lda     PTR1 + 1
-                sta     DST + 1
-@list:          lda     #LISTSIZE
-                sta     T0
-                stz     T1
-                lda     #TG_LIST
-                jsr     ALLOCH
-                lda     PTR1
-                sta     OBJ
-                lda     PTR1 + 1
-                sta     OBJ + 1
-                lda     CNT
-                sta     LEN
-                lda     CNT + 1
-                sta     LEN + 1
-                jsr     SETLEN
-                ldy     #L_LEN
-                lda     #0
-                sta     (OBJ),y
-                ldy     #L_BLK
-                lda     DST + 1
-                beq     @none
-                lda     #TG_BLK
-                sta     (OBJ),y
-                iny
-                lda     DST
-                sta     (OBJ),y
-                sta     PTR2
-                iny
-                lda     DST + 1
-                sta     (OBJ),y
-                sta     PTR2 + 1
-                lda     #HDRLEN
-                jmp     ADDP2
-@none:          lda     #TG_CONST       ; null
-                sta     (OBJ),y
-                iny
-                lda     #C_NULL
-                sta     (OBJ),y
-                iny
-                sta     (OBJ),y
+NEWLIST:        jsr     VM
+                v_bs    VNEWLIST
+                v_rtn
                 rts
-@mem:           jmp     MEMERR
+VNEWLIST:       v_set   rDST, 0         ; no block
+                v_ld    rCNT
+                v_bz    @list
+                v_st    rIDX
+                v_set   rPTR1, $4000
+                v_cpr   rPTR1
+                v_bc    @mem
+                v_call  VC_TIMES3
+                v_ldi   HDRLEN
+                v_add   rPTR2
+                v_call  VC_ALLOCBLK
+                v_ld    rPTR1
+                v_st    rDST
+@list:          v_ldi   LISTSIZE
+                v_nat   ALLOCLIST
+                v_ld    rPTR1
+                v_st    rOBJ
+                v_ldi   0               ; length
+                v_sto   rOBJ, L_LEN
+                v_ld    rCNT
+                v_st    rLEN
+                v_sto   rOBJ, L_LEN + 1
+                v_ld    rDST            ; block, or null
+                v_bz    @none
+                v_ldi   TG_BLK
+                v_sto   rOBJ, L_BLK
+                v_ld    rDST
+                v_sto   rOBJ, L_BLK + 1
+                v_ldi   HDRLEN
+                v_add   rDST
+                v_st    rPTR2
+                v_rs
+@none:          v_sto   rOBJ, L_BLK + 1
+                v_ldi   TG_CONST
+                v_sto   rOBJ, L_BLK
+                v_rs
+@mem:           v_nat   MEMERR
+
+; Allocate A (low), X (high) bytes for a list or a block, at PTR1.
+ALLOCLIST:      ldy     #TG_LIST
+                bra     ALLOCV
+ALLOCBLK:       ldy     #TG_BLK
+ALLOCV:         sta     T0
+                stx     T1
+                tya
+                jmp     ALLOCH
 
 ; ---------------------------------------------------------------------------
 ; Indexes.  A negative index counts from the end.
@@ -435,97 +420,82 @@ MLENGTH:        lda     LEN
 ; a.push(x): returns the new length.
 LPUSH:          lda     #0
                 jsr     GETARG          ; R1 = x
-                lda     LEN             ; it goes at the end
-                sta     IDX
-                lda     LEN + 1
-                sta     IDX + 1
-                jsr     ROOM
-                bcs     @store
-                jsr     GROW
-@store:         jsr     ELEMAT
+                jsr     VM
+                v_ld    rLEN            ; it goes at the end
+                v_st    rIDX
+                v_bs    VROOM
+                v_bc    @room
+                v_bs    VGROW
+                v_nat   COPYV0
+@room:          v_rtn
+                jsr     ELEMAT
                 ldy     #2
 @copy:          lda     R1,y
                 sta     (PTR2),y
                 dey
                 bpl     @copy
-                inc     LEN
-                bne     @1
-                inc     LEN + 1
-@1:             jsr     SETLEN
+                jsr     VM
+                v_inr   rLEN
+                v_ld    rLEN
+                v_sto   rOBJ, L_LEN + 1
+                v_rtn
                 bra     MLENGTH
 
 ; C set if the block of the list at OBJ has room for element IDX.
-ROOM:           ldy     #L_BLK
-                lda     (OBJ),y
-                cmp     #TG_BLK
-                bne     @no
-                jsr     TIMES3          ; it needs 3 * IDX + 6 bytes
-                lda     #HDRLEN + 3
-                jsr     ADDP2
-                jsr     BLKPTR
-                ldy     #1              ; the block's size
-                lda     (PTR1),y
-                cmp     PTR2
-                iny
-                lda     (PTR1),y
-                sbc     PTR2 + 1
-                rts
-@no:            clc
-                rts
+VROOM:          v_ldo   rOBJ, L_BLK
+                v_cpi   TG_BLK
+                v_bnz   @no
+                v_call  VC_TIMES3       ; it needs 3 * IDX + 6 bytes
+                v_ldi   HDRLEN + 3
+                v_add   rPTR2
+                v_st    rPTR2
+                v_ldo   rOBJ, L_BLK + 1
+                v_st    rPTR1
+                v_ldo   rPTR1, 1        ; the block's size
+                v_cpr   rPTR2
+                v_rs
+@no:            v_ldi   0               ; carry clear
+                v_cpi   1
+                v_rs
 
-; Give the list at OBJ a block twice the size (or room for 4), with the
-; LEN values from the old one.
-GROW:           jsr     TIMES3          ; (IDX = LEN) bytes to copy
-                lda     PTR2
-                sta     SAL
-                lda     PTR2 + 1
-                sta     SAL + 1
-                lda     #HDRLEN + 4 * 3
-                sta     T0
-                stz     T1
-                ldy     #L_BLK
-                lda     (OBJ),y
-                cmp     #TG_BLK
-                bne     @alloc
-                jsr     BLKPTR
-                lda     PTR1            ; copy from its values
-                clc
-                adc     #HDRLEN
-                sta     SA
-                lda     PTR1 + 1
-                adc     #0
-                sta     SA + 1
-                ldy     #1              ; size * 2 - 3
-                lda     (PTR1),y
-                asl     a
-                sta     T0
-                iny
-                lda     (PTR1),y
-                rol     a
-                sta     T1
-                bcs     @mem
-                lda     T0
-                sbc     #2              ; (C clear)
-                sta     T0
-                bcs     @alloc
-                dec     T1
-@alloc:         lda     #TG_BLK
-                jsr     ALLOCH
-                ldy     #L_BLK
-                sta     (OBJ),y
-                iny
-                lda     PTR1
-                sta     (OBJ),y
-                sta     PTR2
-                iny
-                lda     PTR1 + 1
-                sta     (OBJ),y
-                sta     PTR2 + 1
-                lda     #HDRLEN
-                jsr     ADDP2
-                ldx     #0
+; Give the list at OBJ a block twice the size (or room for 4).  The LEN
+; values to copy from the old one are at SA, SAL bytes; PTR2 is where
+; they go.
+VGROW:          v_call  VC_TIMES3       ; (IDX = LEN) bytes to copy
+                v_ld    rPTR2
+                v_st    rSAL
+                v_set   rCNT, HDRLEN + 4 * 3
+                v_ldo   rOBJ, L_BLK
+                v_cpi   TG_BLK
+                v_bnz   @alloc
+                v_ldo   rOBJ, L_BLK + 1
+                v_st    rPTR1
+                v_ldi   HDRLEN          ; copy from its values
+                v_add   rPTR1
+                v_st    rSA
+                v_ldo   rPTR1, 1        ; size * 2 - 3
+                v_add   rACC
+                v_bc    @mem
+                v_st    rCNT
+                v_ldi   3
+                v_st    rPTR2
+                v_ld    rCNT
+                v_sub   rPTR2
+                v_st    rCNT
+@alloc:         v_ld    rCNT
+                v_call  VC_ALLOCBLK
+                v_ldi   TG_BLK
+                v_sto   rOBJ, L_BLK
+                v_ld    rPTR1
+                v_sto   rOBJ, L_BLK + 1
+                v_ldi   HDRLEN
+                v_add   rPTR1
+                v_st    rPTR2
+                v_rs
+@mem:           v_nat   MEMERR
+
+COPYV0:         ldx     #0
                 jmp     COPYV
-@mem:           jmp     MEMERR
 
 ; a.pop(): the last element, removed; null if there are none.
 LPOP:           lda     LEN
@@ -545,79 +515,59 @@ LPOP:           lda     LEN
 
 ; slice(start, end): START and CNT, as in JavaScript.  Both are optional,
 ; and negative ones count from the end.
-SLICEARGS:      stz     IDX
-                stz     IDX + 1
-                lda     NARGS
-                beq     @start
-                lda     #0
-                jsr     GETARG
+VSLICEARGS:     v_set   rIDX, 0
+                v_ldz   NARGS
+                v_bz    @start
+                v_ldi   0
+                v_call  VC_ARGCLAMP
+@start:         v_ld    rIDX
+                v_st    rSTART
+                v_ld    rLEN
+                v_st    rIDX
+                v_ldz   NARGS
+                v_cpi   2
+                v_bnc   @end
+                v_ldi   1
+                v_call  VC_ARGCLAMP
+@end:           v_ld    rIDX            ; count = end - start, or 0
+                v_sub   rSTART
+                v_bc    @ok
+                v_ldi   0
+@ok:            v_st    rCNT
+                v_rs
+
+; IDX = argument A, clamped.
+ARGCLAMP:       jsr     GETARG
                 ldx     #R1
-                jsr     CLAMP
-@start:         lda     IDX
-                sta     START
-                lda     IDX + 1
-                sta     START + 1
-                lda     LEN
-                sta     IDX
-                lda     LEN + 1
-                sta     IDX + 1
-                lda     NARGS
-                cmp     #2
-                bcc     @end
-                lda     #1
-                jsr     GETARG
-                ldx     #R1
-                jsr     CLAMP
-@end:           lda     IDX             ; count = end - start, or 0
-                sec
-                sbc     START
-                sta     CNT
-                lda     IDX + 1
-                sbc     START + 1
-                sta     CNT + 1
-                bcs     @ok
-                stz     CNT
-                stz     CNT + 1
-@ok:            rts
+                jmp     CLAMP
 
 ; a.slice(start, end): a new list.
-LSLICE:         jsr     SLICEARGS
-                lda     START
-                sta     IDX
-                lda     START + 1
-                sta     IDX + 1
-                jsr     ELEMAT          ; copy from here
-                lda     PTR2
-                sta     SA
-                lda     PTR2 + 1
-                sta     SA + 1
-                lda     CNT
-                sta     IDX
-                lda     CNT + 1
-                sta     IDX + 1
-                jsr     TIMES3          ; this many bytes
-                lda     PTR2
-                sta     SAL
-                lda     PTR2 + 1
-                sta     SAL + 1
-                jsr     NEWLIST
-                ldx     #0
-                jsr     COPYV
+LSLICE:         jsr     VM
+                v_bs    VSLICEARGS
+                v_ld    rSTART
+                v_st    rIDX
+                v_nat   ELEMAT          ; copy from here
+                v_ld    rPTR2
+                v_st    rSA
+                v_ld    rCNT
+                v_st    rIDX
+                v_call  VC_TIMES3       ; this many bytes
+                v_ld    rPTR2
+                v_st    rSAL
+                v_bs    VNEWLIST
+                v_nat   COPYV0
+                v_rtn
                 jmp     LISTR0
 
 ; s.slice(start, end)
-SSLICE:         jsr     SLICEARGS
-                lda     SA
-                clc
-                adc     START
-                sta     SA
-                lda     SA + 1
-                adc     START + 1
-                sta     SA + 1
-                lda     CNT
-                sta     SAL
-                lda     CNT + 1
-                sta     SAL + 1
+SSLICE:         jsr     VM
+                v_bs    VSLICEARGS
+                v_ld    rSA
+                v_add   rSTART
+                v_st    rSA
+                v_ld    rCNT
+                v_st    rSAL
+                v_rtn
                 jmp     MKSTR
 
 ; a.indexOf(x): the index of the first element equal to x, or -1.

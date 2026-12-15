@@ -10,6 +10,7 @@
         .include "edasm.inc"
 
         .include "zp.s"
+        .include "vmmac.s"
 
 ; ---------------------------------------------------------------------------
 ; Value tags (docs/values.md).
@@ -133,3 +134,4 @@ SAVEV    = $0340                        ; string views saved by indexOf
         .include "value.s"
         .include "ops.s"
         .include "lists.s"
+        .include "vm.s"

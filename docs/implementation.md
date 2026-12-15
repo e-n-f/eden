@@ -66,7 +66,8 @@ The code for step 2, as stored (see `docs/programs.md`):
 | Floating point (`fp.s`) | 2,382 |
 | The rest of step 1 | about 3,930 |
 | Step 2 (lists, indexing, methods, long strings) | about 1,840 |
-| **Free** in $D000–$F7FF | **about 2,070** |
+| The VM, less what converting the lister and some list code saved | about 360 |
+| **Free** in $D000–$F7FF | **about 1,710** |
 
 Step 2 took more than it should, and what is left won't hold steps 3–7.
 Options are in "ROM space" below.
@@ -116,8 +117,9 @@ cheapest:
   that can run with the internal $Cxxx ROM switched in, such as the
   collector.
 * **A compact virtual machine** (in the spirit of Sweet 16) for the parts
-  where speed doesn't matter, such as the parser, the lister and error
-  reporting, at the cost of the interpreter for it.
+  where speed doesn't matter. Tried: see `docs/vm.md`. It saves 20–40%
+  of the code it replaces but costs about 530 bytes itself, so it only
+  pays off for a lot of code.
 
 The Monitor's disassembler stays.
 
