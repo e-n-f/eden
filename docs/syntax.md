@@ -41,15 +41,19 @@ the rest are proposals.
 * Scope is per function, not per block. A block scope would need a new
   dict each time a block is entered, which would cost an allocation on
   every pass through a loop.
-* Declaring the same name twice with `let` in one function is an error.
+* Declaring a name with `let` when it is already declared in the same
+  environment is an error: twice in one function, or, at the prompt, a
+  global that already exists.
 
 Consequences and details:
 
-* The duplicate-`let` check is made by the parser, when the function is
-  entered, since both declarations are in the same function's code.
-* At the prompt, each input is separate, so `let` of a global that
-  already exists replaces it. This is what lets a person define a
-  function again after changing it: `let f = (x) => …;` a second time.
+* Within a function, the duplicate-`let` check is made by the parser,
+  when the function is entered, since both declarations are in the same
+  function's code. At the prompt, it is made when the `let` runs.
+* Redefining a function after changing it is an ordinary assignment to
+  the existing global: `f = (x) => …;`.
+* Typing (or pasting) the same `let` at the prompt a second time is an
+  error. The value is left as it was.
 * Whether an assignment is an error is decided when it runs, not when
   the function is entered, because globals can be declared at any time.
 * A `let` inside a loop body doesn't make a fresh variable on each pass,
@@ -62,7 +66,7 @@ Built-ins (`os`, `hw`, `dict` and the rest) are in their own environment,
 which is the parent of the global environment. It can't be changed by
 programs.
 
-**Proposal:** declaring a variable with the same name as a built-in, at
+**Decided:** declaring a variable with the same name as a built-in, at
 any level, is an error. So a built-in can never be accidentally hidden,
 which is the problem with Python's `str`, `list` and `len`. To keep this
 from using up names people want for their own variables, built-ins are
@@ -132,9 +136,10 @@ Proposal: a package called `to`, so a conversion reads as what it gives:
 Output generally needs no conversions, because the console's print
 function converts its arguments itself.
 
-Open question: printing is the most common thing a program does. Is
-`con.print(…)` short enough, or should `print` be the one built-in
-function outside a package?
+**Decided:** there are no built-in functions outside packages, not even
+`print`. Printing is in the console package (proposed name `con`):
+`con.print(a, b, …)`. At the prompt, the value of an expression is
+printed anyway, which covers most interactive printing.
 
 ### Arithmetic and bitwise operators
 
