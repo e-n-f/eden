@@ -358,7 +358,7 @@ The plan is a precise mark-compact collector, not reference counting.
 * **Reference counting is too expensive here.** Every copy of a value
   becomes an increment and decrement, sometimes with a bank switch, which
   costs both cycles and ROM bytes throughout the interpreter. It also
-  leaks the cycles that lists, structs and closures will create.
+  leaks the cycles that lists, dicts and closures will create.
 * **Precise moving collection is possible** because every value is
   tagged. The collector can find and update every pointer, and its running
   time grows linearly with the size of the heap.
