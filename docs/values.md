@@ -378,12 +378,28 @@ on variables.
   defined in. Looking up a name searches the local dict, then its
   parent, and so on out to the global dict.
 * **Names are strings.** A name of 1 or 2 characters (`I`, `X1`) is an
-  inline string, so comparing it with a key is a 3-byte comparison. Longer
-  names are interned when the program is entered: every occurrence of a
-  name in the program is the same heap string. A variable created by an
-  assignment in the program gets that string as its key, so a lookup
-  usually finds its key by comparing the 3-byte values and only falls
-  back to comparing characters for keys made some other way.
+  inline string, so comparing it with a key is a 3-byte comparison.
+  Longer names are heap strings, and there is no global intern table:
+  * Within a function, each name is stored once, in the function's table
+    of names, so all of that function's uses of a name are the same
+    string. Its local variables get that string as their key, and its
+    lookups of them match by comparing the 3-byte values.
+  * Other lookups (a global used from several functions, a key built at
+    run time) compare characters. That is cheap in practice: lengths are
+    compared first, a remembered entry number (below) means the key
+    being checked is almost always the right one, and in an indexed dict
+    the hash byte rejects almost every wrong key.
+  * When a program is entered, the parser can reuse the key strings
+    already in the global environment for names it finds there, which
+    makes most global lookups match by comparing values too. This needs
+    no table of its own.
+
+  A global intern table was considered. It would be a dict like any
+  other, but it would keep every name ever used alive, unless the
+  collector treated it as weak: after marking, remove the entries whose
+  strings nothing else marked. That is easy for one known table (no
+  general weak references are needed), so it remains an option if
+  comparing characters turns out to be a measurable cost.
 * **Lookups can remember where they found a name.** Entry numbers in a
   dict are stable, because deleting leaves a marker in place. A variable
   reference in the program can store the entry number where it found its
