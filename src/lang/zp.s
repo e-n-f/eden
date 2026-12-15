@@ -100,7 +100,6 @@ IDX     = $E2                           ; an index into it
 OBJ     = $E4                           ; the list being worked on
 CNT     = $E6                           ; a count of elements or bytes
 START   = $E8                           ; start of a slice
-DST     = $EA                           ; a new list's block
 TOKV    = $EC                           ; the token's value
 
 VSP     = $F0                           ; value stack pointer (grows down)

@@ -17,15 +17,6 @@ LISTINFO:       lda     R0 + 1
                 sta     LEN + 1
                 rts
 
-; R0 = the list at OBJ.
-LISTR0:         lda     #TG_LIST
-                sta     R0
-                lda     OBJ
-                sta     R0 + 1
-                lda     OBJ + 1
-                sta     R0 + 2
-                rts
-
 ; Write LEN as the length of the list at OBJ.
 SETLEN:         ldy     #L_LEN + 1
                 lda     LEN
@@ -82,20 +73,25 @@ GETELEM:        jsr     ELEMAT
                 bpl     @copy
                 rts
 
-; A new list of CNT elements, with room for exactly that many, at OBJ.
-; PTR2 points at its first element.
-NEWLIST:        stz     DST + 1         ; no block
+; R0 = a new list of CNT elements, with room for exactly that many (and
+; OBJ points at it).  PTR2 points at its first element.
+NEWLIST:        lda     #TG_LIST
+                ldx     #LISTSIZE
+                jsr     NEWOBJ
                 lda     CNT
                 ora     CNT + 1
-                beq     @list
+                beq     @done
                 lda     CNT + 1
                 cmp     #$40
                 bcs     @mem
                 lda     CNT
                 sta     IDX
+                sta     LEN
                 lda     CNT + 1
                 sta     IDX + 1
-                jsr     TIMES3
+                sta     LEN + 1
+                jsr     SETLEN
+                jsr     TIMES3          ; the block: 3 * CNT + 3 bytes
                 lda     #HDRLEN
                 jsr     ADDP2
                 lda     PTR2
@@ -104,51 +100,20 @@ NEWLIST:        stz     DST + 1         ; no block
                 sta     T1
                 lda     #TG_BLK
                 jsr     ALLOCH
-                lda     PTR1
-                sta     DST
-                lda     PTR1 + 1
-                sta     DST + 1
-@list:          lda     #LISTSIZE
-                sta     T0
-                stz     T1
-                lda     #TG_LIST
-                jsr     ALLOCH
-                lda     PTR1
-                sta     OBJ
-                lda     PTR1 + 1
-                sta     OBJ + 1
-                lda     CNT
-                sta     LEN
-                lda     CNT + 1
-                sta     LEN + 1
-                jsr     SETLEN
-                ldy     #L_LEN
-                lda     #0
-                sta     (OBJ),y
                 ldy     #L_BLK
-                lda     DST + 1
-                beq     @none
-                lda     #TG_BLK
                 sta     (OBJ),y
                 iny
-                lda     DST
+                lda     PTR1
                 sta     (OBJ),y
                 sta     PTR2
                 iny
-                lda     DST + 1
+                lda     PTR1 + 1
                 sta     (OBJ),y
                 sta     PTR2 + 1
                 lda     #HDRLEN
                 jmp     ADDP2
-@none:          lda     #TG_CONST       ; null
-                sta     (OBJ),y
-                iny
-                lda     #C_NULL
-                sta     (OBJ),y
-                iny
-                sta     (OBJ),y
-                rts
 @mem:           jmp     MEMERR
+@done:          rts
 
 ; ---------------------------------------------------------------------------
 ; Indexes.  A negative index counts from the end.
@@ -553,8 +518,7 @@ LSLICE:         jsr     SLICEARGS
                 sta     SAL + 1
                 jsr     NEWLIST
                 ldx     #0
-                jsr     COPYV
-                jmp     LISTR0
+                jmp     COPYV
 
 ; s.slice(start, end)
 SSLICE:         jsr     SLICEARGS

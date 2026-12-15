@@ -8,22 +8,29 @@
 ; block, so LISTINFO, APPEND and the rest work on dicts too.
 
 ; R0 = a new, empty dict.
-NEWDICT:        lda     #DICTSIZE
-                sta     T0
+NEWDICT:        lda     #TG_DICT
+                ldx     #DICTSIZE
+; R0 = a new list or dict: type A, X bytes, no values, and null in the
+; rest of its fields.  OBJ points at it too.
+NEWOBJ:         stx     T0
                 stz     T1
-                lda     #TG_DICT
                 jsr     ALLOCH
-                ldy     #DICTSIZE - 1
+                pha
+                ldy     #HDRLEN
 @init:          lda     DICTINIT - HDRLEN,y
                 sta     (PTR1),y
-                dey
-                cpy     #HDRLEN
-                bcs     @init
-                lda     #TG_DICT
+                iny
+                cpy     T0
+                bcc     @init
+                lda     PTR1
+                sta     OBJ
+                lda     PTR1 + 1
+                sta     OBJ + 1
+                pla
                 jmp     SETR0
 
 DICTINIT:       .byte   0, 0, 0                 ; no values
-                .byte   TG_CONST, C_NULL, 0     ; no entries block
+                .byte   TG_CONST, C_NULL, 0     ; no block
                 .byte   TG_CONST, C_NULL, 0     ; no index
                 .byte   TG_CONST, C_NULL, 0     ; no parent
 

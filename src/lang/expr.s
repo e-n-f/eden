@@ -411,7 +411,6 @@ PRIMARY:        lda     TOK
                 stz     CNT
                 stz     CNT + 1
                 jsr     NEWLIST
-                jsr     LISTR0
                 bra     @push
 @newd:          jsr     NEWDICT
 @push:          jsr     PUSH
