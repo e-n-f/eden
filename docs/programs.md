@@ -1,9 +1,8 @@
 # Program representation for a replacement language
 
 Working notes, following on from `docs/values.md`. Nothing here is
-implemented yet. The syntax of the language isn't decided either, so the
-examples use a placeholder syntax and the set of node kinds is only a
-sketch.
+implemented yet. The syntax is sketched in `docs/syntax.md`; the set of
+node kinds here is still only a sketch.
 
 ## Requirements
 
@@ -48,10 +47,10 @@ Each node is a byte giving its kind, followed by its operands and then its
 children, in order. For example:
 
 ```
-X = X + 1   →   ASSIGN  VAR n c  ADD  VAR n c  SMALLINT 1
+x = x + 1;  →   ASSIGN  VAR n c  ADD  VAR n c  SMALLINT 1
 ```
 
-where `n` is the index of `X` in the names table and `c` is the remembered
+where `n` is the index of `x` in the names table and `c` is the remembered
 entry number for the lookup. That is about 10 bytes, compared with about
 25 for the same tree as separate heap objects, and about 9 for the same
 line in Applesoft.
@@ -88,8 +87,9 @@ How a number literal was written is kept where it matters. For example, a
 
 ### Blocks and statements
 
-Every statement that contains other statements (`IF`, `ELSE`, `WHILE`,
-`FOR`, and the body of a function) has its statements in a block:
+Every statement that contains other statements (`if`, `else`, both
+kinds of `for`, and the body of a function) has its statements in a
+block:
 
 ```
 BLOCK  length (2 bytes)  statement statement …
@@ -109,13 +109,17 @@ The interpreter keeps the start and end of each loop or block it is in on
 its own stack, as offsets into the code, so none of these need to
 search.
 
-Examples (placeholder syntax):
+Examples:
 
 ```
-IF c THEN … ELSE … END    →  IF  c  BLOCK …  ELSE  BLOCK …
-WHILE c … END             →  WHILE  c  BLOCK …
-FOR I = 1 TO 10 … NEXT    →  FOR  VAR n c  SMALLINT 1  SMALLINT 10  BLOCK …
+if (c) {…} else {…}          →  IF  c  BLOCK …  ELSE  BLOCK …
+for (i = 0; i < n; i += 1) {…}
+                             →  FOR  init  cond  step  BLOCK …
+for (x in a) {…}             →  FOR_IN  VAR n c  a  BLOCK …
 ```
+
+`for (;;)` stores empty `init`, `cond` and `step` as a one-byte `EMPTY`
+node each.
 
 A 2-byte length allows blocks up to 64K, more than any function can be,
 since a whole function has to fit in one heap region.
@@ -155,7 +159,8 @@ walks the same nodes in the same order.
 
 ## Open questions
 
-* The syntax of the language, which decides the real set of node kinds.
+* The rest of the syntax (`docs/syntax.md`), which decides the real set
+  of node kinds.
 * How programs are entered and edited, and whether there is a notion of
   a "program" beyond the functions in the global environment.
 * Whether the printer keeps any other choices the person made, such as
