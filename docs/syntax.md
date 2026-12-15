@@ -31,29 +31,42 @@ the rest are proposals.
 
 **Decided:**
 
-* `let x = 1;` creates `x` in the current function's environment.
+* `let x = 1;` creates `x` in the current function's environment, or in
+  the global environment at the prompt. Globals are declared with `let`
+  like everything else; there is no exception for the prompt.
 * `x = 1;` changes the nearest existing `x`: in the current function, in
   an enclosing function, or in the global environment, in that order. If
   there is no `x` anywhere along that chain, it is an error. This
-  catches most misspelled names.
-* At the prompt, `x = 1;` with no existing `x` creates a global, so
-  interactive use doesn't need `let`.
+  catches misspelled names.
 * Scope is per function, not per block. A block scope would need a new
   dict each time a block is entered, which would cost an allocation on
   every pass through a loop.
+* Declaring the same name twice with `let` in one function is an error.
 
-Consequences:
+Consequences and details:
 
+* The duplicate-`let` check is made by the parser, when the function is
+  entered, since both declarations are in the same function's code.
+* At the prompt, each input is separate, so `let` of a global that
+  already exists replaces it. This is what lets a person define a
+  function again after changing it: `let f = (x) => …;` a second time.
 * Whether an assignment is an error is decided when it runs, not when
-  the function is entered, because globals can be created at any time.
-* A misspelled name that happens to match a global silently changes the
-  global. That can't be caught without declaring globals.
+  the function is entered, because globals can be declared at any time.
 * A `let` inside a loop body doesn't make a fresh variable on each pass,
   so closures made inside a loop all share one variable (as with
   JavaScript's `var`, unlike its `let`).
-* A second `let` of the same name in the same function could be an
-  error, or just an assignment. Proposal: an error, since it is usually a
-  mistake.
+
+## Built-in names
+
+Built-ins (`os`, `hw`, `dict` and the rest) are in their own environment,
+which is the parent of the global environment. It can't be changed by
+programs.
+
+**Proposal:** declaring a variable with the same name as a built-in, at
+any level, is an error. So a built-in can never be accidentally hidden,
+which is the problem with Python's `str`, `list` and `len`. To keep this
+from using up names people want for their own variables, built-ins are
+grouped into a few packages, and only the package names are reserved.
 
 ## Functions
 
@@ -103,23 +116,25 @@ integers and floats compare as numbers.
 ### Conversions
 
 **Decided:** no implicit conversion, so `"a" + 1` is an error.
-Conversions are explicit.
+Conversions are explicit, and are in a package rather than being global
+functions, so they can't be hidden by a variable of the same name.
 
-Proposal: global conversion functions, rather than a special cast
-syntax:
+Proposal: a package called `to`, so a conversion reads as what it gives:
 
 | Function | Result |
 |----------|--------|
-| `str(x)` | `x` as it would be printed |
-| `num(s)` | the number written in string `s`, or `null` if it isn't one |
-| `int(x)` | `x` rounded towards zero, an error if it doesn't fit |
-| `chr(n)` | the 1-character string with character code `n` |
+| `to.str(x)` | `x` as it would be printed |
+| `to.num(s)` | the number written in string `s`, or `null` if it isn't one |
+| `to.int(x)` | `x` rounded towards zero; an error if it doesn't fit |
+| `to.chr(n)` | the 1-character string with character code `n` |
+| `to.code(s)` | the character code of the first character of `s` |
 
-and `s.code(i)` for the character code at position `i` of a string.
+Output generally needs no conversions, because the console's print
+function converts its arguments itself.
 
-Function calls are as short as cast syntax would be, and need nothing new
-in the parser. `print(a, b, …)` converts its arguments itself, so
-output needs no conversions at all.
+Open question: printing is the most common thing a program does. Is
+`con.print(…)` short enough, or should `print` be the one built-in
+function outside a package?
 
 ### Arithmetic and bitwise operators
 
@@ -143,10 +158,34 @@ applies the operator and stores the result. Finding it once matters for
 * **Dicts:** `{name: "x", "two words": 2}`. **Decided:** a `{` at the
   start of a statement starts a block; anywhere an expression is
   expected, it starts a dict.
-* **Strings:** `"…"` with backslash escapes. Proposal: `'…'` as well,
-  as in JavaScript, since quotes inside strings are otherwise awkward.
+* **Strings:** **Decided:** `"…"` only; there are no `'…'` strings.
 
 ## Strings
+
+Strings hold bytes. Text is plain ASCII, with the high bit clear; the
+console sets the high bit when it sends characters to the screen, as the
+Apple II expects.
+
+**Decided:** C-style backslash escapes:
+
+| Escape | Character |
+|--------|-----------|
+| `\n` | end of line: carriage return, $0D |
+| `\r` | carriage return, $0D (the same as `\n`) |
+| `\t` | tab, $09 |
+| `\a` | bell, $07 (Ctrl-G, which beeps) |
+| `\e` | escape, $1B |
+| `\0` | NUL, $00 |
+| `\\` and `\"` | `\` and `"` |
+| `\xHH` | the byte with hex value `HH` |
+
+The Apple II, ProDOS text files and `BASIC.SYSTEM` all end lines with a
+carriage return, so `\n` means a carriage return: what a program writes
+with `\n` is a line ending wherever it goes on this machine, and
+programs written with C or JavaScript habits work unchanged. A real line
+feed (for a serial port or a file for another computer) is `\x0A`.
+
+Indexing:
 
 * `s[i]` gives a 1-character string. Strings are immutable, so
   `s[i] = …` is an error.
@@ -221,7 +260,7 @@ continuation prompt and reads another line, as Python and Node do:
 
 ```
 ]for (i = 0; i < 3; i += 1) {
-...  print(i);
+...  con.print(i);
 ...}
 0
 1
