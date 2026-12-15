@@ -422,10 +422,25 @@ whose values are native code bindings (tag `$D`):
   but loaded from disk by the language's equivalent of `BASIC.SYSTEM`
   (see below);
 * `hw`: hardware operations: memory access (`peek`, `poke`, `call`, and
-  access to aux memory), soft switches, the keyboard, paddles and the
-  speaker;
-* probably separate objects for graphics and for the console (text
-  output, cursor, input), since those are what most programs use.
+  access to aux memory), soft switches, paddles and buttons (including
+  Open-Apple and Solid-Apple), the annunciators, the speaker, and reading
+  the keyboard directly;
+* `con`: the console: printing, the cursor, and reading input through
+  the input hook;
+* `math`: the maths functions and random numbers;
+* `to`: conversions (see `docs/syntax.md`);
+* `dict`: dict operations (see `docs/syntax.md`);
+* probably a separate object for graphics.
+
+Keyboard input comes in two forms, one in each package:
+
+* `con` reads through the input hook (`KSW`), so it follows `IN#`-style
+  redirection: a serial card, `BASIC.SYSTEM`-style hooks, or an input
+  hook doing completion. The hook protocol only has "wait for a
+  character", so `con` input always waits.
+* `hw` reads the keyboard at $C000/$C010 directly. It can check whether a
+  key is waiting without stopping, which games need, but it ignores
+  redirection.
 
 Built-ins in ROM (`hw`, and probably graphics and console) can be static
 objects: they take no heap space and no time to set up at startup, and
