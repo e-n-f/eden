@@ -86,6 +86,7 @@ LFLOAT:         lda     CODEP
 
 LSTR:           jsr     GETB            ; length
                 sta     SAL
+                stz     SAL + 1
                 lda     CODEP
                 sta     SA
                 lda     CODEP + 1

@@ -75,49 +75,79 @@ CROUT   = $FD8E
 PRBYTE  = $FDDA
 
 ; ---------------------------------------------------------------------------
-; The interpreter's own zero page: $CE-$FE.
+; The interpreter's own zero page.  The floating-point code only uses
+; INTEGR and TANSGN below $20, and the Monitor only $00-$01 (while it boots)
+; and $20-$4F, so $02-$0C and $0E-$15 are ours.
 
-R0      = $CE                           ; value registers: tag, low, high
-R1      = $D1
-R2      = $D4
-VSP     = $D7                           ; value stack pointer (grows down)
-HEAPNX  = $D9                           ; next free byte of the heap
-CODEP   = $DB                           ; reading code: eval, print, skip
-CODEW   = $DD                           ; writing code: the parser
-LEXP    = $DF                           ; lexer position in IN
-TOK     = $E0                           ; current token
-TOKV    = $E1                           ; its value (2 bytes)
-TOKX    = $E3                           ; hex digit count, string length
-TOKS    = $E4                           ; where the token started in IN
-PTR1    = $E5                           ; scratch pointers
-PTR2    = $E7
-SA      = $E9                           ; string views: pointer, length
-SAL     = $EB                           ; (2 bytes)
-SB      = $ED
-SBL     = $EF
-T0      = $F1                           ; scratch bytes
-T1      = $F2
-T2      = $F3
-T3      = $F4
-INLEN   = $F5                           ; length of the line in IN
-PARSING = $F6                           ; nonzero while parsing (for ^)
-ECHO    = $F7                           ; nonzero: list each input back
-IV      = $F8                           ; integer scratch (3 bytes)
+R0      = $02                           ; value registers: tag, low, high
+R1      = $05
+R2      = $08
+VZ      = $0B                           ; VM: zero if the last result was 0
+VC      = $0C                           ; VM: carry in bit 0
+VPC     = $0E                           ; VM: program counter
+VP      = $10                           ; VM: scratch pointer
+IV      = $12                           ; integer scratch (3 bytes)
+
+; The VM's registers (docs/vm.md): 16 words, which are also the
+; interpreter's own variables, so 6502 code and VM code share them.
+REGS    = $D0
+ACC     = REGS + 2 * 0                  ; the VM's accumulator
+CODEP   = REGS + 2 * 1                  ; reading code: eval, print, skip
+CODEW   = REGS + 2 * 2                  ; writing code: the parser
+PTR1    = REGS + 2 * 3                  ; scratch pointers
+PTR2    = REGS + 2 * 4
+SA      = REGS + 2 * 5                  ; string views: pointer, length
+SAL     = REGS + 2 * 6                  ; (SAL = SA + 2, SB = SA + 4)
+SB      = REGS + 2 * 7
+SBL     = REGS + 2 * 8
+LEN     = REGS + 2 * 9                  ; length of a list or string
+IDX     = REGS + 2 * 10                 ; an index into it
+OBJ     = REGS + 2 * 11                 ; the list being worked on
+CNT     = REGS + 2 * 12                 ; a count of elements or bytes
+START   = REGS + 2 * 13                 ; start of a slice
+DST     = REGS + 2 * 14                 ; a new list's block
+TOKV    = REGS + 2 * 15                 ; the token's value
+
+; Register numbers, for VM code.
+rACC    = 0
+rCODEP  = 1
+rCODEW  = 2
+rPTR1   = 3
+rPTR2   = 4
+rSA     = 5
+rSAL    = 6
+rSB     = 7
+rSBL    = 8
+rLEN    = 9
+rIDX    = 10
+rOBJ    = 11
+rCNT    = 12
+rSTART  = 13
+rDST    = 14
+rTOKV   = 15
+
+VSP     = $F0                           ; value stack pointer (grows down)
+HEAPNX  = $F2                           ; next free byte of the heap
+LEXP    = $F4                           ; lexer position in IN
+TOK     = $F5                           ; current token
+TOKX    = $F6                           ; hex digit count, string length
+TOKS    = $F7                           ; where the token started in IN
+T0      = $F8                           ; scratch bytes
+T1      = $F9
+T2      = $FA
+T3      = $FB
+INLEN   = $FC                           ; length of the line in IN
+PARSING = $FD                           ; nonzero while parsing (for ^)
+ECHO    = $FE                           ; nonzero: list each input back
 
 ; Scratch in Applesoft's old TXTTAB...VARNAM ($67-$82), which the
 ; floating-point code doesn't use.  TMPF2 (lang.s) is $6B-$6F.
 MANT    = $67                           ; mantissa copy (4 bytes)
-LEN     = $70                           ; length of a list or string
-IDX     = $72                           ; an index into it
-OBJ     = $74                           ; the list being worked on
-START   = $76                           ; start of a slice
-CNT     = $78                           ; a count of elements or bytes
-DST     = $7A                           ; a new list's block
-MNAME   = $7C                           ; a method call: the name,
-MLEN    = $7E                           ; its length,
-NARGS   = $7F                           ; the number of arguments,
-COL     = $80                           ; the receiver's kind (METHTAB),
-MH      = $81                           ; and the handler (2 bytes)
+MNAME   = $70                           ; a method call: the name,
+MLEN    = $72                           ; its length,
+NARGS   = $73                           ; the number of arguments,
+COL     = $74                           ; the receiver's kind (METHTAB),
+MH      = $75                           ; and the handler (2 bytes)
 
 ; ---------------------------------------------------------------------------
 ; Memory.
