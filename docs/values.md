@@ -343,7 +343,10 @@ index:         header | slot | slot | …     (hash table: entry number + hash b
     perhaps into the other bank, and comparing a string. Only about 1 in
     256 non-matching slots gets that far.
   * When the index grows, it is rebuilt from the old index's slots, and
-    each key's hash is already there. No key needs hashing again.
+    each key's hash is already there. No key needs hashing again. One
+    byte only places keys well in a table of up to 256 slots; past that,
+    either the slots hold 2 hash bytes (as they already need 2-byte entry
+    numbers) or the keys are hashed again.
 
   The key being looked up is hashed once per lookup. Constant keys in a
   program (`d.name`) can have their hash worked out once, when the
