@@ -194,12 +194,25 @@ of its memory, and the graphics pages only fill up after everything
 else is full.
 
 **Reserving an area** (for example, when the program enters a hi-res
-mode) removes its region from the list of places compaction may put
-objects, then runs a collection. Because the reserved regions are at the
-end of the order, every live object in them has a place earlier in the
-order to move to. If there isn't enough room, the reservation fails with
-an out-of-memory error and the heap is left as it was. Clearing the
+mode) takes two steps:
+
+1. Run an ordinary collection. Compaction slides everything as early in
+   the order as it can, and the reserved regions are near the end, so
+   usually they end up empty.
+2. If objects are still left in the reserved region, everything before
+   it is full. Copy them into the free space, which compaction has put
+   at the end of the order, and update the pointers to them. This is
+   another pass over the heap, but it only happens when memory is
+   tight, and the copies never overlap anything live.
+
+The region is then removed from the places compaction may put objects.
+If the free space isn't big enough for step 2, the reservation fails
+with an out-of-memory error and the heap is still valid. Clearing the
 screen happens after the area is empty.
+
+Putting the reserved regions strictly last isn't possible in every case.
+For example, `HGR2` reserves main hi-res 2, which comes before main
+hi-res 1. Step 2 is what keeps those cases correct.
 
 **Releasing an area** returns it to the heap. This is explicit, or done
 by `NEW`/`RUN`, not automatic when the program goes back to text mode,
