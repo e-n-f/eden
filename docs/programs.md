@@ -116,8 +116,16 @@ standard form, as Applesoft's do.
 ### Blocks and statements
 
 Every statement that contains other statements (`if`, `else`, both
-kinds of `for`, and the body of a function) has its statements in braces,
-and the `{` token is followed by the length of the block in bytes (2
+kinds of `for`, and the body of a function) has its statements in braces.
+
+**As built (step 4), blocks have no length.** A block that isn't run is
+read through with the "check only" flag set, the same way the parser
+checks it; `break` and `continue` set a flag and skip the rest of the
+body that way too. Loops remember where their condition or body starts,
+on the 6502 stack. This needs no code to find the end of a block, at the
+cost of reading the tokens of a skipped block. The plan was:
+
+The `{` token is followed by the length of the block in bytes (2
 bytes), which the parser fills in when it reaches the `}`. So the
 interpreter can find the end of any block without reading through it:
 

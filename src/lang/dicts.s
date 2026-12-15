@@ -206,7 +206,9 @@ STORE:          jsr     IFRUN
                 jmp     SETVAL
 @type:          jmp     TYPERR
 
-; let name = value: name on the value stack, the value in R0.
+; let name = value: name on the value stack, the value in R0.  The name
+; mustn't be declared already, unless by this line, which a loop may run
+; more than once.
 DOLET:          jsr     IFRUN
                 ldx     #R0
                 ldy     #R2
@@ -220,5 +222,11 @@ DOLET:          jsr     IFRUN
                 jsr     DFIND
                 bcs     @dup
                 jmp     DADD
-@dup:           ldx     #ERRDUP
+@dup:           lda     IDX             ; added by this line (in a loop):
+                cmp     LETBASE         ; set it again
+                lda     IDX + 1
+                sbc     LETBASE + 1
+                bcc     @err
+                jmp     SETVAL
+@err:           ldx     #ERRDUP
                 jmp     ERROR

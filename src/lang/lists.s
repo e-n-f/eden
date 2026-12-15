@@ -180,14 +180,12 @@ DOINDEX:        lda     R0
                 ldx     #R1
                 jsr     NORMIDX
                 jmp     GETELEM
-@str:           ldx     #R0
-                ldy     #0
-                jsr     VIEW
-                bcs     @type
-                jsr     SALLEN
+@str:           jsr     R0STR
+                bcs     NOTSTR
                 ldx     #R1
                 jsr     NORMIDX
-                lda     SA
+; R0 = character IDX of the string at SA.  C clear.
+STRCHAR:        lda     SA
                 clc
                 adc     IDX
                 sta     SA
@@ -200,9 +198,14 @@ DOINDEX:        lda     R0
                 sta     R0
                 stz     R0 + 2
                 rts
-@type:          jmp     TYPERR
+NOTSTR:         jmp     TYPERR
 
-; LEN = SAL.
+; Point SA, SAL at the string in R0, and LEN = SAL.  C set if it isn't
+; a string.
+R0STR:          ldx     #R0
+                ldy     #0
+                jsr     VIEW
+; LEN = SAL.  Keeps C.
 SALLEN:         lda     SAL
                 sta     LEN
                 lda     SAL + 1
@@ -239,11 +242,8 @@ DOMCALL:        jsr     IFRUN
                 jsr     LISTINFO
                 ldx     #0
                 bra     @find
-@notlist:       ldx     #R0
-                ldy     #0
-                jsr     VIEW
+@notlist:       jsr     R0STR
                 bcs     @nometh
-                jsr     SALLEN
                 ldx     #2
 @find:          stx     COL
                 lda     #<METHTAB

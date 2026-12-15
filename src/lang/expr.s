@@ -5,44 +5,6 @@
 ; Values the evaluator holds on to while it works go on the value stack,
 ; never on the 6502 stack (docs/implementation.md).
 
-; A line: statements separated by ';', perhaps with one at the end.
-; QUIET is set if the last one has no value to print.
-LINE:           jsr     STMT
-                lda     TOK
-                cmp     #T_SEMI
-                bne     @end
-                jsr     NEXT
-                lda     TOK
-                bne     LINE
-@end:           lda     TOK
-                bne     SYN
-                rts
-
-; A statement: let, an assignment, or an expression.
-STMT:           stz     QUIET
-                lda     TOK
-                cmp     #T_LET
-                beq     @let
-                cmp     #T_LBRACE       ; a block, not a dict (step 4)
-                beq     SYN
-                lda     #1
-                sta     STMTOK
-                jmp     EXPR
-@let:           jsr     NEXT
-                lda     TOK
-                cmp     #T_NAME
-                bne     SYN
-                jsr     NAMER0
-                jsr     PUSHV
-                jsr     NEXT
-                lda     #T_ASSIGN
-                jsr     EXPECT
-                lda     #1
-                jsr     EXPR
-                inc     QUIET
-                jmp     DOLET
-SYN:            jmp     SYNERR
-
 ; Binary operator precedences, from N_ADD to N_NULLC.  The conditional
 ; operator (?:) is 1.
 PRECTAB:        .byte   11, 11, 12, 12, 12      ; + - * / %
@@ -263,6 +225,8 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
                 lda     $0101,x
                 beq     @fetch
                 lda     TOK
+                cmp     #T_IN
+                beq     @in
                 cmp     #T_ASSIGN
                 beq     @asg
                 sec
@@ -270,6 +234,13 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
                 cmp     #N_BXOR - N_ADD + 1
                 bcs     @fetch
 @asg:           jmp     @assign
+@in:            lda     $0101,x         ; for (name in …): push the name
+                dec     a
+                bne     @fetch
+                pla
+                pla
+                inc     STMTOK          ; (and tell FOR)
+                jmp     PUSHV
 @fetch:         pla
                 jsr     FETCH
                 pla

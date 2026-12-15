@@ -364,13 +364,13 @@ let e = {x: d, y: true ? 2 : 3}; e.x.n +
 
 check "dict errors" '{LBRACE}a: 1{RBRACE}\n[1].x\n{LBRACE}{RBRACE}.f()\n({LBRACE}{RBRACE}).f()\n' \
 '>{a: 1}
- ^
+   ^
 ?syntax error
 >[1].x
 [1].x
 ?type error
 >{}.f()
- ^
+   ^
 ?syntax error
 >({}).f()
 ({}).f()
@@ -378,11 +378,132 @@ check "dict errors" '{LBRACE}a: 1{RBRACE}\n[1].x\n{LBRACE}{RBRACE}.f()\n({LBRACE
 
 P='((((((((((((((((((((((((((((((((((((((((('
 Q=')))))))))))))))))))))))))))))))))))))))))'
+check "if and blocks" 'let a = 0; if (true) {LBRACE} a = 1 {RBRACE} a
+if (a == 2) {LBRACE} a = 3 {RBRACE} else {LBRACE} a = 4 {RBRACE} a
+if (a<0) {LBRACE}{RBRACE} else if (a>3) {LBRACE}a=5{RBRACE}; a
+{LBRACE} a += 1; a *= 2 {RBRACE} a
+if (a > 1) {LBRACE} if (a > 20) {LBRACE} a = 0 {RBRACE} else {LBRACE} a = 1 {RBRACE} {RBRACE} a
+' \
+'>let a = 0; if (true) { a = 1 } a
+let a = 0; if (true) { a = 1 } a
+1
+>if (a == 2) { a = 3 } else { a = 4 } a
+if (a == 2) { a = 3 } else { a = 4 } a
+4
+>if (a<0) {} else if (a>3) {a=5}; a
+if (a < 0) { } else if (a > 3) { a = 5 }
+; a
+5
+>{ a += 1; a *= 2 } a
+{ a += 1; a *= 2 } a
+12
+>if (a > 1) { if (a > 20) { a = 0 } else
+ { a = 1 } } a
+if (a > 1) { if (a > 20) { a = 0 } else
+{ a = 1 } } a
+1'
+
+check "for loops" 'let s = 0; for (let i = 0; i < 5; i += 1) {LBRACE} s += i {RBRACE} s
+{WAIT}for (;s > 3;) {LBRACE} s -= 4 {RBRACE} s
+{WAIT}for (s = 0; ; s += 1) {LBRACE} if (s == 7) {LBRACE} break {RBRACE} {RBRACE} s
+{WAIT}let n = 0; for (let k = 0; k < 9; k += 1) {LBRACE} if (k % 3 == 0) {LBRACE} continue {RBRACE} n += k {RBRACE} n
+' \
+'>let s = 0; for (let i = 0; i < 5; i +=
+1) { s += i } s
+let s = 0; for (let i = 0; i < 5; i += 1
+) { s += i } s
+10
+>for (;s > 3;) { s -= 4 } s
+for (; s > 3;) { s -= 4 } s
+2
+>for (s = 0; ; s += 1) { if (s == 7) { b
+reak } } s
+for (s = 0;; s += 1) { if (s == 7) { bre
+ak } } s
+7
+>let n = 0; for (let k = 0; k < 9; k +=
+1) { if (k % 3 == 0) { continue } n += k
+ } n
+let n = 0; for (let k = 0; k < 9; k += 1
+) { if (k % 3 == 0) { continue } n += k
+} n
+27'
+
+check "for in" 'let l = []; for (let x in [1, 2, 3]) {LBRACE} l.push(x * x) {RBRACE} l
+{WAIT}let d = {LBRACE}a: 1, b: 2{RBRACE}; for (let k in d) {LBRACE} l.push(k) {RBRACE} l
+{WAIT}for (x in "hi") {LBRACE} l.push(x) {RBRACE}; l.length()
+{WAIT}for (x in []) {LBRACE} l = 0 {RBRACE} x
+' \
+'>let l = []; for (let x in [1, 2, 3]) {
+l.push(x * x) } l
+let l = []; for (let x in [1, 2, 3]) { l
+.push(x * x) } l
+[1, 4, 9]
+>let d = {a: 1, b: 2}; for (let k in d)
+{ l.push(k) } l
+let d = {a: 1, b: 2}; for (let k in d) {
+ l.push(k) } l
+[1, 4, 9, "a", "b"]
+>for (x in "hi") { l.push(x) }; l.length
+()
+for (x in "hi") { l.push(x) }; l.length(
+)
+7
+>for (x in []) { l = 0 } x
+for (x in []) { l = 0 } x
+"i"'
+
+check "nested loops" 'let l = []; for (let i = 0; i < 3; i += 1) {LBRACE} let t = i * 2; for (let j in [1, 2, 3]) {LBRACE} if (j == 2) {LBRACE} continue {RBRACE} if (j > i) {LBRACE} break {RBRACE} l.push(t + j) {RBRACE} {RBRACE}; l
+{WAIT}t
+for (let i = 0; i < 1; i += 1) {LBRACE}{RBRACE}
+' \
+'>let l = []; for (let i = 0; i < 3; i +=
+ 1) { let t = i * 2; for (let j in [1, 2
+, 3]) { if (j == 2) { continue } if (j >
+ i) { break } l.push(t + j) } }; l
+let l = []; for (let i = 0; i < 3; i +=
+1) { let t = i * 2; for (let j in [1, 2,
+ 3]) { if (j == 2) { continue } if (j >
+i) { break } l.push(t + j) } }; l
+[3, 5]
+>t
+t
+4
+>for (let i = 0; i < 1; i += 1) {}
+for (let i = 0; i < 1; i += 1) { }
+?duplicate name error'
+
+check "statement errors" 'break
+for (1 in [1]) {LBRACE}{RBRACE}
+for (let z = 1 in [1]) {LBRACE}{RBRACE}
+for (x in 5) {LBRACE}{RBRACE}
+if (1) {LBRACE}{RBRACE}
+else {LBRACE}{RBRACE}
+' \
+'>break
+ ^
+?syntax error
+>for (1 in [1]) {}
+        ^
+?syntax error
+>for (let z = 1 in [1]) {}
+                ^
+?syntax error
+>for (x in 5) {}
+for (x in 5) { }
+?type error
+>if (1) {}
+if (1) { }
+?type error
+>else {}
+ ^
+?syntax error'
+
 check "too complex" "${P}1${Q}\n2+2\n" \
 '>(((((((((((((((((((((((((((((((((((((((
 ((1)))))))))))))))))))))))))))))))))))))
 ))))
-                         ^
+                        ^
 ?too complex error
 >2+2
 2 + 2

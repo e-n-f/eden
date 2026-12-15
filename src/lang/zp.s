@@ -125,6 +125,9 @@ MH      = $75                           ; and the handler (2 bytes)
 ENV     = $77                           ; the environment (a dict value)
 STMTOK  = $7A                           ; set at the start of a statement
 QUIET   = $7B                           ; set if a line has nothing to print
+LOOPD   = $7C                           ; how many loops deep
+LOOPF   = $7D                           ; T_BREAK or T_CONTINUE: on the way out
+LETBASE = $7E                           ; ENV's count when the line started
 
 ; ---------------------------------------------------------------------------
 ; Memory.

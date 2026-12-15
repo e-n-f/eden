@@ -5,7 +5,7 @@ Working notes on how to start building the language described in
 
 ## Status
 
-Steps 1 to 3 are done (`make lang`, `make testlang`).
+Steps 1 to 4 are done (`make lang`, `make testlang`).
 
 * **Step 1:** the prompt checks an expression as it tokenizes it into
   the code form, lists it back, evaluates it and prints the result. Integers, floats, strings,
@@ -53,6 +53,42 @@ Steps 1 to 3 are done (`make lang`, `make testlang`).
     `bad index` error; lists grow only with `push`.
   * Dicts compare by identity, like lists.
 
+* **Step 4:** statements and blocks: `{ … }`, `if (c) { … }` with
+  `else { … }` or `else if`, `for (init; cond; step) { … }` (each part
+  optional), `for (x in c) { … }` and `for (let x in c) { … }` over the
+  values of a list, the characters of a string or the keys of a dict,
+  and `break` and `continue`. The bodies of `if`, `else` and `for` must
+  be blocks. A statement that ends with a block needs no `;` after it,
+  though one is allowed.
+
+  Choices made along the way:
+
+  * **Blocks have no length bytes** (unlike the plan in
+    `docs/programs.md`). A block that isn't run is read through with the
+    "check only" flag set, exactly as the parser checks it, so no
+    separate code is needed to find its end. `break` and `continue` set a
+    flag and skip the rest of the loop body the same way. A loop jumps
+    back by remembering where its condition or body starts in the code.
+  * A `for` loop's step comes before the body in the code, so each pass
+    checks the step without running it, runs the body, then goes back to
+    run the step and the condition.
+  * `let` at the prompt is an error if the name already existed before
+    the line started, but a `let` that the same line runs again, in a
+    loop, just sets the variable again.
+  * The variable of `for (x in c)` is an ordinary variable, and keeps
+    the last value after the loop.
+  * Lines longer than 128 characters were all syntax errors, because of
+    a signed loop in the prompt; that is fixed.
+
+  It is slow: `for (let i = 0; i < 1000; i += 1) {}` takes about 7
+  seconds, and adding `s += i` to the body about 14, against under 1 and
+  about 3.5 for the same loops in Applesoft. Sampling the 6502's program
+  counter shows no single hot spot: about a fifth of the time goes to
+  reading tokens, about a third to finding variables (comparing the name
+  in the code with each key of the environment), and most of the rest
+  to the expression code. Applesoft's `NEXT` keeps a pointer to the loop
+  variable and doesn't look it up at all.
+
 The heap now lasts from one line to the next, since variables keep
 values, but there is no collector yet (step 6): everything a line
 allocates stays until memory runs out, and then only a cold start
@@ -90,7 +126,8 @@ What is different from the plan, for now:
 |---|---|
 | Floating point (`fp.s`) | 2,382 |
 | Steps 1 to 3 | about 5,780 |
-| **Free** in $D000–$F7FF | **about 2,080** |
+| Step 4 | about 720 |
+| **Free** in $D000–$F7FF | **about 1,360** |
 
 Steps 1 and 2 were first written with a parse tree, which left about
 2,070 bytes free. Then the lister and some of the list code were moved
@@ -120,7 +157,9 @@ A pass over the code after step 3 saved about 750 bytes:
   the high bit set, and `true`, `false`, `null` and `let` are printed
   from the lexer's keyword table.
 
-What is left probably won't hold steps 4–7.
+Step 4 took about 720 bytes: about 670 for the statements
+(`src/lang/stmt.s`) and the rest for the keywords and listing them.
+What is left probably won't hold steps 5–7.
 Options are in "ROM space" below.
 
 ## The build

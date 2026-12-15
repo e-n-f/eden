@@ -37,7 +37,7 @@ LISTCODE:       lda     #<CODEBUF
                 jsr     PRCH
                 jsr     PRTEXT
                 bra     @loop
-@op:            cmp     #T_OPEQ
+@op:            cmp     #T_OPEQ + N_ADD
                 bcs     @opeq
                 cmp     #N_SUB
                 bne     @notsub
@@ -66,10 +66,8 @@ LISTCODE:       lda     #<CODEBUF
                 cmp     #T_RBRACE
                 beq     @rbrace
                 cmp     #T_LET
-                bne     @plain
-                jsr     PRKW
-                lda     #' '
-                bra     @last
+                bcc     @plain
+                jmp     @kws
 @lbrace:        asl     T2
 @plain:         jsr     PROP            ; ( [ . ; and unary operators
                 stz     T3
@@ -108,7 +106,9 @@ LISTCODE:       lda     #<CODEBUF
                 stz     T3
                 jmp     @loop
 @comma:         jsr     PROP            ; ", " and "; ", but no space
-                lda     (CODEP)         ; before ] ) } or the end
+@sep:           lda     (CODEP)         ; before ] ) } ; or the end
+                beq     @nosp
+                cmp     #T_SEMI
                 beq     @nosp
                 cmp     #T_COMMENT
                 beq     @nosp
@@ -122,6 +122,33 @@ LISTCODE:       lda     #<CODEBUF
                 bra     @last
 @nosp:          stz     T3
                 jmp     @loop
+@sp:            lda     T3              ; a space after an operand
+                beq     @nosp2
+                lda     #' '
+                jmp     PRCH
+@nosp2:         rts
+@kws:           cmp     #T_BLOCK        ; keywords, and a block's braces
+                beq     @block
+                cmp     #T_ENDBLK
+                beq     @endblk
+                pha
+                jsr     @sp
+                pla
+                pha
+                jsr     PRKW
+                pla
+                cmp     #T_BREAK
+                bcc     @kwsp
+                jmp     @operand        ; break, continue
+@block:         jsr     @sp
+                lda     #'{'
+                jsr     PRCH
+@kwsp:          lda     #' '
+                jmp     @last
+@endblk:        jsr     @sp
+                lda     #'}'
+                jsr     PRCH
+                bra     @sep
 
 ; Print operator or punctuation token A, from the lexer's table.
 PROP:           ldx     #0

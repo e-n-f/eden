@@ -37,16 +37,18 @@ LOOP:           ldx     #$FF
                 txs
                 jsr     EMPTY
                 stz     PARSING
+                stz     LOOPD
+                stz     LOOPF
                 lda     #'>' | $80
                 sta     PROMPT
                 jsr     GETLN           ; X = length; ends with a return
                 stz     IN,x            ; end the line with a zero
-@strip:         dex                     ; and clear the high bits
-                bmi     @parse
-                lda     IN,x
+@strip:         lda     IN,x            ; and clear the high bits
                 and     #$7F
                 sta     IN,x
-                bra     @strip
+                dex
+                cpx     #$FF            ; (lines can be over 128)
+                bne     @strip
 ; Check the line as it is tokenized into CODEBUF, then list it back, then
 ; evaluate it from the tokens.
 @parse:         lda     #<CODEBUF
@@ -66,7 +68,13 @@ LOOP:           ldx     #$FF
                 lda     ECHO
                 beq     @eval
                 jsr     LISTCODE
-@eval:          lda     #<CODEBUF
+@eval:          ldy     #L_LEN + 1      ; what let may set again
+                lda     (ENV + 1),y
+                sta     LETBASE
+                iny
+                lda     (ENV + 1),y
+                sta     LETBASE + 1
+                lda     #<CODEBUF
                 sta     CODEP
                 lda     #>CODEBUF
                 sta     CODEP + 1
@@ -180,7 +188,7 @@ MSGS:           MSG     "syntax"
                 MSG     "undefined name"
                 MSG     "duplicate name"
                 MSG     " error"
-                MSG     "NEW LANGUAGE, STEP 3"
+                MSG     "NEW LANGUAGE, STEP 4"
 
 ; CHRGET and the initial random number seed, copied to $B1-$CD.
 CHRIMG:         inc     CHRGET + 7

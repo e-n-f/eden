@@ -92,7 +92,15 @@ T_NAME   = $3A                          ; len chars: a name
 T_COMMENT = $3B                         ; len chars: // and the text
 T_LBRACE = $3C
 T_RBRACE = $3D
-T_LET    = $3E
+T_LET    = $3E                          ; keywords, T_LET to T_CONTINUE
+T_IF     = $3F
+T_ELSE   = $41
+T_FOR    = $42
+T_IN     = $43
+T_BREAK  = $44
+T_CONTINUE = $45
+T_BLOCK  = $46                          ; { and } of a block (the lexer
+T_ENDBLK = $47                          ; gives T_LBRACE and T_RBRACE)
 T_OPEQ   = $40                          ; ORed with N_ADD-N_BXOR: += … ^=
 
 ; Error numbers: index into ERRTAB (main.s).  ERROV and ERRDV0 are the
@@ -133,6 +141,7 @@ SAVEV    = $0340                        ; string views saved by indexOf
         .include "lex.s"
 
         .segment "LANG2"
+        .include "stmt.s"
         .include "expr.s"
         .include "listing.s"
         .include "value.s"

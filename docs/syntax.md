@@ -53,7 +53,9 @@ Consequences and details:
 * Redefining a function after changing it is an ordinary assignment to
   the existing global: `f = (x) => …;`.
 * Typing (or pasting) the same `let` at the prompt a second time is an
-  error. The value is left as it was.
+  error. The value is left as it was. A `let` that one line runs more
+  than once, in a loop, isn't: the second time it just sets the
+  variable.
 * Whether an assignment is an error is decided when it runs, not when
   the function is entered, because globals can be declared at any time.
 * A `let` inside a loop body doesn't make a fresh variable on each pass,

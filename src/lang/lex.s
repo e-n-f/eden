@@ -357,6 +357,12 @@ KWTAB:          .byte   4, "true", N_TRUE
                 .byte   5, "false", N_FALSE
                 .byte   4, "null", N_NULL
                 .byte   3, "let", T_LET
+                .byte   2, "if", T_IF
+                .byte   4, "else", T_ELSE
+                .byte   3, "for", T_FOR
+                .byte   2, "in", T_IN
+                .byte   5, "break", T_BREAK
+                .byte   8, "continue", T_CONTINUE
                 .byte   0
 
 ; Add byte A to the code.  Keeps X and Y.
