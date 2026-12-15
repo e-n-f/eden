@@ -1,47 +1,157 @@
 -- MAME autoboot script: run the machine for a while, optionally type some
--- text, then print the 40-column text screen to stdout and exit.
+-- keys, then print the text screen (40 or 80 columns) to stdout and exit.
 --
 -- Environment variables:
 --   ALTROM_WAIT   seconds of emulated time before typing (default 3)
---   ALTROM_TYPE   text to type (use \n for Return); optional
---   ALTROM_AFTER  seconds to run after typing (default 2)
+--   ALTROM_TYPE   keys to type; optional.  Plain text is typed as is
+--                 (\n for Return), with Caps Lock off.  Special keys go
+--                 in braces:
+--                   {LEFT} {RIGHT} {UP} {DOWN} {ESC} {DEL} {TAB} {RET}
+--                   {CAPS}     Caps Lock
+--                   {^X}       control + letter
+--                   {OA-LEFT}  Open-Apple + key, {SA-...} Solid-Apple + key
+--                   {WAIT}     pause half a second
+--   ALTROM_AFTER  seconds to run after typing finishes (default 2)
 
 local wait  = tonumber(os.getenv("ALTROM_WAIT") or "3")
-local text  = os.getenv("ALTROM_TYPE")
+local text  = os.getenv("ALTROM_TYPE") or ""
 local after = tonumber(os.getenv("ALTROM_AFTER") or "2")
 
-local mem = manager.machine.devices[":maincpu"].spaces["program"]
-local typed = false
-local done = false
+local machine = manager.machine
+local mem = machine.devices[":maincpu"].spaces["program"]
+local nat = machine.natkeyboard
+
+-- Find keyboard fields by name.
+local fields = {}
+for _, port in pairs(machine.ioport.ports) do
+    for name, f in pairs(port.fields) do fields[name] = f end
+end
+local named = {
+    LEFT = "←", RIGHT = "→", UP = "↑", DOWN = "↓", ESC = "Esc",
+    DEL = "Delete", TAB = "Tab", RET = "Return", CAPS = "Caps Lock",
+}
+local function keyfield(k)
+    if named[k] then return fields[named[k]] end
+    if #k == 1 and k:match("%a") then
+        return fields[k:upper() .. "  " .. k:lower()]
+    end
+    error("unknown key {" .. k .. "}")
+end
+
+-- Parse ALTROM_TYPE into a list of actions.  MAME remembers Caps Lock
+-- between runs, so start by turning it off if it is on.
+local actions = {}
+local caps = fields["Caps Lock"]
+if caps and caps.port:read() & caps.mask ~= 0 then
+    actions[#actions + 1] = { kind = "key", mods = {}, key = caps }
+end
+text = text:gsub("\\n", "\n")
+local pos = 1
+while pos <= #text do
+    local s, e, code = text:find("{([^}]+)}", pos)
+    local plain = text:sub(pos, (s or #text + 1) - 1)
+    -- MAME's natural keyboard types letters as if Caps Lock were down, so
+    -- letters are typed by pressing their keys (with Shift for upper case;
+    -- Caps Lock is off).
+    while #plain > 0 do
+        local a = plain:find("%a")
+        if a == nil then
+            actions[#actions + 1] = { kind = "text", text = plain }; break
+        end
+        if a > 1 then
+            actions[#actions + 1] = { kind = "text", text = plain:sub(1, a - 1) }
+        end
+        local c = plain:sub(a, a)
+        actions[#actions + 1] = { kind = "key", key = keyfield(c),
+            mods = c:match("%u") and { fields["Left Shift"] } or {} }
+        plain = plain:sub(a + 1)
+    end
+    if not s then break end
+    if code == "WAIT" then
+        actions[#actions + 1] = { kind = "wait", t = 0.5 }
+    else
+        local mods = {}
+        while true do
+            if code:sub(1, 1) == "^" then
+                mods[#mods + 1] = fields["Control"]; code = code:sub(2)
+            elseif code:sub(1, 3) == "OA-" then
+                mods[#mods + 1] = fields["Open Apple"]; code = code:sub(4)
+            elseif code:sub(1, 3) == "SA-" then
+                mods[#mods + 1] = fields["Solid Apple"]; code = code:sub(4)
+            else
+                break
+            end
+        end
+        actions[#actions + 1] = { kind = "key", mods = mods, key = keyfield(code) }
+    end
+    pos = e + 1
+end
 
 local function dump()
+    local col80 = mem:read_u8(0xC01F) >= 0x80
+    local aux = {}
+    if col80 then
+        -- read the aux half of the screen: 80STORE off, RAMRD aux
+        local store = mem:read_u8(0xC018) >= 0x80
+        local rd = mem:read_u8(0xC013) >= 0x80
+        mem:write_u8(0xC000, 0); mem:write_u8(0xC003, 0)
+        for a = 0x400, 0x7FF do aux[a] = mem:read_u8(a) end
+        mem:write_u8(rd and 0xC003 or 0xC002, 0)
+        mem:write_u8(store and 0xC001 or 0xC000, 0)
+    end
+    local function ch(c)
+        c = c & 0x7f
+        if c < 0x20 then c = c + 0x40 end
+        return string.char(c)
+    end
     for row = 0, 23 do
         local base = 0x400 + (row % 8) * 0x80 + math.floor(row / 8) * 0x28
         local line = {}
         for col = 0, 39 do
-            local c = mem:read_u8(base + col) & 0x7f
-            if c < 0x20 then c = c + 0x40 end          -- inverse/flash upper case
-            if c == 0x7f then c = 0x20 end
-            line[#line + 1] = string.char(c)
+            if col80 then line[#line + 1] = ch(aux[base + col]) end
+            line[#line + 1] = ch(mem:read_u8(base + col))
         end
         print((table.concat(line):gsub("%s+$", "")))
     end
 end
 
+local i = 0             -- current action
+local state = "boot"
+local t_next = wait
+local done = false
+
 local function tick()
     if done then return end
-    local t = manager.machine.time:as_double()
-    if not typed and t >= wait then
-        typed = true
-        if text and text ~= "" then
-            manager.machine.natkeyboard:post((text:gsub("\\n", "\n")))
+    local t = machine.time:as_double()
+    if t < t_next then return end
+    if state == "boot" or state == "next" then
+        if state == "next" and not nat.empty then return end
+        i = i + 1
+        local a = actions[i]
+        if not a then
+            state = "after"; t_next = t + after
+            return
         end
-    elseif typed and t >= wait + after then
+        if a.kind == "text" then
+            nat:post(a.text); state = "next"; t_next = t + 0.05
+        elseif a.kind == "wait" then
+            state = "next"; t_next = t + a.t
+        else
+            for _, m in ipairs(a.mods) do m:set_value(1) end
+            a.key:set_value(1)
+            state = "release"; t_next = t + 0.05
+        end
+    elseif state == "release" then
+        local a = actions[i]
+        a.key:clear_value()
+        for _, m in ipairs(a.mods) do m:clear_value() end
+        state = "next"; t_next = t + 0.05
+    elseif state == "after" then
         done = true
         print("----- screen -----")
         dump()
         print("------------------")
-        manager.machine:exit()
+        machine:exit()
     end
 end
 
