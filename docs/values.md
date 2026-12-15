@@ -418,20 +418,30 @@ The global environment starts with a few dicts of built-in operations,
 whose values are native code bindings (tag `$D`):
 
 * `os`: ProDOS calls, from thin wrappers around MLI calls up to
-  friendlier file operations built on them;
+  friendlier file operations built on them. This probably isn't in ROM
+  but loaded from disk by the language's equivalent of `BASIC.SYSTEM`
+  (see below);
 * `hw`: hardware operations: memory access (`peek`, `poke`, `call`, and
   access to aux memory), soft switches, the keyboard, paddles and the
   speaker;
 * probably separate objects for graphics and for the console (text
   output, cursor, input), since those are what most programs use.
 
-These dicts and their bindings can be static objects in ROM: they take no
-heap space and no time to set up at startup, and the collector skips
-them. A dict in ROM can't be changed, so adding to or changing one of
-these needs either an error or a copy made in the heap. For the same
-reason, a native code binding in ROM can point straight at its routine,
-with the number of arguments and other details stored in a few bytes
-just before the routine's entry point.
+Built-ins in ROM (`hw`, and probably graphics and console) can be static
+objects: they take no heap space and no time to set up at startup, and
+the collector skips them. A dict in ROM can't be changed, so adding to or
+changing one of these needs either an error or a copy made in the heap.
+A native code binding in ROM can point straight at its routine, with the
+number of arguments and other details stored in a few bytes just before
+the routine's entry point.
+
+Native code loaded from disk, like `os`, can't go in the heap, because
+its code contains absolute addresses and the collector moves heap
+objects. It goes in fixed memory at the top of main, below the ProDOS
+global page, the way `BASIC.SYSTEM` sits at $9A00–$BEFF. This is the same
+mechanism as the file buffers: loading it lowers the top of the main
+$6000–HIMEM region. Its dict is an ordinary heap dict, built when it is
+loaded, whose native bindings point into that fixed memory.
 
 ### Byte buffers
 
@@ -545,21 +555,35 @@ is much better than Applesoft's string collection, which can take
 minutes, but still noticeable. The interpreter can reduce how often it
 happens at awkward times by collecting while it waits at the prompt.
 
+### Moving objects without handles
+
+Objects can move without any indirection through handles because every
+reference to a heap object is a tagged value in a place the collector
+knows about: a value field in another heap object, or a root. Compaction
+finds every one of them and rewrites it with the object's new address
+(threading is just the way it finds them without needing extra memory).
+So a reference is always a direct pointer, and the only cost is
+discipline in the interpreter.
+
 ### Rules for the interpreter
 
 Because objects move, interpreter code (and native code bindings) must
-never keep a raw heap address across anything that can allocate. Heap
-references live only in the roots: the value registers and the value
-stack. Code that needs to hold an object across an allocation pushes it
-on the value stack and reloads its address afterwards.
+not use a raw heap address it worked out before anything that can
+allocate. Heap references live only in the roots: the value registers and
+the value stack. Code that needs to hold an object across an allocation
+pushes it on the value stack and reloads its address afterwards.
+
+Some raw addresses are too useful to give up, the main one being the
+interpreter's position in the code it is running. For these, the
+collector counts collections in a byte in zero page. The interpreter
+keeps the raw address together with the object and offset it came from;
+after anything that may have allocated, it compares the count with the
+one it saved, and only if a collection has happened does it work the
+address out again. That is one compare in the usual case.
 
 ## Open questions
 
-* How a program is stored. It has to be a parse tree that can be printed
-  back in a form close to what was typed: either a tree of linked node
-  objects, or a compact prefix-order byte string per function with a
-  table of the names and constants it uses.
-* How programs are entered and edited.
+* How programs are stored and edited: see `docs/programs.md`.
 * Whether a program can get at environments as dicts (for example, list
   the global variables), and whether ordinary dicts can have parents.
 * The size of the mark stack.
