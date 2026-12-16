@@ -307,25 +307,15 @@ EDERR:          bit     PARSING
 
         .segment "LANG"
 
-; Ctrl-E: if the entry is one row with only a name in it (or names with
-; dots between, as d.f), run it, then edit it again (EPRE).  Otherwise
-; beep.
-ECTRLE:         lda     ELAST
-                cmp     ETOPR
-                bne     @no
-                jsr     ELASTNS         ; (BASL: its row)
-@c:             lda     (BASL),y        ; (column 0, '>', if it's empty)
-                and     #$7F
-                cmp     #'.'
-                beq     @ok
-                jsr     ISALNUM
-                bcs     @no
-@ok:            dey
-                bne     @c
-                lda     #$85
-                sta     EDITF
-                jmp     ERUNIT
-@no:            jmp     EBEEP
+; Ctrl-X: abandon the entry.  The next prompt goes below it, or below
+; the message of a syntax error in it (EEND, from EDERR).
+ECTRLX:         lda     EEND
+                dec     a
+                cmp     ELAST
+                bcs     @below
+                lda     ELAST
+@below:         sta     CV
+                jmp     LOOP
 
 ; After an entry from Ctrl-E has run (LOOP): edit it again, with " = "
 ; and the value after it, which is a function's code with its rows broken
@@ -431,16 +421,6 @@ EBRACK:         .byte   "([{)]}"
 
         .segment "LANG2"
 
-; Ctrl-X: abandon the entry.  The next prompt goes below it, or below
-; the message of a syntax error in it (EEND, from EDERR).
-ECTRLX:         lda     EEND
-                dec     a
-                cmp     ELAST
-                bcs     @below
-                lda     ELAST
-@below:         sta     CV
-                jmp     LOOP
-
 ; The entry is parsed to its end with brackets still open (ENEXTL): a
 ; new row at the end, indented two spaces for each.
 EMORE:          ldx     #$FF
@@ -486,6 +466,25 @@ EKRETX:         jsr     ELASTNS         ; the end of the text after the
                 lda     ER
                 sta     CH
                 jmp     EDLOOP
+
+; Ctrl-E: if the entry is one row with only a name in it (or names with
+; dots between, as d.f), run it, then edit it again (EPRE).  Otherwise
+; beep.
+ECTRLE:         lda     ELAST
+                cmp     ETOPR
+                bne     EBEEPX
+                jsr     ELASTNS         ; (BASL: its row)
+@c:             lda     (BASL),y        ; (column 0, '>', if it's empty)
+                and     #$7F
+                cmp     #'.'
+                beq     @ok
+                jsr     ISALNUM
+                bcs     EBEEPX
+@ok:            dey
+                bne     @c
+                lda     #$85
+                sta     EDITF
+                jmp     ERUNIT
 EBEEPX:         jmp     EBEEP
 
 ; Delete at the start of a row (EKLEFT): join it to the row above, with

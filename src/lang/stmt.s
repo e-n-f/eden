@@ -197,10 +197,12 @@ HERE:           ldy     TOKP + 1
 @1:             dec     a
                 rts
 
+        .segment "LANG"                 ; (for room)
 ; Go on from the token at A, Y in the code.
 GOTO:           sta     CODEP
                 sty     CODEP + 1
                 jmp     NEXT
+        .segment "LANG2"
 
 ; for (init; cond; step) block, or for (name in coll) block.
 ; The 6502 stack has where the condition starts, then a flag that is

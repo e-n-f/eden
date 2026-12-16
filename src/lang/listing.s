@@ -40,10 +40,8 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 bra     @operand
 @notname:       cmp     #T_COMMENT
                 bne     @op
-                lda     CH
-                beq     @c0
                 jsr     PRSP
-@c0:            lda     #'/'
+                lda     #'/'
                 jsr     PRCH
                 lda     #'/'
                 jsr     PRCH

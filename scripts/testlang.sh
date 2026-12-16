@@ -235,12 +235,14 @@ check "variables" 'let x = 5\nx = x + 1; x\nx += 10\nlet x = 1\nx\ny\nlet s = "a
 >x
 16
 >y
+y
 ?undefined name error
 >let s = "ab"; s += "cd"; s // ok
 "abcd"'
 
 check "assignment errors" 'y = 2\n-x = 1\n{^X}x = y = 1\n{^X}let true = 1\n{^X}(x) = 1\n{^X}"ab"[0] = "c"\n' \
 '>y = 2
+y
 ?undefined name error
 >-x = 1
     ^
@@ -637,6 +639,7 @@ for (k in ks) {LBRACE} e[k] = null {RBRACE}
 >for (k in e) { ks.push(k) }
 >for (k in ks) { e[k] = null }
 >[e, dict]
+dict
 ?undefined name error'
 
 check "math" '[math.abs(-5), math.abs(-2.5),\nmath.floor(-2.5), math.ceil(-2.5)]

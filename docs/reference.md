@@ -252,6 +252,10 @@ syntax error, type error, overflow, division by zero, illegal quantity, out of m
 too complex (nesting too deep), string too long, bad index, unknown method, argument
 count, undefined name, duplicate name.
 
+A syntax error in an entry puts a `^` under where it was found. An undefined name error
+prints the name on the row above the message (after anything the entry printed on its
+last row, if it didn't end the row).
+
 ## Memory
 
 Values live in a 40K heap: $6000 up to the value stack, then the hi-res pages

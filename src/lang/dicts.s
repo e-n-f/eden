@@ -152,7 +152,9 @@ LOOKUP:         ldx     #ENV
                 sta     R0 + 2
                 bra     @dict
 @found:         rts
-@undef:         ldx     #ERRUNDEF
+@undef:         jsr     R1TOR0          ; say which name, on a row of
+                jsr     PRRAW           ; its own before the message
+                ldx     #ERRUNDEF
                 jmp     ERROR
 
 ; Add R0 to the list on top of the value stack (A is T_RB), or set the key

@@ -226,14 +226,15 @@ HPOKE:          lda     #1
                 sta     (R1 + 1)
                 jmp     ENULL
 
+        .segment "LANG"                 ; (for room)
 ; hw.call(address): JSR there.  Gives null.
 HCALL:          jsr     ARGINT0
                 jsr     @go
                 jmp     ENULL
 @go:            jmp     (R1 + 1)
+        .segment "LANG2"
 
 
-; dict.count(d): the number of keys.
 ; math.sqrt(x), by Newton's method: g = (g + x / g) / 2, five times,
 ; starting from x with its exponent halved.
 MSQRT:          jsr     NUMARG

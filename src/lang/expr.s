@@ -450,8 +450,10 @@ EFLOAT:         lda     TOKP
                 jsr     MOVFM
                 jmp     FAC2VAL
 
+        .segment "LANG"                 ; (for room)
 ESTR:           jsr     ESTRVIEW
                 jmp     MKSTR
+        .segment "LANG2"
 
 ; SA, SAL = the string literal at TOKP.
 ESTRVIEW:       lda     (TOKP)          ; length

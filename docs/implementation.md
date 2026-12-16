@@ -376,6 +376,13 @@ Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
   their own (`MON_FED7`, `MON_FEF6`; the Applesoft ROM is unchanged):
   `ECEND` is in the first.
 
+  An undefined name error prints the name first (`LOOKUP`), with
+  `PRRAW`, since a name is laid out like a short string. For its 6
+  bytes, `ECTRLE` moved next to `EBEEPX`, to branch to it, and
+  `ECTRLX`, `HCALL`, `GOTO` and `ESTR` moved into $D000–$DFFF, with
+  the lister's check for a comment at the start of a row (it now
+  always puts a space before `//`).
+
   Left out to fit: Tab, and lines longer than a row. Room came from:
 
   * **The disassembler** ($F882–$F8B6, $F8D0–$F93F and its tables at
@@ -470,12 +477,12 @@ What is different from the plan, for now:
 | The rest of `dict` out | about −120 |
 | `to.chr` moved to the internal $C4xx ROM | −12 |
 | Ctrl-E, and breaking a function's rows to fit | about 190 |
-| **Free** in $D000–$F7FF | **13** |
+| **Free** in $D000–$F7FF | **1** |
 | The collector and most of `math` in the internal $Cxxx ROM ($C4C7–$C7FF, $CE3E–$CFFE) | about 1,250 |
 | **Free** there | **11** |
 | Language code in the Monitor's free blocks | 62 |
 | The editor, where the disassembler and `L` were | 424 |
-| **Free** in the Monitor | **10** |
+| **Free** in the Monitor | **7** |
 
 Steps 1 and 2 were first written with a parse tree, which left about
 2,070 bytes free. Then the lister and some of the list code were moved
