@@ -148,6 +148,10 @@ called: `con.print` without `(…)` is a type error.
 | `to.int(x)` | the number `x` rounded towards zero; an illegal quantity error if that is outside -65536..65535 |
 | `to.chr(code)` | the one-character string with that code (0–255) |
 | `to.code(s)` | the code of the first character of `s`; `""` is an illegal quantity error |
+| `dict.keys(d)` | a new list of `d`'s keys, in the order they were added |
+| `dict.count(d)` | the number of keys in `d` |
+| `dict.has(d, k)` | whether `d` has the key `k` (even if its value is null) |
+| `dict.remove(d, k)` | removes the key `k` from `d` and gives its value; null if `d` doesn't have it |
 
 Addresses and bytes are integers; a negative address counts as its low 16 bits
 (`-1` is 65535).
@@ -179,6 +183,7 @@ parts that could go, with the ROM they would free and what would be lost.
 | `to.int` | ~40 | |
 | `con.input` | ~30 | |
 | `hw` | ~55 | |
+| `dict` | ~300 | no way to list or delete keys |
 | Floats (Wozniak's arithmetic, plus input, output and conversions) | ~1,330 | integers only; `/` would divide whole numbers |
 | Echo and function printing (listing.s) | 523 | lines wouldn't be echoed; functions would print as a placeholder |
 | Methods: the dispatcher and its table | ~300 | (needed for any method) |

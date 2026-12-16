@@ -261,6 +261,17 @@ Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
   * **The prompt doesn't print `null`**, as Python's doesn't print
     `None`, so `con.print(x)` doesn't print `null` after it.
 
+* **Step 8, second part:** the `dict` package (`keys`, `count`, `has`,
+  `remove`), about 300 bytes. `dict.remove` gives the value it removed,
+  as Python's `pop` does, and closes up the entries block. The key
+  `dict` took the token after `to`, so `!` and `~` moved up one.
+
+* **ProDOS comes from disk.** ProDOS support will be a `.system` file
+  that loads with the language's extensions (the `os` package and file
+  I/O), not part of the ROM. At most, the ROM may grow stdin/stdout
+  pseudo-files for `con`, so that programs can be written the same
+  way for the console and for files.
+
   Room for it came from:
 
   * **The rest of the collector moved to the internal $C800 ROM**
@@ -314,10 +325,10 @@ What is different from the plan, for now:
 | `LOG`, `SQR`, `EXP`, `RND`, `SIN`, `COS`, `TAN`, `ATN` (left out) | about −720 |
 | Step 6 in $D000–$F7FF | about 380 |
 | Step 7 so far | about 120 |
-| Step 8 so far | about 500 |
+| Step 8 so far | about 800 |
 | Wozniak's floating point in place of Applesoft's | about −510 |
 | The collector, moved out (to the internal $C800 ROM) | about −360 |
-| **Free** in $D000–$F7FF | **about 620** |
+| **Free** in $D000–$F7FF | **about 320** |
 | The collector in the internal $Cxxx ROM ($C4C7–$C7FF, $CE3E–$CFFE) | about 1,150 |
 | **Free** there | **about 125** |
 | Language code in the Monitor's free blocks | 26 |
@@ -588,7 +599,7 @@ Each step is usable on its own and tested in MAME.
 6. **The collector.**
 7. **Aux memory**, and reserving the hi-res pages.
 8. **Built-in packages** (`con`, `hw`, `math`, `to`, `dict`), then ProDOS
-   and `os`.
+   and `os`, which come from a `.system` file on disk rather than ROM.
 
 ## Testing
 

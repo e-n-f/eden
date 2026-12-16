@@ -28,8 +28,9 @@ TG_BYTES = $F2                          ; block of bytes (internal)
 C_NULL   = 0                            ; constants (payload of TG_CONST)
 C_FALSE  = 1
 C_TRUE   = 2
-C_TO     = N_TO ^ N_NULL ^ C_NULL       ; packages (from the keywords: $0D,
-C_HW     = N_HW ^ N_NULL ^ C_NULL       ; $0E and $0F)
+C_DICT   = N_DICT ^ N_NULL ^ C_NULL     ; packages (from the keywords: $0C,
+C_TO     = N_TO ^ N_NULL ^ C_NULL       ; $0D, $0E and $0F)
+C_HW     = N_HW ^ N_NULL ^ C_NULL
 C_CON    = N_CON ^ N_NULL ^ C_NULL
 
 ; Heap object header: type, size low, size high (size includes the header).
@@ -75,9 +76,10 @@ N_NULL   = $07
 N_CON    = $08                          ; the packages
 N_HW     = $09
 N_TO     = $0A
-N_LITEND = N_TO + 1                     ; (literals are N_INT to N_TO)
-N_NOT    = $0B                          ; !e
-N_BNOT   = $0C                          ; ~e
+N_DICT   = $0B
+N_LITEND = N_DICT + 1                   ; (literals are N_INT to N_DICT)
+N_NOT    = $0C                          ; !e
+N_BNOT   = $0D                          ; ~e
 N_ADD    = $10                          ; binary operators, in this order
 N_SUB    = $11                          ; (and unary minus)
 N_MUL    = $12

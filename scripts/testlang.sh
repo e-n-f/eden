@@ -774,6 +774,33 @@ check "floats" '[1/3, 2/3, 1/7, 0.1+0.2]
  ^
 ?overflow error' 6
 
+check "dict" 'let d = {LBRACE}a: 1, "b c": [2], 7: true{RBRACE}
+[dict.keys(d), dict.count(d), dict.has(d, "a"), dict.has(d, 8)]
+[dict.remove(d, "b c"), dict.remove(d, "z"), d, dict.count(d)]
+[dict.keys({LBRACE}{RBRACE}), dict, dict.remove(d, 7), dict.remove(d, "a"), d]
+dict.keys([1])
+' \
+'>let d = {a: 1, "b c": [2], 7: true}
+let d = {a: 1, "b c": [2], 7: true}
+>[dict.keys(d), dict.count(d), dict.has(
+d, "a"), dict.has(d, 8)]
+[dict.keys(d), dict.count(d), dict.has(d
+, "a"), dict.has(d, 8)]
+[["a", "b c", 7], 3, true, false]
+>[dict.remove(d, "b c"), dict.remove(d,
+"z"), d, dict.count(d)]
+[dict.remove(d, "b c"), dict.remove(d, "
+z"), d, dict.count(d)]
+[[2], null, {"a": 1, 7: true}, 2]
+>[dict.keys({}), dict, dict.remove(d, 7)
+, dict.remove(d, "a"), d]
+[dict.keys({}), dict, dict.remove(d, 7),
+ dict.remove(d, "a"), d]
+[[], dict, true, 1, {}]
+>dict.keys([1])
+dict.keys([1])
+?type error'
+
 check "package errors" 'let con = 1
 to.foo(1)
 to.int("a")

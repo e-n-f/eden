@@ -441,7 +441,7 @@ PRIMARY:        lda     TOK
                 jmp     POP
 
 ; Literals: TOKP points at their operands.
-LITTAB:         .word   EINT, EHEX, EFLOAT, ESTR, EKW, EKW, EKW, EKW, EKW, EKW
+LITTAB:         .word   EINT, EHEX, EFLOAT, ESTR, EKW, EKW, EKW, EKW, EKW, EKW, EKW
 
 EHEX:           lda     #1              ; (after the digit count)
                 bra     ENUM

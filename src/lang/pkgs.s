@@ -1,4 +1,4 @@
-; The built-in packages (docs/syntax.md): con, hw and to.  A package name
+; The built-in packages (docs/syntax.md): con, hw, to and dict.  A package name
 ; is a keyword whose value is a constant, and its functions are found the
 ; way methods are (DOMCALL, lists.s), in the package's own table.  So
 ; con.print(x) is a method call on the constant con.
@@ -36,6 +36,153 @@ TOTAB:          .byte   3, "str", 1, 1
                 .byte   4, "code", 1, 1
                 .word   TCODE
                 .byte   0
+DICTTAB:        .byte   4, "keys", 1, 1
+                .word   DKEYS
+                .byte   3, "has", 2, 2
+                .word   DHAS
+                .byte   6, "remove", 2, 2
+                .word   DREMOVE
+                .byte   5, "count", 1, 1
+                .word   DCOUNT
+                .byte   0
+
+; ---------------------------------------------------------------------------
+; dict
+
+; The first argument, which must be a dict, in R0 (with OBJ and LEN), and
+; the second, if there is one, in R1.
+DARGS:          lda     #0
+                jsr     ARGR0
+                lda     R0
+                cmp     #TG_DICT
+                beq     @ok
+                jmp     TYPERR
+@ok:            jsr     LISTINFO
+                lda     NARGS
+                lsr     a
+                beq     @rts
+                lda     #1
+                jmp     GETARG
+@rts:           rts
+
+; dict.count(d): the number of keys.
+DCOUNT:         jsr     DARGS
+                lda     LEN + 1
+                lsr     a
+                tax
+                lda     LEN
+                ror     a
+                jmp     SETINT
+
+; dict.has(d, k): whether d has the key k.
+DHAS:           jsr     DARGS
+                jsr     DFIND
+                bcs     @yes
+                jmp     FALSE
+@yes:           jmp     TRUE
+
+; dict.remove(d, k): the value of key k, which is removed from d; null if
+; d doesn't have it.
+DREMOVE:        jsr     DARGS
+                jsr     DFIND
+                bcs     @found
+                jmp     ENULL
+@found:         inc     IDX             ; R0 = the value (IDX is even)
+                jsr     GETELEM
+                dec     IDX
+                lda     LEN             ; two fewer
+                sec
+                sbc     #2
+                sta     LEN
+                bcs     @1
+                dec     LEN + 1
+@1:             jsr     SETLEN
+                lda     IDX + 1         ; move the LEN - IDX values after
+                pha                     ; the entry down over it
+                lda     IDX
+                pha
+                sec
+                lda     LEN
+                sbc     IDX
+                sta     IDX
+                lda     LEN + 1
+                sbc     IDX + 1
+                sta     IDX + 1
+                jsr     TIMES3
+                lda     PTR2
+                sta     SAL
+                lda     PTR2 + 1
+                sta     SAL + 1
+                pla
+                sta     IDX
+                pla
+                sta     IDX + 1
+                jsr     ELEMAT
+                lda     PTR2
+                clc
+                adc     #6
+                sta     SA
+                lda     PTR2 + 1
+                adc     #0
+                sta     SA + 1
+                ldx     #0
+                jmp     COPYV
+
+; dict.keys(d): a new list of d's keys.
+DKEYS:          jsr     DARGS
+                lda     LEN + 1
+                lsr     a
+                sta     CNT + 1
+                lda     LEN
+                ror     a
+                sta     CNT
+                jsr     NEWLIST         ; (which may move d)
+                lda     CNT
+                ora     CNT + 1
+                beq     @rts
+                ldx     #R0
+                ldy     #R2
+                jsr     MOVR
+                lda     PTR1            ; (NEWLIST: the new block)
+                sta     SB
+                lda     PTR1 + 1
+                sta     SB + 1
+                lda     #0              ; d again
+                jsr     ARGR0
+                lda     R0 + 1
+                sta     OBJ
+                lda     R0 + 2
+                sta     OBJ + 1
+                jsr     BLKPTR
+@key:           ldy     #HDRLEN         ; copy a key
+@copy:          lda     (PTR1),y
+                sta     (SB),y
+                iny
+                cpy     #HDRLEN + 3
+                bne     @copy
+                lda     SB
+                clc
+                adc     #3
+                sta     SB
+                bcc     @2
+                inc     SB + 1
+@2:             lda     PTR1
+                clc
+                adc     #6
+                sta     PTR1
+                bcc     @3
+                inc     PTR1 + 1
+@3:             lda     CNT
+                bne     @4
+                dec     CNT + 1
+@4:             dec     CNT
+                lda     CNT
+                ora     CNT + 1
+                bne     @key
+                ldx     #R2
+                ldy     #R0
+                jmp     MOVR
+@rts:           rts
 
 ; ---------------------------------------------------------------------------
 ; con
@@ -81,7 +228,7 @@ PRRAW:          jsr     R0STR
 
         .segment "LANG2"
 
-PKGTABS:        .word   TOTAB, HWTAB, CONTAB    ; C_TO, C_HW, C_CON
+PKGTABS:        .word   DICTTAB, TOTAB, HWTAB, CONTAB  ; C_DICT … C_CON
 
 ; ---------------------------------------------------------------------------
 ; to
