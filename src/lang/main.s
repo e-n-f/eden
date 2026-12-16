@@ -15,6 +15,7 @@ COLD:           cld
                 sta     SOFTEV + 1
                 eor     #$A5
                 sta     PWREDUP
+                stz     SAVCSW + 1      ; (to.str isn't capturing output)
                 lda     #1              ; list each line back, for now
                 sta     ECHO
                 jsr     EMPTY           ; an empty heap
@@ -61,13 +62,7 @@ LOOP:           ldx     #$FF
 @prompt:        lda     #'>' | $80
                 sta     PROMPT
                 jsr     GETLN           ; X = length; ends with a return
-                stz     IN,x            ; end the line with a zero
-@strip:         lda     IN,x            ; and clear the high bits
-                and     #$7F
-                sta     IN,x
-                dex
-                cpx     #$FF            ; (lines can be over 128)
-                bne     @strip
+                jsr     STRIP
 ; Check the line as it is tokenized into CODEBUF, then list it back, then
 ; evaluate it from the tokens.
 @parse:         lda     #<CODEBUF
@@ -136,6 +131,10 @@ LOOP:           ldx     #$FF
                 jsr     LINE
                 lda     QUIET
                 bne     @quiet
+                lda     R0              ; null isn't printed either
+                eor     #TG_CONST
+                ora     R0 + 1
+                beq     @quiet
                 jsr     PRVAL
                 jsr     CROUT
 @quiet:         jmp     LOOP
@@ -145,6 +144,19 @@ LOOP:           ldx     #$FF
 FORGET:         stz     OBJ + 1
                 stz     SA + 1
                 stz     SB + 1
+                rts
+
+; End the line GETLN read (X long) with a zero, and clear the high bits.
+; Keeps X.
+STRIP:          stz     IN,x
+                phx
+@loop:          lda     IN,x
+                and     #$7F
+                sta     IN,x
+                dex
+                cpx     #$FF            ; (lines can be over 128)
+                bne     @loop
+                plx
                 rts
 
 ; Empty the value stack.
@@ -160,6 +172,7 @@ EMPTY:          lda     #<VSTOP
 ; also shows where it was found.
 ERROR:          cld
                 phx
+                jsr     OUTRST          ; (to.str may have been printing)
                 lda     CH
                 beq     @col0
                 jsr     CROUT
@@ -184,12 +197,13 @@ ERROR:          cld
                 jmp     LOOP
 
 ; Errors raised by the floating-point code.
+; (Each $2C skips the next LDX, as a BIT of an address in pages 0-12.)
 FCERR:          ldx     #ERRFC
-                jmp     ERROR
+                .byte   $2C
 SYNERR:         ldx     #ERRSYN
-                jmp     ERROR
+                .byte   $2C
 TYPERR:         ldx     #ERRTYPE
-                jmp     ERROR
+                .byte   $2C
 CPXERR:         ldx     #ERRCPX
                 jmp     ERROR
 
@@ -251,7 +265,7 @@ MSGS:           MSG     "syntax"
                 MSG     "undefined name"
                 MSG     "duplicate name"
                 MSG     " error"
-                MSG     "NEW LANGUAGE, STEP 7"
+                MSG     "NEW LANGUAGE, STEP 8"
 
 ; CHRGET and the initial random number seed, copied to $B1-$CD.
 CHRIMG:         inc     CHRGET + 7

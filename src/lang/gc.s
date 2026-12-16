@@ -560,9 +560,10 @@ ROOTS:          sta     RVEC
 @rts:           rts
 
 ; ---------------------------------------------------------------------------
-; The rest is in the main ROM, for room: it runs only from GC.
+; The rest is in the main ROM, for room: it runs only from GC.  First,
+; in a free block of the Monitor's.
 
-        .segment "LANG2"
+        .segment "LANGM1"
 
 ; Fill GF up to GV, where a code block stays, with a dead string or with
 ; filler bytes.

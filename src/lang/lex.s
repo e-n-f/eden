@@ -368,6 +368,9 @@ IDENT:          iny
 KWTAB:          .byte   4, "true", N_TRUE
                 .byte   5, "false", N_FALSE
                 .byte   4, "null", N_NULL
+                .byte   3, "con", N_CON
+                .byte   2, "hw", N_HW
+                .byte   2, "to", N_TO
                 .byte   3, "let", T_LET
                 .byte   2, "if", T_IF
                 .byte   4, "else", T_ELSE

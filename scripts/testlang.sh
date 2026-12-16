@@ -237,7 +237,7 @@ check "indexing" '[10,20,30][-1]\n[10,20,30][3]\n"hello"[1]\n"hello"[-1]\n[[1,2]
 [1]["a"]
 ?type error'
 
-check "list methods" '[1,2,3].length()\n[1,2].push(3)\n[].push(1)\n[1,2,3].pop()\n[].pop()\n[1,2,3,4,5].slice(1,-1)\n[1,"a",2.5].indexOf(2.5)\n' \
+check "list methods" '[1,2,3].length()\n[1,2].push(3)\n[].push(1)\n[1,2,3].pop()\n[[].pop()]\n[1,2,3,4,5].slice(1,-1)\n[1,"a",2.5].indexOf(2.5)\n' \
 '>[1,2,3].length()
 [1, 2, 3].length()
 3
@@ -250,9 +250,9 @@ check "list methods" '[1,2,3].length()\n[1,2].push(3)\n[].push(1)\n[1,2,3].pop()
 >[1,2,3].pop()
 [1, 2, 3].pop()
 3
->[].pop()
-[].pop()
-null
+>[[].pop()]
+[[].pop()]
+[null]
 >[1,2,3,4,5].slice(1,-1)
 [1, 2, 3, 4, 5].slice(1, -1)
 [2, 3, 4]
@@ -504,7 +504,7 @@ sq
 let sum = (l) => {LBRACE} let s = 0; for (let x in l) {LBRACE} s += x {RBRACE} return s {RBRACE}
 {WAIT}sum([1, 2, 3]); [sq, sum([])]
 let o = {LBRACE}inc: (k) => k + 1{RBRACE}; o.inc(4)
-let nb = () => {LBRACE} 1 {RBRACE}; nb()
+let nb = () => {LBRACE} 1 {RBRACE}; [nb()]
 ' \
 '>let sq = (x) => x * x; sq(7)
 let sq = (x) => x * x; sq(7)
@@ -522,9 +522,9 @@ sum([1, 2, 3]); [sq, sum([])]
 >let o = {inc: (k) => k + 1}; o.inc(4)
 let o = {inc: (k) => k + 1}; o.inc(4)
 5
->let nb = () => { 1 }; nb()
-let nb = () => { 1 }; nb()
-null'
+>let nb = () => { 1 }; [nb()]
+let nb = () => { 1 }; [nb()]
+[null]'
 
 check "closures and recursion" 'let mk = () => {LBRACE} let n = 0; return () => {LBRACE} n += 1; return n {RBRACE} {RBRACE}
 let c = mk(); c(); c(); c()
@@ -705,6 +705,75 @@ check "too complex" "${P}1${Q}\n2+2\n" \
 >2+2
 2 + 2
 4'
+
+check "con" 'con.print("a", 1, [2, "b"]); con.write("x="); con.print(5)
+let n = con.input("name? "); con.print("hi ", n)
+bob
+' \
+'>con.print("a", 1, [2, "b"]); con.write(
+"x="); con.print(5)
+con.print("a", 1, [2, "b"]); con.write("
+x="); con.print(5)
+a1[2, "b"]
+x=5
+>let n = con.input("name? "); con.print(
+"hi ", n)
+let n = con.input("name? "); con.print("
+hi ", n)
+name? bob
+hi bob'
+
+check "to and hw" 'to.str([1, "a"]) + "!"
+[to.num("12"), to.num("-1.5e2"), to.num("x"), to.num("")]
+[to.int(3.7), to.int(-3.7), to.chr(65), to.code("A")]
+hw.poke(768, 42); hw.peek(768)
+con
+' \
+'>to.str([1, "a"]) + "!"
+to.str([1, "a"]) + "!"
+"[1, \"a\"]!"
+>[to.num("12"), to.num("-1.5e2"), to.num
+("x"), to.num("")]
+[to.num("12"), to.num("-1.5e2"), to.num(
+"x"), to.num("")]
+[12, -150, null, null]
+>[to.int(3.7), to.int(-3.7), to.chr(65),
+ to.code("A")]
+[to.int(3.7), to.int(-3.7), to.chr(65),
+to.code("A")]
+[3, -3, "A", 65]
+>hw.poke(768, 42); hw.peek(768)
+hw.poke(768, 42); hw.peek(768)
+42
+>con
+con
+con'
+
+check "package errors" 'let con = 1
+to.foo(1)
+to.int("a")
+to.chr(256)
+to.code("")
+con.input(1, 2)
+' \
+'>let con = 1
+     ^
+?syntax error
+>to.foo(1)
+to.foo(1)
+?unknown method error
+>to.int("a")
+to.int("a")
+?type error
+>to.chr(256)
+to.chr(256)
+?illegal quantity error
+>to.code("")
+to.code("")
+?illegal quantity error
+>con.input(1, 2)
+con.input(1, 2)
+?argument count error'
 
 if python3 tools/romsum.py --check build/lang/lang.rom; then
     echo "PASS: checksums"

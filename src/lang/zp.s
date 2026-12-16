@@ -129,6 +129,8 @@ MLEN    = $72                           ; its length,
 NARGS   = $73                           ; the number of arguments,
 COL     = $74                           ; the receiver's kind (METHTAB),
 MH      = $75                           ; and the handler (2 bytes)
+MSTEP   = $6A                           ; the size of a table entry, less
+                                        ; the name
 ENV     = $77                           ; the environment (a dict value)
 STMTOK  = $7A                           ; set at the start of a statement
 QUIET   = $7B                           ; set if a line has nothing to print

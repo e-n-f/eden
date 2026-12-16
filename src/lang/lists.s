@@ -193,7 +193,8 @@ STRCHAR:        lda     SA
                 adc     IDX + 1
                 sta     SA + 1
                 lda     (SA)
-                sta     R0 + 1
+; R0 = the 1-character string with code A.
+CHR1:           sta     R0 + 1
                 lda     #TG_STR0 + 1
                 sta     R0
                 stz     R0 + 2
@@ -211,6 +212,32 @@ SALLEN:         lda     SAL
                 lda     SAL + 1
                 sta     LEN + 1
                 rts
+
+; d.f(args) calls the function in d.f (without telling it about d).
+DMCALL:         lda     MNAME           ; R1 = the name (NAMER0)
+                sec
+                sbc     #HDRLEN + 1
+                sta     R1 + 1
+                lda     MNAME + 1
+                sbc     #0
+                sta     R1 + 2
+                lda     #TG_NAME
+                sta     R1
+                jsr     GETC
+                lda     NARGS           ; it takes the dict's place
+                asl     a
+                adc     NARGS
+                tay
+                ldx     #0
+@fn:            lda     R0,x
+                sta     (VSP),y
+                iny
+                inx
+                cpx     #3
+                bne     @fn
+                lda     NARGS
+                inc     a
+                jmp     CALL
 
 ; obj.name(args): the object and the arguments, A values in all, are on
 ; the value stack, and MNAME points at the name (a length, then the
@@ -238,20 +265,37 @@ DOMCALL:        jsr     IFRUN
                 bne     @obj
                 lda     R0              ; which column of METHTAB
                 cmp     #TG_DICT
-                beq     @dict
+                beq     DMCALL
                 cmp     #TG_LIST
                 bne     @notlist
                 jsr     LISTINFO
                 ldx     #0
-                bra     @find
+                bra     @meth
 @notlist:       jsr     R0STR
-                bcs     @nometh
-                ldx     #2
-@find:          stx     COL
+                bcc     @str
+; con.f(args) and the like: the package's table (pkgs.s).
+                lda     R0
+                cmp     #TG_CONST
+                bne     @nometh
+                lda     R0 + 1
+                sec
+                sbc     #C_TO
+                bcc     @nometh         ; null, false, true
+                asl     a
+                tay
+                stz     COL
+                lda     PKGTABS,y
+                ldx     PKGTABS + 1,y
+                ldy     #5              ; (entries: length + 5 bytes)
+                bra     @find
+@str:           ldx     #2
+@meth:          stx     COL
                 lda     #<METHTAB
-                sta     PTR1
-                lda     #>METHTAB
-                sta     PTR1 + 1
+                ldx     #>METHTAB
+                ldy     #7              ; (entries: length + 7 bytes)
+@find:          sta     PTR1
+                stx     PTR1 + 1
+                sty     MSTEP
 @entry:         lda     (PTR1)          ; name length
                 beq     @nometh
                 cmp     MLEN
@@ -291,9 +335,9 @@ DOMCALL:        jsr     IFRUN
                 asl     a
                 adc     T0
                 jmp     DROP
-@next:          lda     (PTR1)          ; length + 7
+@next:          lda     (PTR1)          ; length + MSTEP
                 clc
-                adc     #7
+                adc     MSTEP
                 adc     PTR1
                 sta     PTR1
                 bcc     @entry
@@ -301,36 +345,12 @@ DOMCALL:        jsr     IFRUN
                 bra     @entry
 @call:          jmp     (MH)
 @nometh:        ldx     #ERRMETH
-                jmp     ERROR
+                .byte   $2C             ; (skip the LDX)
 @args:          ldx     #ERRARGS
                 jmp     ERROR
-; d.f(args) calls the function in d.f (without telling it about d).
-@dict:          lda     MNAME           ; R1 = the name (NAMER0)
-                sec
-                sbc     #HDRLEN + 1
-                sta     R1 + 1
-                lda     MNAME + 1
-                sbc     #0
-                sta     R1 + 2
-                lda     #TG_NAME
-                sta     R1
-                jsr     GETC
-                lda     NARGS           ; it takes the dict's place
-                asl     a
-                adc     NARGS
-                tay
-                ldx     #0
-@fn:            lda     R0,x
-                sta     (VSP),y
-                iny
-                inx
-                cpx     #3
-                bne     @fn
-                lda     NARGS
-                inc     a
-                jmp     CALL
 
-; R1 = argument A (from 0) of a method call.
+; R1 = argument A (from 0) of a method call (GETARG0: the first).
+GETARG0:        lda     #0
 GETARG:         eor     #$FF            ; NARGS - 1 - A
                 clc
                 adc     NARGS
@@ -370,8 +390,7 @@ MLENGTH:        lda     LEN
                 jmp     SETINT
 
 ; a.push(x): returns the new length.
-LPUSH:          lda     #0
-                jsr     GETARG          ; R1 = x
+LPUSH:          jsr     GETARG0          ; R1 = x
                 ldx     #R1
                 ldy     #R0
                 jsr     MOVR
@@ -492,8 +511,7 @@ SLICEARGS:      stz     IDX
                 stz     IDX + 1
                 lda     NARGS
                 beq     @start
-                lda     #0
-                jsr     GETARG
+                jsr     GETARG0
                 ldx     #R1
                 jsr     CLAMP
 @start:         lda     IDX
@@ -563,8 +581,7 @@ SSLICE:         jsr     SLICEARGS
                 jmp     MKSTR
 
 ; a.indexOf(x): the index of the first element equal to x, or -1.
-LINDEXOF:       lda     #0
-                jsr     GETARG          ; R1 = x
+LINDEXOF:       jsr     GETARG0          ; R1 = x
                 stz     IDX
                 stz     IDX + 1
 @loop:          lda     IDX
@@ -593,8 +610,7 @@ MINUS1:         lda     #$FF
                 rts
 
 ; s.indexOf(t): where t first appears in s, or -1.
-SINDEXOF:       lda     #0
-                jsr     GETARG
+SINDEXOF:       jsr     GETARG0
                 ldx     #R1
                 ldy     #SB - SA
                 jsr     VIEW

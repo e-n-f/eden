@@ -19,7 +19,7 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 jsr     RDTOK
                 bne     @1
 @done:          rts
-@1:             cmp     #N_NULL + 1
+@1:             cmp     #N_LITEND
                 bcs     @notlit
                 asl     a
                 tax
@@ -196,7 +196,7 @@ PRTEXT:         lda     (TOKP)
                 bra     @loop
 @done:          rts
 
-LLITTAB:        .word   LINT, LHEX, LFLOAT, LSTR, LKW, LKW, LKW
+LLITTAB:        .word   LINT, LHEX, LFLOAT, LSTR, LKW, LKW, LKW, LKW, LKW, LKW
 
 LINT:           lda     (TOKP)          ; LINPRT wants A high, X low
                 tax

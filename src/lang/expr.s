@@ -366,7 +366,7 @@ PRIMARY:        lda     TOK
                 beq     @list
                 cmp     #T_LBRACE
                 beq     @dict
-                cmp     #N_NULL + 1
+                cmp     #N_LITEND
                 bcs     @syn
                 cmp     #N_INT
                 bcc     @syn
@@ -441,7 +441,7 @@ PRIMARY:        lda     TOK
                 jmp     POP
 
 ; Literals: TOKP points at their operands.
-LITTAB:         .word   EINT, EHEX, EFLOAT, ESTR, EKW, EKW, EKW
+LITTAB:         .word   EINT, EHEX, EFLOAT, ESTR, EKW, EKW, EKW, EKW, EKW, EKW
 
 EHEX:           lda     #1              ; (after the digit count)
                 bra     ENUM
@@ -476,7 +476,7 @@ ESTRVIEW:       lda     (TOKP)          ; length
                 sty     SA + 1
                 rts
 
-EKW:            lda     TOK             ; true, false, null
+EKW:            lda     TOK             ; true, false, null, packages
                 eor     #N_NULL ^ C_NULL
                 bra     ECONST
 ENULL:          lda     #C_NULL
