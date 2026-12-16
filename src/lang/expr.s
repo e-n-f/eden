@@ -14,7 +14,9 @@ PRECTAB:        .byte   11, 11, 12, 12, 12      ; + - * / %
                 .byte   9, 9, 9, 9              ; < > <= >=
                 .byte   4, 3, 2                 ; && || ??
 
-; An expression whose operators all have precedence A or more.
+; An expression whose operators all have precedence A or more (EXPR1:
+; any expression).
+EXPR1:          lda     #1
 EXPR:           pha                     ; the minimum precedence
                 jsr     UNARY
 @loop:          lda     TOK
@@ -56,19 +58,13 @@ EXPR:           pha                     ; the minimum precedence
                 jsr     TRUTH
                 cmp     #C_TRUE
                 bne     @else
-                lda     #1
-                jsr     EXPR
-                lda     #T_COLON
-                jsr     EXPECT
-                lda     #1
-                jsr     SKIPEXPR
+                jsr     EXPR1
+                jsr     EXPCOL
+                jsr     SKIP1
                 bra     @loop
-@else:          lda     #1
-                jsr     SKIPEXPR
-                lda     #T_COLON
-                jsr     EXPECT
-                lda     #1
-                jsr     EXPR
+@else:          jsr     SKIP1
+                jsr     EXPCOL
+                jsr     EXPR1
                 bra     @loop
 
 ; a && b, a || b, a ?? b: b only if it is needed.
@@ -108,7 +104,8 @@ NEEDB:          ldy     SKIPN
 @yes:           lda     #0
                 rts
 
-; An expression of precedence A, checked but not evaluated.
+; An expression of precedence A (SKIP1: any), checked but not evaluated.
+SKIP1:          lda     #1
 SKIPEXPR:       inc     SKIPN
                 jsr     EXPR
                 dec     SKIPN
@@ -148,11 +145,26 @@ OPTAB:          .word   OPADD, OPSUB, OPMUL, OPDIV, OPMOD, OPSHL, OPSHR
                 .word   OPBAND, OPBOR, OPBXOR, OPEQ, OPNE, OPLT, OPGT
                 .word   OPLE, OPGE
 
-R0TOR1:         ldx     #R0
-                ldy     #R1
+                .assert R1 < $C0, error, "BIT of I/O" ; (the $2C)
+R0TOR2:         ldy     #R2
+                .byte   $2C             ; (skip the LDY)
+R0TOR1:         ldy     #R1
+                ldx     #R0
                 jmp     MOVR
 
-; The current token must be A: go on to the next.
+; If the current token is a comma, go on to the next one, with Z set.
+COMMAQ:         lda     TOK
+                cmp     #T_COMMA
+                bne     @rts
+                jsr     NEXT
+                lda     #0
+@rts:           rts
+
+; The current token must be A (EXPCOL: a :, EXPRP: a )): go on to the
+; next.
+EXPCOL:         lda     #T_COLON
+                .byte   $2C             ; (skip the LDA)
+EXPRP:          lda     #T_RP
 EXPECT:         cmp     TOK
                 bne     @syn
                 jmp     NEXT
@@ -160,11 +172,8 @@ EXPECT:         cmp     TOK
 
 ; Unary operators, then a primary expression and any [index] or
 ; .method(args) after it.
-UNARY:          tsx                     ; leave room on the 6502 stack
-                cpx     #$40            ; (for the operators, ERROR and
-                bcs     @room           ; the firmware)
-                jmp     CPXERR
-@room:          lda     TOK
+UNARY:          jsr     STKCHK          ; leave room on the 6502 stack
+                lda     TOK
                 cmp     #N_SUB
                 beq     @unary
                 cmp     #N_NOT
@@ -263,8 +272,7 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
                 pla
                 cmp     #T_DOT
                 beq     @dot
-                lda     #1              ; a[i]
-                jsr     EXPR
+                jsr     EXPR1           ; a[i]
                 lda     #T_RB
                 jsr     EXPECT
                 bra     @key
@@ -277,7 +285,6 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
                 pha
                 jsr     NAMER0
                 jsr     NEXT
-                lda     TOK
                 cmp     #T_LP
                 beq     @method
                 pla
@@ -318,8 +325,7 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
                 bra     @old
 @var:           jsr     GETVAR
 @old:           jsr     PUSH
-@rhs:           lda     #1
-                jsr     EXPR
+@rhs:           jsr     EXPR1
                 pla
                 cmp     #T_ASSIGN
                 beq     @store
@@ -338,19 +344,14 @@ ARGS:           jsr     NEXT
 @arg:           lda     TOK
                 cmp     #T_RP
                 beq     @close
-                lda     #1
-                jsr     EXPR
+                jsr     EXPR1
                 jsr     PUSHV
                 pla
                 inc     a
                 pha
-                lda     TOK
-                cmp     #T_COMMA
-                bne     @close
-                jsr     NEXT
-                bra     @arg
-@close:         lda     #T_RP
-                jsr     EXPECT
+                jsr     COMMAQ
+                beq     @arg
+@close:         jsr     EXPRP
                 pla
                 rts
 
@@ -372,11 +373,14 @@ PRIMARY:        lda     TOK
                 bcc     @syn
                 ldx     SKIPN
                 bne     @next
-                asl     a
-                tax
                 jsr     @lit
 @next:          jmp     NEXT
-@lit:           jmp     (LITTAB - 2,x)
+@lit:           cmp     #N_TRUE         ; keywords
+                bcc     @tab
+                jmp     EKW
+@tab:           asl     a
+                tax
+                jmp     (LITTAB - 2,x)
 @syn:           jmp     SYNERR
 @paren:         lda     PARSING         ; (a, b) => …?
                 beq     @expr
@@ -384,10 +388,8 @@ PRIMARY:        lda     TOK
                 bcs     @expr
                 jmp     FUNCDEF
 @expr:          jsr     NEXT
-                lda     #1
-                jsr     EXPR
-                lda     #T_RP
-                jmp     EXPECT
+                jsr     EXPR1
+                jmp     EXPRP
 @list:          lda     #T_RB
                 bra     @coll
 @dict:          lda     #T_RBRACE
@@ -423,25 +425,20 @@ PRIMARY:        lda     TOK
 @kexpr:         lda     #2              ; (above ?:)
                 jsr     EXPR
 @kdone:         jsr     PUSHV
-                lda     #T_COLON
-                jsr     EXPECT
-@value:         lda     #1
-                jsr     EXPR
+                jsr     EXPCOL
+@value:         jsr     EXPR1
                 pla
                 pha
                 jsr     ADDITEM
-                lda     TOK
-                cmp     #T_COMMA
-                bne     @end
-                jsr     NEXT
-                bra     @item
+                jsr     COMMAQ
+                beq     @item
 @end:           pla
                 jsr     EXPECT
                 jsr     IFRUN
                 jmp     POP
 
 ; Literals: TOKP points at their operands.
-LITTAB:         .word   EINT, EHEX, EFLOAT, ESTR, EKW, EKW, EKW, EKW, EKW, EKW, EKW, EKW
+LITTAB:         .word   EINT, EHEX, EFLOAT, ESTR
 
 EHEX:           lda     #1              ; (after the digit count)
                 bra     ENUM
@@ -485,4 +482,3 @@ ECONST:         sta     R0 + 1
                 sta     R0
                 stz     R0 + 2
                 rts
-

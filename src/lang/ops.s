@@ -17,13 +17,7 @@ ADDINT:         clc
                 adc     R1
                 sta     R0
                 jmp     INTCHK
-ADDSTR:         ldx     #R0             ; two strings?
-                ldy     #0
-                jsr     VIEW
-                bcs     @num
-                ldx     #R1
-                ldy     #SB - SA
-                jsr     VIEW
+ADDSTR:         jsr     VIEW2           ; two strings?
                 bcs     @num
                 jmp     CONCAT
 @num:           ldx     #0
@@ -55,20 +49,15 @@ NUMOP:          phx
 OPMOD:          jsr     BOTHNUM
                 bcs     @bad
                 jsr     LEFTRIGHT       ; a in the ARG and TMPF, b in the FAC
-                ldx     #<TMPF2
-                ldy     #>TMPF2
-                jsr     MOVMF           ; b
+                ldx     #TMPF2
+                jsr     MOVMFZ          ; b
                 jsr     DIVIDE          ; a / b
                 jsr     TRUNC
-                lda     #<TMPF2
-                ldy     #>TMPF2
-                ldx     #X2
-                jsr     LOADF
+                lda     #TMPF2
+                jsr     LOADZ
                 jsr     WFMUL           ; b * trunc(a / b)
-                lda     #<TMPF
-                ldy     #>TMPF
-                ldx     #X2
-                jsr     LOADF
+                lda     #TMPF
+                jsr     LOADZ
                 jsr     WFSUB           ; a - that
                 jmp     FAC2VAL
 @bad:           jmp     TYPERR
@@ -94,30 +83,30 @@ BITARGS:        jsr     INTR0
                 jmp     INTX
 
 OPBAND:         jsr     BITARGS
-                lda     R0 + 1
-                and     R1 + 1
-                sta     R0 + 1
-                lda     R0 + 2
-                and     R1 + 2
-                sta     R0 + 2
+                ldx     #1
+@loop:          lda     R0 + 1,x
+                and     R1 + 1,x
+                sta     R0 + 1,x
+                dex
+                bpl     @loop
                 rts
 
 OPBOR:          jsr     BITARGS
-                lda     R0 + 1
-                ora     R1 + 1
-                sta     R0 + 1
-                lda     R0 + 2
-                ora     R1 + 2
-                sta     R0 + 2
+                ldx     #1
+@loop:          lda     R0 + 1,x
+                ora     R1 + 1,x
+                sta     R0 + 1,x
+                dex
+                bpl     @loop
                 rts
 
 OPBXOR:         jsr     BITARGS
-                lda     R0 + 1
-                eor     R1 + 1
-                sta     R0 + 1
-                lda     R0 + 2
-                eor     R1 + 2
-                sta     R0 + 2
+                ldx     #1
+@loop:          lda     R0 + 1,x
+                eor     R1 + 1,x
+                sta     R0 + 1,x
+                dex
+                bpl     @loop
                 rts
 
 ; Shift counts of 16 or more give 0.
@@ -144,7 +133,7 @@ SHCOUNT:        jsr     BITARGS
                 ldx     R1 + 1
                 cpx     #16
                 bcs     @zero
-                cpx     #0
+                txa
                 rts
 @zero:          stz     R0 + 1
                 stz     R0 + 2
@@ -185,21 +174,23 @@ COMPARE:        jsr     BOTHINT
                 bmi     @less
                 lda     #1
                 rts
-@strings:       ldx     #R0
+@strings:       jsr     VIEW2
+                bcc     STRCMP
+                jmp     TYPERR
+
+; SA = the string R0 and SB = the string R1.  C set if either isn't one.
+VIEW2:          ldx     #R0
                 ldy     #0
                 jsr     VIEW
-                bcs     @bad
+                bcs     @rts
                 ldx     #R1
                 ldy     #SB - SA
-                jsr     VIEW
-                bcs     @bad
-                jmp     STRCMP
-@bad:           jmp     TYPERR
+                jmp     VIEW
+@rts:           rts
 
 ; Compare the strings at SA and SB, giving A as for COMPARE.  Uses up
 ; the views.
-STRCMP:         ldx     #0
-                jsr     GETCH
+STRCMP:         jsr     GETCH0
                 bcs     @aend
                 sta     T0
                 ldx     #SB - SA
@@ -221,25 +212,16 @@ STRCMP:         ldx     #0
 ; value.  Anything else is equal only to itself.  Values of different
 ; types are never equal; an integer and a float never are either, since
 ; numbers are canonical.
+; (COMPARE and STRCMP set Z from A.)  A string is only ever equal to
+; another string, so if R0 is one and R1 isn't, their tags differ.
 EQUAL:          lda     R0
                 cmp     #TG_FLOAT
                 bne     @notfloat
                 cmp     R1
                 bne     @done
-                jsr     COMPARE
-                cmp     #0
-                rts
-@notfloat:      ldx     #R0
-                ldy     #0
-                jsr     VIEW
-                bcs     @same
-                ldx     #R1
-                ldy     #SB - SA
-                jsr     VIEW
-                bcs     @differ
-                jsr     STRCMP
-                cmp     #0
-                rts
+                jmp     COMPARE
+@notfloat:      jsr     VIEW2
+                bcc     STRCMP
 @same:          lda     R0
                 cmp     R1
                 bne     @done
@@ -249,13 +231,11 @@ EQUAL:          lda     R0
                 lda     R0 + 2
                 cmp     R1 + 2
 @done:          rts
-@differ:        lda     #1              ; Z clear
-                rts
 
 OPEQ:           jsr     EQUAL
                 beq     TRUE
 FALSE:          lda     #C_FALSE
-                jmp     ECONST
+                .byte   $2C             ; (skip the LDA)
 TRUE:           lda     #C_TRUE
                 jmp     ECONST
 
@@ -263,25 +243,25 @@ OPNE:           jsr     EQUAL
                 beq     FALSE
                 bra     TRUE
 
-OPLT:           jsr     COMPARE
-                cmp     #$FF
-                beq     TRUE
+; <, >, <= and >=: a bit for each result of COMPARE that makes them true
+; (1: less, 2: equal, 4: greater).
+OPLT:           lda     #1
+                .byte   $2C             ; (each skips the next LDA)
+OPGT:           lda     #4
+                .byte   $2C
+OPLE:           lda     #3
+                .byte   $2C
+OPGE:           lda     #6
+                pha
+                jsr     COMPARE         ; $FF, 0 or 1
+                tax
+                inx
+                pla
+@bit:           lsr     a               ; shift out bit X
+                dex
+                bpl     @bit
+                bcs     TRUE
                 bra     FALSE
-
-OPGT:           jsr     COMPARE
-                cmp     #1
-                beq     TRUE
-                bra     FALSE
-
-OPLE:           jsr     COMPARE
-                cmp     #1
-                beq     FALSE
-                bra     TRUE
-
-OPGE:           jsr     COMPARE
-                cmp     #$FF
-                beq     FALSE
-                bra     TRUE
 
 ; ---------------------------------------------------------------------------
 ; Printing values.
@@ -344,29 +324,22 @@ PRLIST:         jsr     LISTINFO
                 lsr     a
                 bcc     @comma
                 lda     #':'
-                jsr     PRCH
-                lda     #' '
-                jsr     PRCH
+                jsr     PRCHSP
                 bra     @first
 @comma:         jsr     COMMA
 @first:         jsr     GETELEM
-                lda     OBJ             ; the item may be a list too
+                .assert OBJ = IDX + 2, error, "PRLIST saves IDX and OBJ as 4 bytes"
+                ldx     #3              ; the item may be a list too:
+@save:          lda     IDX,x           ; save IDX and OBJ
                 pha
-                lda     OBJ + 1
-                pha
-                lda     IDX
-                pha
-                lda     IDX + 1
-                pha
+                dex
+                bpl     @save
                 jsr     PRVAL
-                pla
-                sta     IDX + 1
-                pla
-                sta     IDX
-                pla
-                sta     OBJ + 1
-                pla
-                sta     OBJ
+                ldx     #$FC
+@rest:          pla
+                sta     IDX + 4,x       ; (wraps in zero page)
+                inx
+                bne     @rest
                 inc     IDX
                 bne     @item
                 inc     IDX + 1
@@ -379,8 +352,7 @@ PRLIST:         jsr     LISTINFO
 ; Print the SAL characters at SA in quotes, with escapes.
 PRQSTR:         lda     #'"'
                 jsr     PRCH
-@loop:          ldx     #0
-                jsr     GETCH
+@loop:          jsr     GETCH0
                 bcs     @end
                 ldx     #ESCEND - ESCTAB - 2
 @esc:           cmp     ESCTAB + 1,x

@@ -227,7 +227,12 @@ DIVIDE:         lda     X1
 @dv0:           ldx     #ERRDV0
                 jmp     ERROR
 
-; Load the FAC (MOVFM) or the zero page at X (LOADF) from A (low), Y.
+; Load the ARG from the zero page at A (LOADZ), or the FAC (MOVFM) or the
+; zero page at X (LOADF) from A (low), Y.
+                .assert X1 < $C0, error, "BIT of I/O" ; (the $2C)
+LOADZ:          ldy     #0
+                ldx     #X2
+                .byte   $2C             ; (skip the LDX)
 MOVFM:          ldx     #X1
 LOADF:          sta     INDEX
                 sty     INDEX + 1
@@ -240,7 +245,8 @@ LOADF:          sta     INDEX
                 bne     @1
                 rts
 
-; Store the FAC at X (low), Y.
+; Store the FAC in the zero page at X (MOVMFZ), or at X (low), Y.
+MOVMFZ:         ldy     #0
 MOVMF:          stx     INDEX
                 sty     INDEX + 1
                 ldy     #3
@@ -251,18 +257,11 @@ MOVMF:          stx     INDEX
                 rts
 
 ; The FAC to and from FSAVE.
-SAVEF:          ldx     #3
-@1:             lda     X1,x
-                sta     FSAVE,x
-                dex
-                bpl     @1
-                rts
-RESTF:          ldx     #3
-@1:             lda     FSAVE,x
-                sta     X1,x
-                dex
-                bpl     @1
-                rts
+SAVEF:          ldx     #FSAVE
+                bra     MOVMFZ
+RESTF:          lda     #FSAVE
+                ldy     #0
+                bra     MOVFM
 
 ZEROF:          stz     X1
                 stz     M1
@@ -271,8 +270,8 @@ ZEROF:          stz     X1
                 rts
 
 ; Shift the FAC right until it is a 24-bit integer in M1 (X1 = $96), with
-; the fraction in E.  C set, and the FAC as it was, if it is less than 1
-; or more than 24 bits.
+; the fraction in E (Z set if it is 0).  C set, and the FAC as it was, if it
+; is less than 1 or more than 24 bits.
 TOINT:          stz     E
                 stz     E + 1
                 stz     E + 2
@@ -285,7 +284,10 @@ TOINT:          stz     E
                 bcs     @bad
                 jsr     RTAR
                 bra     @loop
-@ok:            clc
+@ok:            lda     E               ; Z set if there is no fraction
+                ora     E + 1
+                ora     E + 2
+                clc
                 rts
 @bad:           sec
                 rts
@@ -312,10 +314,7 @@ FACINT:         jsr     SAVEF
                 beq     @ok
                 jsr     TOINT
                 bcs     @no
-                lda     E
-                ora     E + 1
-                ora     E + 2
-                bne     @no
+                bne     @no             ; (a fraction)
                 lda     M1
                 beq     @ok
                 cmp     #$FF
@@ -581,9 +580,6 @@ FOUT:           stz     FBI
 @pos:           jsr     SAVEF
                 jsr     TOINT           ; a whole number?
                 bcs     @gen
-                lda     E
-                ora     E + 1
-                ora     E + 2
                 bne     @gen
                 jsr     DIGITS
                 ldx     #0              ; without leading zeros
@@ -749,21 +745,17 @@ FOUT:           stz     FBI
 FRAC:           jsr     FRAC1
                 bra     FOUTEND
 FRAC1:          cpx     NK
-                bcs     @rts
+                bcs     FRTS
                 lda     #'.'
                 jsr     PUTC
-@dig:           lda     DIGBUF,x
+FRAC1D:         lda     DIGBUF,x        ; (digits X to NK - 1)
                 jsr     PUTC
                 inx
                 cpx     NK
-                bcc     @dig
-@rts:           rts
+                bcc     FRAC1D
+FRTS:           rts
 ; Digits X to NK - 1, and the end.
-DIGS:           lda     DIGBUF,x
-                jsr     PUTC
-                inx
-                cpx     NK
-                bcc     DIGS
+DIGS:           jsr     FRAC1D
 FOUTEND:        lda     #0
                 jsr     PUTC
                 lda     #<FBUFFR

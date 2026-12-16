@@ -38,15 +38,10 @@ STMTS:          pha
 SYN:            jmp     SYNERR
 
 ; A statement.  C set if it ended with a block.
-STMT:           tsx                     ; leave room on the 6502 stack
-                cpx     #$40
-                bcs     @room
-                jmp     CPXERR
-@room:          stz     QUIET
+STMT:           jsr     STKCHK          ; leave room on the 6502 stack
+                stz     QUIET
                 jsr     FORGET
-                ldx     #T_LBRACE       ; a block, not a dict
-                lda     #T_BLOCK
-                jsr     FIXTOK
+                jsr     FIXBLK          ; a block, not a dict
                 cmp     #T_BLOCK
                 beq     @block
                 cmp     #T_IF
@@ -76,7 +71,7 @@ STMT:           tsx                     ; leave room on the 6502 stack
                 sec
                 rts
 @ret:           jsr     INFN            ; only in a function
-                bcs     @notfn
+                bcc     @notfn
                 jmp     RETURN
 @notfn:         lda     PARSING
                 bne     SYN
@@ -93,14 +88,12 @@ STMT:           tsx                     ; leave room on the 6502 stack
                 rts
 ; let name = value, or (in for) let name in.
 @let:           jsr     NEXT
-                lda     TOK
                 cmp     #T_NAME
                 bne     SYN
                 jsr     DECLARE
                 jsr     NAMER0
                 jsr     PUSHV
                 jsr     NEXT
-                lda     TOK
                 cmp     #T_IN
                 bne     @init
                 jsr     PUSHV           ; the name again, for FORIN
@@ -110,14 +103,15 @@ STMT:           tsx                     ; leave room on the 6502 stack
 @init:          cmp     #T_ASSIGN
                 bne     @null
                 jsr     NEXT
-                lda     #1
-                jsr     EXPR
+                jsr     EXPR1
 @dolet:         inc     QUIET
                 jsr     DOLET
                 clc
                 rts
-; If the current token is X, make it A, in the code too if parsing.
-; Returns the token in A.
+; If the current token is X (FIXBLK: a {), make it A (T_BLOCK), in the
+; code too if parsing.  Returns the token in A.
+FIXBLK:         ldx     #T_LBRACE
+                lda     #T_BLOCK
 FIXTOK:         cpx     TOK
                 bne     @done
                 sta     TOK
@@ -132,9 +126,7 @@ FIXTOK:         cpx     TOK
                 rts
 
 ; { statements }
-BLOCK:          ldx     #T_LBRACE
-                lda     #T_BLOCK
-                jsr     FIXTOK
+BLOCK:          jsr     FIXBLK
                 lda     #T_BLOCK
                 jsr     EXPECT
                 lda     #T_ENDBLK
@@ -167,12 +159,10 @@ RUNBODY:        jsr     LBLOCK
 IF:             jsr     NEXT
                 lda     #T_LP
                 jsr     EXPECT
-                lda     #1
-                jsr     EXPR
+                jsr     EXPR1
                 jsr     TRUTH
                 pha
-                lda     #T_RP
-                jsr     EXPECT
+                jsr     EXPRP
                 pla
                 pha
                 ldx     #C_FALSE        ; skip the block if false
@@ -242,8 +232,7 @@ FOR:            jsr     NEXT
                 lda     TOK
                 cmp     #T_SEMI
                 beq     @cond
-                lda     #1
-                jsr     EXPR
+                jsr     EXPR1
                 jsr     TRUTH
                 cmp     #C_TRUE
                 beq     @cond
@@ -258,8 +247,7 @@ FOR:            jsr     NEXT
                 inc     SKIPN
                 jsr     STEP
                 dec     SKIPN
-                lda     #T_RP
-                jsr     EXPECT
+                jsr     EXPRP
                 tsx
                 lda     $0103,x
                 bne     @last
@@ -296,15 +284,13 @@ STEP:           lda     TOK
 ; current token is in.  The value stack also has the collection and the
 ; position in it, and the 6502 stack where the body starts.
 FORIN:          jsr     NEXT
-                lda     #1
-                jsr     EXPR
+                jsr     EXPR1
                 jsr     PUSHV           ; the collection
                 stz     R0              ; position 0
                 stz     R0 + 1
                 stz     R0 + 2
                 jsr     PUSHV
-                lda     #T_RP
-                jsr     EXPECT
+                jsr     EXPRP
                 jsr     HERE
                 pha
                 phy
@@ -312,9 +298,7 @@ FORIN:          jsr     NEXT
                 bne     @last
                 jsr     NEXTEL
                 bcs     @last
-                ldx     #R0             ; set the variable
-                ldy     #R2
-                jsr     MOVR
+                jsr     R0TOR2          ; set the variable
                 ldy     #8
                 jsr     PEEKY
                 jsr     R0TOR1
@@ -358,18 +342,20 @@ NEXTEL:         ldy     #5
 @notd:          cmp     #TG_LIST
                 bne     @str
 @list:          jsr     LISTINFO
-                jsr     @end
+                jsr     IDXGE
                 bcs     @done
                 jsr     GETELEM
                 clc
 @done:          rts
 @str:           jsr     R0STR
                 bcs     @type
-                jsr     @end
+                jsr     IDXGE
                 bcs     @done
                 jmp     STRCHAR
 @type:          jmp     TYPERR
-@end:           lda     IDX             ; C set if IDX >= LEN
+
+; C set if IDX >= LEN.
+IDXGE:          lda     IDX
                 cmp     LEN
                 lda     IDX + 1
                 sbc     LEN + 1

@@ -50,9 +50,8 @@ LOOP:           ldx     #$FF
                 jsr     FORGET
                 lda     GCFLAG          ; collected while running the last
                 beq     @prompt         ; line: again, moving code blocks
-                stz     GCFLAG          ; too, which can only stay where
-                lda     #0              ; they are while code runs
-                jsr     COLLECT
+                lda     #0              ; too, which can only stay where
+                jsr     COLLECT         ; they are while code runs
 @prompt:        jsr     EGETLN          ; edit an entry (edit.s), then
 ; check it as it is tokenized into CODEBUF, then evaluate it from the
 ; tokens.  PARSING is $81 for an entry from the editor.
@@ -67,7 +66,6 @@ LOOP:           ldx     #$FF
                 lda     #T_SEMI         ; (as at the start of a statement)
                 sta     LASTT
                 jsr     NEXT
-                lda     TOK
                 beq     LOOP            ; nothing on the line
                 jsr     LINE
                 stz     PARSING
@@ -171,8 +169,7 @@ ERROR:          cld
                 beq     @msg
                 ldx     TOKS            ; the prompt is column 0
                 inx
-@sp:            lda     #' '
-                jsr     PRCH
+@sp:            jsr     PRSP
                 dex
                 bne     @sp
                 lda     #'^'
@@ -187,6 +184,13 @@ ERROR:          cld
                 jsr     CROUT
                 jmp     EDERR
 
+; Leave room on the 6502 stack for the operators, ERROR and the firmware
+; (as at least $40 free at the call), or a "too complex" error.
+STKCHK:         tsx
+                cpx     #$40 - 2        ; (with this call's return address)
+                bcc     CPXERR
+                rts
+
 ; Errors raised by the floating-point code.
 ; (Each $2C skips the next LDX, as a BIT of an address in pages 0-12.)
 FCERR:          ldx     #ERRFC
@@ -196,6 +200,8 @@ SYNERR:         ldx     #ERRSYN
 TYPERR:         ldx     #ERRTYPE
                 .byte   $2C
 CPXERR:         ldx     #ERRCPX
+                .byte   $2C
+LONGERR:        ldx     #ERRLONG
                 jmp     ERROR
 
 ; Print the zero-terminated string at A (low), Y (high).
@@ -209,7 +215,8 @@ STROUT:         sta     PTR2
                 bne     @loop
 @done:          rts
 
-; Print character A (high bit clear).
+; Print character A (high bit clear), or (PRSP) a space.
+PRSP:           lda     #' '
 PRCH:           ora     #$80
                 jmp     COUT
 

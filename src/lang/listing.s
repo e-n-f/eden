@@ -13,13 +13,16 @@ LISTFROM:       stz     T3              ; nonzero after an operand
 @done:          rts
 @1:             cmp     #N_LITEND
                 bcs     @notlit
-                asl     a
-                tax
                 jsr     @lit
 @operand:       lda     #1
                 sta     T3
                 bra     @loop
-@lit:           jmp     (LLITTAB - 2,x)
+@lit:           cmp     #N_TRUE         ; keywords
+                bcc     @tab
+                jmp     LKW
+@tab:           asl     a
+                tax
+                jmp     (LLITTAB - 2,x)
 @notlit:        cmp     #T_NAME
                 bne     @notname
                 jsr     PRTEXT
@@ -28,8 +31,7 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 bne     @op
                 lda     CH
                 beq     @c0
-                lda     #' '
-                jsr     PRCH
+                jsr     PRSP
 @c0:            lda     #'/'
                 jsr     PRCH
                 lda     #'/'
@@ -87,21 +89,12 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 lda     #' '
                 bra     @last
 @opeq:          and     #<~T_OPEQ       ; op=
-                pha
-                lda     #' '
-                jsr     PRCH
-                pla
-                jsr     PROP
+                jsr     PROPSP
                 lda     #'='
                 jsr     PRCH
-                lda     #' '
-                bra     @last
-@spaced:        pha
-                lda     #' '
-                jsr     PRCH
-                pla
-                jsr     PROP
-                lda     #' '
+                bra     @sp1
+@spaced:        jsr     PROPSP
+@sp1:           lda     #' '
 @last:          jsr     PRCH
                 stz     T3
                 jmp     @loop
@@ -109,25 +102,18 @@ LISTFROM:       stz     T3              ; nonzero after an operand
 @sep:           jsr     ATEND           ; before ] ) } ; or the end
                 bcs     @nosp
                 lda     (CODEP)
+                ldx     #5
+@ns:            cmp     NOSPTOKS,x
                 beq     @nosp
-                cmp     #T_SEMI
-                beq     @nosp
-                cmp     #T_COMMENT
-                beq     @nosp
-                cmp     #T_RB
-                beq     @nosp
-                cmp     #T_RP
-                beq     @nosp
-                cmp     #T_RBRACE
-                beq     @nosp
+                dex
+                bpl     @ns
                 lda     #' '
                 bra     @last
 @nosp:          stz     T3
                 jmp     @loop
 @sp:            lda     T3              ; a space after an operand
                 beq     @nosp2
-                lda     #' '
-                jmp     PRCH
+                jmp     PRSP
 @nosp2:         rts
 @kws:           cmp     #T_BLOCK        ; keywords, a block's braces,
                 beq     @block          ; and functions
@@ -162,7 +148,11 @@ ATEND:          lda     CODEP
                 sbc     LEND + 1
                 rts
 
-; Print operator or punctuation token A, from the lexer's table.
+; Print a space, then (PROP) operator or punctuation token A, from the
+; lexer's table.
+PROPSP:         pha
+                jsr     PRSP
+                pla
 PROP:           ldx     #0
 @find:          cmp     LEXOPS + 2,x
                 beq     @found
@@ -189,7 +179,7 @@ PRTEXT:         lda     (TOKP)
                 bra     @loop
 @done:          rts
 
-LLITTAB:        .word   LINT, LHEX, LFLOAT, LSTR, LKW, LKW, LKW, LKW, LKW, LKW, LKW, LKW
+LLITTAB:        .word   LINT, LHEX, LFLOAT, LSTR
 
 LINT:           stz     IV
                 lda     (TOKP)
@@ -257,9 +247,9 @@ PRKW:           sta     T0
 
 ; Print ", ".
 COMMA:          lda     #','
-                jsr     PRCH
-                lda     #' '
-                jmp     PRCH
+; Print A and a space.
+PRCHSP:         jsr     PRCH
+                jmp     PRSP
 
 ; Print a monitor hex digit (low 4 bits of A).
 PRHEX           = $FDE3

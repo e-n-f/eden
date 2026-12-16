@@ -51,7 +51,19 @@ PEEKY:          ldx     #2
                 bpl     @copy
                 rts
 
-; Copy the register at X to the one at Y.
+; Copy a register to R0 (ENVTOR0, IVTOR0, R2TOR0, R1TOR0), or the register
+; at X to the one at Y (MOVR).
+; (Each $2C reads an address $xxA2, where xx is the next register: not
+; the I/O page.)
+                .assert IV < $C0 && R2 < $C0 && R1 < $C0, error, "BIT of I/O"
+ENVTOR0:        ldx     #ENV
+                .byte   $2C             ; (each skips the next LDX)
+IVTOR0:         ldx     #IV
+                .byte   $2C
+R2TOR0:         ldx     #R2
+                .byte   $2C
+R1TOR0:         ldx     #R1
+                ldy     #R0
 MOVR:           lda     0,x
                 sta     a:0,y
                 lda     1,x
@@ -146,10 +158,8 @@ FITS:           lda     HEAPNX
 ; code blocks stay where they are (while a line runs), and the prompt
 ; collects again before the next line.  Keeps T0-T3.
 COLLECT:        sta     GCPIN
-                tax
-                beq     @1
-                sta     GCFLAG
-@1:             ldx     #3
+                sta     GCFLAG          ; (the prompt's collection clears it)
+                ldx     #3
 @save:          lda     T0,x
                 pha
                 dex
@@ -209,29 +219,20 @@ INTX:           lda     0,x
 
 ; C clear if both R0 and R1 are integers.
 BOTHINT:        lda     R0
-                beq     @r1
-                cmp     #$FF
-                bne     @no
-@r1:            lda     R1
-                beq     @yes
-                cmp     #$FF
-                bne     @no
-@yes:           clc
-                rts
-@no:            sec
-                rts
+                jsr     ISINT
+                bcs     ISRTS
+                lda     R1
+                bra     ISINT
 
-; C clear if the tag in A is a number.
-ISNUM:          cmp     #0
-                beq     @yes
-                cmp     #$FF
-                beq     @yes
-                cmp     #TG_FLOAT
-                beq     @yes
-                sec
-                rts
-@yes:           clc
-                rts
+; C clear if the tag in A is a number (ISINT: an integer, 0 or $FF).
+; Keeps X and Y.
+ISNUM:          cmp     #TG_FLOAT
+                bne     ISINT
+                lda     #0
+ISINT:          cmp     #$FF            ; ($FF + C is 0)
+                adc     #0
+                cmp     #1
+ISRTS:          rts
 
 ; C clear if both R0 and R1 are numbers.
 BOTHNUM:        lda     R0
@@ -278,9 +279,7 @@ VAL2FAC:        lda     0,x
 ; integer range, otherwise a new float on the heap.
 FAC2VAL:        jsr     FACINT
                 bcc     @float
-                ldx     #IV
-                ldy     #R0
-                jmp     MOVR
+                jmp     IVTOR0
 @float:         lda     #HDRLEN + 4
                 sta     T0
                 stz     T1
@@ -311,15 +310,12 @@ FOPTAB:         .word   WFADD, WFSUB, WFMUL, DIVIDE
 ; Left operand (R0) in the ARG and in TMPF, right operand (R1) in the FAC.
 LEFTRIGHT:      ldx     #R0
                 jsr     VAL2FAC
-                ldx     #<TMPF
-                ldy     #>TMPF
-                jsr     MOVMF
+                ldx     #TMPF
+                jsr     MOVMFZ
                 ldx     #R1
                 jsr     VAL2FAC
-                lda     #<TMPF
-                ldy     #>TMPF
-                ldx     #X2
-                jmp     LOADF
+                lda     #TMPF
+                jmp     LOADZ
 
 ; ---------------------------------------------------------------------------
 ; Strings.  A view of a string is a pointer and a 16-bit length: SA and
@@ -378,7 +374,8 @@ VIEW:           lda     0,x
                 rts
 
 ; The next character of view X (0 for SA, 4 for SB) in A, moving the view
-; on.  C set if there are none left.  Keeps X.
+; on.  C set if there are none left.  Keeps X.  (GETCH0: view SA.)
+GETCH0:         ldx     #0
 GETCH:          lda     SAL,x
                 ora     SAL + 1,x
                 sec
@@ -394,7 +391,8 @@ GETCH:          lda     SAL,x
 @2:             clc
 @end:           rts
 
-; Copy the rest of view X to PTR2, moving PTR2 on.
+; Copy the rest of view X (COPYV0: SA) to PTR2, moving PTR2 on.
+COPYV0:         ldx     #0
 COPYV:          jsr     GETCH
                 bcs     @done
                 sta     (PTR2)
@@ -430,52 +428,39 @@ CONCAT:         lda     SAL
                 sta     PTR2
                 stz     PTR2 + 1
                 jsr     COPYAB
-                ldx     #2
-@r0:            lda     IV,x
-                sta     R0,x
-                dex
-                bpl     @r0
-                rts
+                jmp     IVTOR0
 @heap:          jsr     NEWSTR
                 jsr     COPYAB
                 lda     (PTR1)
                 jmp     SETR0
-@long:          ldx     #ERRLONG
-                jmp     ERROR
+@long:          jmp     LONGERR
 
-COPYAB:         ldx     #0
-                jsr     COPYV
+COPYAB:         jsr     COPYV0
                 ldx     #SB - SA
                 bra     COPYV
 
 ; Allocate a heap string of CNT characters (3 or more).  PTR1 is the
 ; object, and PTR2 is where the characters go.
-NEWSTR:         lda     CNT + 1
-                bne     @long
-                lda     CNT
+; A short string has a 1-byte length and a long one 2; the high byte
+; written for a short one is overwritten by its characters.
+NEWSTR:         ldy     #TG_STR
+                ldx     #HDRLEN + 1     ; where the characters go
+                lda     CNT + 1
+                beq     @short
+                ldy     #TG_LSTR
+                inx
+@short:         phx
+                phy
+                txa
                 clc
-                adc     #HDRLEN + 1
-                sta     T0
-                lda     #0
-                adc     #0
-                sta     T1
-                lda     #TG_STR
-                jsr     ALLOCH
-                ldy     #HDRLEN
-                lda     CNT
-                sta     (PTR1),y
-                lda     #HDRLEN + 1
-                bra     @chars
-@mem:           jmp     MEMERR
-@long:          lda     CNT
-                clc
-                adc     #HDRLEN + 2
+                adc     CNT
                 sta     T0
                 lda     CNT + 1
                 adc     #0
                 sta     T1
-                bcs     @mem
-                lda     #TG_LSTR
+                bcc     @fits
+                jmp     MEMERR
+@fits:          pla
                 jsr     ALLOCH
                 ldy     #HDRLEN
                 lda     CNT
@@ -483,8 +468,8 @@ NEWSTR:         lda     CNT + 1
                 iny
                 lda     CNT + 1
                 sta     (PTR1),y
-                lda     #HDRLEN + 2
-@chars:         ldx     PTR1
+                pla
+                ldx     PTR1
                 stx     PTR2
                 ldx     PTR1 + 1
                 stx     PTR2 + 1
