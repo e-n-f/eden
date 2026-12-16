@@ -589,12 +589,9 @@ FOUT:           stz     FBI
                 inx
                 cpx     #6
                 bne     @lz
-@int:           lda     DIGBUF,x
-                jsr     PUTC
-                inx
-                cpx     #7
-                bcc     @int
-                jmp     FOUTEND
+@int:           lda     #7              ; the rest of the 7 digits
+                sta     NK
+                jmp     DIGS
 ; Estimate the power of ten, from the power of two: X1 - $80 times 77/256
 ; (log10 2 is about 0.301), rounded down.
 @gen:           jsr     RESTF

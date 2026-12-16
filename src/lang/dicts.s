@@ -34,35 +34,44 @@ DICTINIT:       .byte   0, 0, 0                 ; no values
                 .byte   TG_CONST, C_NULL, 0     ; no index
                 .byte   TG_CONST, C_NULL, 0     ; no parent
 
-; Find key R1 in the dict at OBJ (LEN values).  C set if it is there, with
-; IDX the key's position.  Uses R0.
-DFIND:          stz     IDX
+; Find key R1 in the dict at OBJ (LEN values), or (LFIND) the value R1 in
+; the list at OBJ.  C set if it is there, with IDX its position.  Uses R0
+; and T3.  (RFIND: the dict in R0.)
+RFIND:          jsr     LISTINFO
+DFIND:          lda     #2              ; (keys are every other value)
+                .byte   $2C             ; (skip the LDA)
+LFIND:          lda     #1
+                sta     T3
+                stz     IDX
                 stz     IDX + 1
 @loop:          jsr     IDXGE
                 bcs     @no
                 jsr     GETELEM
                 jsr     EQUAL
                 beq     @yes
-                inc     IDX
-                inc     IDX             ; (IDX is even)
-                bne     @loop
+                lda     IDX
+                clc
+                adc     T3
+                sta     IDX
+                bcc     @loop
                 inc     IDX + 1
                 bra     @loop
 @no:            clc
                 rts
 @yes:           sec
-                rts
+DFRTS:          rts
 
-; Set key R1 to R2 in the dict at OBJ, adding it if it isn't there.  If
-; R2 is null, remove the key instead (if it is there).
+; Set key R1 to R2 in the dict at OBJ (RDSET: the dict in R0), adding it
+; if it isn't there.  If R2 is null, remove the key instead (if it is
+; there).
+RDSET:          jsr     LISTINFO
 DSET:           jsr     DFIND
                 lda     R2              ; (C is kept)
                 eor     #TG_CONST
                 ora     R2 + 1          ; (C_NULL = 0)
                 bne     @set
-                bcc     @rts
+                bcc     DFRTS
                 jmp     DDEL
-@rts:           rts
 @set:           bcs     SETVAL
 ; Add key R1 with value R2 at the end of the dict at OBJ.  A name becomes
 ; a string.
@@ -70,9 +79,7 @@ DADD:           jsr     R1TOR0
                 lda     R0
                 cmp     #TG_NAME
                 bne     @key
-                ldx     #R0
-                ldy     #0
-                jsr     VIEW
+                jsr     VIEWR0
                 jsr     MKSTR
 @key:           jsr     APPEND
                 jsr     R2TOR0
@@ -133,11 +140,8 @@ SETP2:          ldy     #2
 
 ; Find the variable named R1, in the environment and its parents: OBJ, LEN
 ; and IDX as for DFIND.  An error if there is none.
-LOOKUP:         ldx     #ENV
-                ldy     #R0
-                jsr     MOVR
-@dict:          jsr     LISTINFO
-                jsr     DFIND
+LOOKUP:         jsr     ENVTOR0
+@dict:          jsr     RFIND
                 bcs     @found
                 ldy     #D_PARENT
                 lda     (OBJ),y
@@ -168,8 +172,7 @@ ADDITEM:        jsr     IFRUN
                 jsr     POP
                 jsr     R0TOR1          ; R1 = the key
                 jsr     PEEK
-                jsr     LISTINFO
-                jmp     DSET
+                jmp     RDSET
 @list:          jsr     PEEK
                 jsr     LISTINFO
                 jsr     R2TOR0
@@ -210,8 +213,7 @@ GETC:           lda     R0
                 cmp     #TG_DICT
                 beq     @dict
                 jmp     DOINDEX
-@dict:          jsr     LISTINFO
-                jsr     DFIND
+@dict:          jsr     RFIND
                 bcs     GETNEXT
                 jmp     ENULL
 ; R0 = the variable named R1.
@@ -227,9 +229,7 @@ GDONE:          rts
 ; the value stack, with what it is in under it.
 STORE:          jsr     IFRUN
                 pha
-                jsr     R0TOR2          ; R2 = the value
-                jsr     POP             ; R1 = the name or key
-                jsr     R0TOR1
+                jsr     POPREF
                 pla
                 cmp     #1
                 beq     @var
@@ -237,30 +237,29 @@ STORE:          jsr     IFRUN
                 lda     R0
                 cmp     #TG_DICT
                 bne     @list
-                jsr     LISTINFO
-                jmp     DSET
+                jmp     RDSET
 @list:          cmp     #TG_LIST        ; (strings can't be changed)
                 bne     @type
-                jsr     LISTINFO
-                ldx     #R1
-                jsr     NORMIDX
+                jsr     LIDXR1
                 jmp     SETELEM
 @var:           jmp     SETVAR
 @type:          jmp     TYPERR
+
+; R2 = R0 (the value), and R1 = the name or key, from the value stack.
+POPREF:         jsr     R0TOR2
+                jsr     POP
+                jmp     R0TOR1
 
 ; let name = value: name on the value stack, the value in R0.  The name
 ; mustn't be declared already, unless by this line, which a loop may run
 ; more than once.
 DOLET:          jsr     IFRUN
-                jsr     R0TOR2
-                jsr     POP
-                jsr     R0TOR1
+                jsr     POPREF
                 jsr     LOCAL           ; a local: just set it
                 bcs     @global
                 jmp     SETP2
 @global:        jsr     ENVTOR0
-                jsr     LISTINFO
-                jsr     DFIND
+                jsr     RFIND
                 bcs     @dup
                 jmp     DADD
 @dup:           lda     IDX             ; added by this line (in a loop):

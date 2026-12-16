@@ -248,7 +248,7 @@ ECLR:           jsr     BASCALC
 ; The prompt (LOOP): edit a new entry, or take the entry's first row to
 ; parse it.  A is PARSING ($81), with NESTN as if in a block.
 EGETLN:         lda     ERUN
-                bne     @run
+                bne     EGRUN
                 lda     CH              ; a new entry: on a row of its own,
                 beq     @col0           ; above the bottom one
                 jsr     CROUT
@@ -264,9 +264,9 @@ EGETLN:         lda     ERUN
                 jsr     ECLR
                 lda     #1
                 sta     CH
-                sta     EEND            ; (no error message)
+ENOMSG:         sta     EEND            ; (no error message)
                 jmp     EDLOOP
-@run:           stz     ERUN
+EGRUN:          stz     ERUN
                 jsr     ENEXTL
                 lda     #1
                 sta     NESTN
@@ -323,10 +323,8 @@ ECTRLX:         lda     EEND
 ; it is longer than the screen, just beep.
 EPRE:           dec     CV              ; (it printed nothing: ERUNIT)
                 jsr     VTAB
-                jsr     ELASTNS
-                iny
-                iny
-                sty     CH
+                jsr     ECEND
+                inc     CH
                 lda     #'='
                 jsr     PRCHSP
                 inc     EDITF           ; ($43: '+' after a break)
@@ -351,8 +349,7 @@ EPRE:           dec     CV              ; (it printed nothing: ERUNIT)
                 jmp     LOOP
 @ok:            stx     ETOPR
                 lda     #1
-                sta     EEND            ; (no error message)
-                jmp     EDLOOP
+                jmp     ENOMSG
 
 ; A = the brackets open before the cursor, from the entry's first row,
 ; outside strings and comments (0 if more have closed).  BASL is the
@@ -463,7 +460,7 @@ EKRETX:         jsr     ELASTNS         ; the end of the text after the
                 jsr     BASCALC
                 ldy     EF
                 jsr     ECOPY
-                lda     ER
+ERCH:           lda     ER
                 sta     CH
                 jmp     EDLOOP
 
@@ -538,9 +535,7 @@ EJOIN:          cmp     #$FF
                 jsr     ECLR
                 dec     ELAST
                 dec     CV
-                lda     ER
-                sta     CH
-                jmp     EDLOOP
+                jmp     ERCH
 
 ; Up arrow on the first row (EKUP): in a new entry with nothing typed,
 ; the entry above it on the screen again (the nearest '>' row, and the
@@ -563,9 +558,7 @@ ERECALL:        lda     ELAST
                 sbc     ER
                 ldx     CV
                 jsr     ECPROW
-                jsr     ELASTNS         ; the cursor at its end
-                iny
-                sty     CH
+                jsr     ECEND           ; the cursor at its end
                 lda     CV              ; another row of it?
                 sec
                 sbc     ER

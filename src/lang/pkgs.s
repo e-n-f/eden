@@ -119,15 +119,18 @@ PRRAW:          jsr     R0STR
 
         .segment "LANG2"
 
-PKGTABS:        .word   MATHTAB, 0, TOTAB, HWTAB, CONTAB  ; C_MATH …
-                                ; (C_DICT: the dict package was taken out)
+PKGTABS:        .word   MATHTAB, TOTAB, HWTAB, CONTAB   ; C_MATH …
+                .assert C_TO = C_MATH + 1 && C_CON = C_MATH + 3, error, "PKGTABS order"
 
 ; ---------------------------------------------------------------------------
 ; to
 
 ; to.str(x): x as the prompt would print it.  A string is itself.
-TSTR:           jsr     ARG0R0
-                jsr     R0STR
+; R0 = the first argument, with SA and LEN if it is a string (C clear).
+STRARG0:        jsr     ARG0R0
+                jmp     R0STR
+
+TSTR:           jsr     STRARG0
                 bcc     @rts
                 lda     CSW             ; print into IN
                 sta     SAVCSW
@@ -174,8 +177,7 @@ FCERR1:         jmp     FCERR
 TYPERR1:        jmp     TYPERR
 
 ; to.num(s): the number written in s, or null if it isn't one.
-TNUM:           jsr     ARG0R0
-                jsr     R0STR
+TNUM:           jsr     STRARG0
                 bcs     TYPERR1
                 ldx     SAL
                 beq     @null
@@ -197,8 +199,7 @@ TNUM:           jsr     ARG0R0
 @null:          jmp     ENULL
 
 ; to.code(s): the code of the first character of s ("" is an error).
-TCODE:          jsr     ARG0R0
-                jsr     R0STR
+TCODE:          jsr     STRARG0
                 bcs     TYPERR1
                 jsr     GETCH0
                 bcs     FCERR1

@@ -179,9 +179,7 @@ COMPARE:        jsr     BOTHINT
                 jmp     TYPERR
 
 ; SA = the string R0 and SB = the string R1.  C set if either isn't one.
-VIEW2:          ldx     #R0
-                ldy     #0
-                jsr     VIEW
+VIEW2:          jsr     VIEWR0
                 bcs     @rts
                 ldx     #R1
                 ldy     #SB - SA
@@ -276,11 +274,8 @@ PRVAL:          tsx                     ; lists in lists
                 bcs     @notnum
                 ldx     #R0
                 jsr     VAL2FAC
-                jsr     FOUT
-                jmp     STROUT
-@notnum:        ldx     #R0
-                ldy     #0
-                jsr     VIEW
+                jmp     LFOUT
+@notnum:        jsr     VIEWR0
                 bcs     @notstr
                 jmp     PRQSTR
 @notstr:        lda     R0
