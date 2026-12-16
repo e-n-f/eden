@@ -53,6 +53,9 @@ PEEKY:          ldx     #2
 
 ; Copy a register to R0 (ENVTOR0, IVTOR0, R2TOR0, R1TOR0), or the register
 ; at X to the one at Y (MOVR).
+; (Each $2C reads an address $xxA2, where xx is the next register: not
+; the I/O page.)
+                .assert IV < $C0 && R2 < $C0 && R1 < $C0, error, "BIT of I/O"
 ENVTOR0:        ldx     #ENV
                 .byte   $2C             ; (each skips the next LDX)
 IVTOR0:         ldx     #IV

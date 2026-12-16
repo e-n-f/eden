@@ -145,6 +145,7 @@ OPTAB:          .word   OPADD, OPSUB, OPMUL, OPDIV, OPMOD, OPSHL, OPSHR
                 .word   OPBAND, OPBOR, OPBXOR, OPEQ, OPNE, OPLT, OPGT
                 .word   OPLE, OPGE
 
+                .assert R1 < $C0, error, "BIT of I/O" ; (the $2C)
 R0TOR2:         ldy     #R2
                 .byte   $2C             ; (skip the LDY)
 R0TOR1:         ldy     #R1

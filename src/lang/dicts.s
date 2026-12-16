@@ -211,8 +211,7 @@ DOLET:          jsr     IFRUN
                 jsr     LOCAL           ; a local: just set it
                 bcs     @global
                 jmp     SETP2
-@global:
-                jsr     ENVTOR0
+@global:        jsr     ENVTOR0
                 jsr     LISTINFO
                 jsr     DFIND
                 bcs     @dup

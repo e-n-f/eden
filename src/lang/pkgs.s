@@ -169,7 +169,7 @@ DKEYS:          jsr     DARGS
                 sta     SB + 1
                 lda     #0              ; d again
                 jsr     ARGR0
-                jsr     LISTINFO        ; (for OBJ)
+                jsr     LISTINFO        ; (for OBJ; LEN is the dict's)
                 jsr     BLKPTR
 @key:           ldy     #HDRLEN         ; copy a key
 @copy:          lda     (PTR1),y
@@ -378,7 +378,7 @@ MSQRT:          jsr     NUMARG
                 jmp     FCERR
 @pos:           lda     X1
                 beq     @rts            ; (0)
-                ldx     #TMPF          ; x
+                ldx     #TMPF           ; x
                 jsr     MOVMFZ
                 lda     X1
                 clc
@@ -387,7 +387,7 @@ MSQRT:          jsr     NUMARG
                 sta     X1
                 lda     #5
 @loop:          pha
-                ldx     #TMPF2         ; g
+                ldx     #TMPF2          ; g
                 jsr     MOVMFZ
                 lda     #TMPF
                 jsr     LOADZ

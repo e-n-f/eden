@@ -229,6 +229,7 @@ DIVIDE:         lda     X1
 
 ; Load the ARG from the zero page at A (LOADZ), or the FAC (MOVFM) or the
 ; zero page at X (LOADF) from A (low), Y.
+                .assert X1 < $C0, error, "BIT of I/O" ; (the $2C)
 LOADZ:          ldy     #0
                 ldx     #X2
                 .byte   $2C             ; (skip the LDX)

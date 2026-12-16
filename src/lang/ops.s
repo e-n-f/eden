@@ -50,7 +50,7 @@ OPMOD:          jsr     BOTHNUM
                 bcs     @bad
                 jsr     LEFTRIGHT       ; a in the ARG and TMPF, b in the FAC
                 ldx     #TMPF2
-                jsr     MOVMFZ           ; b
+                jsr     MOVMFZ          ; b
                 jsr     DIVIDE          ; a / b
                 jsr     TRUNC
                 lda     #TMPF2
@@ -328,6 +328,7 @@ PRLIST:         jsr     LISTINFO
                 bra     @first
 @comma:         jsr     COMMA
 @first:         jsr     GETELEM
+                .assert OBJ = IDX + 2, error, "PRLIST saves IDX and OBJ as 4 bytes"
                 ldx     #3              ; the item may be a list too:
 @save:          lda     IDX,x           ; save IDX and OBJ
                 pha

@@ -41,7 +41,7 @@ SYN:            jmp     SYNERR
 STMT:           jsr     STKCHK          ; leave room on the 6502 stack
                 stz     QUIET
                 jsr     FORGET
-                jsr     FIXBLK       ; a block, not a dict
+                jsr     FIXBLK          ; a block, not a dict
                 cmp     #T_BLOCK
                 beq     @block
                 cmp     #T_IF
