@@ -11,8 +11,6 @@ blocks; about 300 bytes are free, in pieces.
 You type a line at the `>` prompt, up to 255 characters. There is no multi-line input
 and no stored program: a line runs as soon as you press Return.
 
-- The line is first echoed back from its tokens, in a standard layout: `1+2` echoes as
-  `1 + 2`, `1.5e3` as `1500`.
 - Statements are separated by `;`.
 - If the last statement is an expression (not an assignment), its value is printed,
   unless it is `null`. Values of earlier statements are not printed.
@@ -24,7 +22,7 @@ and no stored program: a line runs as soon as you press Return.
 
 | Type | Literals | Prints as |
 |---|---|---|
-| integer | `42`, `$FF` | `42`; a hex literal echoes as typed |
+| integer | `42`, `$FF` | `42`; in a function's text, a hex literal as typed |
 | float | `1.5`, `.5`, `1e10` | 6 digits: `0.333333`, `1E+10`, `1E-05` |
 | string | `"hi\n"` | with quotes and escapes: `"hi\n"` |
 | boolean | `true`, `false` | `true`, `false` |
@@ -191,14 +189,14 @@ parts that could go, with the ROM they would free and what would be lost.
 | `math` (`abs`, `floor`, `ceil`, `rnd`) | ~200 | |
 | `math.sqrt` | ~75 | |
 | Floats (Wozniak's arithmetic, plus input, output and conversions) | ~1,330 | integers only; `/` would divide whole numbers |
-| Echo and function printing (listing.s) | 523 | lines wouldn't be echoed; functions would print as a placeholder |
+| Function printing (listing.s) | ~500 | functions would print as a placeholder |
 | Methods: the dispatcher and its table | ~300 | (needed for any method) |
 | `slice` | ~175 | |
 | `for (x in c)` | ~165 | only the counting `for` |
 | Error message text | 152 | numbered errors |
 | Bitwise `& \| ^ ~ << >>` | ~140 | |
 | `indexOf` | ~130 | |
-| Hex literals and their echo | ~100 | decimal only (`\xHH` escapes stay) |
+| Hex literals and their listing | ~100 | decimal only (`\xHH` escapes stay) |
 | Quoted strings in printing (`PRQSTR`) | 79 | strings print raw, ambiguous in lists |
 | `%` | 58 | |
 | `push` and `pop` | ~50 | lists only grow by literals |

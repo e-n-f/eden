@@ -3,14 +3,6 @@
 ; have a space on each side; a - after something that isn't an operand is
 ; unary, and has none.
 
-LISTCODE:       lda     #<CODEBUF
-                sta     CODEP
-                lda     #>CODEBUF
-                sta     CODEP + 1
-                lda     CODEW
-                sta     LEND
-                lda     CODEW + 1
-                sta     LEND + 1
 ; List from CODEP up to LEND.
 LISTFROM:       stz     T3              ; nonzero after an operand
                 stz     T2              ; a bit for each ? and {

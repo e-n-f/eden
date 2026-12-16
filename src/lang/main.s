@@ -11,8 +11,6 @@ COLD:           cld
                 eor     #$A5
                 sta     PWREDUP
                 stz     SAVCSW + 1      ; (to.str isn't capturing output)
-                lda     #1              ; list each line back, for now
-                sta     ECHO
                 jsr     EMPTY           ; an empty heap
                 lda     #<HEAPLO
                 sta     HEAPNX
@@ -74,11 +72,7 @@ LOOP:           ldx     #$FF
                 jsr     LINE
                 stz     PARSING
                 stz     SKIPN
-                lda     ECHO
-                beq     @eval
-                jsr     LISTCODE
-                jsr     CROUT
-@eval:          ldy     #L_LEN + 1      ; what let may set again
+                ldy     #L_LEN + 1      ; what let may set again
                 lda     (ENV + 1),y
                 sta     LETBASE
                 iny

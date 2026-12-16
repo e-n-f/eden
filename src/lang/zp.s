@@ -63,7 +63,6 @@ T1      = $F9
 T2      = $FA
 T3      = $FB
 PARSING = $FD                           ; nonzero while parsing (for ^)
-ECHO    = $FE                           ; nonzero: list each input back
 
 ; Scratch in Applesoft's old TXTTAB...VARNAM ($67-$82), which the
 ; floating-point code doesn't use.  TMPF2 (lang.s) is $6B-$6F.

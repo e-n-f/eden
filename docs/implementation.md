@@ -319,12 +319,13 @@ What is different from the plan, for now:
 * **Method names are in the code**, as a length and the characters, and
   are looked up in a table in ROM (`METHTAB` in `src/lang/lists.s`) each
   time the call runs. They will move to the names table with the rest.
-* **The prompt lists each line back** before printing its value, to show
-  the tokens. This is a flag (`ECHO`) that will be turned off.
+* **The prompt listed each line back** before printing its value, to
+  show the tokens, until the end of step 8. The lister is still used to
+  print functions as their own text.
 * **Multiplication and division** of integers go through floating point.
   An integer multiply would be faster.
 * **Only `//` comments**, to the end of the line. They are kept in the
-  code and listed back.
+  code, and a function prints with its comments.
 * **Names are in the code** too, as a length and the characters. A
   variable or field is found by comparing the name with each key of the
   dict in turn; nothing is allocated to look it up. Uses of globals
