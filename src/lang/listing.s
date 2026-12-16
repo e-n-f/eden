@@ -198,11 +198,15 @@ PRTEXT:         lda     (TOKP)
 
 LLITTAB:        .word   LINT, LHEX, LFLOAT, LSTR, LKW, LKW, LKW, LKW, LKW, LKW
 
-LINT:           lda     (TOKP)          ; LINPRT wants A high, X low
-                tax
+LINT:           stz     IV
+                lda     (TOKP)
+                sta     IV + 1
                 ldy     #1
                 lda     (TOKP),y
-                jmp     LINPRT
+                sta     IV + 2
+                ldx     #IV
+                jsr     INT2FAC
+                bra     LFOUT
 
 LHEX:           lda     #'$'
                 jsr     PRCH
@@ -228,7 +232,7 @@ LHEX:           lda     #'$'
 LFLOAT:         lda     TOKP
                 ldy     TOKP + 1
                 jsr     MOVFM
-                jsr     FOUT
+LFOUT:          jsr     FOUT
                 jmp     STROUT
 
 LSTR:           jsr     ESTRVIEW

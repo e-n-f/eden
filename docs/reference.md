@@ -25,7 +25,7 @@ and no stored program: a line runs as soon as you press Return.
 | Type | Literals | Prints as |
 |---|---|---|
 | integer | `42`, `$FF` | `42`; a hex literal echoes as typed |
-| float | `1.5`, `.5`, `1e10` | Applesoft's format: `1E+10`, 9 digits |
+| float | `1.5`, `.5`, `1e10` | 6 digits: `0.333333`, `1E+10`, `1E-05` |
 | string | `"hi\n"` | with quotes and escapes: `"hi\n"` |
 | boolean | `true`, `false` | `true`, `false` |
 | null | `null` | `null` |
@@ -35,8 +35,12 @@ and no stored program: a line runs as soon as you press Return.
 
 **Numbers.** Integers run from -65536 to 65535. A result outside that range, or a
 division that isn't whole, becomes a float, so `7/2` is `3.5` and `6/2` is `3`. Floats
-that come out whole become integers again. There are no number functions (no `sqrt`,
-`sin`, `int`, `rnd`); Applesoft's are in the source but left out of the ROM.
+that come out whole become integers again. Floats are Wozniak's 4-byte format: about 6½
+significant digits, from about 1E-38 to 1E+38. A result too large is an `?overflow
+error`; one too small is 0. They print with 6 digits, in plain form from 0.0001 to
+999999 and as `d.dddddE±XX` otherwise; whole numbers below 8,388,608 print in full. A
+literal keeps its first 7 digits or so, so `8388607` reads as `8388600`. There are no
+number functions (no `sqrt`, `sin`, `int`, `rnd`) yet.
 
 **Strings** hold up to 65,535 characters; a literal holds up to 255. Escapes: `\n` and
 `\r` (both Return), `\t`, `\a`, `\e`, `\0`, `\\`, `\"`, `\xHH`. Strings are immutable.
@@ -175,7 +179,7 @@ parts that could go, with the ROM they would free and what would be lost.
 | `to.int` | ~40 | |
 | `con.input` | ~30 | |
 | `hw` | ~55 | |
-| Floats (Applesoft's arithmetic, input and output, plus conversions) | ~1,840 | integers only; `/` would divide whole numbers |
+| Floats (Wozniak's arithmetic, plus input, output and conversions) | ~1,330 | integers only; `/` would divide whole numbers |
 | Echo and function printing (listing.s) | 523 | lines wouldn't be echoed; functions would print as a placeholder |
 | Methods: the dispatcher and its table | ~300 | (needed for any method) |
 | `slice` | ~175 | |

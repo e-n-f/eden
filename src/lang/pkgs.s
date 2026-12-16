@@ -140,12 +140,7 @@ TINT:           jsr     GETARG0
                 bcs     TYPERR1
                 ldx     #R1
                 jsr     VAL2FAC
-                lda     FACSGN          ; INT rounds down: round the
-                pha                     ; size down instead
-                stz     FACSGN
-                jsr     INT
-                pla
-                sta     FACSGN
+                jsr     TRUNC
                 jsr     FACINT
                 bcc     FCERR1
                 ldx     #IV
@@ -179,12 +174,9 @@ TNUM:           lda     #0
                 sta     IN,y
                 tya
                 bne     @copy
-                stz     TXTPTR
-                lda     #>IN
-                sta     TXTPTR + 1
-                jsr     CHRGOT
+                ldy     #0
                 jsr     FIN
-                jsr     CHRGOT          ; all of it?
+                lda     IN,y            ; all of it?
                 bne     @null
                 jmp     FAC2VAL
 @null:          jmp     ENULL

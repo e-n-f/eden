@@ -1,64 +1,8 @@
 ; Zero page, the input buffer and other fixed memory for the new language.
 ;
-; The floating-point code (fp.s) uses Applesoft's zero page at Applesoft's
-; addresses, so those are defined here exactly as in src/applesoft/romsofta.s.
-; Everything else of Applesoft's $50-$FF is free for the interpreter.
+; The floating-point code's own zero page is defined in fp.s ($90-$B0).
 
-; ---------------------------------------------------------------------------
-; Applesoft locations used by the floating-point code.
-
-INTEGR  = $0D                           ; one-byte integer from QINT
-TANSGN  = $16                           ; sign of a tangent
-
-INDEX1  = $5E                           ; pointers
-INDEX   = INDEX1
-INDEX2  = $60
-RESHO   = $62                           ; result of multiply and divide
-RESMOH  = $63
-RESMO   = $64
-RESLO   = $65
-VARPNT  = $83
-FDECPT  = VARPNT                        ; pointer into FOUT's powers of ten
-FORPNT  = $85
-DEFPNT  = $8A
-TEMPF3  = DEFPNT                        ; a third FAC temporary
-JMPER   = $90                           ; (3 bytes)
-OLDOV   = JMPER + 2                     ; the old overflow
-TEMPF1  = $93                           ; FAC temporaries (5 bytes each)
-HIGHDS  = $94
-HIGHTR  = $96
-TEMPF2  = $98
-LOWDS   = $99
-LOWTR   = $9B
-DECCNT  = LOWDS                         ; places before the decimal point
-TENEXP  = LOWDS + 1
-DPTFLG  = LOWTR
-EXPSGN  = LOWTR + 1
-FAC     = $9D
-FACEXP  = $9D
-FACHO   = $9E
-FACMOH  = $9F
-FACMO   = $A0
-FACLO   = $A1
-FACSGN  = $A2
-SGNFLG  = $A3
-DEGREE  = SGNFLG
-BITS    = $A4
-ARGEXP  = $A5
-ARGHO   = $A6
-ARGMOH  = $A7
-ARGMO   = $A8
-ARGLO   = $A9
-ARGSGN  = $AA
-ARISGN  = $AB
-FACOV   = $AC
-FBUFPT  = $AD
-POLYPT  = FBUFPT
-CHRGET  = $B1                           ; copied from CHRIMG at startup
-CHRGOT  = $B7
-TXTPTR  = CHRGOT + 1
-RNDX    = $C9                           ; random number seed (5 bytes)
-FBUFFR  = $0100                         ; FOUT builds its text here
+INDEX   = $5E                           ; a pointer for the floating point
 
 ; ---------------------------------------------------------------------------
 ; Monitor locations.
@@ -82,9 +26,8 @@ A2L     = $3E
 A4L     = $42
 
 ; ---------------------------------------------------------------------------
-; The interpreter's own zero page.  The floating-point code only uses
-; INTEGR and TANSGN below $20, and the Monitor only $00-$01 (while it boots)
-; and $20-$4F, so $02-$0C and $0E-$15 are ours.
+; The interpreter's own zero page.  The Monitor only uses $00-$01 (while
+; it boots) and $20-$4F.
 
 R0      = $02                           ; value registers: tag, low, high
 R1      = $05

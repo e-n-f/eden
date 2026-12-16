@@ -257,9 +257,9 @@ INTCHK:         lda     R0
 
 ; Load the number in the register at X (R0 or R1) into the FAC.
 VAL2FAC:        lda     0,x
-                beq     INT2FAC
+                beq     @int
                 cmp     #$FF
-                beq     INT2FAC
+                beq     @int
                 cmp     #TG_FLOAT
                 bne     @bad
                 lda     1,x             ; the float is after the header
@@ -272,21 +272,7 @@ VAL2FAC:        lda     0,x
                 pla
                 jmp     MOVFM
 @bad:           jmp     TYPERR
-
-; Load the 24-bit integer in the register at X into the FAC.
-INT2FAC:        lda     0,x
-                sta     FACHO
-                lda     2,x
-                sta     FACMOH
-                lda     1,x
-                sta     FACMO
-                stz     FACLO
-                lda     FACHO           ; C set if positive
-                eor     #$FF
-                rol     a
-                lda     #0
-                ldx     #$98            ; the integer is in the top 24 bits
-                jmp     FLOATB
+@int:           jmp     INT2FAC
 
 ; Make the FAC a value in R0: an integer if it is a whole number in the
 ; integer range, otherwise a new float on the heap.
@@ -295,7 +281,7 @@ FAC2VAL:        jsr     FACINT
                 ldx     #IV
                 ldy     #R0
                 jmp     MOVR
-@float:         lda     #HDRLEN + 5
+@float:         lda     #HDRLEN + 4
                 sta     T0
                 stz     T1
                 lda     #TG_FLOAT
@@ -312,41 +298,6 @@ FAC2VAL:        jsr     FACINT
                 tay
                 jmp     MOVMF
 
-; C set if the FAC holds a whole number from -65536 to 65535, which is
-; then in IV as an integer value.  Otherwise the FAC is left as it was
-; (rounded).  Uses TMPF.
-FACINT:         lda     FACEXP
-                cmp     #$92            ; 2^17 or more?
-                bcs     @no
-                ldx     #<TMPF
-                ldy     #>TMPF
-                jsr     MOVMF           ; (rounds)
-                jsr     QINT            ; a 32-bit integer, rounded down
-                lda     FACMOH          ; its low 24 bits
-                sta     IV
-                lda     FACLO
-                sta     IV + 1
-                lda     FACMO
-                sta     IV + 2
-                ldx     #IV             ; the same number as before?
-                jsr     INT2FAC
-                lda     #<TMPF
-                ldy     #>TMPF
-                jsr     FCOMP
-                tax
-                bne     @back
-                lda     IV              ; and in range?
-                beq     @yes
-                inc     a
-                beq     @yes
-@back:          lda     #<TMPF
-                ldy     #>TMPF
-                jsr     MOVFM
-@no:            clc
-                rts
-@yes:           sec
-                rts
-
 ; Do a floating-point operation on R0 and R1: X is 0 (+), 2 (-), 4 (*)
 ; or 6 (/).  The result goes in R0.
 FLOATOP:        phx
@@ -354,19 +305,21 @@ FLOATOP:        phx
                 plx
                 jsr     @call
                 jmp     FAC2VAL
-@call:          lda     #<TMPF
-                ldy     #>TMPF
-                jmp     (FOPTAB,x)
-FOPTAB:         .word   FADD, FSUB, FMULT, FDIV
+@call:          jmp     (FOPTAB,x)
+FOPTAB:         .word   WFADD, WFSUB, WFMUL, DIVIDE
 
-; Left operand (R0) packed in TMPF, right operand (R1) in the FAC.
+; Left operand (R0) in the ARG and in TMPF, right operand (R1) in the FAC.
 LEFTRIGHT:      ldx     #R0
                 jsr     VAL2FAC
                 ldx     #<TMPF
                 ldy     #>TMPF
                 jsr     MOVMF
                 ldx     #R1
-                jmp     VAL2FAC
+                jsr     VAL2FAC
+                lda     #<TMPF
+                ldy     #>TMPF
+                ldx     #X2
+                jmp     LOADF
 
 ; ---------------------------------------------------------------------------
 ; Strings.  A view of a string is a pointer and a 16-bit length: SA and

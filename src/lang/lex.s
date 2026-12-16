@@ -41,7 +41,7 @@ NEXT:           lda     PARSING
 @fl:            lda     TOKF,x
                 jsr     EMIT
                 inx
-                cpx     #5
+                cpx     #4
                 bne     @fl
                 rts
 @str:           jmp     EMITSTR
@@ -97,7 +97,7 @@ RDTOK:          jsr     GETB
 @done:          lda     TOK
                 rts
 
-OPLENS:         .byte   0, 2, 3, 5      ; EOF, N_INT, N_HEX, N_FLOAT
+OPLENS:         .byte   0, 2, 3, 4      ; EOF, N_INT, N_HEX, N_FLOAT
 
 ; Next byte of code, in A.  Keeps X and Y.
 GETB:           lda     (CODEP)
@@ -247,15 +247,9 @@ ISALNUM:        jsr     ISALPHA
 @yes:           rts
 
 ; A number starting at Y: FIN reads it straight from IN.  N_INT if it is
-; a whole number from 0 to 65535, otherwise N_FLOAT.  (Our copy of CHRGET
-; doesn't skip spaces, so "1 2" is two numbers.)
-NUMBER:         sty     TXTPTR          ; (IN is page-aligned)
-                lda     #>IN
-                sta     TXTPTR + 1
-                jsr     CHRGOT
-                jsr     FIN
-                lda     TXTPTR
-                sta     LEXP
+; a whole number from 0 to 65535, otherwise N_FLOAT.
+NUMBER:         jsr     FIN
+                sty     LEXP
                 jsr     FACINT          ; a whole number that fits?
                 bcc     @isfloat
                 lda     IV              ; (FIN's result is never negative)

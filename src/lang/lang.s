@@ -67,7 +67,7 @@ MAXFN    = 15                           ; functions inside functions
 
 N_INT    = $01                          ; lo hi: decimal integer 0-65535
 N_HEX    = $02                          ; digits lo hi: $hex literal
-N_FLOAT  = $03                          ; 5 bytes, packed float
+N_FLOAT  = $03                          ; 4 bytes, a float (fp.s)
 N_STR    = $04                          ; len chars: string literal
 N_TRUE   = $05
 N_FALSE  = $06

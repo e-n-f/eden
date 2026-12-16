@@ -4,11 +4,6 @@
 COLD:           cld
                 ldx     #$FF
                 txs
-                ldx     #CHRIMGEND - CHRIMG - 1
-@copy:          lda     CHRIMG,x        ; CHRGET and the RND seed
-                sta     CHRGET,x
-                dex
-                bpl     @copy
                 lda     #<WARM          ; Reset comes back to the prompt
                 sta     SOFTEV
                 lda     #>WARM
@@ -267,19 +262,3 @@ MSGS:           MSG     "syntax"
                 MSG     " error"
                 MSG     "NEW LANGUAGE, STEP 8"
 
-; CHRGET and the initial random number seed, copied to $B1-$CD.
-CHRIMG:         inc     CHRGET + 7
-                bne     CHRIMG + 6
-                inc     CHRGET + 8
-                lda     $EA60           ; TXTPTR
-                cmp     #':'
-                bcs     CHRIMG + 23
-                cmp     #$FF            ; (Applesoft's skips spaces here)
-                beq     CHRIMG
-                sec
-                sbc     #'0'
-                sec
-                sbc     #$100 - '0'
-                rts
-                .byte   $80, $4F, $C7, $52, $58
-CHRIMGEND:

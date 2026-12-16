@@ -315,8 +315,9 @@ What is different from the plan, for now:
 | Step 6 in $D000–$F7FF | about 380 |
 | Step 7 so far | about 120 |
 | Step 8 so far | about 500 |
+| Wozniak's floating point in place of Applesoft's | about −510 |
 | The collector, moved out (to the internal $C800 ROM) | about −360 |
-| **Free** in $D000–$F7FF | **about 120** |
+| **Free** in $D000–$F7FF | **about 620** |
 | The collector in the internal $Cxxx ROM ($C4C7–$C7FF, $CE3E–$CFFE) | about 1,150 |
 | **Free** there | **about 125** |
 | Language code in the Monitor's free blocks | 26 |
@@ -379,8 +380,8 @@ new objects, collecting when they don't fit) and the prompt.
   the other Applesoft changes are included.
 * The Monitor and the internal $Cxxx firmware are otherwise stock,
   including the stock `GETLN`.
-* Applesoft's floating-point routines are kept, unchanged, unless there
-  turns out to be a good reason to replace them.
+* Applesoft's floating-point routines were kept at first. They have
+  since been replaced by Steve Wozniak's (see below), which are smaller.
 
 ### ROM space
 
@@ -433,21 +434,36 @@ Language code goes wherever there is room, in this order:
    $F882–$FA40, with its tables). It is worth keeping, but it goes if
    nothing else makes room.
 
-The floating-point code is a copy in `src/lang/fp.s` (see the comments
-there for what changed), assembled wherever the linker puts it.
+### Floating point
 
-What the floating-point code needs from the rest of Applesoft:
+The floating-point code (`src/lang/fp.s`) is Steve Wozniak's, from
+"Floating Point Routines for the 6502" by Roy Rankin and Steve Wozniak
+(Dr. Dobb's Journal, August 1976). Apple also listed them in the 1978
+Apple II Reference Manual (the "Red Book"), but not in the later typeset
+manual. They replaced Applesoft's routines in step 8, saving about 510
+bytes, at the same speed: 1000 float additions take about 12 seconds
+with either, 1000 multiplications about 16 against 15, and 100 `to.str`
+calls about 3.
 
-* **Its zero page:** the FAC and ARG, `FACOV`, `SGNFLG`, `ARISGN`,
-  `INDEX1`/`INDEX2`, `LOWTR`, the temporaries, and the `RND` seed.
-* **`CHRGET`:** `FIN` reads its digits through `CHRGET` and `TXTPTR`. The
-  simplest approach is to keep `CHRGET` in zero page and point
-  `TXTPTR` at the number in the text being parsed.
-* **`FBUFFR`:** `FOUT` builds its text at $0100, the bottom of the 6502
-  stack page, so the 6502 stack must never get that deep.
-* **Error exits:** overflow and division by zero jump to Applesoft's
-  `ERROR` routine. The new build provides a routine at that label that
-  reports the error in the new language's way.
+* A number is 4 bytes, not 5: an exponent and a 24-bit two's complement
+  mantissa, so about 6½ significant digits instead of 9, over the same
+  range (about 1E-38 to 1E+38). Literals keep about 7 digits.
+* Woz's code is add, subtract, multiply, divide, normalize and the
+  conversion to and from integers. The 6-byte right shift uses the
+  65C02's `ROR` on memory, which made multiplication and division
+  about a third faster. Products are rounded; sums and quotients are
+  truncated, as in the original.
+* Decimal input (`FIN`) and output (`FOUT`) are new. `FIN` reads from
+  `IN` at Y and multiplies by tables of powers of ten. `FOUT` prints 6
+  digits, rounding from 7, in plain form from 0.0001 to 999999 and
+  `d.dddddE±XX` otherwise; whole numbers below 2^23 print in full. It
+  builds its text at $0100, the bottom of the 6502 stack page.
+* Overflow and division by zero report the language's errors. A result
+  too small is zero.
+* Its zero page is $90–$B0 (the routines need `X2`, `M2`, `X1`, `M1`
+  and `E` together, in that order).
+* Woz's `LOG` and `EXP` (wozfp2, with its errata) could come back for a
+  `math` package.
 
 ### Entry
 

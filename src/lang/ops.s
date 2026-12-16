@@ -50,31 +50,26 @@ NUMOP:          phx
 @bad:           jmp     TYPERR
 
 ; a % b: a - b * trunc(a / b), so the remainder has the sign of a, as in
-; JavaScript.  Integers go this way too: FDIV gives an exact quotient
-; when there is one.
+; JavaScript.  Integers go this way too: the division gives an exact
+; quotient when there is one.
 OPMOD:          jsr     BOTHNUM
                 bcs     @bad
-                ldx     #R1
-                jsr     VAL2FAC
+                jsr     LEFTRIGHT       ; a in the ARG and TMPF, b in the FAC
                 ldx     #<TMPF2
                 ldy     #>TMPF2
                 jsr     MOVMF           ; b
-                jsr     LEFTRIGHT       ; a in TMPF, b in the FAC
-                lda     #<TMPF
-                ldy     #>TMPF
-                jsr     FDIV            ; a / b
-                lda     FACSGN          ; truncate towards zero
-                pha
-                stz     FACSGN
-                jsr     INT
-                pla
-                sta     FACSGN
+                jsr     DIVIDE          ; a / b
+                jsr     TRUNC
                 lda     #<TMPF2
                 ldy     #>TMPF2
-                jsr     FMULT           ; b * trunc(a / b)
+                ldx     #X2
+                jsr     LOADF
+                jsr     WFMUL           ; b * trunc(a / b)
                 lda     #<TMPF
                 ldy     #>TMPF
-                jsr     FSUB            ; a - that
+                ldx     #X2
+                jsr     LOADF
+                jsr     WFSUB           ; a - that
                 jmp     FAC2VAL
 @bad:           jmp     TYPERR
 
@@ -183,11 +178,12 @@ COMPARE:        jsr     BOTHINT
 @notint:        jsr     BOTHNUM
                 bcs     @strings
                 jsr     LEFTRIGHT       ; floats
-                lda     #<TMPF
-                ldy     #>TMPF
-                jsr     FCOMP           ; 1 if left < right, $FF if >
-                eor     #$FF
-                inc     a
+                jsr     WFSUB           ; left - right
+                lda     X1
+                beq     @done           ; (A = 0)
+                lda     M1
+                bmi     @less
+                lda     #1
                 rts
 @strings:       ldx     #R0
                 ldy     #0
