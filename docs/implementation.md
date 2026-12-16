@@ -318,6 +318,11 @@ Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
   without a value (null) took 2 bytes, and starting `LASTT` as a `;`,
   so that an empty entry isn't an empty statement, 2 more.
 
+  Return on a row other than the last starts the new row at that row's
+  indent (28 bytes, in $D000–$F7FF, with room the `to.int` cut made).
+  Taking the deeper of the indents above and below, which would be
+  right after a `{` too, didn't fit.
+
   Left out to fit: splitting a row with Return, joining rows with
   Delete, Tab, and lines longer than a row. Room came from:
 
@@ -407,12 +412,12 @@ What is different from the plan, for now:
 | Step 8 so far | about 1,240 |
 | Wozniak's floating point in place of Applesoft's | about −510 |
 | The collector, moved out (to the internal $C800 ROM) | about −360 |
-| **Free** in $D000–$F7FF | **32** |
+| **Free** in $D000–$F7FF | **3** |
 | The collector and most of `math` in the internal $Cxxx ROM ($C4C7–$C7FF, $CE3E–$CFFE) | about 1,250 |
 | **Free** there | **18** |
 | Language code in the Monitor's free blocks | 62 |
-| The editor, where the disassembler and `L` were | 424 |
-| **Free** in the Monitor | **9** |
+| The editor, where the disassembler and `L` were | 418 |
+| **Free** in the Monitor | **15** |
 
 Steps 1 and 2 were first written with a parse tree, which left about
 2,070 bytes free. Then the lister and some of the list code were moved

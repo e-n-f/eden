@@ -28,7 +28,7 @@ In the editor:
 - Return on the last row runs the entry if its brackets are closed. If they aren't, it
   starts a new row, indented two spaces for each bracket still open; to type a closing
   `}` at the left, press Delete twice first. Return on any other row starts a new empty
-  row below that one, with the cursor in the same column. Return on an empty entry
+  row below that one, with the cursor at that row's indent. Return on an empty entry
   only gives a new prompt.
 - A syntax error shows its message and puts the cursor where the error was found, to
   fix it and press Return on the last row again.

@@ -725,6 +725,19 @@ check "editor, one row" '
 >1 * 2
 2'
 
+check "editor, new rows" 'let f = (x) => {LBRACE}
+let y = x
+return y{UP}
+y += 1{DOWN}{RIGHT}{RIGHT} {RBRACE}
+f(1)
+' \
+'>let f = (x) => {
++  let y = x
++  y += 1
++  return y }
+>f(1)
+2'
+
 check "package errors" 'let con = 1
 {^X}to.foo(1)
 to.int(1)

@@ -98,12 +98,8 @@ EKRIGHT:        lda     CH
                 inc     CH
 EDLOOPB:        jmp     EDLOOP
 
-; Return: on the last row, parse and run the entry; otherwise a new row
-; below.
-EKRET:          lda     CV
-                cmp     ELAST
-                bne     ENEWR2
-                jmp     ERUNIT
+; Return (EKRETX).
+EKRET:          jmp     EKRETX
 EMORE2:         and     #$1F            ; (EMORE; deep: start again from
                 sta     CH              ; the left)
 ENEWR2:         jsr     ENEWROW
@@ -311,6 +307,23 @@ EMORE:          ldx     #$FF
                 jmp     EMORE2
 
         .segment "LANG2"
+
+; Return: on the last row, parse and run the entry; otherwise a new row
+; below, with the cursor at the indent of the row it is under.
+EKRETX:         lda     CV
+                cmp     ELAST
+                bne     @mid
+                jmp     ERUNIT
+@mid:           ldy     #0              ; (BASL is the cursor's row)
+@l:             iny
+                lda     (BASL),y
+                cmp     #SP
+                bne     @ch
+                cpy     #EMAXW
+                bcc     @l
+                ldy     #1              ; (an empty row)
+@ch:            sty     CH
+                jmp     ENEWR2
 
 ; (BRK in the Monitor prints the PC with this, the disassembler's.)
         .export INSDS1
