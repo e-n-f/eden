@@ -447,11 +447,6 @@ THREAD:         jsr     HEAPV
                 bpl     @swap
 @rts:           rts
 
-; ---------------------------------------------------------------------------
-; The rest is in the main ROM, for room: it runs only from GC.
-
-        .segment "LANG2"
-
 ; Values (in DSLOT) and offsets for the raw pointers.  (PTR2 is never
 ; kept across an allocation, except into a code block, which stays.)
 DTAB:           .byte   OBJ, SA, SB
@@ -462,6 +457,12 @@ ROOTLO:         .byte   R0, R1, R2, ENV, FENV
 ROOTHI:         .byte   0, 0, 0, 0, 0
                 .byte   >DSLOT, >(DSLOT + 3), >(DSLOT + 6)
 NROOTS          = ROOTHI - ROOTLO
+
+; ---------------------------------------------------------------------------
+; In the internal $C800 ROM, which the internal $Cxxx switch also shows.
+; (Nothing here may touch $CFFF, which would switch that space off.)
+
+        .segment "LANGC8"
 
 ; C set if GR points into a heap object, then at GV.
 FINDOBJ:        jsr     INHEAP
@@ -557,6 +558,11 @@ ROOTS:          sta     RVEC
                 sta     GQ + 1
 @call:          jmp     (RVEC)
 @rts:           rts
+
+; ---------------------------------------------------------------------------
+; The rest is in the main ROM, for room: it runs only from GC.
+
+        .segment "LANG2"
 
 ; Fill GF up to GV, where a code block stays, with a dead string or with
 ; filler bytes.
