@@ -412,12 +412,13 @@ What is different from the plan, for now:
 | Step 8 so far | about 1,240 |
 | Wozniak's floating point in place of Applesoft's | about −510 |
 | The collector, moved out (to the internal $C800 ROM) | about −360 |
-| **Free** in $D000–$F7FF | **3** |
+| A second pass to shrink the code (below) | −452 |
+| **Free** in $D000–$F7FF | **463** |
 | The collector and most of `math` in the internal $Cxxx ROM ($C4C7–$C7FF, $CE3E–$CFFE) | about 1,250 |
-| **Free** there | **18** |
+| **Free** there | **26** |
 | Language code in the Monitor's free blocks | 62 |
 | The editor, where the disassembler and `L` were | 418 |
-| **Free** in the Monitor | **15** |
+| **Free** in the Monitor | **19** |
 
 Steps 1 and 2 were first written with a parse tree, which left about
 2,070 bytes free. Then the lister and some of the list code were moved
@@ -461,6 +462,23 @@ Options are in "ROM space" below.
 Step 6 took about 1,160 bytes: the collector, about 1,030 of them,
 mostly in the internal $Cxxx ROM, and the rest for allocation (zeroing
 new objects, collecting when they don't fit) and the prompt.
+
+A second pass, during step 8 (e-n-f/apple2-altrom#16), saved 452 bytes,
+changing nothing the language does:
+
+* Entry points that load a constant and fall into a routine (`EXPR1`
+  for `lda #1` then `EXPR`, `SKIP1`, `EXPRP`, `GETCH0`, `ARG0R0` and
+  others), some of them skipping the next load with a `$2C` (`BIT`) as
+  the error entries do. A chain of register copies falls into `MOVR`.
+* Code that appeared more than once, as one routine: a list's new block
+  (`NEWBLK`), short and long strings (`NEWSTR`), two string views
+  (`VIEW2`), `IDX >= LEN` (`IDXGE`), the stack check (`STKCHK`), comma
+  loops (`COMMAQ`).
+* The literal tables lost their eight keyword entries, for a compare,
+  and `<`, `>`, `<=` and `>=` are one routine with a bit for each result
+  of `COMPARE`.
+* `NEXT` returns the token in A, and `TOINT` sets Z when there is no
+  fraction, so callers don't test again.
 
 ## The build
 
