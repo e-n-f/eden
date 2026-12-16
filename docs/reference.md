@@ -148,6 +148,24 @@ recursive. Calling with the wrong number of arguments is an argument count error
 Anything else, or a method on another type (`(5).length()`, a dict's `length()`), is an
 unknown method or type error.
 
+## What works on which type
+
+| Type | Works with | Type error |
+|---|---|---|
+| integer, float | arithmetic `+ - * / %`, unary `-`, comparison `< > <= >=`, `==`; as an index (if whole) | `.length()` and other methods |
+| integer (and whole floats in range) | bitwise `& \| ^ ~ << >>` (on the low 16 bits) | bitwise on a float with a fraction |
+| string | `+` joins two strings; `+=`; `< > <= >=` by character code; `==`; `s[i]` (a one-character string); `length()`, `slice()`, `indexOf()` (finds a substring); `for (c in s)` gives each character as a one-character string | `-`, `*` (no repeating), assigning `s[i] = …` (strings can't be changed) |
+| list | `l[i]` and `l[i] = …`; `length()`, `push()`, `pop()`, `slice()`, `indexOf()`; `for (x in l)` gives each value; `==` (same list only) | `+` (no joining), `<` and the other comparisons |
+| dict | `d[k]`, `d.k`, and assigning to either; `for (k in d)` gives each key, in the order added; `dict.keys`, `dict.count`, `dict.has`, `dict.remove`; `==` (same dict only); `d.f(x)` calls the function in field `f` | methods such as `length()` |
+| boolean | `! && \|\|`, `c ? a : b`, conditions of `if` and `for`, `==` | arithmetic, comparison |
+| null | `??`, `==` | anything else |
+| function | calling, `==` (same function only) | everything else |
+
+Any value can be a dict key: strings, numbers (`1` and `1.0` are the same key),
+booleans, null, and even lists, though a list key only matches the same list. A name
+written before `:` in a dict literal, or after `.`, is a string key: `{a: 1}` is `{"a": 1}`.
+`==` and `!=` work on any two values and never give a type error.
+
 ## Packages
 
 All other built-in functions are in packages. A package name is a keyword, so it can't
