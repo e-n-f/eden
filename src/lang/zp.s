@@ -62,6 +62,9 @@ T0      = $F8                           ; scratch bytes
 T1      = $F9
 T2      = $FA
 T3      = $FB
+LASTT   = $B1                           ; parsing: the last token but comments
+NESTN   = $B2                           ; parsing: brackets open, and a bit
+NEST    = $B3                           ; for each (1: a block's {), 2 bytes
 PARSING = $FD                           ; nonzero while parsing (for ^)
 
 ; Scratch in Applesoft's old TXTTAB...VARNAM ($67-$82), which the

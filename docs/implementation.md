@@ -274,6 +274,20 @@ Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
   now rounds instead of truncating (13 bytes). `log`, `exp` and the
   trigonometric functions don't fit, and can go in the `.system` file.
 
+* **Multi-line input:** if a line ends with a `(`, `[` or `{` still
+  open, the lexer reads another line (with a `+` prompt) instead of
+  ending the input, and the lines become one line of code. Inside a
+  block, it inserts a `;` at the end of a line that ends with a name, a
+  literal, `)`, `]`, `}`, `return`, `break` or `continue` (Go's rule,
+  so a line that ends with `,` or an operator goes on). It keeps a bit
+  for each open bracket to know whether the innermost is a block: a `{`
+  is one after `)`, `=>`, `else`, `;`, `{`, `}` or at the start, and is
+  otherwise a dict. A comment ends a line when a function is listed.
+  This took about 140 bytes, which came from moving `math.abs`,
+  `floor`, `ceil` and `rnd` into the internal $Cxxx ROM: `MCALL` switches
+  that ROM in for a handler below $D000, and `ERROR` switches it out.
+  That leaves almost nothing free anywhere.
+
 * **ProDOS comes from disk.** ProDOS support will be a `.system` file
   that loads with the language's extensions (the `os` package and file
   I/O), not part of the ROM. At most, the ROM may grow stdin/stdout
@@ -346,14 +360,14 @@ What is different from the plan, for now:
 | `LOG`, `SQR`, `EXP`, `RND`, `SIN`, `COS`, `TAN`, `ATN` (left out) | about −720 |
 | Step 6 in $D000–$F7FF | about 380 |
 | Step 7 so far | about 120 |
-| Step 8 so far | about 1,100 |
+| Step 8 so far | about 1,240 |
 | Wozniak's floating point in place of Applesoft's | about −510 |
 | The collector, moved out (to the internal $C800 ROM) | about −360 |
-| **Free** in $D000–$F7FF | **about 55** |
-| The collector in the internal $Cxxx ROM ($C4C7–$C7FF, $CE3E–$CFFE) | about 1,150 |
-| **Free** there | **about 125** |
-| Language code in the Monitor's free blocks | 36 |
-| **Free** in the Monitor's blocks | **about 60** |
+| **Free** in $D000–$F7FF | **about 10** |
+| The collector and most of `math` in the internal $Cxxx ROM ($C4C7–$C7FF, $CE3E–$CFFE) | about 1,250 |
+| **Free** there | **about 20** |
+| Language code in the Monitor's free blocks | 62 |
+| **Free** in the Monitor's blocks | **about 35** |
 
 Steps 1 and 2 were first written with a parse tree, which left about
 2,070 bytes free. Then the lister and some of the list code were moved

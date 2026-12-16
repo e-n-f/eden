@@ -8,8 +8,29 @@ blocks; about 300 bytes are free, in pieces.
 
 ## The prompt
 
-You type a line at the `>` prompt, up to 255 characters. There is no multi-line input
-and no stored program: a line runs as soon as you press Return.
+You type a line at the `>` prompt, up to 255 characters. There is no stored program: a
+line runs as soon as you press Return, unless a `(`, `[` or `{` is still open. Then the
+prompt becomes `+` and you go on typing on the next line, until the brackets close:
+
+```
+>let sum = (l) => {
++  let s = 0
++  for (let x in l) { s += x }
++  return s
++}
+```
+
+- Inside a block, the end of a line ends a statement, as `;` does, when the line ends
+  with something that can end one: a name, a literal, `)`, `]`, `}`, `return`, `break`
+  or `continue`. A line that ends with an operator, `,`, `=>` or an opening bracket
+  goes on to the next line. (This is Go's rule.)
+- Inside `(`, `[` and a dict's `{`, the end of a line is only a space, so a list, a dict
+  or a function call can be spread over lines without commas at the ends.
+- So `} else {` must be on one line, and `return` followed by a line with a value
+  returns null. A `{` starts a block after `)`, `=>`, `else`, `;`, `{` or `}`, or at the
+  start; otherwise it starts a dict.
+- A function's parameters and its `=>` must be on one line.
+- An error abandons all the lines typed so far. Ctrl-Reset abandons them too.
 
 - Statements are separated by `;`.
 - If the last statement is an expression (not an assignment), its value is printed,
@@ -186,7 +207,7 @@ parts that could go, with the ROM they would free and what would be lost.
 | `con.input` | ~30 | |
 | `hw` | ~55 | |
 | `dict` | ~300 | no way to list or delete keys |
-| `math` (`abs`, `floor`, `ceil`, `rnd`) | ~200 | |
+| `math` (`abs`, `floor`, `ceil`, `rnd`) | ~200, mostly in the $Cxxx ROM | |
 | `math.sqrt` | ~75 | |
 | Floats (Wozniak's arithmetic, plus input, output and conversions) | ~1,330 | integers only; `/` would divide whole numbers |
 | Function printing (listing.s) | ~500 | functions would print as a placeholder |

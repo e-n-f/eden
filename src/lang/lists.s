@@ -343,7 +343,7 @@ DOMCALL:        jsr     IFRUN
                 bcc     @entry
                 inc     PTR1 + 1
                 bra     @entry
-@call:          jmp     (MH)
+@call:          jmp     MCALL
 @nometh:        ldx     #ERRMETH
                 .byte   $2C             ; (skip the LDX)
 @args:          ldx     #ERRARGS

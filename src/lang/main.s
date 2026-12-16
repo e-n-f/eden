@@ -63,6 +63,8 @@ LOOP:           ldx     #$FF
                 lda     #>CODEBUF
                 sta     CODEW + 1
                 stz     LEXP
+                stz     LASTT
+                stz     NESTN
                 lda     #1
                 sta     PARSING
                 sta     SKIPN
@@ -160,6 +162,8 @@ EMPTY:          lda     #<VSTOP
 ; Report error X and go back to the prompt.  A syntax error while parsing
 ; also shows where it was found.
 ERROR:          cld
+                sta     CLRCXROM        ; (a math handler may have been
+                                        ; running from the $Cxxx ROM)
                 phx
                 jsr     OUTRST          ; (to.str may have been printing)
                 lda     CH

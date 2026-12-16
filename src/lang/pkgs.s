@@ -63,45 +63,8 @@ MATHTAB:        .byte   3, "abs", 1, 1
 ; ---------------------------------------------------------------------------
 ; math
 
-; math.abs(x)
-MABS:           jsr     NUMARG
-                lda     M1
-                bpl     MRTS
-                jmp     NEGR0
-
-; math.ceil(x): -floor(-x).
-MCEIL:          jsr     NUMARG
-                jsr     NEGR0
-                jsr     FLOOR
-                jmp     NEGR0
-
-; math.floor(x)
-MFLOOR:         jsr     NUMARG
-; R0 = floor(R0), a number.
-FLOOR:          lda     R0
-                cmp     #TG_FLOAT
-                bne     MRTS            ; (an integer)
-                jsr     R0TOR1
-                ldx     #R0
-                jsr     VAL2FAC
-                lda     M1
-                php
-                jsr     TRUNC
-                jsr     FAC2VAL         ; R0 = trunc(x)
-                plp
-                bpl     MRTS
-                jsr     EQUAL           ; negative and not whole: one less
-                beq     MRTS
-                stz     R1              ; R0 - 1
-                lda     #1
-                sta     R1 + 1
-                stz     R1 + 2
-                jmp     OPSUB
-MRTS:           rts
-
-; math.rnd(): a float from 0 to 1; math.rnd(n): a whole number from 0 to
-; n - 1.  A 16-bit xorshift, seeded from the Monitor's keyboard count.
-MRND:           lda     RNDS
+; The next state of math.rnd's generator, in RNDS and A (the high byte).
+RNDNEXT:        lda     RNDS
                 ora     RNDS + 1
                 bne     @next
                 lda     RNDL
@@ -120,22 +83,7 @@ MRND:           lda     RNDS
                 sta     RNDS
                 eor     RNDS + 1
                 sta     RNDS + 1
-                stz     IV              ; / 65536
-                sta     IV + 2
-                lda     RNDS
-                sta     IV + 1
-                ldx     #IV
-                jsr     INT2FAC
-                lda     X1
-                sec
-                sbc     #16
-                sta     X1
-                jsr     FAC2VAL
-                lda     NARGS
-                beq     MRTS
-                jsr     GETARG0
-                jsr     OPMUL
-                bra     FLOOR
+                rts
 
 ; ---------------------------------------------------------------------------
 ; dict
@@ -155,15 +103,6 @@ DARGS:          lda     #0
                 lda     #1
                 jmp     GETARG
 @rts:           rts
-
-; dict.count(d): the number of keys.
-DCOUNT:         jsr     DARGS
-                lda     LEN + 1
-                lsr     a
-                tax
-                lda     LEN
-                ror     a
-                jmp     SETINT
 
 ; dict.has(d, k): whether d has the key k.
 DHAS:           jsr     DARGS
@@ -458,6 +397,15 @@ HCALL:          jsr     ARGINT0
 @go:            jmp     (R1 + 1)
 
 
+; dict.count(d): the number of keys.
+DCOUNT:         jsr     DARGS
+                lda     LEN + 1
+                lsr     a
+                tax
+                lda     LEN
+                ror     a
+                jmp     SETINT
+
 ; math.sqrt(x), by Newton's method: g = (g + x / g) / 2, five times,
 ; starting from x with its exponent halved.
 MSQRT:          jsr     NUMARG
@@ -497,9 +445,93 @@ MSQRT:          jsr     NUMARG
 @rts:           rts
 
 ; ---------------------------------------------------------------------------
+; math, in the internal $Cxxx ROM (DOMCALL switches it in for handlers
+; below $D000; ERROR switches it out).
+
+        .segment "LANGCX"
+
+; math.abs(x)
+MABS:           jsr     NUMARG
+                lda     M1
+                bpl     @rts
+                jmp     NEGR0
+@rts:           rts
+
+
+        .segment "LANGC8"
+
+; math.ceil(x): -floor(-x).
+MCEIL:          jsr     NUMARG
+                jsr     NEGR0
+                jsr     FLOOR
+                jmp     NEGR0
+
+; math.floor(x)
+MFLOOR:         jsr     NUMARG
+; R0 = floor(R0), a number.
+FLOOR:          lda     R0
+                cmp     #TG_FLOAT
+                bne     MRTS            ; (an integer)
+                jsr     R0TOR1
+                ldx     #R0
+                jsr     VAL2FAC
+                lda     M1
+                php
+                jsr     TRUNC
+                jsr     FAC2VAL         ; R0 = trunc(x)
+                plp
+                bpl     MRTS
+                jsr     EQUAL           ; negative and not whole: one less
+                beq     MRTS
+                stz     R1              ; R0 - 1
+                lda     #1
+                sta     R1 + 1
+                stz     R1 + 2
+                jmp     OPSUB
+MRTS:           rts
+
+; math.rnd(): a float from 0 to 1; math.rnd(n): a whole number from 0 to
+; n - 1.  A 16-bit xorshift, seeded from the Monitor's keyboard count.
+MRND:           jsr     RNDNEXT
+                stz     IV              ; / 65536
+                sta     IV + 2
+                lda     RNDS
+                sta     IV + 1
+                ldx     #IV
+                jsr     INT2FAC
+                lda     X1
+                sec
+                sbc     #16
+                sta     X1
+                jsr     FAC2VAL
+                lda     NARGS
+                beq     MRTS
+                jsr     GETARG0
+                jsr     OPMUL
+                bra     FLOOR
+
+
+        .segment "LANG2"
+
+; ---------------------------------------------------------------------------
 ; In the Monitor's free blocks (lang.cfg), and back.
 
         .segment "LANGM1"
+
+; Call the method or package handler at MH, switching in the internal
+; $Cxxx ROM if it is there (math).
+MCALL:          lda     MH + 1
+                cmp     #$D0
+                bcs     @direct
+                lda     RDCXROM
+                pha
+                sta     SETCXROM
+                jsr     @direct
+                pla
+                bmi     @in
+                sta     CLRCXROM
+@in:            rts
+@direct:        jmp     (MH)
 
 ; The first argument, which must be a number, in R0 and the FAC.
 NUMARG:         lda     #0

@@ -129,14 +129,14 @@ true
 >"" + "x"
 "x"'
 
-check "errors" '1 && 2\n"a" - 1\n1/0\n(1+2\n1 2\n"abc\n5 % 0\n' \
+check "errors" '1 && 2\n"a" - 1\n1/0\n(1+2]\n1 2\n"abc\n5 % 0\n' \
 '>1 && 2
 ?type error
 >"a" - 1
 ?type error
 >1/0
 ?division by zero error
->(1+2
+>(1+2]
      ^
 ?syntax error
 >1 2
@@ -616,6 +616,39 @@ ath.rnd(1), math.rnd(6) < 6]
 [true, 0, true]
 >math.sqrt(-1)
 ?illegal quantity error'
+
+check "multi-line" 'let sum = (l) => {LBRACE}
+  let s = 0 // total
+  for (let x in l) {LBRACE} s += x {RBRACE}
+  return s
+{RBRACE}
+sum([1, 2,
+  3])
+sum
+let d = {LBRACE}
+  a: [1,
+    2]
+{RBRACE}
+d
+' \
+'>let sum = (l) => {
++  let s = 0 // total
++  for (let x in l) { s += x }
++  return s
++}
+>sum([1, 2,
++  3])
+6
+>sum
+(l) => { let s = 0; // total
+for (let x in l) { s += x }; return s; }
+
+>let d = {
++  a: [1,
++    2]
++}
+>d
+{"a": [1, 2]}'
 
 check "package errors" 'let con = 1
 to.foo(1)

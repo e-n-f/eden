@@ -12,7 +12,10 @@ NEXT:           lda     PARSING
                 rts
 @lex:           jsr     LEX
                 lda     TOK
-                jsr     EMIT
+                cmp     #T_COMMENT
+                beq     @nc
+                sta     LASTT
+@nc:            jsr     EMIT
                 lda     CODEW
                 sta     TOKP
                 lda     CODEW + 1
@@ -127,7 +130,21 @@ LEX:            ldy     LEXP
 @start:         sty     TOKS
                 cmp     #0
                 bne     @1
-@eof:           stz     TOK             ; T_EOF
+                jsr     SEMIQ           ; the end of the line: a ;?
+                bcs     @semi
+                lda     NESTN           ; or, inside brackets, the next
+                beq     @eof            ; line
+                bmi     @eof
+                lda     #'+' | $80
+                sta     PROMPT
+                jsr     GETLN
+                jsr     STRIP
+                stz     LEXP
+                bra     LEX
+@semi:          lda     #T_SEMI
+                .byte   $2C             ; (skip the LDA)
+@eof:           lda     #T_EOF
+                sta     TOK
                 sty     LEXP
                 rts
 @1:             cmp     #'0'
@@ -155,6 +172,8 @@ LEX:            ldy     LEXP
                 lda     IN + 1,y
                 cmp     #'/'
                 bne     @ops0
+                jsr     SEMIQ           ; (a ; goes before it)
+                bcs     @semi
                 iny
                 iny
                 sty     TOKV            ; the text after "//"
@@ -196,8 +215,64 @@ LEX:            ldy     LEXP
                 ora     #T_OPEQ
 @set:           sty     LEXP
                 sta     TOK
+; Count the brackets open, with a bit in NEST for each: 1 for a {
+; that starts a block (after one of BLKTOKS), 0 for (, [ or a dict's {.
+                ldx     #2
+@n:             cmp     OPENS,x
+                beq     @open
+                dec     a
+                cmp     OPENS,x
+                beq     @close
+                inc     a
+                dex
+                bpl     @n
                 rts
+@open:          cpx     #2              ; ( and [: C clear
+                bcc     @push
+                lda     LASTT
+                ldx     #6
+@blk:           cmp     BLKTOKS,x
+                beq     @push           ; (C set)
+                dex
+                bpl     @blk
+                clc
+@push:          rol     NEST
+                rol     NEST + 1
+                inc     NESTN
+                rts
+@close:         lsr     NEST + 1
+                ror     NEST
+                dec     NESTN
+                rts
+
 @syn:           jmp     SYNERR
+
+OPENS:          .byte   T_LP, T_LB, T_LBRACE
+BLKTOKS:        .byte   T_EOF, T_RP, T_ARROW, T_ELSE, T_SEMI, T_LBRACE, T_RBRACE
+
+; At the end of a line inside a block: C set if a ; ends a statement
+; here, because the line ends with something that can end one (as in Go).
+SEMIQ:          lda     NESTN
+                beq     @no
+                bmi     @no
+                lda     NEST
+                lsr     a
+                bcc     @no             ; not directly in a block
+                lda     LASTT
+                cmp     #N_LITEND
+                bcc     @yes            ; a literal
+                ldx     #6
+@q:             cmp     ENDTOKS,x
+                beq     @rts            ; (C set)
+                dex
+                bpl     @q
+@no:            clc
+@rts:           rts
+@yes:           sec
+                rts
+
+ENDTOKS:        .byte   T_NAME, T_RP, T_RB, T_RBRACE, T_RETURN, T_BREAK
+                .byte   T_CONTINUE
 
 LEXOPS:          .byte   "<<", N_SHL, "<=", N_LE, "<", 0, N_LT
                 .byte   ">>", N_SHR, ">=", N_GE, ">", 0, N_GT

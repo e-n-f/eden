@@ -35,6 +35,7 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 lda     #'/'
                 jsr     PRCH
                 jsr     PRTEXT
+                jsr     CROUT           ; (a comment ends a line)
                 bra     @loop
 @op:            cmp     #T_OPEQ + N_ADD
                 bcs     @opeq
