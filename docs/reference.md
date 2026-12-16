@@ -1,9 +1,10 @@
 # The new language: reference
 
-This describes the language as it is built now, at step 7. It is not a design: where the
+This describes the language as it is built now, at step 8. It is not a design: where the
 other documents say what might be, this says what is. Byte counts are the ROM the
-feature costs, from the assembler listing, to help decide what to cut. The whole
-language is 10,723 bytes; about 260 are free.
+feature costs, from the assembler listing, to help decide what to cut. The language
+is about 11,200 bytes, in $D000–$F7FF, the internal $Cxxx ROM and the Monitor's free
+blocks; about 300 bytes are free, in pieces.
 
 ## The prompt
 
@@ -13,8 +14,8 @@ and no stored program: a line runs as soon as you press Return.
 - The line is first echoed back from its tokens, in a standard layout: `1+2` echoes as
   `1 + 2`, `1.5e3` as `1500`.
 - Statements are separated by `;`.
-- If the last statement is an expression (not an assignment), its value is printed.
-  Values of earlier statements are not printed.
+- If the last statement is an expression (not an assignment), its value is printed,
+  unless it is `null`. Values of earlier statements are not printed.
 - Comments start with `//` and run to the end of the line.
 - An error prints `?` and its message and abandons the line. A syntax error also prints
   a `^` under the place it was found. Ctrl-Reset returns to the prompt.
@@ -122,8 +123,30 @@ recursive. Calling with the wrong number of arguments is an argument count error
 | `indexOf(v)` | list, string | the first position of `v`, or -1 |
 
 Anything else, or a method on another type (`(5).length()`, a dict's `length()`), is an
-unknown method or type error. There are no other built-in functions: no `print`, no
-input, no screen or sound access.
+unknown method or type error.
+
+## Packages
+
+All other built-in functions are in packages. A package name is a keyword, so it can't
+be used as a variable (`let con = 1` is a syntax error). Its functions can only be
+called: `con.print` without `(…)` is a type error.
+
+| Function | Gives |
+|---|---|
+| `con.print(a, b, …)` | prints each value with nothing between, then a Return; strings without quotes, anything else as the prompt prints it; gives null |
+| `con.write(a, b, …)` | the same without the Return |
+| `con.input()`, `con.input(prompt)` | prints the prompt the way `con.write` does, then reads a line from the keyboard and gives it as a string |
+| `hw.peek(address)` | the byte at that address |
+| `hw.poke(address, byte)` | stores the byte; a value over 255 is an illegal quantity error |
+| `hw.call(address)` | runs the machine code there (`JSR`); gives null |
+| `to.str(x)` | `x` as the prompt would print it; a string is itself. At most 255 characters |
+| `to.num(s)` | the number written in `s` (as `12`, `-1.5e2`), or null if it isn't one |
+| `to.int(x)` | the number `x` rounded towards zero; an illegal quantity error if that is outside -65536..65535 |
+| `to.chr(code)` | the one-character string with that code (0–255) |
+| `to.code(s)` | the code of the first character of `s`; `""` is an illegal quantity error |
+
+Addresses and bytes are integers; a negative address counts as its low 16 bits
+(`-1` is 65535).
 
 ## Errors
 
@@ -146,6 +169,12 @@ parts that could go, with the ROM they would free and what would be lost.
 
 | Feature | Bytes | Without it |
 |---|---|---|
+| Packages: the mechanism and tables | ~130 | |
+| `to.str` (with output capture) | ~95 | |
+| `to.num` | 55 | |
+| `to.int` | ~40 | |
+| `con.input` | ~30 | |
+| `hw` | ~55 | |
 | Floats (Applesoft's arithmetic, input and output, plus conversions) | ~1,840 | integers only; `/` would divide whole numbers |
 | Echo and function printing (listing.s) | 523 | lines wouldn't be echoed; functions would print as a placeholder |
 | Methods: the dispatcher and its table | ~300 | (needed for any method) |

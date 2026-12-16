@@ -5,7 +5,7 @@ Working notes on how to start building the language described in
 
 ## Status
 
-Steps 1 to 6 are done, and the first part of step 7 (`make lang`,
+Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
 `make testlang`).
 
 * **Step 1:** the prompt checks an expression as it tokenizes it into
@@ -241,6 +241,42 @@ Steps 1 to 6 are done, and the first part of step 7 (`make lang`,
 
   Step 7 so far took about 120 bytes.
 
+* **Step 8, first part:** the packages `con` (`print`, `write`,
+  `input`), `hw` (`peek`, `poke`, `call`) and `to` (`str`, `num`, `int`,
+  `chr`, `code`), described in `docs/reference.md`. They took about 500
+  bytes. Choices made along the way:
+
+  * **A package is a keyword whose value is a constant** (`TG_CONST`,
+    $0D–$0F). So `let con = 1` is a syntax error, as the design wants,
+    and no dict is built for a package.
+  * **Package functions are found the way methods are:** `con.print(x)`
+    is a method call on the constant `con`, looked up in the package's
+    own table (`pkgs.s`). A package function isn't a value yet:
+    `con.print` without a call is a type error.
+  * **`to.str` captures output** by pointing the Monitor's output hook
+    (`CSW`) at a routine that stores into the input buffer, then
+    printing the value the usual way. So its result is at most 255
+    characters (more is a `string too long` error), and `ERROR` puts
+    the hook back.
+  * **The prompt doesn't print `null`**, as Python's doesn't print
+    `None`, so `con.print(x)` doesn't print `null` after it.
+
+  Room for it came from:
+
+  * **The rest of the collector moved to the internal $C800 ROM**
+    ($CE3E–$CFFE), which the collector's switch shows along with
+    $C4C7–$C7FF. $CE3E–$CF36 was freed by removing the 80-column
+    firmware's Pascal 1.1 protocol (from the `lined` branch). Nothing
+    of the collector is left in $D000–$F7FF.
+  * **The Monitor's three largest free blocks** ($FCC9–$FCFC,
+    $FF00–$FF09, $FF13–$FF1A). The Monitor is split into segments
+    around them (`MON_FCFD`, `MON_FF0A`, `MON_FF1B`), which the
+    language's build fills (`LANGM1` to `LANGM3`); the Applesoft ROM
+    comes out byte for byte the same.
+  * **Small savings:** the error stubs share one `JMP ERROR` (each `$2C`
+    skips the next `LDX`), and `GETARG0` and `ARGINT0` fetch the first
+    argument.
+
 What is different from the plan, for now:
 
 * **Constants are in the code.** Float literals (5 bytes) and string
@@ -278,9 +314,13 @@ What is different from the plan, for now:
 | `LOG`, `SQR`, `EXP`, `RND`, `SIN`, `COS`, `TAN`, `ATN` (left out) | about −720 |
 | Step 6 in $D000–$F7FF | about 380 |
 | Step 7 so far | about 120 |
-| **Free** in $D000–$F7FF | **about 260** |
-| Steps 6 and 7 in $C4C7–$C7FF (the collector) | about 785 |
-| **Free** in $C4C7–$C7FF | **about 40** |
+| Step 8 so far | about 500 |
+| The collector, moved out (to the internal $C800 ROM) | about −360 |
+| **Free** in $D000–$F7FF | **about 120** |
+| The collector in the internal $Cxxx ROM ($C4C7–$C7FF, $CE3E–$CFFE) | about 1,150 |
+| **Free** there | **about 125** |
+| Language code in the Monitor's free blocks | 26 |
+| **Free** in the Monitor's blocks | **about 70** |
 
 Steps 1 and 2 were first written with a parse tree, which left about
 2,070 bytes free. Then the lister and some of the list code were moved

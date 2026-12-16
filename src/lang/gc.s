@@ -559,11 +559,6 @@ ROOTS:          sta     RVEC
 @call:          jmp     (RVEC)
 @rts:           rts
 
-; ---------------------------------------------------------------------------
-; The rest is in the main ROM, for room: it runs only from GC.  First,
-; in a free block of the Monitor's.
-
-        .segment "LANGM1"
 
 ; Fill GF up to GV, where a code block stays, with a dead string or with
 ; filler bytes.
@@ -592,10 +587,6 @@ FILLGAP:        lda     GV
                 sta     (GF)
                 rts
 
-; ---------------------------------------------------------------------------
-; And in the other part of the main ROM.
-
-        .segment "LANG"
 
 ; GV and GF to the start of the heap: the main region, then the hi-res
 ; one (each object stays in its region).
