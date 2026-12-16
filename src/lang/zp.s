@@ -150,7 +150,9 @@ HASFN   = $FC                           ; parsing: the line has a function
 ; The collector's zero page.  The Monitor's A1-A4 are free except while
 ; the Monitor itself runs, and MOVE uses A1, A2 and A4.
 GCPIN   = $0C                           ; nonzero: code blocks stay put
-GMSP    = $15                           ; how full the mark stack is
+GSP     = $00                           ; the mark stack's top (2 bytes;
+                                        ; the Monitor uses $00-$01 only
+                                        ; while it boots)
 GOVF    = $FF                           ; nonzero: the mark stack overflowed
 GV      = $10                           ; walking the heap or value stack
 GP      = A1L                           ; an object
@@ -171,10 +173,9 @@ SCOPES  = $1000                         ; parsing: the names of the locals
                                         ; (their addresses in the code,
                                         ; low bytes, then high at +$80),
 FBASE   = $1100                         ; and where each function's start
-GCRAM   = $1200                         ; the collector's (docs/values.md):
-MSTKLO  = GCRAM                         ; the mark stack, low bytes,
-MSTKHI  = GCRAM + $100                  ; and high bytes;
-DSLOT   = GCRAM + $200                  ; OBJ, SA and SB as values
+MSTK    = $1200                         ; the collector's mark stack
+MSTKEND = $2000                         ; (1,792 object addresses);
+DSLOT   = $1180                         ; OBJ, SA and SB as values
 DOFLO   = DSLOT + 9                     ; (the objects they point into)
 DOFHI   = DOFLO + 3                     ; and offsets into them;
 GS      = DOFHI + 3                     ; an object's size;

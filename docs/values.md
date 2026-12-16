@@ -580,7 +580,7 @@ loop itself doesn't switch banks.
 * Space that a code block keeps from being filled becomes a dead
   string, or bytes of `$01` if there are only 1 or 2, which the heap
   walks skip.
-* The mark stack is 256 entries in memory ($1200–$13FF).
+* The mark stack is 1,792 entries in memory ($1200–$1FFF).
 
 ### Cost
 

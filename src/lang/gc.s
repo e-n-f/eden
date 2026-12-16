@@ -49,7 +49,10 @@ GC:             ldx     #2              ; the raw pointers as values
                 bpl     @der
 
 ; Mark.
-                stz     GMSP
+                lda     #<MSTK
+                sta     GSP
+                lda     #>MSTK
+                sta     GSP + 1
                 stz     GOVF
                 lda     #<MARKV
                 sta     GVEC
@@ -370,13 +373,21 @@ NOTIN:          clc
 ; Marking: a root, then everything it leads to.
 MARKR:          jsr     MARKV
 ; Mark everything the objects on the mark stack lead to.
-DRAIN:          ldx     GMSP
+DRAIN:          lda     GSP             ; (MSTK is at a page start)
+                bne     @pop
+                lda     GSP + 1
+                cmp     #>MSTK
                 beq     @rts
-                dex
-                stx     GMSP
-                lda     MSTKLO,x
+@pop:           lda     GSP
+                sec
+                sbc     #2
+                sta     GSP
+                bcs     @1
+                dec     GSP + 1
+@1:             lda     (GSP)
                 sta     GP
-                lda     MSTKHI,x
+                ldy     #1
+                lda     (GSP),y
                 sta     GP + 1
                 jsr     SETGE
                 jsr     FIELDS
@@ -398,14 +409,20 @@ MARKO:          lda     (GR)
                 bcc     @rts
                 and     #TG_BYTES ^ TG_BLK
                 bne     @rts
-                ldx     GMSP
+                lda     GSP + 1
+                cmp     #>MSTKEND
+                bcs     @full
                 lda     GR
-                sta     MSTKLO,x
+                sta     (GSP)
+                ldy     #1
                 lda     GR + 1
-                sta     MSTKHI,x
-                inx
-                beq     @full
-                stx     GMSP
+                sta     (GSP),y
+                lda     GSP
+                clc
+                adc     #2
+                sta     GSP
+                bcc     @rts
+                inc     GSP + 1
 @rts:           rts
 @full:          sta     GOVF            ; (nonzero)
                 rts
@@ -437,7 +454,7 @@ RESCAN:         lda     (GV)
 ; object's header, which then points back to it (a thread: the value's
 ; tag without the top bit, and the value's address).
 THREAD:         jsr     HEAPV
-                bcc     NOTIN
+                bcc     @rts
                 lda     (GQ)
                 and     #$7F
                 sta     GTAG
@@ -450,7 +467,7 @@ THREAD:         jsr     HEAPV
                 sta     (GQ),y
                 dey
                 bpl     @swap
-                rts
+@rts:           rts
 
 ; ---------------------------------------------------------------------------
 ; The rest is in the main ROM, for room: it runs only from GC.

@@ -173,7 +173,8 @@ Steps 1 to 6 are done (`make lang`, `make testlang`).
   * **The collector is in the internal $Cxxx ROM**, in the space freed
     by removing the self-test ($C4C7–$C7FF), with the internal ROM
     switched in while it runs; about 250 bytes of it that didn't fit are
-    in the main ROM. Its scratch memory is $1200–$14FF.
+    in the main ROM. Its scratch memory is $1180–$1FFF, and $00–$01
+    in zero page (which the Monitor uses only while it boots).
   * **Code blocks stay put while a line runs.** Raw addresses point into
     the code being run from zero page, the 6502 stack (loops keep where
     their condition and step start) and names in values, so a
@@ -197,17 +198,20 @@ Steps 1 to 6 are done (`make lang`, `make testlang`).
   * The mark bit is the low bit of the object's type, and a thread is
     the pointing value's tag without its top bit, then the value's
     address, so a header (top bit set) and a thread can't be confused.
-  * The mark stack has 256 entries. When it overflows, the heap is
-    walked again for marked objects whose values aren't all marked.
+  * The mark stack has 1,792 entries ($1200–$1FFF), more than enough for
+    the widest list that fits in the heap, so it rarely overflows. When
+    it does, the heap is walked again for marked objects whose values
+    aren't all marked. (At first it had 256 entries, and a list of 300
+    lists overflowed it in every collection; the bigger stack made a
+    loop that makes garbage around such a list spend 19% of its time
+    collecting instead of 24%.)
   * Allocation keeps 256 bytes free for the value stack, so that deep
     recursion collects before the stack runs into the heap.
 
-  A collection of the full heap (24K) takes about 2 to 3 seconds. A
-  loop that does nothing but make garbage spends about a quarter of its
-  time collecting. Ways to make it faster: a bigger mark stack (a list
-  with more than 256 elements that hold values overflows it, which costs
-  a walk of the heap), and finding the raw pointers' objects in one walk
-  instead of one walk each.
+  A collection of the full heap (24K) takes about 2 seconds. A loop
+  that does nothing but make garbage spends about a fifth of its time
+  collecting. A way to make it faster: finding the raw pointers' objects
+  in one walk of the heap instead of one walk each.
 
 What is different from the plan, for now:
 
@@ -247,7 +251,7 @@ What is different from the plan, for now:
 | Step 6 in $D000–$F7FF | about 380 |
 | **Free** in $D000–$F7FF | **about 420** |
 | Step 6 in $C4C7–$C7FF (the collector) | about 780 |
-| **Free** in $C4C7–$C7FF | **about 45** |
+| **Free** in $C4C7–$C7FF | **about 15** |
 
 Steps 1 and 2 were first written with a parse tree, which left about
 2,070 bytes free. Then the lister and some of the list code were moved
@@ -401,8 +405,8 @@ are implemented, and aux memory until the aux step.
 
 **As built (step 6)**, the heap is one region, $6000 up to the value
 stack. $0800–$1FFF holds the prompt's code ($0800–$0FFF), the parser's
-tables ($1000–$11FF) and the collector's mark stack and variables
-($1200–$14FF); the rest is free.
+tables ($1000–$117F) and the collector's variables ($1180–$11FF) and
+mark stack ($1200–$1FFF).
 
 ### Value stack
 
