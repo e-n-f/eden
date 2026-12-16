@@ -62,11 +62,13 @@ EDLOOP:         jsr     VTAB            ; (BASL is the cursor's row)
                 XB      XBCS, EKINS
                 cmp     #$98            ; Ctrl-X
                 beq     @x
-                cmp     #$85            ; Ctrl-E: run it, then edit
+                cmp     #$85            ; Ctrl-E
                 bne     EDLOOP          ; (another control key)
-                sta     EDITF           ; (EPRE)
-                jmp     ERUNIT
+                jmp     ECTRLE
 @x:             jmp     ECTRLX
+; Down arrow on the last row (EKDOWN): to the end of its text.
+EKEND:          jsr     ECEND
+                bra     EDLOOP
 
         .segment "LANGD1B"
 
@@ -111,7 +113,7 @@ EKUP:           lda     CV
                 bra     EDLOOPB
 EKDOWN:         lda     CV
                 cmp     ELAST
-                bcs     EBEEP
+                XB      XBCS, EKEND
                 inc     CV
                 bra     EDLOOPB
 
@@ -139,6 +141,14 @@ EBEEP:          jsr     BELL
                 bra     EDLOOPB
 EKJOIN:         jmp     EJOIN
 EKREC:          jmp     ERECALL
+
+        .segment "LANGM5"
+
+; The cursor after the end of its row's text.
+ECEND:          jsr     ELASTNS
+                iny
+                sty     CH
+                rts
 
         .segment "LANGM4"
 
@@ -297,30 +307,47 @@ EDERR:          bit     PARSING
 
         .segment "LANG"
 
+; Ctrl-E: if the entry is one row with only a name in it (or names with
+; dots between, as d.f), run it, then edit it again (EPRE).  Otherwise
+; beep.
+ECTRLE:         lda     ELAST
+                cmp     ETOPR
+                bne     @no
+                jsr     ELASTNS         ; (BASL: its row)
+@c:             lda     (BASL),y        ; (column 0, '>', if it's empty)
+                and     #$7F
+                cmp     #'.'
+                beq     @ok
+                jsr     ISALNUM
+                bcs     @no
+@ok:            dey
+                bne     @c
+                lda     #$85
+                sta     EDITF
+                jmp     ERUNIT
+@no:            jmp     EBEEP
+
 ; After an entry from Ctrl-E has run (LOOP): edit it again, with " = "
 ; and the value after it, which is a function's code with its rows broken
 ; to fit (LBREAK starts them with '+').  If a row didn't fit even so, or
 ; it is longer than the screen, just beep.
-EPRE:           lda     ELAST
-                sta     CV
+EPRE:           dec     CV              ; (it printed nothing: ERUNIT)
                 jsr     VTAB
                 jsr     ELASTNS
                 iny
                 iny
                 sty     CH
-                jsr     CLREOP          ; (anything the entry printed)
                 lda     #'='
                 jsr     PRCHSP
                 inc     EDITF           ; ($43: '+' after a break)
                 jsr     PRVAL
-                lda     CV              ; keep the bottom row empty
-                cmp     #23
+                ldx     CV              ; keep the bottom row empty
+                cpx     #23
                 bcc     @rows
                 jsr     SCROLL
                 dec     CV
-@rows:          lda     CV
-                sta     ELAST
-                tax                     ; every row up to the '>' one
+                dex
+@rows:          stx     ELAST           ; every row up to the '>' one
 @up:            txa                     ; starts with '+'
                 jsr     BASCALC
                 lda     (BASL)

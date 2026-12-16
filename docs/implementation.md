@@ -366,6 +366,16 @@ Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
   for it) and Ctrl-X's code (moved out of the Monitor's blocks, to
   make room for Ctrl-E's test there).
 
+  Ctrl-E works only on an entry of one row holding a name, or names
+  joined by `.` (`ECTRLE`); anywhere else it beeps, since running a
+  half-typed entry by accident (Ctrl-E is also "end of line" in other
+  editors) was confusing. Down arrow on the last row moves the cursor
+  to the end of its text (`EKEND`, `ECEND`). For room, `FORGET` and
+  `LCOUNT` moved into the Monitor's $FCC9 block, and the Monitor's two
+  last free blocks, $FED0–$FED6 and $FEF1–$FEF5, became segments of
+  their own (`MON_FED7`, `MON_FEF6`; the Applesoft ROM is unchanged):
+  `ECEND` is in the first.
+
   Left out to fit: Tab, and lines longer than a row. Room came from:
 
   * **The disassembler** ($F882–$F8B6, $F8D0–$F93F and its tables at
@@ -465,7 +475,7 @@ What is different from the plan, for now:
 | **Free** there | **11** |
 | Language code in the Monitor's free blocks | 62 |
 | The editor, where the disassembler and `L` were | 424 |
-| **Free** in the Monitor | **13** |
+| **Free** in the Monitor | **10** |
 
 Steps 1 and 2 were first written with a parse tree, which left about
 2,070 bytes free. Then the lister and some of the list code were moved

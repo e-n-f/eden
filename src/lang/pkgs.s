@@ -348,6 +348,17 @@ MRND:           jsr     RNDNEXT
 
         .segment "LANGM1"
 
+; Forget raw pointers into objects, which would keep them from being
+; collected (gc.s): none is used from one statement to the next.
+FORGET:         stz     OBJ + 1
+                stz     SA + 1
+                stz     SB + 1
+                rts
+
+; COUT while the lister measures.
+LCOUNT:         inc     LCOL
+                rts
+
 ; Call the method or package handler at MH, switching in the internal
 ; $Cxxx ROM if it is there (math).
 MCALL:          lda     MH + 1

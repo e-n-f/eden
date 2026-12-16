@@ -830,6 +830,23 @@ m{^E}{WAIT1}' \
 >m = [1111111, 2222222, 3333333, 4444444
 , 5555555, 6666666]'
 
+check "editor, ctrl-e limits" 'let d = {LBRACE}f: (x) => x + 1{RBRACE}
+let g = (a) =>{^E} a
+[1, 2{^E}]
+q r{^E}{^X}d.f{^E}{WAIT1}{RET}{WAIT1}d.f(1)
+[1, 2,\n3]{LEFT}{LEFT}{LEFT}{DOWN}{RET}' \
+'>let d = {f: (x) => x + 1}
+>let g = (a) => a
+>[1, 2]
+[1, 2]
+>q r
+>d.f = (x) => x + 1
+>d.f(1)
+2
+>[1, 2,
++  3]
+[1, 2, 3]'
+
 check "package errors" 'let con = 1
 {^X}to.foo(1)
 to.int(1)

@@ -133,13 +133,6 @@ LOOP:           ldx     #$FF
                 jsr     CROUT
 @quiet:         jmp     LOOP
 
-; Forget raw pointers into objects, which would keep them from being
-; collected (gc.s): none is used from one statement to the next.
-FORGET:         stz     OBJ + 1
-                stz     SA + 1
-                stz     SB + 1
-                rts
-
 ; End the line GETLN read (X long) with a zero, and clear the high bits.
 ; Keeps X.
 STRIP:          stz     IN,x

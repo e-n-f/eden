@@ -23,7 +23,8 @@ brackets close:
 
 In the editor:
 
-- Typing inserts at the cursor. The arrow keys move it, within the entry's rows.
+- Typing inserts at the cursor. The arrow keys move it, within the entry's rows. Down
+  arrow on the last row moves it to the end of the row's text, ready for Return.
 - Delete deletes the character before the cursor. At the start of a row, it joins the
   row to the one above, without its indent and with a space between; if the two don't
   fit in one row, it beeps. So Delete at the start of an empty row removes it.
@@ -40,14 +41,15 @@ In the editor:
 - Up arrow at a new prompt, before anything is typed, brings back the entry above it on
   the screen (the nearest row starting with `>`, and the `+` rows under it), with the
   cursor at its end: to run it again, or to fix it after an error.
-- Ctrl-E runs the entry, then puts ` = ` and its value after it, to edit and run again:
-  type a function's name and press Ctrl-E, and the entry becomes `f = (x) => …`, with
+- Ctrl-E, when the entry is one row holding only a name or names joined by `.` (`f`,
+  `d.f`), runs it, then puts ` = ` and its value after it, to edit and run again: type a
+  function's name and press Ctrl-E, and the entry becomes `f = (x) => …`, with
   the function's code on as many rows as it needs. The code is listed the way the
   prompt prints a function (below): its rows are filled as far as they go, not laid out
   by statements, and are not indented. If a row doesn't fit even so (a value
   that isn't a function, such as a long list, isn't broken into rows), or the code is
   longer than the screen, Ctrl-E beeps and leaves it printed, with a new prompt below.
-  It is meant for an entry that prints nothing: what the entry printed is cleared.
+  In any other entry, Ctrl-E only beeps.
 - Ctrl-X abandons the entry, as Ctrl-Reset does. After a syntax error, the message
   stays on the screen, and the new prompt goes below it.
 - Each row is a line, of up to 38 characters. When a row is full, typing in it beeps:
