@@ -349,7 +349,7 @@ What is different from the plan, for now:
 | Step 8 so far | about 1,100 |
 | Wozniak's floating point in place of Applesoft's | about −510 |
 | The collector, moved out (to the internal $C800 ROM) | about −360 |
-| **Free** in $D000–$F7FF | **about 25** |
+| **Free** in $D000–$F7FF | **about 55** |
 | The collector in the internal $Cxxx ROM ($C4C7–$C7FF, $CE3E–$CFFE) | about 1,150 |
 | **Free** there | **about 125** |
 | Language code in the Monitor's free blocks | 36 |
