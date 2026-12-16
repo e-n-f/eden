@@ -159,8 +159,7 @@ EMPTY:          lda     #<VSTOP
                 rts
 
 ; Report error X and go back to the prompt (or to the editor: EDERR).  A
-; syntax error while parsing
-; also shows where it was found.
+; syntax error while parsing also shows where it was found.
 ERROR:          cld
                 sta     CLRCXROM        ; (a math handler may have been
                                         ; running from the $Cxxx ROM)
