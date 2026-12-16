@@ -210,12 +210,8 @@ NEXTGV:         lda     GV
 ; filler byte.
 UNTHR:          lda     (GV)
                 cmp     #1
-                bne     @obj
-                sta     GS
-                stz     GS + 1
-                clc
-                rts
-@obj:           lda     GF              ; where it goes: the next free
+                beq     GSIZE           ; (a filler byte)
+                lda     GF              ; where it goes: the next free
                 sta     NEWA            ; place, or where it is if it is
                 lda     GF + 1          ; a code block that stays
                 sta     NEWA + 1

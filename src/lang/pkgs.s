@@ -88,8 +88,7 @@ RNDNEXT:        lda     RNDS
 
 ; The first argument, which must be a dict, in R0 (with OBJ and LEN), and
 ; the second, if there is one, in R1.
-DARGS:          lda     #0
-                jsr     ARGR0
+DARGS:          jsr     ARG0R0
                 lda     R0
                 cmp     #TG_DICT
                 beq     @ok
@@ -136,11 +135,7 @@ DREMOVE:        jsr     DARGS
                 lda     LEN + 1
                 sbc     IDX + 1
                 sta     IDX + 1
-                jsr     TIMES3
-                lda     PTR2
-                sta     SAL
-                lda     PTR2 + 1
-                sta     SAL + 1
+                jsr     TIMES3V
                 pla
                 sta     IDX
                 pla
@@ -153,8 +148,7 @@ DREMOVE:        jsr     DARGS
                 lda     PTR2 + 1
                 adc     #0
                 sta     SA + 1
-                ldx     #0
-                jmp     COPYV
+                jmp     COPYV0
 
 ; dict.keys(d): a new list of d's keys.
 DKEYS:          jsr     DARGS
@@ -168,19 +162,14 @@ DKEYS:          jsr     DARGS
                 lda     CNT
                 ora     CNT + 1
                 beq     @rts
-                ldx     #R0
-                ldy     #R2
-                jsr     MOVR
+                jsr     R0TOR2
                 lda     PTR1            ; (NEWLIST: the new block)
                 sta     SB
                 lda     PTR1 + 1
                 sta     SB + 1
                 lda     #0              ; d again
                 jsr     ARGR0
-                lda     R0 + 1
-                sta     OBJ
-                lda     R0 + 2
-                sta     OBJ + 1
+                jsr     LISTINFO        ; (for OBJ)
                 jsr     BLKPTR
 @key:           ldy     #HDRLEN         ; copy a key
 @copy:          lda     (PTR1),y
@@ -207,9 +196,7 @@ DKEYS:          jsr     DARGS
                 lda     CNT
                 ora     CNT + 1
                 bne     @key
-                ldx     #R2
-                ldy     #R0
-                jmp     MOVR
+                jmp     R2TOR0
 @rts:           rts
 
 ; ---------------------------------------------------------------------------
@@ -231,8 +218,7 @@ CWRITE:         lda     #0
 ; con.input(prompt): a line typed at the keyboard, as a string.
 CINPUT:         lda     NARGS
                 beq     @read
-                lda     #0
-                jsr     ARGR0
+                jsr     ARG0R0
                 jsr     PRRAW
 @read:          jsr     GETLN1
                 jsr     STRIP
@@ -247,8 +233,7 @@ INSTR:          stz     SA              ; R0 = the string in IN
 PRRAW:          jsr     R0STR
                 bcc     @str
                 jmp     PRVAL
-@str:           ldx     #0
-                jsr     GETCH
+@str:           jsr     GETCH0
                 bcs     @rts
                 jsr     PRCH
                 bra     @str
@@ -262,8 +247,7 @@ PKGTABS:        .word   MATHTAB, DICTTAB, TOTAB, HWTAB, CONTAB  ; C_MATH …
 ; to
 
 ; to.str(x): x as the prompt would print it.  A string is itself.
-TSTR:           lda     #0
-                jsr     ARGR0
+TSTR:           jsr     ARG0R0
                 jsr     R0STR
                 bcc     @rts
                 lda     CSW             ; print into IN
@@ -295,8 +279,7 @@ CAPT:           phx
                 pla
                 plx
                 rts
-@long:          ldx     #ERRLONG
-                jmp     ERROR
+@long:          jmp     LONGERR
 
 ; Put output back where it was, if to.str was capturing it (and an error
 ; may have stopped it).
@@ -319,8 +302,7 @@ FCERR1:         jmp     FCERR
 TYPERR1:        jmp     TYPERR
 
 ; to.num(s): the number written in s, or null if it isn't one.
-TNUM:           lda     #0
-                jsr     ARGR0
+TNUM:           jsr     ARG0R0
                 jsr     R0STR
                 bcs     TYPERR1
                 ldx     SAL
@@ -343,12 +325,10 @@ TNUM:           lda     #0
 @null:          jmp     ENULL
 
 ; to.code(s): the code of the first character of s ("" is an error).
-TCODE:          lda     #0
-                jsr     ARGR0
+TCODE:          jsr     ARG0R0
                 jsr     R0STR
                 bcs     TYPERR1
-                ldx     #0
-                jsr     GETCH
+                jsr     GETCH0
                 bcs     FCERR1
                 ldx     #0
                 jmp     SETINT
@@ -398,9 +378,8 @@ MSQRT:          jsr     NUMARG
                 jmp     FCERR
 @pos:           lda     X1
                 beq     @rts            ; (0)
-                ldx     #<TMPF          ; x
-                ldy     #>TMPF
-                jsr     MOVMF
+                ldx     #TMPF          ; x
+                jsr     MOVMFZ
                 lda     X1
                 clc
                 adc     #$80
@@ -408,18 +387,13 @@ MSQRT:          jsr     NUMARG
                 sta     X1
                 lda     #5
 @loop:          pha
-                ldx     #<TMPF2         ; g
-                ldy     #>TMPF2
-                jsr     MOVMF
-                lda     #<TMPF
-                ldy     #>TMPF
-                ldx     #X2
-                jsr     LOADF
+                ldx     #TMPF2         ; g
+                jsr     MOVMFZ
+                lda     #TMPF
+                jsr     LOADZ
                 jsr     DIVIDE          ; x / g
-                lda     #<TMPF2
-                ldy     #>TMPF2
-                ldx     #X2
-                jsr     LOADF
+                lda     #TMPF2
+                jsr     LOADZ
                 jsr     WFADD           ; + g
                 dec     X1              ; / 2
                 pla
@@ -518,16 +492,14 @@ MCALL:          lda     MH + 1
 @direct:        jmp     (MH)
 
 ; The first argument, which must be a number, in R0 and the FAC.
-NUMARG:         lda     #0
-                jsr     ARGR0
+NUMARG:         jsr     ARG0R0
                 ldx     #R0
                 jmp     VAL2FAC
 
-; R0 = argument A.
+; R0 = argument A (ARG0R0: the first).
+ARG0R0:         lda     #0
 ARGR0:          jsr     GETARG
-                ldx     #R1
-                ldy     #R0
-                jmp     MOVR
+                jmp     R1TOR0
 
         .segment "LANGM2"
 

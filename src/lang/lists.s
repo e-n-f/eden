@@ -26,14 +26,18 @@ SETLEN:         ldy     #L_LEN + 1
                 sta     (OBJ),y
                 rts
 
-; PTR2 = 3 * IDX.
-TIMES3:         lda     IDX
-                asl     a
-                sta     PTR2
-                lda     IDX + 1
-                rol     a
-                sta     PTR2 + 1
+; SAL and PTR2 = 3 * IDX (TIMES3V), or PTR2 alone (TIMES3).
+TIMES3V:        jsr     TIMES3
                 lda     PTR2
+                sta     SAL
+                lda     PTR2 + 1
+                sta     SAL + 1
+                rts
+TIMES3:         lda     IDX + 1
+                sta     PTR2 + 1
+                lda     IDX
+                asl     a
+                rol     PTR2 + 1
                 clc
                 adc     IDX
                 sta     PTR2
@@ -66,7 +70,8 @@ ELEMAT:         jsr     TIMES3
 
 ; R0 = element IDX of the list at OBJ.
 GETELEM:        jsr     ELEMAT
-                ldy     #2
+; R0 = the value at PTR2.
+GETP2:          ldy     #2
 @copy:          lda     (PTR2),y
                 sta     R0,y
                 dey
@@ -98,7 +103,13 @@ NEWLIST:        lda     #TG_LIST
                 sta     T0
                 lda     PTR2 + 1
                 sta     T1
-                lda     #TG_BLK
+                bra     NEWBLK
+@mem:           jmp     MEMERR
+@done:          rts
+
+; Give the list at OBJ a new block of T0, T1 bytes; PTR2 points at its
+; first value.
+NEWBLK:         lda     #TG_BLK
                 jsr     ALLOCH
                 ldy     #L_BLK
                 sta     (OBJ),y
@@ -112,8 +123,6 @@ NEWLIST:        lda     #TG_LIST
                 sta     PTR2 + 1
                 lda     #HDRLEN
                 jmp     ADDP2
-@mem:           jmp     MEMERR
-@done:          rts
 
 ; ---------------------------------------------------------------------------
 ; Indexes.  A negative index counts from the end.
@@ -143,10 +152,7 @@ IDXOF:          lda     0,x
 ; The same, but it must be an element: an error if not.
 NORMIDX:        jsr     IDXOF
                 bcc     @bad
-                lda     IDX
-                cmp     LEN
-                lda     IDX + 1
-                sbc     LEN + 1
+                jsr     IDXGE
                 bcs     @bad
                 rts
 @bad:           ldx     #ERRRANGE
@@ -255,14 +261,9 @@ DOMCALL:        jsr     IFRUN
                 sta     T0              ; the object is below the arguments
                 asl     a
                 adc     T0
+                adc     #2              ; (C clear)
                 tay
-                ldx     #0
-@obj:           lda     (VSP),y
-                sta     R0,x
-                iny
-                inx
-                cpx     #3
-                bne     @obj
+                jsr     PEEKY
                 lda     R0              ; which column of METHTAB
                 cmp     #TG_DICT
                 beq     DMCALL
@@ -391,9 +392,7 @@ MLENGTH:        lda     LEN
 
 ; a.push(x): returns the new length.
 LPUSH:          jsr     GETARG0          ; R1 = x
-                ldx     #R1
-                ldy     #R0
-                jsr     MOVR
+                jsr     R1TOR0
                 jsr     APPEND
                 bra     MLENGTH
 
@@ -437,11 +436,7 @@ ROOM:           ldy     #L_BLK
 
 ; Give the list at OBJ a block twice the size (or room for 4), with the
 ; LEN values from the old one.
-GROW:           jsr     TIMES3          ; (IDX = LEN) bytes to copy
-                lda     PTR2
-                sta     SAL
-                lda     PTR2 + 1
-                sta     SAL + 1
+GROW:           jsr     TIMES3V         ; (IDX = LEN) bytes to copy
                 lda     #HDRLEN + 4 * 3
                 sta     T0
                 stz     T1
@@ -471,22 +466,8 @@ GROW:           jsr     TIMES3          ; (IDX = LEN) bytes to copy
                 sta     T0
                 bcs     @alloc
                 dec     T1
-@alloc:         lda     #TG_BLK
-                jsr     ALLOCH
-                ldy     #L_BLK
-                sta     (OBJ),y
-                iny
-                lda     PTR1
-                sta     (OBJ),y
-                sta     PTR2
-                iny
-                lda     PTR1 + 1
-                sta     (OBJ),y
-                sta     PTR2 + 1
-                lda     #HDRLEN
-                jsr     ADDP2
-                ldx     #0
-                jmp     COPYV
+@alloc:         jsr     NEWBLK
+                jmp     COPYV0
 @mem:           jmp     MEMERR
 
 ; a.pop(): the last element, removed; null if there are none.
@@ -556,14 +537,9 @@ LSLICE:         jsr     SLICEARGS
                 sta     IDX
                 lda     CNT + 1
                 sta     IDX + 1
-                jsr     TIMES3          ; this many bytes
-                lda     PTR2
-                sta     SAL
-                lda     PTR2 + 1
-                sta     SAL + 1
+                jsr     TIMES3V         ; this many bytes
                 jsr     NEWLIST
-                ldx     #0
-                jmp     COPYV
+                jmp     COPYV0
 
 ; s.slice(start, end)
 SSLICE:         jsr     SLICEARGS
@@ -584,10 +560,7 @@ SSLICE:         jsr     SLICEARGS
 LINDEXOF:       jsr     GETARG0          ; R1 = x
                 stz     IDX
                 stz     IDX + 1
-@loop:          lda     IDX
-                cmp     LEN
-                lda     IDX + 1
-                sbc     LEN + 1
+@loop:          jsr     IDXGE
                 bcs     MINUS1
                 jsr     GETELEM
                 jsr     EQUAL

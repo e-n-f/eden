@@ -38,10 +38,7 @@ DICTINIT:       .byte   0, 0, 0                 ; no values
 ; IDX the key's position.  Uses R0.
 DFIND:          stz     IDX
                 stz     IDX + 1
-@loop:          lda     IDX
-                cmp     LEN
-                lda     IDX + 1
-                sbc     LEN + 1
+@loop:          jsr     IDXGE
                 bcs     @no
                 jsr     GETELEM
                 jsr     EQUAL
@@ -61,9 +58,7 @@ DSET:           jsr     DFIND
                 bcs     SETVAL
 ; Add key R1 with value R2 at the end of the dict at OBJ.  A name becomes
 ; a string.
-DADD:           ldx     #R1
-                ldy     #R0
-                jsr     MOVR
+DADD:           jsr     R1TOR0
                 lda     R0
                 cmp     #TG_NAME
                 bne     @key
@@ -72,16 +67,19 @@ DADD:           ldx     #R1
                 jsr     VIEW
                 jsr     MKSTR
 @key:           jsr     APPEND
-                ldx     #R2
-                ldy     #R0
-                jsr     MOVR
+                jsr     R2TOR0
                 jmp     APPEND
 
+; Set the variable named R1 to R2.
+SETVAR:         jsr     LOCAL
+                bcc     SETP2
+                jsr     GLOBAL
 ; Element IDX + 1 (the value after key IDX), or IDX, of the list or dict
 ; at OBJ = R2.
 SETVAL:         inc     IDX
 SETELEM:        jsr     ELEMAT
-                ldy     #2
+; Store R2 at PTR2.
+SETP2:          ldy     #2
 @copy:          lda     R2,y
                 sta     (PTR2),y
                 dey
@@ -116,9 +114,7 @@ LOOKUP:         ldx     #ENV
 ; on top of the value stack to R0 in the dict under it.
 ADDITEM:        jsr     IFRUN
                 pha
-                ldx     #R0
-                ldy     #R2
-                jsr     MOVR            ; R2 = the value
+                jsr     R0TOR2          ; R2 = the value
                 pla
                 cmp     #T_RB
                 beq     @list
@@ -129,9 +125,7 @@ ADDITEM:        jsr     IFRUN
                 jmp     DSET
 @list:          jsr     PEEK
                 jsr     LISTINFO
-                ldx     #R2
-                ldy     #R0
-                jsr     MOVR
+                jsr     R2TOR0
                 jmp     APPEND
 
 ; ---------------------------------------------------------------------------
@@ -176,36 +170,17 @@ GETC:           lda     R0
 ; R0 = the variable named R1.
 GETVAR:         jsr     LOCAL
                 bcs     @global
-                ldy     #2
-@copy:          lda     (PTR2),y
-                sta     R0,y
-                dey
-                bpl     @copy
-                rts
+                jmp     GETP2
 @global:        jsr     GLOBAL
 GETNEXT:        inc     IDX             ; the value after the key
                 jmp     GETELEM
 GDONE:          rts
 
-; Set the variable named R1 to R2.
-SETVAR:         jsr     LOCAL
-                bcc     SETP2
-                jsr     GLOBAL
-                jmp     SETVAL
-SETP2:          ldy     #2              ; (local: PTR2 points at it)
-@copy:          lda     R2,y
-                sta     (PTR2),y
-                dey
-                bpl     @copy
-                rts
-
 ; Store R0 through reference A (1 or 2).  The name or key is on top of
 ; the value stack, with what it is in under it.
 STORE:          jsr     IFRUN
                 pha
-                ldx     #R0             ; R2 = the value
-                ldy     #R2
-                jsr     MOVR
+                jsr     R0TOR2          ; R2 = the value
                 jsr     POP             ; R1 = the name or key
                 jsr     R0TOR1
                 pla
@@ -230,16 +205,14 @@ STORE:          jsr     IFRUN
 ; mustn't be declared already, unless by this line, which a loop may run
 ; more than once.
 DOLET:          jsr     IFRUN
-                ldx     #R0
-                ldy     #R2
-                jsr     MOVR
+                jsr     R0TOR2
                 jsr     POP
                 jsr     R0TOR1
                 jsr     LOCAL           ; a local: just set it
-                bcc     SETP2
-                ldx     #ENV
-                ldy     #R0
-                jsr     MOVR
+                bcs     @global
+                jmp     SETP2
+@global:
+                jsr     ENVTOR0
                 jsr     LISTINFO
                 jsr     DFIND
                 bcs     @dup

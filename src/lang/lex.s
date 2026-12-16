@@ -2,7 +2,8 @@
 ; as a byte, followed by its operands.  NEXT gets the next token in TOK,
 ; with TOKP pointing at its operands in the code.  While parsing, NEXT
 ; lexes it from IN and adds it to the code at CODEW; otherwise it reads it
-; from the code at CODEP.  Comments are skipped either way.
+; from the code at CODEP.  Comments are skipped either way.  Returns TOK
+; in A.
 
 NEXT:           lda     PARSING
                 bne     @lex
@@ -15,13 +16,15 @@ NEXT:           lda     PARSING
                 cmp     #T_COMMENT
                 beq     @nc
                 sta     LASTT
-@nc:            jsr     EMIT
-                lda     CODEW
-                sta     TOKP
-                lda     CODEW + 1
-                sta     TOKP + 1
+@nc:            jsr     EMIT            ; (keeps A)
+                ldx     CODEW
+                stx     TOKP
+                ldx     CODEW + 1
+                stx     TOKP + 1
+                jsr     @opnds
                 lda     TOK
-                cmp     #N_INT
+                rts
+@opnds:         cmp     #N_INT          ; its operands
                 beq     @int
                 cmp     #N_HEX
                 beq     @hex
@@ -70,11 +73,10 @@ NEXT:           lda     PARSING
 ; Read the token at CODEP into TOK (and A), and move CODEP past it.
 RDTOK:          jsr     GETB
                 sta     TOK
-                lda     CODEP
-                sta     TOKP
-                lda     CODEP + 1
-                sta     TOKP + 1
-                lda     TOK
+                ldx     CODEP
+                stx     TOKP
+                ldx     CODEP + 1
+                stx     TOKP + 1
                 cmp     #N_STR
                 beq     @len
                 cmp     #T_FUNC
@@ -141,17 +143,14 @@ LEX:            ldy     LEXP
                 sta     TOK
                 sty     LEXP
                 rts
-@1:             cmp     #'0'
-                bcc     @notdig
-                cmp     #'9' + 1
-                bcs     @notdig
-                jmp     NUMBER
-@notdig:        cmp     #'.'
+@1:             jsr     ISDIGIT
+                bcc     @num
+                cmp     #'.'
                 bne     @notdot
                 lda     IN + 1,y        ; ".5" is a number
                 jsr     ISDIGIT
                 bcs     @ops            ; otherwise '.'
-                jmp     NUMBER
+@num:           jmp     NUMBER
 @notdot:        cmp     #'$'
                 bne     @nothex
                 jmp     HEXNUM
@@ -265,7 +264,9 @@ SEMIQ:          lda     NESTN
 @yes:           sec
                 rts
 
-ENDTOKS:        .byte   T_NAME, T_RP, T_RB, T_RBRACE, T_RETURN, T_BREAK
+; (The lister puts no space before these, the first six.)
+NOSPTOKS:       .byte   T_EOF, T_SEMI, T_COMMENT
+ENDTOKS:        .byte   T_RP, T_RB, T_RBRACE, T_NAME, T_RETURN, T_BREAK
                 .byte   T_CONTINUE
 
 LEXOPS:          .byte   "<<", N_SHL, "<=", N_LE, "<", 0, N_LT
@@ -283,37 +284,26 @@ LEXOPS:          .byte   "<<", N_SHL, "<=", N_LE, "<", 0, N_LT
                 .byte   "{", 0, T_LBRACE, "}", 0, T_RBRACE
                 .byte   0
 
-; C clear if A is a digit.
-ISDIGIT:        cmp     #'0'
-                bcc     @no
-                cmp     #'9' + 1
-                bcs     @no
-                clc
-                rts
-@no:            sec
+; C clear if A is a digit.  Keeps A.
+ISDIGIT:        pha
+                eor     #'0'            ; ('0'-'9' are $30-$39)
+                cmp     #10
+                pla
                 rts
 
-; C clear if A is a letter or '_'.
+; C clear if A is a letter, '_' or a digit (ISALPHA: a letter or '_').
+; Keeps A.
+ISALNUM:        jsr     ISDIGIT
+                bcc     ISARTS
 ISALPHA:        cmp     #'_'
-                beq     @yes
+                clc
+                beq     ISARTS
                 pha
                 and     #$DF            ; upper case
-                cmp     #'A'
-                bcc     @no
-                cmp     #'Z' + 1
-                bcs     @no
+                sbc     #'A' - 1        ; (C clear)
+                cmp     #26
                 pla
-@yes:           clc
-                rts
-@no:            pla
-                sec
-                rts
-
-; C clear if A is a letter, '_' or a digit.
-ISALNUM:        jsr     ISALPHA
-                bcc     @yes
-                jmp     ISDIGIT
-@yes:           rts
+ISARTS:         rts
 
 ; A number starting at Y: FIN reads it straight from IN.  N_INT if it is
 ; a whole number from 0 to 65535, otherwise N_FLOAT.
@@ -330,9 +320,8 @@ NUMBER:         jsr     FIN
                 lda     #N_INT
                 sta     TOK
                 rts
-@isfloat:       ldx     #<TOKF
-                ldy     #>TOKF
-                jsr     MOVMF
+@isfloat:       ldx     #TOKF
+                jsr     MOVMFZ
                 lda     #N_FLOAT
                 sta     TOK
                 rts
@@ -497,8 +486,7 @@ EMITSTR:        lda     CODEW           ; where the length goes
 @char:          jsr     EMIT
                 inc     T1
                 bne     @loop
-                ldx     #ERRLONG
-                jmp     ERROR
+                jmp     LONGERR
 @end:           lda     T1
                 sta     (PTR1)
                 rts
@@ -513,20 +501,16 @@ HEXDIG:         lda     IN,y
 @syn:           jmp     SYNERR
 
 ; The value of hex digit A, with C clear; C set if it isn't one.
-HEXVAL:         jsr     ISDIGIT
-                bcc     @dec
-                and     #$DF
-                cmp     #'A'
-                bcc     @no
-                cmp     #'F' + 1
-                bcs     @no
-                sbc     #'A' - 10 - 1   ; (C clear)
-                bra     @ok
-@dec:           sbc     #'0' - 1        ; (C clear)
-@ok:            clc
-                rts
-@no:            sec
-                rts
+HEXVAL:         eor     #'0'
+                cmp     #10
+                bcc     @rts            ; '0'-'9'
+                eor     #'0'
+                and     #$DF            ; upper case
+                sbc     #'A'            ; (C set)
+                cmp     #6
+                bcs     @rts
+                adc     #10             ; 'A'-'F' (C clear)
+@rts:           rts
 
 ; Escapes: the character after '\', and what it stands for.
 ESCTAB:         .byte   'n', $0D, 'r', $0D, 't', $09, 'a', $07

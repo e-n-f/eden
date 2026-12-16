@@ -79,13 +79,9 @@ FUNCDEF:        ldx     #T_LP
                 bne     @syn
                 jsr     DECLARE
                 jsr     NEXT
-                lda     TOK
-                cmp     #T_COMMA
-                bne     @pend
-                jsr     NEXT
-                bra     @par
-@pend:          lda     #T_RP
-                jsr     EXPECT
+                jsr     COMMAQ
+                beq     @par
+@pend:          jsr     EXPRP
                 jsr     NLOCAL
                 pha
                 lda     #T_ARROW
@@ -133,21 +129,18 @@ NLOCAL:         ldx     FDEPTH
                 rts
 
 ; A function's body, after =>: a block (R0 = null) or an expression.
-FBODY:          ldx     #T_LBRACE
-                lda     #T_BLOCK
-                jsr     FIXTOK
+FBODY:          jsr     FIXBLK
                 cmp     #T_BLOCK
                 bne     @expr
                 jsr     BLOCK
                 jmp     ENULL
-@expr:          lda     #1
-                jmp     EXPR
+@expr:          jmp     EXPR1
 
 ; let name, or a parameter, while parsing: the name at TOKP is a new local
 ; of the function being parsed (none at the prompt: globals are found by
 ; name).  Two in one function is an error.
 DECLARE:        jsr     INFN
-                bcs     @done
+                bcc     @done
                 ldx     FDEPTH
                 lda     FBASE,x
                 jsr     FINDIN
@@ -170,20 +163,17 @@ DECLARE:        jsr     INFN
 @cpx:           jmp     CPXERR
 @done:          rts
 
-; C clear if parsing a function.
+; C set if parsing a function.
 INFN:           lda     PARSING
                 beq     @no
                 lda     FDEPTH
-                beq     @no
-                clc
-                rts
-@no:            sec
+@no:            cmp     #1
                 rts
 
 ; A name used as a variable, while parsing: if it is a local of this
 ; function or one it is in, note its slot and how many functions out.
 RESOLVE:        jsr     INFN
-                bcs     WHERERTS
+                bcc     WHERERTS
                 lda     FBASE + 1       ; all the functions' names
                 jsr     FINDIN
                 bcc     WHERERTS        ; a global
@@ -304,10 +294,7 @@ CALL:           jsr     IFRUN
                 cmp     #TG_FUNC
                 beq     @fn
                 jmp     TYPERR
-@fn:            lda     R0 + 1
-                sta     OBJ
-                lda     R0 + 2
-                sta     OBJ + 1
+@fn:            jsr     LISTINFO        ; (for OBJ)
                 jsr     FNCODE          ; PTR2 = its T_FUNC token
                 ldy     #2              ; the parameters
                 lda     (PTR2),y
@@ -332,15 +319,12 @@ CALL:           jsr     IFRUN
                 cpy     #F_ENV
                 bcs     @par
                 ldy     #E_SLOTS        ; locals are null
-@null:          cpy     T0
+@null:          cpy     T0              ; (ALLOCH zeroed the rest)
                 bcs     @arg
                 lda     #TG_CONST
                 sta     (PTR1),y
                 iny
-                lda     #C_NULL
-                sta     (PTR1),y
                 iny
-                sta     (PTR1),y
                 iny
                 bra     @null
 @arg:           dec     NARGS           ; parameters are the arguments
@@ -450,7 +434,6 @@ SAVEEND:
 ; empty, so return can go back to CALL from anywhere in it.
 RUNFN:          jsr     NEXT
 @par:           jsr     NEXT            ; past the parameters
-                lda     TOK
                 cmp     #T_ARROW
                 bne     @par
                 jsr     NEXT
@@ -466,8 +449,7 @@ RETURN:         jsr     NEXT
                 beq     @go
                 cmp     #T_ENDBLK
                 beq     @go
-                lda     #1
-                jsr     EXPR
+                jsr     EXPR1
 @go:            clc                     ; (a statement: C clear)
                 jsr     IFRUN
                 ldx     #$FD            ; RUNFN's return address
