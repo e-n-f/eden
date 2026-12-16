@@ -618,17 +618,17 @@ ath.rnd(1), math.rnd(6) < 6]
 ?illegal quantity error'
 
 check "multi-line" 'let sum = (l) => {LBRACE}
-  let s = 0 // total
-  for (let x in l) {LBRACE} s += x {RBRACE}
-  return s
-{RBRACE}
+let s = 0 // total
+for (let x in l) {LBRACE} s += x {RBRACE}
+return s
+{DEL}{DEL}{RBRACE}
 sum([1, 2,
-  3])
+3])
 sum
 let d = {LBRACE}
-  a: [1,
-    2]
-{RBRACE}
+a: [1,
+2]
+{DEL}{DEL}{RBRACE}
 d
 ' \
 '>let sum = (l) => {
@@ -637,7 +637,7 @@ d
 +  return s
 +}
 >sum([1, 2,
-+  3])
++    3])
 6
 >sum
 (l) => { let s = 0; // total
@@ -649,6 +649,45 @@ for (let x in l) { s += x }; return s; }
 +}
 >d
 {"a": [1, 2]}'
+
+# The editor: an error edits the entry again, at the error; arrows, DEL
+# and typing; Ctrl-X; a first line too long for a row.
+check "editor" 'let f = (x) => {LBRACE}
+return x +* 2
+{DEL}
+{DEL}{DEL}{RBRACE}
+f(5)
+let g = [
+10, 30]{LEFT}{LEFT}{LEFT}20, 
+g
+let h = [
+1,
+3]{UP}{LEFT}{LEFT}{RIGHT}{RIGHT}{DEL}, 2,{DOWN}
+h
+let k = [
+1{^X}let average_of_three = (first, second, third) => {LBRACE}
+' \
+'>let f = (x) => {
++  return x * 2
++}
+>f(5)
+10
+>let g = [
++  10, 20, 30]
+>g
+[10, 20, 30]
+>let h = [
++  1, 2,
++  3]
+>h
+[1, 2, 3]
+>let k = [
++  1
+>let average_of_three = (first, second,
+third) => {
+
+           ^
+?string too long error'
 
 check "package errors" 'let con = 1
 to.foo(1)

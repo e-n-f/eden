@@ -65,6 +65,11 @@ T3      = $FB
 LASTT   = $B1                           ; parsing: the last token but comments
 NESTN   = $B2                           ; parsing: brackets open, and a bit
 NEST    = $B3                           ; for each (1: a block's {), 2 bytes
+ETOPR   = $B5                           ; the editor (edit.s): its rows,
+ELAST   = $B6                           ; the first and the last;
+ELS     = $B7                           ; the next to run;
+ERUN    = $B8                           ; nonzero: run the entry;
+ETMP    = $B9                           ; scratch
 PARSING = $FD                           ; nonzero while parsing (for ^)
 
 ; Scratch in Applesoft's old TXTTAB...VARNAM ($67-$82), which the

@@ -11,6 +11,7 @@ COLD:           cld
                 eor     #$A5
                 sta     PWREDUP
                 stz     SAVCSW + 1      ; (to.str isn't capturing output)
+                stz     ERUN            ; (nor is the editor running)
                 jsr     EMPTY           ; an empty heap
                 lda     #<HEAPLO
                 sta     HEAPNX
@@ -54,20 +55,18 @@ LOOP:           ldx     #$FF
                 jsr     COLLECT
 @prompt:        lda     #'>' | $80
                 sta     PROMPT
-                jsr     GETLN           ; X = length; ends with a return
-                jsr     STRIP
-; Check the line as it is tokenized into CODEBUF, then list it back, then
-; evaluate it from the tokens.
-@parse:         lda     #<CODEBUF
+                jsr     EGETLN          ; read a line, or take an entry
+; Check the line as it is tokenized into CODEBUF, then evaluate it from
+; the tokens.  PARSING is 1, or $81 for an entry from the editor (edit.s).
+                ldx     #1
+                stx     SKIPN
+                sta     PARSING
+                lda     #<CODEBUF
                 sta     CODEW
                 lda     #>CODEBUF
                 sta     CODEW + 1
                 stz     LEXP
                 stz     LASTT
-                stz     NESTN
-                lda     #1
-                sta     PARSING
-                sta     SKIPN
                 jsr     NEXT
                 lda     TOK
                 beq     LOOP            ; nothing on the line
@@ -159,7 +158,8 @@ EMPTY:          lda     #<VSTOP
                 sta     FRAMEV + 1
                 rts
 
-; Report error X and go back to the prompt.  A syntax error while parsing
+; Report error X and go back to the prompt (or to the editor: EDERR).  A
+; syntax error while parsing
 ; also shows where it was found.
 ERROR:          cld
                 sta     CLRCXROM        ; (a math handler may have been
@@ -187,7 +187,7 @@ ERROR:          cld
                 ldx     #MSGERROR
                 jsr     PRMSG
                 jsr     CROUT
-                jmp     LOOP
+                jmp     EDERR
 
 ; Errors raised by the floating-point code.
 ; (Each $2C skips the next LDX, as a BIT of an address in pages 0-12.)

@@ -181,3 +181,5 @@ SAVEV    = $0340                        ; string views saved by indexOf
 
         .segment "LANGCX"
         .include "gc.s"
+
+        .include "edit.s"

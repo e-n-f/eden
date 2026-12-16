@@ -275,8 +275,8 @@ Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
   trigonometric functions don't fit, and can go in the `.system` file.
 
 * **Multi-line input:** if a line ends with a `(`, `[` or `{` still
-  open, the lexer reads another line (with a `+` prompt) instead of
-  ending the input, and the lines become one line of code. Inside a
+  open, the rest of the entry is typed in the editor (below), and its
+  rows become one line of code. Inside a
   block, it inserts a `;` at the end of a line that ends with a name, a
   literal, `)`, `]`, `}`, `return`, `break` or `continue` (Go's rule,
   so a line that ends with `,` or an operator goes on). It keeps a bit
@@ -287,6 +287,40 @@ Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
   `floor`, `ceil` and `rnd` into the internal $Cxxx ROM: `MCALL` switches
   that ROM in for a handler below $D000, and `ERROR` switches it out.
   That leaves almost nothing free anywhere.
+
+* **The editor** (`src/lang/edit.s`, `docs/reference.md`) replaced the
+  Monitor's disassembler, the only space left. A version with its own
+  text buffer (a gap buffer in the mark stack, redrawn on the screen)
+  came to about 930 bytes, and one with every feature asked for (Delete
+  and Return joining and splitting rows, Tab re-indenting) about 800;
+  the disassembler's space is about 425. So the text is what is on the
+  screen, a row for each line, and the editor only moves the cursor,
+  shifts characters within a row and moves rows down to open one. To
+  run the entry, Return on its last row goes back to the prompt loop,
+  which reads the rows into `IN` one at a time as the lexer asks for
+  them (`ENEXTL`), with `PARSING` set to $81. The top level of an entry
+  counts as an open block (`NESTN` starts at 1), so the end of a row
+  ends a statement there as it does in a block. If the lexer comes to
+  the end of the last row with brackets still open, it goes back to the
+  editor (`EMORE`) with a new row, indented by the brackets it counted:
+  the parser decides whether the entry is complete, and the editor
+  needs no bracket counting of its own. A syntax error edits the entry
+  again, with the cursor where the error was found; the message stays
+  below until the entry is run.
+
+  Left out to fit: splitting a row with Return, joining rows with
+  Delete, Tab, and a first line longer than a row. Room came from:
+
+  * **The disassembler** ($F882–$F8B6, $F8D0–$F93F and its tables at
+    $F962–$FA3F). `TSTROM` stays at $F8B7, since the 80-column firmware
+    calls it while it starts. The Monitor's `BRK` still prints the
+    address, with a three-instruction `INSDS1` in the language.
+  * **The `L` command** ($FE5E–$FE74) and `PCADJ` ($F953–$F961), which
+    nothing else uses. `L` now does nothing.
+  * The Monitor is assembled a second time for the language's build,
+    with `NODISASM` defined, and split into more segments around these
+    (`MON_F8B7`, `MON_F940`, `MON_FA40`, `MON_FE75`); the Applesoft ROM
+    comes out byte for byte the same.
 
 * **ProDOS comes from disk.** ProDOS support will be a `.system` file
   that loads with the language's extensions (the `os` package and file
@@ -363,11 +397,12 @@ What is different from the plan, for now:
 | Step 8 so far | about 1,240 |
 | Wozniak's floating point in place of Applesoft's | about −510 |
 | The collector, moved out (to the internal $C800 ROM) | about −360 |
-| **Free** in $D000–$F7FF | **about 10** |
+| **Free** in $D000–$F7FF | **5** |
 | The collector and most of `math` in the internal $Cxxx ROM ($C4C7–$C7FF, $CE3E–$CFFE) | about 1,250 |
-| **Free** there | **about 20** |
+| **Free** there | **18** |
 | Language code in the Monitor's free blocks | 62 |
-| **Free** in the Monitor's blocks | **about 35** |
+| The editor, where the disassembler and `L` were | 416 |
+| **Free** in the Monitor | **17** |
 
 Steps 1 and 2 were first written with a parse tree, which left about
 2,070 bytes free. Then the lister and some of the list code were moved
@@ -478,7 +513,7 @@ Language code goes wherever there is room, in this order:
    but anything may go there if it has to.
 4. Last of all, the Monitor's disassembler (about 450 bytes at
    $F882–$FA40, with its tables). It is worth keeping, but it goes if
-   nothing else makes room.
+   nothing else makes room. It went for the editor.
 
 ### Floating point
 
@@ -530,7 +565,8 @@ yet. The exact addresses, with comments, are in `src/lang/zp.s`.
 | $50–$8F | 64 bytes | The interpreter's zero page: value registers, pointers, the lexer's and parser's state | |
 | $90–$B0 | 33 bytes | The floating-point routines' zero page (`fp.s`) | Woz's code needs X2, M2, X1, M1 and E together |
 | $B1–$B4 | 4 bytes | Multi-line input: the last token, and the open brackets | |
-| $B5–$CF | 27 bytes | Free | |
+| $B5–$B9 | 5 bytes | The editor: the entry's first and last rows, the next row to read, a flag to run it, scratch | |
+| $BA–$CF | 22 bytes | Free | |
 | $D0–$FF | 48 bytes | More of the interpreter's zero page | |
 | $0100–$01FF | 256 bytes | The 6502 stack. `FOUT` builds a number's text and digits at its bottom ($0100–$011E) | The stack never gets that deep: `CPXERR` stops nesting at $40 left |
 | $0200–$02FF | 256 bytes | `IN`, the Monitor's input buffer: the line being typed | `GETLN` reads into it |

@@ -132,14 +132,14 @@ LEX:            ldy     LEXP
                 bne     @1
                 jsr     SEMIQ           ; the end of the line: a ;?
                 bcs     @semi
-                lda     NESTN           ; or, inside brackets, the next
-                beq     @eof            ; line
+                bit     PARSING         ; an entry from the editor: its
+                bmi     @more           ; next line
+                lda     NESTN           ; inside brackets: edit the entry
+                beq     @eof
                 bmi     @eof
-                lda     #'+' | $80
-                sta     PROMPT
-                jsr     GETLN
-                jsr     STRIP
-                stz     LEXP
+                jmp     EDSTART
+@more:          jsr     ENEXTL
+                bcs     @eof
                 bra     LEX
 @semi:          lda     #T_SEMI
                 .byte   $2C             ; (skip the LDA)

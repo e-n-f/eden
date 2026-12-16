@@ -10,7 +10,8 @@ blocks; about 300 bytes are free, in pieces.
 
 You type a line at the `>` prompt, up to 255 characters. There is no stored program: a
 line runs as soon as you press Return, unless a `(`, `[` or `{` is still open. Then the
-prompt becomes `+` and you go on typing on the next line, until the brackets close:
+rest of the entry is typed in a small editor on the screen, with a `+` at the start of
+each new row, until the brackets close:
 
 ```
 >let sum = (l) => {
@@ -20,17 +21,39 @@ prompt becomes `+` and you go on typing on the next line, until the brackets clo
 +}
 ```
 
-- Inside a block, the end of a line ends a statement, as `;` does, when the line ends
-  with something that can end one: a name, a literal, `)`, `]`, `}`, `return`, `break`
-  or `continue`. A line that ends with an operator, `,`, `=>` or an opening bracket
-  goes on to the next line. (This is Go's rule.)
-- Inside `(`, `[` and a dict's `{`, the end of a line is only a space, so a list, a dict
-  or a function call can be spread over lines without commas at the ends.
-- So `} else {` must be on one line, and `return` followed by a line with a value
+In the editor:
+
+- Typing inserts at the cursor. The arrow keys move it, within the entry's rows.
+- Delete deletes the character before the cursor, within its row.
+- Return on the last row runs the entry if its brackets are closed. If they aren't, it
+  starts a new row, indented two spaces for each bracket still open; to type a closing
+  `}` at the left, press Delete twice first. Return on any other row starts a new empty
+  row below that one, with the cursor in the same column.
+- A syntax error shows its message and puts the cursor where the error was found, to
+  fix it and press Return on the last row again.
+- Ctrl-X abandons the entry, as Ctrl-Reset does.
+- Each row is a line, of up to 39 characters; a row can't be split or joined. The first
+  line, typed at the `>` prompt, must fit in a row too: if it is longer, the editor
+  doesn't start, and the error is a string too long error.
+- The entry is what is on the screen, so the editor needs 40 columns. It keeps the
+  last row above the bottom of the screen, scrolling up as rows are added, until the
+  entry fills the screen.
+
+How the rows read:
+
+- The rows of an entry, and the lines inside a block, are like statements in a block:
+  the end of a row ends a statement, as `;` does, when the row ends with something that
+  can end one: a name, a literal, `)`, `]`, `}`, `return`, `break` or `continue`. A row
+  that ends with an operator, `,`, `=>` or an opening bracket goes on to the next row.
+  (This is Go's rule.)
+- Inside `(`, `[` and a dict's `{`, the end of a row is only a space, so a list, a dict
+  or a function call can be spread over rows.
+- So `} else {` must be on one row, and `return` followed by a row with a value
   returns null. A `{` starts a block after `)`, `=>`, `else`, `;`, `{` or `}`, or at the
   start; otherwise it starts a dict.
-- A function's parameters and its `=>` must be on one line.
-- An error abandons all the lines typed so far. Ctrl-Reset abandons them too.
+- A function's parameters and its `=>` must be on one row.
+
+At the prompt:
 
 - Statements are separated by `;`.
 - If the last statement is an expression (not an assignment), its value is printed,

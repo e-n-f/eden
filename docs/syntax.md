@@ -265,12 +265,14 @@ the new length and `pop` of an empty list gives `null`.
   JavaScript or Python console. There is no `?` shortcut for printing.
 * The final `;` is optional at the prompt.
 
-**Decided: no multi-line input at the prompt.** A statement typed at the
-prompt has to fit on one input line (GETLN allows 255 characters), and
-several can go on a line, separated by `;`. Longer code goes in
-functions, whose editing is a separate question (`docs/programs.md`).
-(Continuing a line when brackets are still open, as Python and Node do,
-was considered and dropped.)
+**Decided: an entry goes on while brackets are open.** A line typed at
+the prompt that leaves a `(`, `[` or `{` open goes on in a small editor
+on the screen, a row for each line, until they close
+(`docs/reference.md`). Inside a block, and at the top level of an entry,
+the end of a row ends a statement when it can (Go's rule). Editing a
+function that is already defined is a separate question
+(`docs/programs.md`). (This was first decided against, then taken up so
+that functions of more than a line can be typed at all.)
 
 ## Errors and stopping
 
