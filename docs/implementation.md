@@ -263,9 +263,14 @@ Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
     `None`, so `con.print(x)` doesn't print `null` after it.
 
 * **Step 8, second part:** the `dict` package (`keys`, `count`, `has`,
-  `remove`), about 300 bytes. `dict.remove` gives the value it removed,
-  as Python's `pop` does, and closes up the entries block. The key
+  `remove`), about 300 bytes. `dict.remove` gave the value it removed,
+  as Python's `pop` does, and closed up the entries block. The key
   `dict` took the token after `to`, so `!` and `~` moved up one.
+  Later, to make room for the editor, `count`, `has` and `remove` were
+  taken out: assigning null to a key removes it instead (`DSET` closes
+  up the entries block), and `has` is the same as `!= null` once a dict
+  can't hold null. Globals are set by their own path, so `let x` still
+  makes a global whose value is null.
 
 * **Step 8, third part:** the `math` package: `abs`, `floor`, `ceil`,
   `rnd` (about 200 bytes) and `sqrt` (about 75). That fills
@@ -424,7 +429,8 @@ What is different from the plan, for now:
 | The collector, moved out (to the internal $C800 ROM) | about −360 |
 | A second pass to shrink the code (below) | −452 |
 | Splitting and joining rows, and recall, in the editor | about 450 |
-| **Free** in $D000–$F7FF | **9** |
+| `dict.count`, `has` and `remove` out; null removes a key | about −75 |
+| **Free** in $D000–$F7FF | **83** |
 | The collector and most of `math` in the internal $Cxxx ROM ($C4C7–$C7FF, $CE3E–$CFFE) | about 1,250 |
 | **Free** there | **26** |
 | Language code in the Monitor's free blocks | 62 |

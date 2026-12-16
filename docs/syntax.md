@@ -249,6 +249,8 @@ global functions, except on dicts.
   dict.keys(d)      dict.has(d, k)      dict.remove(d, k)      dict.count(d)
   ```
 
+  (Later only `dict.keys` was kept; assigning null removes a key.)
+
   So `d.anything` is always a field, and iterating over a dict gives
   exactly its own entries.
 

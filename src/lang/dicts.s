@@ -53,9 +53,17 @@ DFIND:          stz     IDX
 @yes:           sec
                 rts
 
-; Set key R1 to R2 in the dict at OBJ, adding it if it isn't there.
+; Set key R1 to R2 in the dict at OBJ, adding it if it isn't there.  If
+; R2 is null, remove the key instead (if it is there).
 DSET:           jsr     DFIND
-                bcs     SETVAL
+                lda     R2              ; (C is kept)
+                eor     #TG_CONST
+                ora     R2 + 1          ; (C_NULL = 0)
+                bne     @set
+                bcc     @rts
+                jmp     DDEL
+@rts:           rts
+@set:           bcs     SETVAL
 ; Add key R1 with value R2 at the end of the dict at OBJ.  A name becomes
 ; a string.
 DADD:           jsr     R1TOR0
@@ -70,6 +78,43 @@ DADD:           jsr     R1TOR0
                 jsr     R2TOR0
                 jmp     APPEND
 
+        .segment "LANG"
+; Remove the entry (key IDX) from the dict at OBJ (LEN values): move the
+; LEN - 2 - IDX values after it down over it.
+DDEL:           lda     LEN             ; two fewer
+                sec
+                sbc     #2
+                sta     LEN
+                bcs     @1
+                dec     LEN + 1
+@1:             jsr     SETLEN
+                lda     IDX + 1
+                pha
+                lda     IDX
+                pha
+                sec
+                lda     LEN
+                sbc     IDX
+                sta     IDX
+                lda     LEN + 1
+                sbc     IDX + 1
+                sta     IDX + 1
+                jsr     TIMES3V         ; SAL = 3 * the count
+                pla
+                sta     IDX
+                pla
+                sta     IDX + 1
+                jsr     ELEMAT          ; PTR2 = the key
+                lda     PTR2
+                clc
+                adc     #6
+                sta     SA
+                lda     PTR2 + 1
+                adc     #0
+                sta     SA + 1
+                jmp     COPYV0
+
+        .segment "LANG2"
 ; Set the variable named R1 to R2.
 SETVAR:         jsr     LOCAL
                 bcc     SETP2

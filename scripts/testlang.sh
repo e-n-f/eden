@@ -608,23 +608,36 @@ check "floats" '[1/3, 2/3, 1/7, 0.1+0.2]
 ?overflow error' 6
 
 check "dict" 'let d = {LBRACE}a: 1, "b c": [2], 7: true{RBRACE}
-[dict.keys(d), dict.count(d),\ndict.has(d, "a"), dict.has(d, 8)]
-[dict.remove(d, "b c"),\ndict.remove(d, "z"), d,\ndict.count(d)]
-[dict.keys({LBRACE}{RBRACE}), dict,\ndict.remove(d, 7),\ndict.remove(d, "a"), d]
+[dict.keys(d), d.a, d.z]
+d["b c"] = null; d.z = null; d
+d[7] = null; d.a = null; d
+let e = {LBRACE}x: null, y: 2, z: 3{RBRACE}
+[dict.keys(e), dict.keys({LBRACE}{RBRACE}), dict]
+for (let k in e) {LBRACE} e[k] = null {RBRACE}
+e
+e = {LBRACE}x: 1, y: 2{RBRACE}
+for (k in dict.keys(e)) {LBRACE}\ne[k] = null {RBRACE}
+e
 dict.keys([1])
 ' \
 '>let d = {a: 1, "b c": [2], 7: true}
->[dict.keys(d), dict.count(d),
-+  dict.has(d, "a"), dict.has(d, 8)]
-[["a", "b c", 7], 3, true, false]
->[dict.remove(d, "b c"),
-+  dict.remove(d, "z"), d,
-+  dict.count(d)]
-[[2], null, {"a": 1, 7: true}, 2]
->[dict.keys({}), dict,
-+  dict.remove(d, 7),
-+  dict.remove(d, "a"), d]
-[[], dict, true, 1, {}]
+>[dict.keys(d), d.a, d.z]
+[["a", "b c", 7], 1, null]
+>d["b c"] = null; d.z = null; d
+{"a": 1, 7: true}
+>d[7] = null; d.a = null; d
+{}
+>let e = {x: null, y: 2, z: 3}
+>[dict.keys(e), dict.keys({}), dict]
+[["y", "z"], [], dict]
+>for (let k in e) { e[k] = null }
+>e
+{"z": 3}
+>e = {x: 1, y: 2}
+>for (k in dict.keys(e)) {
++  e[k] = null }
+>e
+{}
 >dict.keys([1])
 ?type error'
 

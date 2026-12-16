@@ -131,7 +131,9 @@ types are never equal (`1 == "1"` is false).
 
 **Indexing:** `a[i]` for lists and strings, `d[k]` or `d.k` for dicts. A negative index
 counts from the end (`"abc"[-1]` is `"c"`); an index past the end is a bad index
-error. A missing dict key gives null. Indexing a string gives a one-character string.
+error. A missing dict key gives null, and assigning null to a key removes it (assigning
+null to a missing key adds nothing), so a dict never holds a null value. Indexing a
+string gives a one-character string.
 
 ## Statements
 
@@ -190,7 +192,7 @@ unknown method or type error.
 | integer (and whole floats in range) | bitwise `& \| ^ ~ << >>` (on the low 16 bits) | bitwise on a float with a fraction |
 | string | `+` joins two strings; `+=`; `< > <= >=` by character code; `==`; `s[i]` (a one-character string); `length()`, `slice()`, `indexOf()` (finds a substring); `for (c in s)` gives each character as a one-character string | `-`, `*` (no repeating), assigning `s[i] = …` (strings can't be changed) |
 | list | `l[i]` and `l[i] = …`; `length()`, `push()`, `pop()`, `slice()`, `indexOf()`; `for (x in l)` gives each value; `==` (same list only) | `+` (no joining), `<` and the other comparisons |
-| dict | `d[k]`, `d.k`, and assigning to either; `for (k in d)` gives each key, in the order added; `dict.keys`, `dict.count`, `dict.has`, `dict.remove`; `==` (same dict only); `d.f(x)` calls the function in field `f` | methods such as `length()` |
+| dict | `d[k]`, `d.k`, and assigning to either; `for (k in d)` gives each key, in the order added; `dict.keys`; assigning null removes a key; `==` (same dict only); `d.f(x)` calls the function in field `f` | methods such as `length()` |
 | boolean | `! && \|\|`, `c ? a : b`, conditions of `if` and `for`, `==` | arithmetic, comparison |
 | null | `??`, `==` | anything else |
 | function | calling, `==` (same function only) | everything else |
@@ -218,10 +220,7 @@ called: `con.print` without `(…)` is a type error.
 | `to.num(s)` | the number written in `s` (as `12`, `-1.5e2`), or null if it isn't one |
 | `to.chr(code)` | the one-character string with that code (0–255) |
 | `to.code(s)` | the code of the first character of `s`; `""` is an illegal quantity error |
-| `dict.keys(d)` | a new list of `d`'s keys, in the order they were added |
-| `dict.count(d)` | the number of keys in `d` |
-| `dict.has(d, k)` | whether `d` has the key `k` (even if its value is null) |
-| `dict.remove(d, k)` | removes the key `k` from `d` and gives its value; null if `d` doesn't have it |
+| `dict.keys(d)` | a new list of `d`'s keys, in the order they were added. Loop over this, not `d`, to remove keys as you go: removing the current key during `for (k in d)` skips the next one |
 | `math.abs(x)` | the absolute value |
 | `math.floor(x)`, `math.ceil(x)` | the whole number at or below `x`, or at or above it (there is no `to.int`: for rounding towards zero, `floor` a positive number and `ceil` a negative one) |
 | `math.sqrt(x)` | the square root; a negative `x` is an illegal quantity error. Exact for perfect squares |
@@ -256,7 +255,7 @@ parts that could go, with the ROM they would free and what would be lost.
 | `to.num` | 55 | |
 | `con.input` | ~30 | |
 | `hw` | ~55 | |
-| `dict` | ~300 | no way to list or delete keys |
+| `dict.keys` | ~110 | `for (k in d)`, which can't remove keys as it goes |
 | `math` (`abs`, `floor`, `ceil`, `rnd`) | ~200, mostly in the $Cxxx ROM | |
 | `math.sqrt` | ~75 | |
 | Floats (Wozniak's arithmetic, plus input, output and conversions) | ~1,330 | integers only; `/` would divide whole numbers |
