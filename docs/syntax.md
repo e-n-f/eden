@@ -134,7 +134,6 @@ Proposal: a package called `to`, so a conversion reads as what it gives:
 |----------|--------|
 | `to.str(x)` | `x` as it would be printed |
 | `to.num(s)` | the number written in string `s`, or `null` if it isn't one |
-| `to.int(x)` | `x` rounded towards zero; an error if it doesn't fit |
 | `to.chr(n)` | the 1-character string with character code `n` |
 | `to.code(s)` | the character code of the first character of `s` |
 

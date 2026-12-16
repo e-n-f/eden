@@ -84,8 +84,8 @@ that come out whole become integers again. Floats are Wozniak's 4-byte format: a
 significant digits, from about 1E-38 to 1E+38. A result too large is an `?overflow
 error`; one too small is 0. They print with 6 digits, in plain form from 0.0001 to
 999999 and as `d.dddddE±XX` otherwise; whole numbers below 8,388,608 print in full. A
-literal keeps its first 7 digits or so, so `8388607` reads as `8388600`. There are no
-number functions (no `sqrt`, `sin`, `int`, `rnd`) yet.
+literal keeps its first 7 digits or so, so `8388607` reads as `8388600`. The number
+functions are in the `math` package (below); there is no `sin`, `log` or `exp`.
 
 **Strings** hold up to 65,535 characters; a literal holds up to 255. Escapes: `\n` and
 `\r` (both Return), `\t`, `\a`, `\e`, `\0`, `\\`, `\"`, `\xHH`. Strings are immutable.
@@ -208,7 +208,6 @@ called: `con.print` without `(…)` is a type error.
 | `hw.call(address)` | runs the machine code there (`JSR`); gives null |
 | `to.str(x)` | `x` as the prompt would print it; a string is itself. At most 255 characters |
 | `to.num(s)` | the number written in `s` (as `12`, `-1.5e2`), or null if it isn't one |
-| `to.int(x)` | the number `x` rounded towards zero; an illegal quantity error if that is outside -65536..65535 |
 | `to.chr(code)` | the one-character string with that code (0–255) |
 | `to.code(s)` | the code of the first character of `s`; `""` is an illegal quantity error |
 | `dict.keys(d)` | a new list of `d`'s keys, in the order they were added |
@@ -216,7 +215,7 @@ called: `con.print` without `(…)` is a type error.
 | `dict.has(d, k)` | whether `d` has the key `k` (even if its value is null) |
 | `dict.remove(d, k)` | removes the key `k` from `d` and gives its value; null if `d` doesn't have it |
 | `math.abs(x)` | the absolute value |
-| `math.floor(x)`, `math.ceil(x)` | the whole number at or below `x`, or at or above it |
+| `math.floor(x)`, `math.ceil(x)` | the whole number at or below `x`, or at or above it (there is no `to.int`: for rounding towards zero, `floor` a positive number and `ceil` a negative one) |
 | `math.sqrt(x)` | the square root; a negative `x` is an illegal quantity error. Exact for perfect squares |
 | `math.rnd()`, `math.rnd(n)` | a random float from 0 to 1, or a whole number from 0 to `n` - 1. A 16-bit generator, seeded from the time spent waiting for keys |
 
@@ -247,7 +246,6 @@ parts that could go, with the ROM they would free and what would be lost.
 | Packages: the mechanism and tables | ~130 | |
 | `to.str` (with output capture) | ~95 | |
 | `to.num` | 55 | |
-| `to.int` | ~40 | |
 | `con.input` | ~30 | |
 | `hw` | ~55 | |
 | `dict` | ~300 | no way to list or delete keys |

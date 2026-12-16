@@ -31,8 +31,6 @@ TOTAB:          .byte   3, "str", 1, 1
                 .word   TSTR
                 .byte   3, "num", 1, 1
                 .word   TNUM
-                .byte   3, "int", 1, 1
-                .word   TINT
                 .byte   3, "chr", 1, 1
                 .word   TCHR
                 .byte   4, "code", 1, 1
@@ -309,20 +307,6 @@ OUTRST:         lda     SAVCSW + 1
                 sta     CSW
                 stz     SAVCSW + 1
 @rts:           rts
-
-; to.int(x): x rounded towards zero; an error if that doesn't fit.
-TINT:           jsr     GETARG0
-                lda     R1
-                jsr     ISNUM
-                bcs     TYPERR1
-                ldx     #R1
-                jsr     VAL2FAC
-                jsr     TRUNC
-                jsr     FACINT
-                bcc     FCERR1
-                ldx     #IV
-                ldy     #R0
-                jmp     MOVR
 
 ; to.chr(code): the 1-character string.
 TCHR:           jsr     ARGINT0

@@ -244,7 +244,8 @@ Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
 * **Step 8, first part:** the packages `con` (`print`, `write`,
   `input`), `hw` (`peek`, `poke`, `call`) and `to` (`str`, `num`, `int`,
   `chr`, `code`), described in `docs/reference.md`. They took about 500
-  bytes. Choices made along the way:
+  bytes. (`to.int` was taken out later, freeing 30 bytes: `math.floor`
+  and `math.ceil` do its work.) Choices made along the way:
 
   * **A package is a keyword whose value is a constant** (`TG_CONST`,
     $0D–$0F). So `let con = 1` is a syntax error, as the design wants,
@@ -406,7 +407,7 @@ What is different from the plan, for now:
 | Step 8 so far | about 1,240 |
 | Wozniak's floating point in place of Applesoft's | about −510 |
 | The collector, moved out (to the internal $C800 ROM) | about −360 |
-| **Free** in $D000–$F7FF | **2** |
+| **Free** in $D000–$F7FF | **32** |
 | The collector and most of `math` in the internal $Cxxx ROM ($C4C7–$C7FF, $CE3E–$CFFE) | about 1,250 |
 | **Free** there | **18** |
 | Language code in the Monitor's free blocks | 62 |

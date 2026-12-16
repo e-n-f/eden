@@ -569,7 +569,7 @@ hi bob'
 
 check "to and hw" 'to.str([1, "a"]) + "!"
 [to.num("12"), to.num("-1.5e2"),\nto.num("x"), to.num("")]
-[to.int(3.7), to.int(-3.7),\nto.chr(65), to.code("A")]
+[to.chr(65), to.code("A")]
 hw.poke(768, 42); hw.peek(768)
 con
 ' \
@@ -578,9 +578,8 @@ con
 >[to.num("12"), to.num("-1.5e2"),
 +  to.num("x"), to.num("")]
 [12, -150, null, null]
->[to.int(3.7), to.int(-3.7),
-+  to.chr(65), to.code("A")]
-[3, -3, "A", 65]
+>[to.chr(65), to.code("A")]
+["A", 65]
 >hw.poke(768, 42); hw.peek(768)
 42
 >con
@@ -728,7 +727,8 @@ check "editor, one row" '
 
 check "package errors" 'let con = 1
 {^X}to.foo(1)
-to.int("a")
+to.int(1)
+math.floor("a")
 to.chr(256)
 to.code("")
 con.input(1, 2)
@@ -738,7 +738,9 @@ con.input(1, 2)
 ?syntax error
 >to.foo(1)
 ?unknown method error
->to.int("a")
+>to.int(1)
+?unknown method error
+>math.floor("a")
 ?type error
 >to.chr(256)
 ?illegal quantity error
