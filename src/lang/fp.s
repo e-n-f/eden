@@ -13,7 +13,8 @@
 ;
 ; * The 6-byte right shift (RTLOG1) uses the 65C02's ROR on memory.
 ; * Products are normalized with their low half and rounded (MNORM),
-;   instead of being truncated.  Sums and quotients are still truncated.
+;   and quotients are rounded too, instead of being truncated.  Sums are
+;   still truncated.
 ; * Overflow is the language's ?overflow error, and a result too small to
 ;   represent is zero.
 ;
@@ -164,7 +165,14 @@ DIV4:           inx
                 bcs     OVFL
                 dey
                 bne     DIV1
-                beq     MDEND
+                ldx     #2              ; (not Woz's: round on the next
+                sec                     ; bit of the quotient, whether
+@rnd:           lda     M2,x            ; the remainder is at least half
+                sbc     E,x             ; the divisor)
+                dex
+                bpl     @rnd
+                ror     E
+                jmp     MROUND
 MD2:            stx     M1 + 2
                 stx     M1 + 1
                 stx     M1
@@ -214,8 +222,9 @@ MNEND:           jmp     MDEND
 
 ; FAC = ARG / FAC, or a division by zero error.
 DIVIDE:         lda     X1
-                bne     WFDIV
-                ldx     #ERRDV0
+                beq     @dv0
+                jmp     WFDIV
+@dv0:           ldx     #ERRDV0
                 jmp     ERROR
 
 ; Load the FAC (MOVFM) or the zero page at X (LOADF) from A (low), Y.

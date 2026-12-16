@@ -266,11 +266,31 @@ Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
   as Python's `pop` does, and closes up the entries block. The key
   `dict` took the token after `to`, so `!` and `~` moved up one.
 
+* **Step 8, third part:** the `math` package: `abs`, `floor`, `ceil`,
+  `rnd` (about 200 bytes) and `sqrt` (about 75). That fills
+  $D000–$F7FF. `rnd` is a 16-bit xorshift, seeded from the Monitor's
+  count of time spent waiting for a key ($4E). `sqrt` is five steps of
+  Newton's method; for it to be exact on perfect squares, division
+  now rounds instead of truncating (13 bytes). `log`, `exp` and the
+  trigonometric functions don't fit, and can go in the `.system` file.
+
 * **ProDOS comes from disk.** ProDOS support will be a `.system` file
   that loads with the language's extensions (the `os` package and file
   I/O), not part of the ROM. At most, the ROM may grow stdin/stdout
   pseudo-files for `con`, so that programs can be written the same
   way for the console and for files.
+
+* **Slots as file handles, not stdin and stdout:** `os` should give a
+  handle for input from or output to a slot, to write to a printer or
+  read from a modem. Output to a slot points `CSW` at $Cn00 for each
+  character (the BASIC protocol, which every card has, rather than
+  Pascal 1.1), as `to.str` points it at its own routine; input does the
+  same with `KSW`. Being small and needing no disk, this could go in
+  the ROM if there is room. Slot 3 is the //e's own 80-column firmware:
+  `PR#3` switches the screen to 80 columns and nothing switches it
+  back, so a handle to slot 3 would fight with `con`. So slots 3 and 0
+  are the console, which `os` refuses or hands back as `con`, and 40
+  or 80 columns is an explicit `con` setting.
 
   Room for it came from:
 
@@ -325,14 +345,14 @@ What is different from the plan, for now:
 | `LOG`, `SQR`, `EXP`, `RND`, `SIN`, `COS`, `TAN`, `ATN` (left out) | about −720 |
 | Step 6 in $D000–$F7FF | about 380 |
 | Step 7 so far | about 120 |
-| Step 8 so far | about 800 |
+| Step 8 so far | about 1,100 |
 | Wozniak's floating point in place of Applesoft's | about −510 |
 | The collector, moved out (to the internal $C800 ROM) | about −360 |
-| **Free** in $D000–$F7FF | **about 320** |
+| **Free** in $D000–$F7FF | **about 25** |
 | The collector in the internal $Cxxx ROM ($C4C7–$C7FF, $CE3E–$CFFE) | about 1,150 |
 | **Free** there | **about 125** |
-| Language code in the Monitor's free blocks | 26 |
-| **Free** in the Monitor's blocks | **about 70** |
+| Language code in the Monitor's free blocks | 36 |
+| **Free** in the Monitor's blocks | **about 60** |
 
 Steps 1 and 2 were first written with a parse tree, which left about
 2,070 bytes free. Then the lister and some of the list code were moved
@@ -462,7 +482,7 @@ calls about 3.
 * Woz's code is add, subtract, multiply, divide, normalize and the
   conversion to and from integers. The 6-byte right shift uses the
   65C02's `ROR` on memory, which made multiplication and division
-  about a third faster. Products are rounded; sums and quotients are
+  about a third faster. Products and quotients are rounded; sums are
   truncated, as in the original.
 * Decimal input (`FIN`) and output (`FOUT`) are new. `FIN` reads from
   `IN` at Y and multiplies by tables of powers of ten. `FOUT` prints 6

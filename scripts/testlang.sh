@@ -801,6 +801,30 @@ z"), d, dict.count(d)]
 dict.keys([1])
 ?type error'
 
+check "math" '[math.abs(-5), math.abs(-2.5), math.floor(-2.5), math.ceil(-2.5)]
+[math.floor(-70000.5), math.floor(-1e10), math.sqrt(16), math.sqrt(2)]
+let r = math.rnd(); [r >= 0 && r < 1, math.rnd(1), math.rnd(6) < 6]
+math.sqrt(-1)
+' \
+'>[math.abs(-5), math.abs(-2.5), math.flo
+or(-2.5), math.ceil(-2.5)]
+[math.abs(-5), math.abs(-2.5), math.floo
+r(-2.5), math.ceil(-2.5)]
+[5, 2.5, -3, -2]
+>[math.floor(-70000.5), math.floor(-1e10
+), math.sqrt(16), math.sqrt(2)]
+[math.floor(-70000.5), math.floor(-1E+10
+), math.sqrt(16), math.sqrt(2)]
+[-70001, -1E+10, 4, 1.41421]
+>let r = math.rnd(); [r >= 0 && r < 1, m
+ath.rnd(1), math.rnd(6) < 6]
+let r = math.rnd(); [r >= 0 && r < 1, ma
+th.rnd(1), math.rnd(6) < 6]
+[true, 0, true]
+>math.sqrt(-1)
+math.sqrt(-1)
+?illegal quantity error'
+
 check "package errors" 'let con = 1
 to.foo(1)
 to.int("a")

@@ -366,6 +366,7 @@ KWTAB:          .byte   4, "true", N_TRUE
                 .byte   2, "hw", N_HW
                 .byte   2, "to", N_TO
                 .byte   4, "dict", N_DICT
+                .byte   4, "math", N_MATH
                 .byte   3, "let", T_LET
                 .byte   2, "if", T_IF
                 .byte   4, "else", T_ELSE

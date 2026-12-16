@@ -196,7 +196,7 @@ PRTEXT:         lda     (TOKP)
                 bra     @loop
 @done:          rts
 
-LLITTAB:        .word   LINT, LHEX, LFLOAT, LSTR, LKW, LKW, LKW, LKW, LKW, LKW, LKW
+LLITTAB:        .word   LINT, LHEX, LFLOAT, LSTR, LKW, LKW, LKW, LKW, LKW, LKW, LKW, LKW
 
 LINT:           stz     IV
                 lda     (TOKP)

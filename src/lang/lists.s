@@ -279,7 +279,7 @@ DOMCALL:        jsr     IFRUN
                 bne     @nometh
                 lda     R0 + 1
                 sec
-                sbc     #C_DICT
+                sbc     #C_MATH
                 bcc     @nometh         ; null, false, true
                 asl     a
                 tay

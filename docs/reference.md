@@ -152,6 +152,10 @@ called: `con.print` without `(…)` is a type error.
 | `dict.count(d)` | the number of keys in `d` |
 | `dict.has(d, k)` | whether `d` has the key `k` (even if its value is null) |
 | `dict.remove(d, k)` | removes the key `k` from `d` and gives its value; null if `d` doesn't have it |
+| `math.abs(x)` | the absolute value |
+| `math.floor(x)`, `math.ceil(x)` | the whole number at or below `x`, or at or above it |
+| `math.sqrt(x)` | the square root; a negative `x` is an illegal quantity error. Exact for perfect squares |
+| `math.rnd()`, `math.rnd(n)` | a random float from 0 to 1, or a whole number from 0 to `n` - 1. A 16-bit generator, seeded from the time spent waiting for keys |
 
 Addresses and bytes are integers; a negative address counts as its low 16 bits
 (`-1` is 65535).
@@ -184,6 +188,8 @@ parts that could go, with the ROM they would free and what would be lost.
 | `con.input` | ~30 | |
 | `hw` | ~55 | |
 | `dict` | ~300 | no way to list or delete keys |
+| `math` (`abs`, `floor`, `ceil`, `rnd`) | ~200 | |
+| `math.sqrt` | ~75 | |
 | Floats (Wozniak's arithmetic, plus input, output and conversions) | ~1,330 | integers only; `/` would divide whole numbers |
 | Echo and function printing (listing.s) | 523 | lines wouldn't be echoed; functions would print as a placeholder |
 | Methods: the dispatcher and its table | ~300 | (needed for any method) |

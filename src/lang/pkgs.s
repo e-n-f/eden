@@ -1,4 +1,4 @@
-; The built-in packages (docs/syntax.md): con, hw, to and dict.  A package name
+; The built-in packages (docs/syntax.md): con, hw, to, dict and math.  A package name
 ; is a keyword whose value is a constant, and its functions are found the
 ; way methods are (DOMCALL, lists.s), in the package's own table.  So
 ; con.print(x) is a method call on the constant con.
@@ -7,6 +7,8 @@ GETLN1  = $FD6F                         ; GETLN without the prompt
 CSW     = $36                           ; the output routine
 SAVCSW  = $0348                         ; CSW while to.str captures output
 CAPN    = $034A                         ; how much it has captured
+RNDS    = $034B                         ; math.rnd's state (2 bytes)
+RNDL    = $4E                           ; counted by the Monitor's KEYIN
 
         .segment "LANG"             ; (the tables and con, for room)
 
@@ -45,6 +47,95 @@ DICTTAB:        .byte   4, "keys", 1, 1
                 .byte   5, "count", 1, 1
                 .word   DCOUNT
                 .byte   0
+
+MATHTAB:        .byte   3, "abs", 1, 1
+                .word   MABS
+                .byte   5, "floor", 1, 1
+                .word   MFLOOR
+                .byte   4, "ceil", 1, 1
+                .word   MCEIL
+                .byte   3, "rnd", 0, 1
+                .word   MRND
+                .byte   4, "sqrt", 1, 1
+                .word   MSQRT
+                .byte   0
+
+; ---------------------------------------------------------------------------
+; math
+
+; math.abs(x)
+MABS:           jsr     NUMARG
+                lda     M1
+                bpl     MRTS
+                jmp     NEGR0
+
+; math.ceil(x): -floor(-x).
+MCEIL:          jsr     NUMARG
+                jsr     NEGR0
+                jsr     FLOOR
+                jmp     NEGR0
+
+; math.floor(x)
+MFLOOR:         jsr     NUMARG
+; R0 = floor(R0), a number.
+FLOOR:          lda     R0
+                cmp     #TG_FLOAT
+                bne     MRTS            ; (an integer)
+                jsr     R0TOR1
+                ldx     #R0
+                jsr     VAL2FAC
+                lda     M1
+                php
+                jsr     TRUNC
+                jsr     FAC2VAL         ; R0 = trunc(x)
+                plp
+                bpl     MRTS
+                jsr     EQUAL           ; negative and not whole: one less
+                beq     MRTS
+                stz     R1              ; R0 - 1
+                lda     #1
+                sta     R1 + 1
+                stz     R1 + 2
+                jmp     OPSUB
+MRTS:           rts
+
+; math.rnd(): a float from 0 to 1; math.rnd(n): a whole number from 0 to
+; n - 1.  A 16-bit xorshift, seeded from the Monitor's keyboard count.
+MRND:           lda     RNDS
+                ora     RNDS + 1
+                bne     @next
+                lda     RNDL
+                ora     #1
+                sta     RNDS
+                lda     RNDL + 1
+                sta     RNDS + 1
+@next:          lda     RNDS + 1
+                lsr     a
+                lda     RNDS
+                ror     a
+                eor     RNDS + 1
+                sta     RNDS + 1
+                ror     a
+                eor     RNDS
+                sta     RNDS
+                eor     RNDS + 1
+                sta     RNDS + 1
+                stz     IV              ; / 65536
+                sta     IV + 2
+                lda     RNDS
+                sta     IV + 1
+                ldx     #IV
+                jsr     INT2FAC
+                lda     X1
+                sec
+                sbc     #16
+                sta     X1
+                jsr     FAC2VAL
+                lda     NARGS
+                beq     MRTS
+                jsr     GETARG0
+                jsr     OPMUL
+                bra     FLOOR
 
 ; ---------------------------------------------------------------------------
 ; dict
@@ -228,7 +319,7 @@ PRRAW:          jsr     R0STR
 
         .segment "LANG2"
 
-PKGTABS:        .word   DICTTAB, TOTAB, HWTAB, CONTAB  ; C_DICT … C_CON
+PKGTABS:        .word   MATHTAB, DICTTAB, TOTAB, HWTAB, CONTAB  ; C_MATH …
 
 ; ---------------------------------------------------------------------------
 ; to
@@ -367,10 +458,54 @@ HCALL:          jsr     ARGINT0
 @go:            jmp     (R1 + 1)
 
 
+; math.sqrt(x), by Newton's method: g = (g + x / g) / 2, five times,
+; starting from x with its exponent halved.
+MSQRT:          jsr     NUMARG
+                lda     M1
+                bpl     @pos
+                jmp     FCERR
+@pos:           lda     X1
+                beq     @rts            ; (0)
+                ldx     #<TMPF          ; x
+                ldy     #>TMPF
+                jsr     MOVMF
+                lda     X1
+                clc
+                adc     #$80
+                ror     a
+                sta     X1
+                lda     #5
+@loop:          pha
+                ldx     #<TMPF2         ; g
+                ldy     #>TMPF2
+                jsr     MOVMF
+                lda     #<TMPF
+                ldy     #>TMPF
+                ldx     #X2
+                jsr     LOADF
+                jsr     DIVIDE          ; x / g
+                lda     #<TMPF2
+                ldy     #>TMPF2
+                ldx     #X2
+                jsr     LOADF
+                jsr     WFADD           ; + g
+                dec     X1              ; / 2
+                pla
+                dec     a
+                bne     @loop
+                jmp     FAC2VAL
+@rts:           rts
+
 ; ---------------------------------------------------------------------------
 ; In the Monitor's free blocks (lang.cfg), and back.
 
         .segment "LANGM1"
+
+; The first argument, which must be a number, in R0 and the FAC.
+NUMARG:         lda     #0
+                jsr     ARGR0
+                ldx     #R0
+                jmp     VAL2FAC
 
 ; R0 = argument A.
 ARGR0:          jsr     GETARG
