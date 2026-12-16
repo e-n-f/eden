@@ -37,6 +37,9 @@ In the editor:
   bracket. With nothing after the cursor, that is a new empty row.
 - A syntax error shows its message and puts the cursor where the error was found, to
   fix it and press Return at the end of the last row again.
+- Up arrow at a new prompt, before anything is typed, brings back the entry above it on
+  the screen (the nearest row starting with `>`, and the `+` rows under it), with the
+  cursor at its end: to run it again, or to fix it after an error.
 - Ctrl-X abandons the entry, as Ctrl-Reset does. After a syntax error, the message
   stays on the screen, and the new prompt goes below it.
 - Each row is a line, of up to 38 characters. When a row is full, typing in it beeps:

@@ -110,7 +110,7 @@ ENEWR2:         jsr     ENEWROW
 ; Up and down arrows.
 EKUP:           lda     CV
                 cmp     ETOPR
-                beq     EBEEP
+                beq     EKREC
                 dec     CV
                 bra     EDLOOPB
 EKDOWN:         lda     CV
@@ -142,6 +142,7 @@ EKLEFT:         ldy     CH
 EBEEP:          jsr     BELL
                 bra     EDLOOPB
 EKJOIN:         jmp     EJOIN
+EKREC:          jmp     ERECALL
 
         .segment "LANGM4"
 
@@ -170,13 +171,8 @@ ENEXTL:         lda     ELAST
 @row:           lda     ELS
                 inc     ELS
                 jsr     BASCALC
-                ldy     #EMAXW          ; leave out the spaces at the end
-@sp:            lda     (BASL),y
-                cmp     #SP
-                bne     @end
-                dey
-                bne     @sp
-@end:           lda     #0              ; (column Y goes to IN - 1 + Y)
+                jsr     ELASTNS         ; leave out the spaces at the end
+                lda     #0              ; (column Y goes to IN - 1 + Y)
 @c:             sta     IN,y
                 lda     (BASL),y
                 and     #$7F
@@ -198,34 +194,43 @@ ENEWROW:        lda     ELAST
                 dec     ETOPR
                 dec     ELAST
                 dec     CV
-@room:          lda     ELAST           ; move the rows below down, row
-                inc     a               ; X to X + 1 (BASL: X + 1)
-                jsr     BASCALC
-                ldx     ELAST
+@room:          ldx     ELAST           ; move the rows below down
 @down:          cpx     CV
                 beq     @new
+                txa
+                inx
+                jsr     ECPROW          ; (row X to X + 1)
+                dex
+                dex
+                bra     @down
+@new:           inc     ELAST           ; clear the new one
+                inc     CV
+                lda     CV
+                ldx     #'+' | $80
+                jsr     ECLR
+                clc
+@rts:           rts
+
+; Copy row A to row X.  BASL is row A after.
+ECPROW:         pha
+                txa
+                jsr     BASCALC
                 lda     BASL
                 sta     BAS2L
                 lda     BASH
                 sta     BAS2H
-                txa
+                pla
                 jsr     BASCALC
                 ldy     #EMAXW
 @c:             lda     (BASL),y
                 sta     (BAS2L),y
                 dey
                 bpl     @c
-                dex
-                bra     @down
-@new:           inc     ELAST           ; clear the new one (BASL)
-                inc     CV
-                ldx     #'+' | $80
-                jsr     ECLR
-                clc
-@rts:           rts
+                rts
 
-; Clear row BASL, with X in column 0.
-ECLR:           ldy     #EMAXW
+; Clear row A, with X in column 0.  BASL is that row after.
+ECLR:           jsr     BASCALC
+                ldy     #EMAXW
                 lda     #SP
 @c:             sta     (BASL),y
                 dey
@@ -249,7 +254,6 @@ EGETLN:         lda     ERUN
 @row:           lda     CV
                 sta     ETOPR
                 sta     ELAST
-                jsr     VTAB
                 ldx     #'>' | $80
                 jsr     ECLR
                 lda     #1
@@ -379,30 +383,20 @@ EMORE:          ldx     #$FF
 ; Return: on the last row with nothing after the cursor, parse and run
 ; the entry.  Otherwise split the row at the cursor: what is after it,
 ; from column EF without the spaces, goes on a new row below (EINDENT).
-EKRETX:         ldy     #EMAXW + 1      ; the end of the text after the
-@last:          dey                     ; cursor
-                cpy     CH
-                bcc     @end
-                lda     (BASL),y
-                cmp     #SP
-                beq     @last
-@end:           iny
-                sty     ELEND           ; (CH if there is none)
-                cpy     CH
-                bne     @split
+EKRETX:         jsr     ELASTNS         ; the end of the text after the
+                cpy     CH              ; cursor
+                bcs     @text
+                ldy     CH              ; (none)
+                sty     ELEND
                 lda     CV
                 cmp     ELAST
                 bne     @split
                 jmp     ERUNIT
+@text:          iny
+                sty     ELEND
 @split:         ldy     CH
-@sp:            cpy     ELEND
-                bcs     @first
-                lda     (BASL),y
-                cmp     #SP
-                bne     @first
-                iny
-                bra     @sp
-@first:         sty     EF
+                jsr     EFIRST
+                sty     EF
                 jsr     EINDENT
                 pha
                 jsr     ENEWROW         ; (BASL: the new row)
@@ -428,35 +422,18 @@ EJOIN:          cmp     #$FF
                 lda     CV
                 cmp     ETOPR
                 beq     EBEEPX          ; (the first row)
-                ldy     #1              ; its text, columns EQ to ELEND - 1
-                sty     EQ
+                jsr     ELASTNS         ; its text, columns EQ to ELEND - 1
+                iny                     ; (1 and 1 if it is empty)
                 sty     ELEND
-                ldy     #EMAXW
-@last:          lda     (BASL),y
-                cmp     #SP
-                bne     @text
-                dey
-                bne     @last
-                bra     @above          ; (empty)
-@text:          iny
-                sty     ELEND
-                ldy     #0
-@first:         iny
-                lda     (BASL),y
-                cmp     #SP
-                beq     @first
+                ldy     #1
+                jsr     EFIRST
                 sty     EQ
-@above:         lda     CV              ; where it goes in the row above:
+                lda     CV              ; where it goes in the row above:
                 dec     a               ; column ER
                 jsr     BASCALC
-                ldy     #EMAXW
-@alast:         lda     (BASL),y
-                cmp     #SP
-                bne     @afound
-                dey
-                bne     @alast
-                bra     @at             ; (empty: column 1)
-@afound:        lda     ELEND           ; a space, unless nothing moves
+                jsr     ELASTNS
+                beq     @at             ; (empty: column 1)
+                lda     ELEND           ; a space, unless nothing moves
                 cmp     EQ
                 beq     @at
                 iny
@@ -480,27 +457,80 @@ EJOIN:          cmp     #$FF
 @up:            cpx     ELAST           ; move up
                 bcs     @clr
                 txa
-                jsr     BASCALC
-                lda     BASL
-                sta     BAS2L
-                lda     BASH
-                sta     BAS2H
+                inc     a
+                jsr     ECPROW
                 inx
-                txa
-                jsr     BASCALC
-                ldy     #EMAXW
-@c:             lda     (BASL),y
-                sta     (BAS2L),y
-                dey
-                bpl     @c
                 bra     @up
-@clr:           ldx     #SP
-                jsr     ECLR            ; (BASL: row ELAST)
+@clr:           lda     ELAST
+                ldx     #SP
+                jsr     ECLR
                 dec     ELAST
                 dec     CV
                 lda     ER
                 sta     CH
                 jmp     EDLOOP
+
+; Up arrow on the first row (EKUP): in a new entry with nothing typed,
+; the entry above it on the screen again (the nearest '>' row, and the
+; '+' rows under it), with the cursor at its end.
+ERECALL:        lda     ELAST
+                cmp     ETOPR
+                bne     EBEEPX
+                jsr     ELASTNS         ; (BASL: the cursor's row)
+                bne     EBEEPX
+                ldx     CV
+@find:          dex
+                bmi     EBEEPX
+                txa
+                jsr     BASCALC
+                lda     (BASL)
+                cmp     #'>' | $80
+                bne     @find
+                txa                     ; ER = how far above it is (the
+                eor     #$FF            ; same after a scroll)
+                sec
+                adc     CV
+                sta     ER
+@copy:          lda     CV
+                sec
+                sbc     ER
+                ldx     CV
+                jsr     ECPROW
+                jsr     ELASTNS         ; the cursor at its end
+                iny
+                sty     CH
+                lda     CV              ; another row of it?
+                sec
+                sbc     ER
+                inc     a
+                cmp     ETOPR
+                bcs     @end
+                jsr     BASCALC
+                lda     (BASL)
+                cmp     #'+' | $80
+                bne     @end
+                jsr     ENEWROW
+                bcc     @copy
+@end:           jmp     EDLOOP
+
+; Y = the last column of row BASL with a character, or 0 (with Z set).
+ELASTNS:        ldy     #EMAXW
+@l:             lda     (BASL),y
+                cmp     #SP
+                bne     @rts
+                dey
+                bne     @l
+@rts:           rts
+
+; Y = the first column from Y, before ELEND, with a character, or ELEND.
+EFIRST:         cpy     ELEND
+                bcs     @rts
+                lda     (BASL),y
+                cmp     #SP
+                bne     @rts
+                iny
+                bra     EFIRST
+@rts:           rts
 
 ; BAS2 = BASL + A - Y.
 EPTR:           clc

@@ -327,6 +327,13 @@ Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
   always sit after the last one. Before that, Return on a row other
   than the last opened an empty row at that row's indent.
 
+  Up arrow in an empty new entry copies the entry above it back into
+  the editor (`ERECALL`): the nearest row above with `>` in column 0,
+  and the `+` rows under it. Output that starts with `>` would fool
+  it. Room for it (about 75 bytes) came from routines the editor now
+  shares (`ELASTNS`, `EFIRST`, `ECPROW`, and `ECLR` taking a row
+  number) and from moving `EDEPTH` and `R0TOR1` into $D000–$DFFF.
+
   Left out to fit: Tab, and lines longer than a row. Room came from:
 
   * **The disassembler** ($F882–$F8B6, $F8D0–$F93F and its tables at
@@ -416,13 +423,13 @@ What is different from the plan, for now:
 | Wozniak's floating point in place of Applesoft's | about −510 |
 | The collector, moved out (to the internal $C800 ROM) | about −360 |
 | A second pass to shrink the code (below) | −452 |
-| Splitting and joining rows in the editor | about 410 |
-| **Free** in $D000–$F7FF | **50** |
+| Splitting and joining rows, and recall, in the editor | about 450 |
+| **Free** in $D000–$F7FF | **9** |
 | The collector and most of `math` in the internal $Cxxx ROM ($C4C7–$C7FF, $CE3E–$CFFE) | about 1,250 |
 | **Free** there | **26** |
 | Language code in the Monitor's free blocks | 62 |
-| The editor, where the disassembler and `L` were | 421 |
-| **Free** in the Monitor | **16** |
+| The editor, where the disassembler and `L` were | 424 |
+| **Free** in the Monitor | **13** |
 
 Steps 1 and 2 were first written with a parse tree, which left about
 2,070 bytes free. Then the lister and some of the list code were moved

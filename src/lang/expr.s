@@ -145,13 +145,6 @@ OPTAB:          .word   OPADD, OPSUB, OPMUL, OPDIV, OPMOD, OPSHL, OPSHR
                 .word   OPBAND, OPBOR, OPBXOR, OPEQ, OPNE, OPLT, OPGT
                 .word   OPLE, OPGE
 
-                .assert R1 < $C0, error, "BIT of I/O" ; (the $2C)
-R0TOR2:         ldy     #R2
-                .byte   $2C             ; (skip the LDY)
-R0TOR1:         ldy     #R1
-                ldx     #R0
-                jmp     MOVR
-
 ; If the current token is a comma, go on to the next one, with Z set.
 COMMAQ:         lda     TOK
                 cmp     #T_COMMA

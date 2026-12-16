@@ -215,6 +215,14 @@ STROUT:         sta     PTR2
                 bne     @loop
 @done:          rts
 
+; Copy R0 to R2 or R1 (in LANG for room).
+                .assert R1 < $C0, error, "BIT of I/O" ; (the $2C)
+R0TOR2:         ldy     #R2
+                .byte   $2C             ; (skip the LDY)
+R0TOR1:         ldy     #R1
+                ldx     #R0
+                jmp     MOVR
+
 ; Print character A (high bit clear), or (PRSP) a space.
 PRSP:           lda     #' '
 PRCH:           ora     #$80

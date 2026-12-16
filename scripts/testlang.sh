@@ -772,6 +772,23 @@ check "editor, limits" '"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx{DEL}"\n[1, "("
 ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbb
 bb"]'
 
+# Up arrow in an empty new entry brings back the one before.
+check "editor, recall" '[1,\n2]\n{UP}\n[1, 2][5]\n{UP}{LEFT}{DEL}1{RIGHT}\n7\nx{UP}{DEL}8\n' \
+'>[1,
++  2]
+[1, 2]
+>[1,
++  2]
+[1, 2]
+>[1, 2][5]
+?bad index error
+>[1, 2][1]
+2
+>7
+7
+>8
+8'
+
 check "package errors" 'let con = 1
 {^X}to.foo(1)
 to.int(1)
