@@ -1,0 +1,167 @@
+# The new language: reference
+
+This describes the language as it is built now, at step 7. It is not a design: where the
+other documents say what might be, this says what is. Byte counts are the ROM the
+feature costs, from the assembler listing, to help decide what to cut. The whole
+language is 10,723 bytes; about 260 are free.
+
+## The prompt
+
+You type a line at the `>` prompt, up to 255 characters. There is no multi-line input
+and no stored program: a line runs as soon as you press Return.
+
+- The line is first echoed back from its tokens, in a standard layout: `1+2` echoes as
+  `1 + 2`, `1.5e3` as `1500`.
+- Statements are separated by `;`.
+- If the last statement is an expression (not an assignment), its value is printed.
+  Values of earlier statements are not printed.
+- Comments start with `//` and run to the end of the line.
+- An error prints `?` and its message and abandons the line. A syntax error also prints
+  a `^` under the place it was found. Ctrl-Reset returns to the prompt.
+
+## Values
+
+| Type | Literals | Prints as |
+|---|---|---|
+| integer | `42`, `$FF` | `42`; a hex literal echoes as typed |
+| float | `1.5`, `.5`, `1e10` | Applesoft's format: `1E+10`, 9 digits |
+| string | `"hi\n"` | with quotes and escapes: `"hi\n"` |
+| boolean | `true`, `false` | `true`, `false` |
+| null | `null` | `null` |
+| list | `[1, "a", [2]]` | `[1, "a", [2]]` |
+| dict | `{a: 1, "b c": 2, 7: true}` | `{"a": 1, "b c": 2, 7: true}` |
+| function | `(x) => x * 2` | its own text: `(x) => x * 2` |
+
+**Numbers.** Integers run from -65536 to 65535. A result outside that range, or a
+division that isn't whole, becomes a float, so `7/2` is `3.5` and `6/2` is `3`. Floats
+that come out whole become integers again. There are no number functions (no `sqrt`,
+`sin`, `int`, `rnd`); Applesoft's are in the source but left out of the ROM.
+
+**Strings** hold up to 65,535 characters; a literal holds up to 255. Escapes: `\n` and
+`\r` (both Return), `\t`, `\a`, `\e`, `\0`, `\\`, `\"`, `\xHH`. Strings are immutable.
+
+**Lists and dicts** may have a trailing comma. A list holds up to about 8,000 values.
+Dict keys may be any value; a bare name before `:` is a string key, except
+`true`, `false` and `null`. Dicts keep their keys in the order added. A `{` at
+the start of a statement opens a block, so write `({a: 1})` to show a dict literal
+there.
+
+## Operators
+
+From tightest to loosest:
+
+| Precedence | Operators | Notes |
+|---|---|---|
+| unary | `-x` `!x` `~x` | `!` needs a boolean; `~0` is 65535 |
+| 12 | `*` `/` `%` | `%` takes the dividend's sign; works on floats |
+| 11 | `+` `-` | `+` also joins two strings |
+| 10 | `<<` `>>` | 16 bits: `1 << 16` is 0 |
+| 9 | `<` `>` `<=` `>=` | numbers, or strings (by character code) |
+| 8 | `==` `!=` | |
+| 7 | `&` | bitwise, on the low 16 bits: `-1 & 255` is 255 |
+| 6 | `^` | bitwise exclusive or |
+| 5 | `\|` | bitwise or |
+| 4 | `&&` | booleans only; right side only if needed |
+| 3 | `\|\|` | booleans only; right side only if needed |
+| 2 | `??` | the left side unless it is null |
+| 1 | `c ? a : b` | `c` must be a boolean |
+
+There is no conversion between types: `"a" + 1`, `[1] + [2]`, `"ab" * 2` and `1 && 2`
+are type errors. `==` is true for equal numbers (`1 == 1.0`) and equal strings; lists,
+dicts and functions are equal only if they are the same object. Values of different
+types are never equal (`1 == "1"` is false).
+
+**Indexing:** `a[i]` for lists and strings, `d[k]` or `d.k` for dicts. A negative index
+counts from the end (`"abc"[-1]` is `"c"`); an index past the end is a bad index
+error. A missing dict key gives null. Indexing a string gives a one-character string.
+
+## Statements
+
+| Statement | Meaning |
+|---|---|
+| `expr` | evaluates; the line's last one is printed |
+| `let x = expr` | declares a variable; the value is required |
+| `x = expr` | assigns to a variable, element or field |
+| `x op= expr` | `+= -= *= /= %= <<= >>= &= \|= ^=` |
+| `if (c) { … }` | with optional `else { … }` or `else if …` |
+| `for (init; cond; step) { … }` | every part optional; `cond` must be boolean |
+| `for (x in c) { … }` | over a list's values, a string's characters or a dict's keys; `let x` also allowed |
+| `break`, `continue` | in a loop |
+| `return expr` | in a function; `return` alone returns null |
+| `{ … }` | a block |
+
+Bodies of `if`, `else` and `for` must be blocks in braces. Assignment is a statement,
+not an expression: `a = b = 1` is a syntax error, and so is `let a, b`.
+
+## Variables
+
+Variables declared at the prompt are global. They survive errors and Ctrl-Reset;
+only a cold start clears them.
+Declaring one twice is a duplicate name error, including `for (let i …)` at the prompt
+when `i` already exists. Inside a function, `let` and parameters are local, and a local
+must be declared before it is used. Using a name that exists nowhere is an undefined
+name error. A `let` run again by a loop sets the variable again.
+
+## Functions
+
+`(a, b) => expr` returns the expression's value; `(a, b) => { … }` runs a block and
+returns what `return` gives, or null. A one-parameter function still needs the
+parentheses: `x => x` is a syntax error. Functions are values: store them in variables, lists or dict fields. They
+are closures: they keep the variables of the functions they were made in. They may be
+recursive. Calling with the wrong number of arguments is an argument count error.
+`d.f(x)` calls the function in field `f` of `d`.
+
+## Methods
+
+| Method | On | Gives |
+|---|---|---|
+| `length()` | list, string | its length |
+| `push(v)` | list | adds `v` at the end; gives the new length |
+| `pop()` | list | removes and gives the last value |
+| `slice(start, end)` | list, string | a copy of that part; `end` optional, negatives count from the end |
+| `indexOf(v)` | list, string | the first position of `v`, or -1 |
+
+Anything else, or a method on another type (`(5).length()`, a dict's `length()`), is an
+unknown method or type error. There are no other built-in functions: no `print`, no
+input, no screen or sound access.
+
+## Errors
+
+syntax error, type error, overflow, division by zero, illegal quantity, out of memory,
+too complex (nesting too deep), string too long, bad index, unknown method, argument
+count, undefined name, duplicate name.
+
+## Memory
+
+Values live in a 40K heap: $6000 up to the value stack, then the hi-res pages
+$2000–$5FFF when that is full. A garbage collector reclaims what is no longer used when
+the heap fills, with a pause of about 2 seconds. Out of memory means the live data
+really doesn't fit; the line is abandoned and its data freed.
+
+## What each feature costs
+
+Some features can't be cut without cutting the language: the lexer, expressions,
+values, lists, dicts (globals are a dict), functions and the collector. These are the
+parts that could go, with the ROM they would free and what would be lost.
+
+| Feature | Bytes | Without it |
+|---|---|---|
+| Floats (Applesoft's arithmetic, input and output, plus conversions) | ~1,840 | integers only; `/` would divide whole numbers |
+| Echo and function printing (listing.s) | 523 | lines wouldn't be echoed; functions would print as a placeholder |
+| Methods: the dispatcher and its table | ~300 | (needed for any method) |
+| `slice` | ~175 | |
+| `for (x in c)` | ~165 | only the counting `for` |
+| Error message text | 152 | numbered errors |
+| Bitwise `& \| ^ ~ << >>` | ~140 | |
+| `indexOf` | ~130 | |
+| Hex literals and their echo | ~100 | decimal only (`\xHH` escapes stay) |
+| Quoted strings in printing (`PRQSTR`) | 79 | strings print raw, ambiguous in lists |
+| `%` | 58 | |
+| `push` and `pop` | ~50 | lists only grow by literals |
+| Compound assignment `op=` | ~45 | `x = x + 1` |
+| `?:` | ~30 | `if`/`else` |
+| Negative indexes | ~20 | |
+| `??` | ~15 | |
+
+The counts are approximate where a feature shares code or table entries with others.
+Removing one also removes its keyword or operator from the lexer, a few bytes more.
