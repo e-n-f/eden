@@ -26,6 +26,8 @@ VALLOC:         eor     #$FF            ; VSP - A
                 sbc     HEAPNX + 1
                 bcc     MEMERR
                 rts
+MEMERR:         ldx     #ERRMEM
+                jmp     ERROR
 
 ; Pop into R0.
 POP:            jsr     PEEK
@@ -59,8 +61,9 @@ MOVR:           lda     0,x
                 rts
 
 ; ---------------------------------------------------------------------------
-; The heap: allocation moves HEAPNX up, and when there isn't room, the
-; collector (gc.s) runs.  Anything that can allocate can move objects: see
+; The heap: allocation moves HEAPNX up, or HEAPNX2 in the hi-res region
+; when the main one is full, and when neither has room, the collector
+; (gc.s) runs.  Anything that can allocate can move objects: see
 ; "Rules for the interpreter" in docs/values.md.
 
 RESERVE         = $100                  ; kept free for the value stack
@@ -70,13 +73,14 @@ RESERVE         = $100                  ; kept free for the value stack
 ; Returns the type in A.  Keeps T0-T3 and PTR2 (which mustn't point into
 ; anything that can move: see gc.s).
 ALLOCH:         pha
-                jsr     FITS
+                jsr     @try
                 bcc     @fits
                 lda     #1              ; collect, with code blocks staying
                 jsr     COLLECT
-                jsr     FITS
+                jsr     @try
                 bcs     MEMERR
-@fits:          jsr     @here
+@fits:          phx
+                jsr     @here
                 lda     #0
                 tay
                 ldx     T1              ; whole pages
@@ -92,24 +96,37 @@ ALLOCH:         pha
 @byte:          dey
                 sta     (PTR1),y
                 bne     @byte
-@zeroed:        jsr     @here
+@zeroed:        plx
+                jsr     @here
                 clc
                 lda     T0
-                adc     HEAPNX
-                sta     HEAPNX
+                adc     0,x
+                sta     0,x
                 lda     T1
-                adc     HEAPNX + 1
-                sta     HEAPNX + 1
+                adc     1,x
+                sta     1,x
                 pla
                 bra     SETHDR
-@here:          lda     HEAPNX
+@here:          lda     0,x             ; PTR1 = where it goes
                 sta     PTR1
-                lda     HEAPNX + 1
+                lda     1,x
                 sta     PTR1 + 1
                 rts
-MEMERR:         ldx     #ERRMEM
-                jmp     ERROR
-
+@try:           jsr     FITS            ; C clear if it fits, with X the
+                bcs     @hires          ; region's next free byte
+                ldx     #HEAPNX
+                rts
+@hires:         lda     HEAPNX2         ; (it must end by HEAPLO)
+                clc
+                adc     T0
+                tax
+                lda     HEAPNX2 + 1
+                adc     T1
+                bcs     @rts
+                cpx     #1
+                sbc     #>HEAPLO
+                ldx     #HEAPNX2
+@rts:           rts
 ; C clear if T0, T1 more bytes fit in the heap, leaving RESERVE for the
 ; value stack.
 FITS:           lda     HEAPNX

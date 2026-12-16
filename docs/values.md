@@ -564,7 +564,11 @@ regions and between banks in the same passes. Copying between banks
 sets RAMRD to the source bank and RAMWRT to the destination, so the copy
 loop itself doesn't switch banks.
 
-**As built (step 6)**, in `src/lang/gc.s`, with these details:
+**As built (steps 6 and 7)**, in `src/lang/gc.s`, with these details:
+
+* There are two regions so far, main $6000 up to the value stack and
+  main $2000–$5FFF (the hi-res pages), and each is compacted on its own:
+  objects don't move from one region to another.
 
 * The mark bit is the low bit of the type byte (all types are even). A
   thread in a header is the pointing value's tag without its top bit,

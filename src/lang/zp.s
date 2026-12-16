@@ -161,7 +161,9 @@ GR      = $40                           ; the object a value points to
 GF      = A4L                           ; where the next live object goes
 GTAG    = $67                           ; a thread: the tag, then
 GQ      = $68                           ; the value being looked at
-GT      = $4A                           ; scratch (2 bytes)
+HEAPNX2 = $4A                           ; next free byte of the hi-res
+                                        ; heap region (Integer BASIC's
+                                        ; LOMEM, unused by the Monitor)
 NEWA    = $4C                           ; where the object at GV goes
 
 ; ---------------------------------------------------------------------------
@@ -182,6 +184,13 @@ GS      = DOFHI + 3                     ; an object's size;
 GVEC    = GS + 2                        ; what to do with each value
 RVEC    = GVEC + 2                      ; of an object, of the roots,
 WVEC    = RVEC + 2                      ; and each object in the heap;
-GCFLAG  = WVEC + 2                      ; collected while running a line
+GCFLAG  = WVEC + 2                      ; collected while running a line;
+GT      = GCFLAG + 1                    ; scratch (2 bytes);
+GEND    = GT + 2                        ; the end of the region walked,
+GREG    = GEND + 2                      ; which (0: the main one),
+R1END   = GREG + 1                      ; and the main one's new end
+HIRES   = $2000                         ; the heap's second region, the
+                                        ; hi-res pages (up to HEAPLO),
+                                        ; used when the first is full
 HEAPLO  = $6000                         ; the heap, upwards from here
 VSTOP   = $C000                         ; value stack, downwards from here

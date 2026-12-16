@@ -160,11 +160,15 @@ GC:             ldx     #2              ; the raw pointers as values
                 sta     GV + 1
                 bra     @p2
 
-; The heap now ends at GF; put the raw pointers back.
-@done:          lda     GF
+; The regions now end at R1END and GF; put the raw pointers back.
+@done:          lda     R1END
                 sta     HEAPNX
-                lda     GF + 1
+                lda     R1END + 1
                 sta     HEAPNX + 1
+                lda     GF
+                sta     HEAPNX2
+                lda     GF + 1
+                sta     HEAPNX2 + 1
                 ldx     #2
                 ldy     #6
 @rest:          lda     DSLOT,y
@@ -189,22 +193,6 @@ GC:             ldx     #2              ; the raw pointers as values
                 dey
                 dex
                 bpl     @rest
-                rts
-
-; GV and GF to the start of the heap.
-START2:         lda     #<HEAPLO
-                sta     GV
-                sta     GF
-                lda     #>HEAPLO
-                sta     GV + 1
-                sta     GF + 1
-                rts
-
-; C set if GV is at the end of the heap.
-ATEND2:         lda     GV
-                cmp     HEAPNX
-                lda     GV + 1
-                sbc     HEAPNX + 1
                 rts
 
 ; GV += GS.
@@ -356,17 +344,7 @@ HEAPV:          lda     (GQ)
                 iny
                 lda     (GQ),y
                 sta     GR + 1
-; C set if GR is in the heap.
-INHEAP:         lda     GR + 1
-                cmp     #>HEAPLO
-                bcc     NOTIN
-                lda     GR
-                cmp     HEAPNX
-                lda     GR + 1
-                sbc     HEAPNX + 1
-                bcs     NOTIN
-                sec
-                rts
+                jmp     INHEAP
 NOTIN:          clc
                 rts
 
@@ -488,10 +466,13 @@ NROOTS          = ROOTHI - ROOTLO
 ; C set if GR points into a heap object, then at GV.
 FINDOBJ:        jsr     INHEAP
                 bcc     @rts
-                lda     #<HEAPLO
-                sta     GV
+                stz     GV              ; (both regions start a page)
+                lda     GR + 1
+                cmp     #>HEAPLO
                 lda     #>HEAPLO
-                sta     GV + 1
+                bcs     @start
+                lda     #>HIRES
+@start:         sta     GV + 1
 @loop:          lda     GV
                 sta     GT
                 lda     GV + 1
@@ -602,4 +583,70 @@ FILLGAP:        lda     GV
                 sta     (GF),y
                 lda     #TG_STR
                 sta     (GF)
+                rts
+
+; ---------------------------------------------------------------------------
+; And in the other part of the main ROM.
+
+        .segment "LANG"
+
+; GV and GF to the start of the heap: the main region, then the hi-res
+; one (each object stays in its region).
+START2:         lda     #<HEAPLO
+                sta     GV
+                sta     GF
+                lda     #>HEAPLO
+                sta     GV + 1
+                sta     GF + 1
+                lda     HEAPNX
+                sta     GEND
+                lda     HEAPNX + 1
+                sta     GEND + 1
+                stz     GREG
+                rts
+
+; C set if GV is at the end of the heap.  At the end of the main region,
+; R1END = GF, and GV and GF go to the start of the hi-res one.
+ATEND2:         lda     GV
+                cmp     GEND
+                lda     GV + 1
+                sbc     GEND + 1
+                bcc     @rts
+                lda     GREG
+                bne     @rts
+                inc     GREG
+                lda     GF
+                sta     R1END
+                lda     GF + 1
+                sta     R1END + 1
+                lda     #<HIRES
+                sta     GV
+                sta     GF
+                lda     #>HIRES
+                sta     GV + 1
+                sta     GF + 1
+                lda     HEAPNX2
+                sta     GEND
+                lda     HEAPNX2 + 1
+                sta     GEND + 1
+                bra     ATEND2
+@rts:           rts
+
+; C set if GR is in the heap: in the main region below HEAPNX, or in the
+; hi-res one below HEAPNX2.
+INHEAP:         lda     GR + 1
+                cmp     #>HIRES
+                bcc     @no
+                ldx     #HEAPNX
+                cmp     #>HEAPLO
+                bcs     @main
+                ldx     #HEAPNX2
+@main:          lda     GR
+                cmp     0,x
+                lda     GR + 1
+                sbc     1,x
+                bcs     @no
+                sec
+                rts
+@no:            clc
                 rts

@@ -5,7 +5,8 @@ Working notes on how to start building the language described in
 
 ## Status
 
-Steps 1 to 6 are done (`make lang`, `make testlang`).
+Steps 1 to 6 are done, and the first part of step 7 (`make lang`,
+`make testlang`).
 
 * **Step 1:** the prompt checks an expression as it tokenizes it into
   the code form, lists it back, evaluates it and prints the result. Integers, floats, strings,
@@ -213,6 +214,33 @@ Steps 1 to 6 are done (`make lang`, `make testlang`).
   collecting. A way to make it faster: finding the raw pointers' objects
   in one walk of the heap instead of one walk each.
 
+* **Step 7, first part:** the hi-res pages ($2000–$5FFF) are a second
+  heap region, used when $6000 up to the value stack is full, so the
+  heap is 40K instead of 24K. The rest of step 7 is put off:
+
+  * **Aux memory** needs the bank switched (RAMRD, RAMWRT) around each
+    of the about 130 places in the interpreter and collector that read
+    or write heap objects, roughly 800 bytes, and there are about 300
+    left. It waits until something moves out of ROM.
+  * **Reserving a hi-res page** comes with graphics (step 8), which is
+    what would need it.
+
+  Choices made along the way:
+
+  * **Objects stay in their region.** Each region is compacted on its
+    own, which keeps the collector small; objects don't move from the
+    hi-res region to the main one. Allocation after a collection uses
+    the main region first, so the hi-res region holds only what was
+    allocated while the main one was full and is still alive. Reserving
+    a page will have to move what is left there, as planned ("Reserved
+    areas" in `docs/values.md`).
+  * `HEAPNX2`, the hi-res region's next free byte, is at $4A–$4B
+    (Integer BASIC's `LOMEM`, which the Monitor doesn't use).
+  * A list's block, like any object, has to fit in one region, so a
+    list still can't hold more than about 8,000 values (24K).
+
+  Step 7 so far took about 120 bytes.
+
 What is different from the plan, for now:
 
 * **Constants are in the code.** Float literals (5 bytes) and string
@@ -249,9 +277,10 @@ What is different from the plan, for now:
 | Step 5 | about 1,270 |
 | `LOG`, `SQR`, `EXP`, `RND`, `SIN`, `COS`, `TAN`, `ATN` (left out) | about −720 |
 | Step 6 in $D000–$F7FF | about 380 |
-| **Free** in $D000–$F7FF | **about 420** |
-| Step 6 in $C4C7–$C7FF (the collector) | about 780 |
-| **Free** in $C4C7–$C7FF | **about 15** |
+| Step 7 so far | about 120 |
+| **Free** in $D000–$F7FF | **about 260** |
+| Steps 6 and 7 in $C4C7–$C7FF (the collector) | about 785 |
+| **Free** in $C4C7–$C7FF | **about 40** |
 
 Steps 1 and 2 were first written with a parse tree, which left about
 2,070 bytes free. Then the lister and some of the list code were moved
@@ -403,8 +432,9 @@ At first the heap is main memory only, using the regions from
 hi-res pages ($2000–$5FFF) are left out of the heap until reservations
 are implemented, and aux memory until the aux step.
 
-**As built (step 6)**, the heap is one region, $6000 up to the value
-stack. $0800–$1FFF holds the prompt's code ($0800–$0FFF), the parser's
+**As built (step 7)**, the heap is two regions: $6000 up to the value
+stack, then the hi-res pages ($2000–$5FFF) when that is full. Aux
+memory isn't used yet. $0800–$1FFF holds the prompt's code ($0800–$0FFF), the parser's
 tables ($1000–$117F) and the collector's variables ($1180–$11FF) and
 mark stack ($1200–$1FFF).
 

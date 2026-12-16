@@ -660,6 +660,16 @@ let s = ""; for (let k = 0; k < 1500; k
 "xyabcabcabcabcabcabcabcabcabcabcabcabca
 bcabcabcabcabcabcabc"' 60
 
+check "collector, more than 24K" 'let b2 = []; for (let j = 0; j < 1000; j += 1) {LBRACE} b2.push([j, "str" + "ing"]) {RBRACE} [b2.length(), b2[999], b2[0]]
+' \
+'>let b2 = []; for (let j = 0; j < 1000;
+j += 1) { b2.push([j, "str" + "ing"]) }
+[b2.length(), b2[999], b2[0]]
+let b2 = []; for (let j = 0; j < 1000; j
+ += 1) { b2.push([j, "str" + "ing"]) } [
+b2.length(), b2[999], b2[0]]
+[1000, [999, "string"], [0, "string"]]' 60
+
 check "function errors" 'return 5
 let h = (a) => a; h(1, 2)
 5(1)

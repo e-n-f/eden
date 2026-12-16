@@ -20,8 +20,11 @@ COLD:           cld
                 jsr     EMPTY           ; an empty heap
                 lda     #<HEAPLO
                 sta     HEAPNX
+                sta     HEAPNX2
                 lda     #>HEAPLO
                 sta     HEAPNX + 1
+                lda     #>HIRES
+                sta     HEAPNX2 + 1
                 jsr     NEWDICT         ; and the global environment
                 ldx     #R0
                 ldy     #ENV
@@ -248,7 +251,7 @@ MSGS:           MSG     "syntax"
                 MSG     "undefined name"
                 MSG     "duplicate name"
                 MSG     " error"
-                MSG     "NEW LANGUAGE, STEP 6"
+                MSG     "NEW LANGUAGE, STEP 7"
 
 ; CHRGET and the initial random number seed, copied to $B1-$CD.
 CHRIMG:         inc     CHRGET + 7
