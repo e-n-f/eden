@@ -61,16 +61,12 @@ EDLOOP:         jsr     VTAB            ; (BASL is the cursor's row)
                 cmp     #SP
                 XB      XBCS, EKINS
                 cmp     #$98            ; Ctrl-X
+                beq     @x
+                cmp     #$85            ; Ctrl-E: run it, then edit
                 bne     EDLOOP          ; (another control key)
-; Ctrl-X: abandon the entry.  The next prompt goes below it, or below
-; the message of a syntax error in it (EEND, from EDERR).
-                lda     EEND
-                dec     a
-                cmp     ELAST
-                bcs     @below
-                lda     ELAST
-@below:         sta     CV
-                jmp     LOOP
+                sta     EDITF           ; (EPRE)
+                jmp     ERUNIT
+@x:             jmp     ECTRLX
 
         .segment "LANGD1B"
 
@@ -301,6 +297,46 @@ EDERR:          bit     PARSING
 
         .segment "LANG"
 
+; After an entry from Ctrl-E has run (LOOP): edit it again, with " = "
+; and the value after it, which is a function's code with its rows broken
+; to fit (LBREAK starts them with '+').  If a row didn't fit even so, or
+; it is longer than the screen, just beep.
+EPRE:           lda     ELAST
+                sta     CV
+                jsr     VTAB
+                jsr     ELASTNS
+                iny
+                iny
+                sty     CH
+                jsr     CLREOP          ; (anything the entry printed)
+                lda     #'='
+                jsr     PRCHSP
+                inc     EDITF           ; ($43: '+' after a break)
+                jsr     PRVAL
+                lda     CV              ; keep the bottom row empty
+                cmp     #23
+                bcc     @rows
+                jsr     SCROLL
+                dec     CV
+@rows:          lda     CV
+                sta     ELAST
+                tax                     ; every row up to the '>' one
+@up:            txa                     ; starts with '+'
+                jsr     BASCALC
+                lda     (BASL)
+                cmp     #'>' | $80
+                beq     @ok
+                cmp     #'+' | $80
+                bne     @bad
+                dex
+                bpl     @up
+@bad:           jsr     BELL
+                jmp     LOOP
+@ok:            stx     ETOPR
+                lda     #1
+                sta     EEND            ; (no error message)
+                jmp     EDLOOP
+
 ; A = the brackets open before the cursor, from the entry's first row,
 ; outside strings and comments (0 if more have closed).  BASL is the
 ; cursor's row after.
@@ -367,6 +403,16 @@ EDEPTH:         stz     ETMP
 EBRACK:         .byte   "([{)]}"
 
         .segment "LANG2"
+
+; Ctrl-X: abandon the entry.  The next prompt goes below it, or below
+; the message of a syntax error in it (EEND, from EDERR).
+ECTRLX:         lda     EEND
+                dec     a
+                cmp     ELAST
+                bcs     @below
+                lda     ELAST
+@below:         sta     CV
+                jmp     LOOP
 
 ; The entry is parsed to its end with brackets still open (ENEXTL): a
 ; new row at the end, indented two spaces for each.
@@ -479,13 +525,8 @@ ERECALL:        lda     ELAST
                 jsr     ELASTNS         ; (BASL: the cursor's row)
                 bne     EBEEPX
                 ldx     CV
-@find:          dex
+                jsr     EPROMPT
                 bmi     EBEEPX
-                txa
-                jsr     BASCALC
-                lda     (BASL)
-                cmp     #'>' | $80
-                bne     @find
                 txa                     ; ER = how far above it is (the
                 eor     #$FF            ; same after a scroll)
                 sec
@@ -512,6 +553,16 @@ ERECALL:        lda     ELAST
                 jsr     ENEWROW
                 bcc     @copy
 @end:           jmp     EDLOOP
+
+; X = the nearest row above row X with '>' in column 0 (N set if none).
+EPROMPT:        dex
+                bmi     @rts
+                txa
+                jsr     BASCALC
+                lda     (BASL)
+                cmp     #'>' | $80
+                bne     EPROMPT
+@rts:           rts
 
 ; Y = the last column of row BASL with a character, or 0 (with Z set).
 ELASTNS:        ldy     #EMAXW

@@ -270,7 +270,10 @@ Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
   taken out: assigning null to a key removes it instead (`DSET` closes
   up the entries block), and `has` is the same as `!= null` once a dict
   can't hold null. Globals are set by their own path, so `let x` still
-  makes a global whose value is null.
+  makes a global whose value is null. Then `keys` went too, for editing
+  functions (below), and with it the `dict` keyword: `for (k in d)`
+  gives the keys. Its token number and its slot in `PKGTABS` are left
+  unused.
 
 * **Step 8, third part:** the `math` package: `abs`, `floor`, `ceil`,
   `rnd` (about 200 bytes) and `sqrt` (about 75). That fills
@@ -338,6 +341,30 @@ Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
   it. Room for it (about 75 bytes) came from routines the editor now
   shares (`ELASTNS`, `EFIRST`, `ECPROW`, and `ECLR` taking a row
   number) and from moving `EDEPTH` and `R0TOR1` into $D000–$DFFF.
+
+  Ctrl-E edits a function again. It sets `EDITF` and runs the entry
+  as Return does; after it runs, `LOOP` goes to `EPRE` instead of
+  printing the value. `EPRE` puts ` = ` after the entry's last row and
+  prints the value there, so `f` becomes `f = (x) => …`, then edits
+  the entry, finding its first row again by the `>` (`EPROMPT`, shared
+  with `ERECALL`), since the listing may have scrolled the screen. The
+  rows are only what the lister prints, so no separate code turns a
+  function back into rows: `LISTFROM` breaks rows itself, for the
+  prompt and the editor alike (`LBREAK`, which starts a row with `+`
+  for the editor). It breaks a row only after a token that can't end
+  a statement (`ENDQ`, shared with the lexer's `SEMIQ`, with the
+  block's `}` added), so the lexer puts no `;` there when the rows are
+  read back; inside `(` and `[` that isn't needed, but it keeps the
+  lister simple. At each such place it measures what comes before the
+  next one by listing it with `CSW` pointing at a counter (`LCOUNT`),
+  then starts a new row if that doesn't fit. Anything too long for a
+  row is still wrapped by `COUT`, without a `+`: `EPRE` checks that
+  each row starts with `+` and beeps if not. Rows aren't indented,
+  which would cost the depth of every bracket. About 190 bytes, with
+  room from `dict`'s last function and keyword (about 120 bytes),
+  `to.chr` (moved to the internal $C4xx ROM, which `MCALL` switches in
+  for it) and Ctrl-X's code (moved out of the Monitor's blocks, to
+  make room for Ctrl-E's test there).
 
   Left out to fit: Tab, and lines longer than a row. Room came from:
 
@@ -430,9 +457,12 @@ What is different from the plan, for now:
 | A second pass to shrink the code (below) | −452 |
 | Splitting and joining rows, and recall, in the editor | about 450 |
 | `dict.count`, `has` and `remove` out; null removes a key | about −75 |
-| **Free** in $D000–$F7FF | **83** |
+| The rest of `dict` out | about −120 |
+| `to.chr` moved to the internal $C4xx ROM | −12 |
+| Ctrl-E, and breaking a function's rows to fit | about 190 |
+| **Free** in $D000–$F7FF | **13** |
 | The collector and most of `math` in the internal $Cxxx ROM ($C4C7–$C7FF, $CE3E–$CFFE) | about 1,250 |
-| **Free** there | **26** |
+| **Free** there | **11** |
 | Language code in the Monitor's free blocks | 62 |
 | The editor, where the disassembler and `L` were | 424 |
 | **Free** in the Monitor | **13** |
@@ -617,7 +647,9 @@ yet. The exact addresses, with comments, are in `src/lang/zp.s`.
 | $B1–$B4 | 4 bytes | Multi-line input: the last token, and the open brackets | |
 | $B5–$BA | 6 bytes | The editor: the entry's first and last rows, the next row to read, a flag to run it, scratch, the row below a syntax error's message | |
 | $BB–$BE | 4 bytes | The editor, splitting and joining rows: the end of a row's text, a flag for strings, a row, the first column to move | |
-| $BF–$CF | 17 bytes | Free | |
+| $BF | 1 byte | Ctrl-E: $85, halved by each pass through `LOOP`, so $42 when its entry has run, and $43 while its value is listed | |
+| $C0–$C2 | 3 bytes | The lister: the last token, measuring, and the column measured to | |
+| $C3–$CF | 13 bytes | Free | |
 | $D0–$FF | 48 bytes | More of the interpreter's zero page | |
 | $0100–$01FF | 256 bytes | The 6502 stack. `FOUT` builds a number's text and digits at its bottom ($0100–$011E) | The stack never gets that deep: `CPXERR` stops nesting at $40 left |
 | $0200–$02FF | 256 bytes | `IN`, the Monitor's input buffer: the row being lexed, or a line `con.input` reads | `GETLN` reads into it |

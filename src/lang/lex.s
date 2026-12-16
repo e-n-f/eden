@@ -246,28 +246,30 @@ BLKTOKS:        .byte   T_EOF, T_RP, T_ARROW, T_ELSE, T_SEMI, T_LBRACE, T_RBRACE
 ; At the end of a line inside a block: C set if a ; ends a statement
 ; here, because the line ends with something that can end one (as in Go).
 SEMIQ:          lda     NESTN
-                beq     @no
-                bmi     @no
+                beq     ENDNO
+                bmi     ENDNO
                 lda     NEST
                 lsr     a
-                bcc     @no             ; not directly in a block
+                bcc     ENDNO           ; not directly in a block
                 lda     LASTT
-                cmp     #N_LITEND
-                bcc     @yes            ; a literal
-                ldx     #6
+; C set if token A can end a statement (the lister breaks a row only after
+; one that can't).
+ENDQ:           cmp     #N_LITEND
+                bcc     ENDYES          ; a literal
+                ldx     #7
 @q:             cmp     ENDTOKS,x
-                beq     @rts            ; (C set)
+                beq     ENDYES
                 dex
                 bpl     @q
-@no:            clc
-@rts:           rts
-@yes:           sec
+ENDNO:          clc
+                rts
+ENDYES:         sec
                 rts
 
 ; (The lister puts no space before these, the first six.)
 NOSPTOKS:       .byte   T_EOF, T_SEMI, T_COMMENT
 ENDTOKS:        .byte   T_RP, T_RB, T_RBRACE, T_NAME, T_RETURN, T_BREAK
-                .byte   T_CONTINUE
+                .byte   T_CONTINUE, T_ENDBLK
 
 LEXOPS:          .byte   "<<", N_SHL, "<=", N_LE, "<", 0, N_LT
                 .byte   ">>", N_SHR, ">=", N_GE, ">", 0, N_GT
@@ -423,7 +425,6 @@ KWTAB:          .byte   4, "true", N_TRUE
                 .byte   3, "con", N_CON
                 .byte   2, "hw", N_HW
                 .byte   2, "to", N_TO
-                .byte   4, "dict", N_DICT
                 .byte   4, "math", N_MATH
                 .byte   3, "let", T_LET
                 .byte   2, "if", T_IF

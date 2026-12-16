@@ -608,38 +608,36 @@ check "floats" '[1/3, 2/3, 1/7, 0.1+0.2]
 ?overflow error' 6
 
 check "dict" 'let d = {LBRACE}a: 1, "b c": [2], 7: true{RBRACE}
-[dict.keys(d), d.a, d.z]
+[d.a, d.z, d["b c"], d[7]]
 d["b c"] = null; d.z = null; d
 d[7] = null; d.a = null; d
 let e = {LBRACE}x: null, y: 2, z: 3{RBRACE}
-[dict.keys(e), dict.keys({LBRACE}{RBRACE}), dict]
+e
 for (let k in e) {LBRACE} e[k] = null {RBRACE}
 e
-e = {LBRACE}x: 1, y: 2{RBRACE}
-for (k in dict.keys(e)) {LBRACE}\ne[k] = null {RBRACE}
-e
-dict.keys([1])
+let ks = []
+for (k in e) {LBRACE} ks.push(k) {RBRACE}
+for (k in ks) {LBRACE} e[k] = null {RBRACE}
+[e, dict]
 ' \
 '>let d = {a: 1, "b c": [2], 7: true}
->[dict.keys(d), d.a, d.z]
-[["a", "b c", 7], 1, null]
+>[d.a, d.z, d["b c"], d[7]]
+[1, null, [2], true]
 >d["b c"] = null; d.z = null; d
 {"a": 1, 7: true}
 >d[7] = null; d.a = null; d
 {}
 >let e = {x: null, y: 2, z: 3}
->[dict.keys(e), dict.keys({}), dict]
-[["y", "z"], [], dict]
+>e
+{"y": 2, "z": 3}
 >for (let k in e) { e[k] = null }
 >e
 {"z": 3}
->e = {x: 1, y: 2}
->for (k in dict.keys(e)) {
-+  e[k] = null }
->e
-{}
->dict.keys([1])
-?type error'
+>let ks = []
+>for (k in e) { ks.push(k) }
+>for (k in ks) { e[k] = null }
+>[e, dict]
+?undefined name error'
 
 check "math" '[math.abs(-5), math.abs(-2.5),\nmath.floor(-2.5), math.ceil(-2.5)]
 [math.floor(-70000.5),\nmath.floor(-1e10), math.sqrt(16),\nmath.sqrt(2)]
@@ -684,8 +682,8 @@ d
 6
 >sum
 (l) => { let s = 0; // total
-for (let x in l) { s += x }; return s; }
-
+for (let x in l) { s += x }; return s;
+}
 >let d = {
 +  a: [1,
 +    2]
@@ -801,6 +799,36 @@ check "editor, recall" '[1,\n2]\n{UP}\n[1, 2][5]\n{UP}{LEFT}{DEL}1{RIGHT}\n7\nx{
 7
 >8
 8'
+
+check "editor, ctrl-e" 'let g = (x) => {LBRACE} // a note
+if (x > $FF) {LBRACE}
+return {LBRACE}a: x > 9 ? 1 : -2{RBRACE}
+{RBRACE} else {LBRACE}
+return [x, -1, "a long string"] {RBRACE} {RBRACE}
+g{^E}{WAIT1}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}, 0{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RET}{WAIT1}[g(1), g(256)]
+let l = [1, "two", 3]
+l{^E}{WAIT1}{LEFT}, 4{RIGHT}{RET}{WAIT1}l
+let m = [1111111, 2222222, 3333333,\n4444444, 5555555, 6666666]
+m{^E}{WAIT1}' \
+'>let g = (x) => { // a note
++  if (x > $FF) {
++    return {a: x > 9 ? 1 : -2}
++    } else {
++    return [x, -1, "a long string"] }}
+>g = (x) => {  // a note
++if (x > $FF) { return {a: x > 9 ? 1 :
++-2}; } else { return [x, -1,
++"a long string", 0] } }
+>[g(1), g(256)]
+[[1, -1, "a long string", 0], {"a": 1}]
+>let l = [1, "two", 3]
+>l = [1, "two", 3, 4]
+>l
+[1, "two", 3, 4]
+>let m = [1111111, 2222222, 3333333,
++  4444444, 5555555, 6666666]
+>m = [1111111, 2222222, 3333333, 4444444
+, 5555555, 6666666]'
 
 check "package errors" 'let con = 1
 {^X}to.foo(1)

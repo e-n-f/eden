@@ -1,10 +1,9 @@
-; The built-in packages (docs/syntax.md): con, hw, to, dict and math.  A package name
+; The built-in packages (docs/syntax.md): con, hw, to and math.  A package name
 ; is a keyword whose value is a constant, and its functions are found the
 ; way methods are (DOMCALL, lists.s), in the package's own table.  So
 ; con.print(x) is a method call on the constant con.
 
 GETLN1  = $FD6F                         ; GETLN without the prompt
-CSW     = $36                           ; the output routine
 SAVCSW  = $0348                         ; CSW while to.str captures output
 CAPN    = $034A                         ; how much it has captured
 RNDS    = $034B                         ; math.rnd's state (2 bytes)
@@ -35,9 +34,6 @@ TOTAB:          .byte   3, "str", 1, 1
                 .word   TCHR
                 .byte   4, "code", 1, 1
                 .word   TCODE
-                .byte   0
-DICTTAB:        .byte   4, "keys", 1, 1
-                .word   DKEYS
                 .byte   0
 
 MATHTAB:        .byte   3, "abs", 1, 1
@@ -80,59 +76,6 @@ RNDNEXT:        lda     RNDS
 ; ---------------------------------------------------------------------------
 ; dict
 
-; dict.keys(d): a new list of d's keys.
-DKEYS:          jsr     ARG0R0
-                lda     R0
-                cmp     #TG_DICT
-                beq     @ok
-                jmp     TYPERR
-@ok:            jsr     LISTINFO
-                lda     LEN + 1
-                lsr     a
-                sta     CNT + 1
-                lda     LEN
-                ror     a
-                sta     CNT
-                jsr     NEWLIST         ; (which may move d)
-                lda     CNT
-                ora     CNT + 1
-                beq     @rts
-                jsr     R0TOR2
-                lda     PTR1            ; (NEWLIST: the new block)
-                sta     SB
-                lda     PTR1 + 1
-                sta     SB + 1
-                lda     #0              ; d again
-                jsr     ARGR0
-                jsr     LISTINFO        ; (for OBJ; LEN is the dict's)
-                jsr     BLKPTR
-@key:           ldy     #HDRLEN         ; copy a key
-@copy:          lda     (PTR1),y
-                sta     (SB),y
-                iny
-                cpy     #HDRLEN + 3
-                bne     @copy
-                lda     SB
-                clc
-                adc     #3
-                sta     SB
-                bcc     @2
-                inc     SB + 1
-@2:             lda     PTR1
-                clc
-                adc     #6
-                sta     PTR1
-                bcc     @3
-                inc     PTR1 + 1
-@3:             lda     CNT
-                bne     @4
-                dec     CNT + 1
-@4:             dec     CNT
-                lda     CNT
-                ora     CNT + 1
-                bne     @key
-                jmp     R2TOR0
-@rts:           rts
 
 ; ---------------------------------------------------------------------------
 ; con
@@ -176,7 +119,8 @@ PRRAW:          jsr     R0STR
 
         .segment "LANG2"
 
-PKGTABS:        .word   MATHTAB, DICTTAB, TOTAB, HWTAB, CONTAB  ; C_MATH …
+PKGTABS:        .word   MATHTAB, 0, TOTAB, HWTAB, CONTAB  ; C_MATH …
+                                ; (C_DICT: the dict package was taken out)
 
 ; ---------------------------------------------------------------------------
 ; to
@@ -225,13 +169,6 @@ OUTRST:         lda     SAVCSW + 1
                 sta     CSW
                 stz     SAVCSW + 1
 @rts:           rts
-
-; to.chr(code): the 1-character string.
-TCHR:           jsr     ARGINT0
-                lda     R1 + 2
-                bne     FCERR1
-                lda     R1 + 1
-                jmp     CHR1
 
 FCERR1:         jmp     FCERR
 TYPERR1:        jmp     TYPERR
@@ -334,6 +271,14 @@ MSQRT:          jsr     NUMARG
 ; below $D000; ERROR switches it out).
 
         .segment "LANGCX"
+
+; to.chr(code): the 1-character string.  (Here for room.)
+TCHR:           jsr     ARGINT0
+                lda     R1 + 2
+                beq     @ok
+                jmp     FCERR
+@ok:            lda     R1 + 1
+                jmp     CHR1
 
 ; math.abs(x)
 MABS:           jsr     NUMARG

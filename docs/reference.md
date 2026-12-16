@@ -4,7 +4,7 @@ This describes the language as it is built now, at step 8. It is not a design: w
 other documents say what might be, this says what is. Byte counts are the ROM the
 feature costs, from the assembler listing, to help decide what to cut. The language
 is about 11,200 bytes, in $D000–$F7FF, the internal $Cxxx ROM and the Monitor's free
-blocks; about 300 bytes are free, in pieces.
+blocks; about 35 bytes are free, in pieces.
 
 ## The prompt
 
@@ -40,6 +40,14 @@ In the editor:
 - Up arrow at a new prompt, before anything is typed, brings back the entry above it on
   the screen (the nearest row starting with `>`, and the `+` rows under it), with the
   cursor at its end: to run it again, or to fix it after an error.
+- Ctrl-E runs the entry, then puts ` = ` and its value after it, to edit and run again:
+  type a function's name and press Ctrl-E, and the entry becomes `f = (x) => …`, with
+  the function's code on as many rows as it needs. The code is listed the way the
+  prompt prints a function (below): its rows are filled as far as they go, not laid out
+  by statements, and are not indented. If a row doesn't fit even so (a value
+  that isn't a function, such as a long list, isn't broken into rows), or the code is
+  longer than the screen, Ctrl-E beeps and leaves it printed, with a new prompt below.
+  It is meant for an entry that prints nothing: what the entry printed is cleared.
 - Ctrl-X abandons the entry, as Ctrl-Reset does. After a syntax error, the message
   stays on the screen, and the new prompt goes below it.
 - Each row is a line, of up to 38 characters. When a row is full, typing in it beeps:
@@ -84,7 +92,7 @@ At the prompt:
 | null | `null` | `null` |
 | list | `[1, "a", [2]]` | `[1, "a", [2]]` |
 | dict | `{a: 1, "b c": 2, 7: true}` | `{"a": 1, "b c": 2, 7: true}` |
-| function | `(x) => x * 2` | its own text: `(x) => x * 2` |
+| function | `(x) => x * 2` | its own text: `(x) => x * 2`, with rows broken to fit (below) |
 
 **Numbers.** Integers run from -65536 to 65535. A result outside that range, or a
 division that isn't whole, becomes a float, so `7/2` is `3.5` and `6/2` is `3`. Floats
@@ -132,7 +140,9 @@ types are never equal (`1 == "1"` is false).
 **Indexing:** `a[i]` for lists and strings, `d[k]` or `d.k` for dicts. A negative index
 counts from the end (`"abc"[-1]` is `"c"`); an index past the end is a bad index
 error. A missing dict key gives null, and assigning null to a key removes it (assigning
-null to a missing key adds nothing), so a dict never holds a null value. Indexing a
+null to a missing key adds nothing), so a dict never holds a null value. Removing the
+current key during `for (k in d)` skips the next one: to remove keys as you go, first
+put them in a list (`for (k in d) { ks.push(k) }`) and loop over that. Indexing a
 string gives a one-character string.
 
 ## Statements
@@ -171,6 +181,12 @@ are closures: they keep the variables of the functions they were made in. They m
 recursive. Calling with the wrong number of arguments is an argument count error.
 `d.f(x)` calls the function in field `f` of `d`.
 
+A function prints as its code, with its own spacing and its comments. A comment ends its
+row; otherwise each row is filled as far as it goes, up to 39 columns, and broken only
+after something that can't end a statement (an operator, `,`, `;`, `=>`, `else`, an
+opening bracket), so that the rows read back as the same code. A part with no such place
+in it that is longer than a row (a long string, say) is wrapped by the screen.
+
 ## Methods
 
 | Method | On | Gives |
@@ -192,7 +208,7 @@ unknown method or type error.
 | integer (and whole floats in range) | bitwise `& \| ^ ~ << >>` (on the low 16 bits) | bitwise on a float with a fraction |
 | string | `+` joins two strings; `+=`; `< > <= >=` by character code; `==`; `s[i]` (a one-character string); `length()`, `slice()`, `indexOf()` (finds a substring); `for (c in s)` gives each character as a one-character string | `-`, `*` (no repeating), assigning `s[i] = …` (strings can't be changed) |
 | list | `l[i]` and `l[i] = …`; `length()`, `push()`, `pop()`, `slice()`, `indexOf()`; `for (x in l)` gives each value; `==` (same list only) | `+` (no joining), `<` and the other comparisons |
-| dict | `d[k]`, `d.k`, and assigning to either; `for (k in d)` gives each key, in the order added; `dict.keys`; assigning null removes a key; `==` (same dict only); `d.f(x)` calls the function in field `f` | methods such as `length()` |
+| dict | `d[k]`, `d.k`, and assigning to either; `for (k in d)` gives each key, in the order added; assigning null removes a key; `==` (same dict only); `d.f(x)` calls the function in field `f` | methods such as `length()` |
 | boolean | `! && \|\|`, `c ? a : b`, conditions of `if` and `for`, `==` | arithmetic, comparison |
 | null | `??`, `==` | anything else |
 | function | calling, `==` (same function only) | everything else |
@@ -220,7 +236,6 @@ called: `con.print` without `(…)` is a type error.
 | `to.num(s)` | the number written in `s` (as `12`, `-1.5e2`), or null if it isn't one |
 | `to.chr(code)` | the one-character string with that code (0–255) |
 | `to.code(s)` | the code of the first character of `s`; `""` is an illegal quantity error |
-| `dict.keys(d)` | a new list of `d`'s keys, in the order they were added. Loop over this, not `d`, to remove keys as you go: removing the current key during `for (k in d)` skips the next one |
 | `math.abs(x)` | the absolute value |
 | `math.floor(x)`, `math.ceil(x)` | the whole number at or below `x`, or at or above it (there is no `to.int`: for rounding towards zero, `floor` a positive number and `ceil` a negative one) |
 | `math.sqrt(x)` | the square root; a negative `x` is an illegal quantity error. Exact for perfect squares |
@@ -255,11 +270,11 @@ parts that could go, with the ROM they would free and what would be lost.
 | `to.num` | 55 | |
 | `con.input` | ~30 | |
 | `hw` | ~55 | |
-| `dict.keys` | ~110 | `for (k in d)`, which can't remove keys as it goes |
 | `math` (`abs`, `floor`, `ceil`, `rnd`) | ~200, mostly in the $Cxxx ROM | |
 | `math.sqrt` | ~75 | |
 | Floats (Wozniak's arithmetic, plus input, output and conversions) | ~1,330 | integers only; `/` would divide whole numbers |
 | Function printing (listing.s) | ~500 | functions would print as a placeholder |
+| Ctrl-E, and breaking a function's rows to fit | ~150 | no way to edit a function but typing it again |
 | Methods: the dispatcher and its table | ~300 | (needed for any method) |
 | `slice` | ~175 | |
 | `for (x in c)` | ~165 | only the counting `for` |

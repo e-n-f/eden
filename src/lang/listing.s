@@ -2,15 +2,63 @@
 ; in order; all the lister adds is spacing.  Binary operators, ?, : and =
 ; have a space on each side; a - after something that isn't an operand is
 ; unary, and has none.
+;
+; A row is broken only after a token that can't end a statement, so that
+; the lexer puts no ; there when the text is read back (edit.s), and only
+; when what comes before the next such place doesn't fit in it.
 
 ; List from CODEP up to LEND.
 LISTFROM:       stz     T3              ; nonzero after an operand
                 stz     T2              ; a bit for each ? and {
 @loop:          jsr     ATEND
                 bcs     @done
-                jsr     RDTOK
+                lda     LTOK
+                jsr     ENDQ
+                bcs     @tok
+                bit     LMEAS           ; a place to break: stop here if
+                bmi     @done           ; measuring, else maybe break
+                jsr     @fit
+@tok:           jsr     RDTOK
+                sta     LTOK
                 bne     @1
 @done:          rts
+; Measure what comes before the next place to break, by listing it with
+; COUT counting the characters, and break the row if it doesn't fit.
+@fit:           lda     CODEP + 1
+                pha
+                lda     CODEP
+                pha
+                lda     T2
+                pha
+                lda     CSW + 1
+                pha
+                lda     CSW
+                pha
+                lda     #<LCOUNT
+                sta     CSW
+                lda     #>LCOUNT
+                sta     CSW + 1
+                lda     CH
+                sta     LCOL
+                dec     LMEAS
+                jsr     @tok
+                stz     LMEAS
+                stz     T3              ; (as at the place to break)
+                pla
+                sta     CSW
+                pla
+                sta     CSW + 1
+                pla
+                sta     T2
+                pla
+                sta     CODEP
+                pla
+                sta     CODEP + 1
+                lda     LCOL
+                cmp     #40             ; (EMAXW + 1)
+                bcc     @rts
+                jmp     LBREAK
+@rts:           rts
 @1:             cmp     #N_LITEND
                 bcs     @notlit
                 jsr     @lit
@@ -37,8 +85,8 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 lda     #'/'
                 jsr     PRCH
                 jsr     PRTEXT
-                jsr     CROUT           ; (a comment ends a line)
-                bra     @loop
+                jsr     LBREAK          ; (a comment ends a row)
+                jmp     @loop
 @op:            cmp     #T_OPEQ + N_ADD
                 bcs     @opeq
                 cmp     #N_SUB
@@ -140,6 +188,20 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 lda     #'}'
                 jsr     PRCH
                 bra     @sep
+
+; COUT while the lister measures.
+LCOUNT:         inc     LCOL
+                rts
+
+; End a row of a listing.  In a listing for the editor (EDITF is $43,
+; from EPRE), the next row starts with '+'.
+LBREAK:         jsr     CROUT
+                lda     EDITF
+                cmp     #$43
+                bne     @rts
+                lda     #'+'
+                jmp     PRCH
+@rts:           rts
 
 ; C set if the lister has reached LEND.
 ATEND:          lda     CODEP

@@ -40,6 +40,8 @@ LOOP:           ldx     #$FF
                 stz     NNAMES
                 stz     FDEPTH
                 stz     HASFN
+                stz     LMEAS
+                lsr     EDITF           ; ($42 for an entry from Ctrl-E)
                 lda     #TG_CONST       ; at the prompt, not in a function
                 sta     FENV
                 stz     FENV + 1
@@ -116,6 +118,11 @@ LOOP:           ldx     #$FF
                 jsr     MOVE
 @run:           jsr     NEXT
                 jsr     LINE
+                lda     EDITF
+                cmp     #$42
+                bne     @print
+                jmp     EPRE            ; (edit.s)
+@print:
                 lda     QUIET
                 bne     @quiet
                 lda     R0              ; null isn't printed either
