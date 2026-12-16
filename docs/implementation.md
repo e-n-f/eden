@@ -380,7 +380,18 @@ cheapest:
   saves 20–40% of the code it replaces but costs about 530 bytes itself,
   so it only pays off for a lot of code.
 
-The Monitor's disassembler stays.
+Language code goes wherever there is room, in this order:
+
+1. $D000–$F7FF, the language's own space.
+2. The internal $Cxxx ROM ($C7D8–$C7FF and $CF37–$CFFE), for code that
+   can run with that ROM switched in, as the collector does.
+3. The Monitor's free blocks ($FCC9–$FCFC and smaller ones), for small
+   self-contained routines. Code placed in the Monitor should preferably
+   be useful to other programs too, such as the floating-point routines,
+   but anything may go there if it has to.
+4. Last of all, the Monitor's disassembler (about 450 bytes at
+   $F882–$FA40, with its tables). It is worth keeping, but it goes if
+   nothing else makes room.
 
 The floating-point code is a copy in `src/lang/fp.s` (see the comments
 there for what changed), assembled wherever the linker puts it.
