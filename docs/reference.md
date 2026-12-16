@@ -8,10 +8,10 @@ blocks; about 300 bytes are free, in pieces.
 
 ## The prompt
 
-You type a line at the `>` prompt, up to 255 characters. There is no stored program: a
-line runs as soon as you press Return, unless a `(`, `[` or `{` is still open. Then the
-rest of the entry is typed in a small editor on the screen, with a `+` at the start of
-each new row, until the brackets close:
+You type at the `>` prompt in a small editor on the screen. There is no stored program:
+an entry runs as soon as you press Return on its last row, unless a `(`, `[` or `{` is
+still open. Then the entry goes on in a new row, with a `+` at its start, until the
+brackets close:
 
 ```
 >let sum = (l) => {
@@ -28,13 +28,15 @@ In the editor:
 - Return on the last row runs the entry if its brackets are closed. If they aren't, it
   starts a new row, indented two spaces for each bracket still open; to type a closing
   `}` at the left, press Delete twice first. Return on any other row starts a new empty
-  row below that one, with the cursor in the same column.
+  row below that one, with the cursor in the same column. Return on an empty entry
+  only gives a new prompt.
 - A syntax error shows its message and puts the cursor where the error was found, to
   fix it and press Return on the last row again.
-- Ctrl-X abandons the entry, as Ctrl-Reset does.
-- Each row is a line, of up to 39 characters; a row can't be split or joined. The first
-  line, typed at the `>` prompt, must fit in a row too: if it is longer, the editor
-  doesn't start, and the error is a string too long error.
+- Ctrl-X abandons the entry, as Ctrl-Reset does. After a syntax error, the message
+  stays on the screen, and the new prompt goes below it.
+- Each row is a line, of up to 39 characters; a row can't be split or joined. When a
+  row is full, typing in it beeps: spread a long line over rows instead, after a `(`,
+  `[`, `{`, an operator or a `,`, or between statements.
 - The entry is what is on the screen, so the editor needs 40 columns. It keeps the
   last row above the bottom of the screen, scrolling up as rows are added, until the
   entry fills the screen.
@@ -59,8 +61,9 @@ At the prompt:
 - If the last statement is an expression (not an assignment), its value is printed,
   unless it is `null`. Values of earlier statements are not printed.
 - Comments start with `//` and run to the end of the line.
-- An error prints `?` and its message and abandons the line. A syntax error also prints
-  a `^` under the place it was found. Ctrl-Reset returns to the prompt.
+- An error prints `?` and its message and abandons the entry. A syntax error also
+  prints a `^` under the place it was found, and goes back to the editor (above).
+  Ctrl-Reset returns to the prompt.
 
 ## Values
 
@@ -127,7 +130,7 @@ error. A missing dict key gives null. Indexing a string gives a one-character st
 | Statement | Meaning |
 |---|---|
 | `expr` | evaluates; the line's last one is printed |
-| `let x = expr` | declares a variable; the value is required |
+| `let x = expr`, `let x` | declares a variable; `let x` alone gives it null |
 | `x = expr` | assigns to a variable, element or field |
 | `x op= expr` | `+= -= *= /= %= <<= >>= &= \|= ^=` |
 | `if (c) { … }` | with optional `else { … }` or `else if …` |

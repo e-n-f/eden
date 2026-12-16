@@ -105,10 +105,11 @@ STMT:           tsx                     ; leave room on the 6502 stack
                 bne     @init
                 jsr     PUSHV           ; the name again, for FORIN
                 inc     STMTOK
-                jsr     ENULL
+@null:          jsr     ENULL           ; (let name: null)
                 bra     @dolet
-@init:          lda     #T_ASSIGN
-                jsr     EXPECT
+@init:          cmp     #T_ASSIGN
+                bne     @null
+                jsr     NEXT
                 lda     #1
                 jsr     EXPR
 @dolet:         inc     QUIET

@@ -32,7 +32,8 @@ the rest are proposals.
 **Decided:**
 
 * `let x = 1;` creates `x` in the current function's environment, or in
-  the global environment at the prompt. Globals are declared with `let`
+  the global environment at the prompt. `let x;` creates it with null,
+  for a variable that is set later, such as a loop's. Globals are declared with `let`
   like everything else; there is no exception for the prompt.
 * `x = 1;` changes the nearest existing `x`: in the current function, in
   an enclosing function, or in the global environment, in that order. If
@@ -265,9 +266,10 @@ the new length and `pop` of an empty list gives `null`.
   JavaScript or Python console. There is no `?` shortcut for printing.
 * The final `;` is optional at the prompt.
 
-**Decided: an entry goes on while brackets are open.** A line typed at
-the prompt that leaves a `(`, `[` or `{` open goes on in a small editor
-on the screen, a row for each line, until they close
+**Decided: an entry goes on while brackets are open.** Everything is
+typed in a small editor on the screen, a row for each line, from the
+first row on, so typing and deleting work the same everywhere. A line
+that leaves a `(`, `[` or `{` open goes on in a new row until they close
 (`docs/reference.md`). Inside a block, and at the top level of an entry,
 the end of a row ends a statement when it can (Go's rule). Editing a
 function that is already defined is a separate question

@@ -275,7 +275,7 @@ Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
   trigonometric functions don't fit, and can go in the `.system` file.
 
 * **Multi-line input:** if a line ends with a `(`, `[` or `{` still
-  open, the rest of the entry is typed in the editor (below), and its
+  open, the entry goes on in a new row of the editor (below), and its
   rows become one line of code. Inside a
   block, it inserts a `;` at the end of a line that ends with a name, a
   literal, `)`, `]`, `}`, `return`, `break` or `continue` (Go's rule,
@@ -306,10 +306,19 @@ Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
   the parser decides whether the entry is complete, and the editor
   needs no bracket counting of its own. A syntax error edits the entry
   again, with the cursor where the error was found; the message stays
-  below until the entry is run.
+  below until the entry is run, or, with Ctrl-X, for good (`EEND`).
+
+  At first the editor only took over when a line typed with the
+  Monitor's `GETLN` left a bracket open, so the first line was typed
+  one way and the rest another. Now every entry starts in the editor
+  (`EGETLN`), which saved `GETLN`'s setup and the switch between the
+  two, and costs lines of more than 39 characters: `GETLN` took 255.
+  Rows that wrap onto the next would take about 50 bytes more. `let x`
+  without a value (null) took 2 bytes, and starting `LASTT` as a `;`,
+  so that an empty entry isn't an empty statement, 2 more.
 
   Left out to fit: splitting a row with Return, joining rows with
-  Delete, Tab, and a first line longer than a row. Room came from:
+  Delete, Tab, and lines longer than a row. Room came from:
 
   * **The disassembler** ($F882–$F8B6, $F8D0–$F93F and its tables at
     $F962–$FA3F). `TSTROM` stays at $F8B7, since the 80-column firmware
@@ -397,12 +406,12 @@ What is different from the plan, for now:
 | Step 8 so far | about 1,240 |
 | Wozniak's floating point in place of Applesoft's | about −510 |
 | The collector, moved out (to the internal $C800 ROM) | about −360 |
-| **Free** in $D000–$F7FF | **5** |
+| **Free** in $D000–$F7FF | **2** |
 | The collector and most of `math` in the internal $Cxxx ROM ($C4C7–$C7FF, $CE3E–$CFFE) | about 1,250 |
 | **Free** there | **18** |
 | Language code in the Monitor's free blocks | 62 |
-| The editor, where the disassembler and `L` were | 416 |
-| **Free** in the Monitor | **17** |
+| The editor, where the disassembler and `L` were | 424 |
+| **Free** in the Monitor | **9** |
 
 Steps 1 and 2 were first written with a parse tree, which left about
 2,070 bytes free. Then the lister and some of the list code were moved
@@ -565,11 +574,11 @@ yet. The exact addresses, with comments, are in `src/lang/zp.s`.
 | $50–$8F | 64 bytes | The interpreter's zero page: value registers, pointers, the lexer's and parser's state | |
 | $90–$B0 | 33 bytes | The floating-point routines' zero page (`fp.s`) | Woz's code needs X2, M2, X1, M1 and E together |
 | $B1–$B4 | 4 bytes | Multi-line input: the last token, and the open brackets | |
-| $B5–$B9 | 5 bytes | The editor: the entry's first and last rows, the next row to read, a flag to run it, scratch | |
-| $BA–$CF | 22 bytes | Free | |
+| $B5–$BA | 6 bytes | The editor: the entry's first and last rows, the next row to read, a flag to run it, scratch, the row below a syntax error's message | |
+| $BB–$CF | 21 bytes | Free | |
 | $D0–$FF | 48 bytes | More of the interpreter's zero page | |
 | $0100–$01FF | 256 bytes | The 6502 stack. `FOUT` builds a number's text and digits at its bottom ($0100–$011E) | The stack never gets that deep: `CPXERR` stops nesting at $40 left |
-| $0200–$02FF | 256 bytes | `IN`, the Monitor's input buffer: the line being typed | `GETLN` reads into it |
+| $0200–$02FF | 256 bytes | `IN`, the Monitor's input buffer: the row being lexed, or a line `con.input` reads | `GETLN` reads into it |
 | $0300–$03CF | | $0340–$034C: a few variables (saved string views for `indexOf`, `to.str`'s output capture, `math.rnd`'s state). The rest is free | |
 | $03D0–$03FF | | The Monitor's vectors (Reset) | |
 | $0400–$07FF | 1K | Text page 1 (and aux, for 80 columns) | The screen |

@@ -132,14 +132,8 @@ LEX:            ldy     LEXP
                 bne     @1
                 jsr     SEMIQ           ; the end of the line: a ;?
                 bcs     @semi
-                bit     PARSING         ; an entry from the editor: its
-                bmi     @more           ; next line
-                lda     NESTN           ; inside brackets: edit the entry
-                beq     @eof
-                bmi     @eof
-                jmp     EDSTART
-@more:          jsr     ENEXTL
-                bcs     @eof
+                jsr     ENEXTL          ; or the next row of the entry
+                bcc     @eof
                 bra     LEX
 @semi:          lda     #T_SEMI
                 .byte   $2C             ; (skip the LDA)

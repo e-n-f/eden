@@ -10,7 +10,7 @@
 --                   {CAPS}     Caps Lock
 --                   {^X}       control + letter
 --                   {OA-LEFT}  Open-Apple + key, {SA-...} Solid-Apple + key
---                   {WAIT}     pause half a second
+--                   {WAIT}     pause half a second; {WAIT9}, 9 seconds
 --                   {LBRACE} {RBRACE}  the characters { and }
 --   ALTROM_AFTER  seconds to run after typing finishes (default 2)
 --   ALTROM_PEEK   optional hex range (e.g. 6000-603F) to dump after the
@@ -71,8 +71,9 @@ while pos <= #text do
         plain = plain:sub(a + 1)
     end
     if not s then break end
-    if code == "WAIT" then
-        actions[#actions + 1] = { kind = "wait", t = 0.5 }
+    if code:match("^WAIT%d*$") then
+        actions[#actions + 1] = { kind = "wait",
+            t = tonumber(code:sub(5)) or 0.5 }
     elseif code == "LBRACE" or code == "RBRACE" then
         actions[#actions + 1] = { kind = "text",
             text = code == "LBRACE" and "{" or "}" }

@@ -69,7 +69,8 @@ ETOPR   = $B5                           ; the editor (edit.s): its rows,
 ELAST   = $B6                           ; the first and the last;
 ELS     = $B7                           ; the next to run;
 ERUN    = $B8                           ; nonzero: run the entry;
-ETMP    = $B9                           ; scratch
+ETMP    = $B9                           ; scratch;
+EEND    = $BA                           ; the row after an error message
 PARSING = $FD                           ; nonzero while parsing (for ^)
 
 ; Scratch in Applesoft's old TXTTAB...VARNAM ($67-$82), which the

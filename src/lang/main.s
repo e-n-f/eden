@@ -53,11 +53,9 @@ LOOP:           ldx     #$FF
                 stz     GCFLAG          ; too, which can only stay where
                 lda     #0              ; they are while code runs
                 jsr     COLLECT
-@prompt:        lda     #'>' | $80
-                sta     PROMPT
-                jsr     EGETLN          ; read a line, or take an entry
-; Check the line as it is tokenized into CODEBUF, then evaluate it from
-; the tokens.  PARSING is 1, or $81 for an entry from the editor (edit.s).
+@prompt:        jsr     EGETLN          ; edit an entry (edit.s), then
+; check it as it is tokenized into CODEBUF, then evaluate it from the
+; tokens.  PARSING is $81 for an entry from the editor.
                 ldx     #1
                 stx     SKIPN
                 sta     PARSING
@@ -66,7 +64,8 @@ LOOP:           ldx     #$FF
                 lda     #>CODEBUF
                 sta     CODEW + 1
                 stz     LEXP
-                stz     LASTT
+                lda     #T_SEMI         ; (as at the start of a statement)
+                sta     LASTT
                 jsr     NEXT
                 lda     TOK
                 beq     LOOP            ; nothing on the line

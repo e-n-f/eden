@@ -1,8 +1,7 @@
-; The editor (docs/reference.md): when a line typed at the prompt leaves
-; a bracket open, the rest of the entry is edited on the screen.  Return
-; on its last row parses it from its rows (ENEXTL), and runs it; if a
-; bracket is still open at the end, the parser comes back here for
-; another row.
+; The editor (docs/reference.md): each entry at the prompt is edited on
+; the screen (EGETLN).  Return on its last row parses it from its rows
+; (ENEXTL), and runs it; if a bracket is still open at the end, the
+; parser comes back here for another row.
 ;
 ; The text is what is on the screen, from row ETOPR to ELAST: each row
 ; is a line, with '>' (the first) or '+' in column 0 and up to 39
@@ -43,72 +42,37 @@ XBRA    = $80
 
         .segment "LANGD1"
 
-; The editing loop.  (RDKEY gives the key with its high bit set.)
+; The editing loop.  (RDKEY gives the key with its high bit set.)  The
+; handlers are in LANGD1B, in an order that keeps them in reach.
 EDLOOP:         jsr     VTAB            ; (BASL is the cursor's row)
                 jsr     RDKEY
-                cmp     #$88
-                XB      XBEQ, EKLEFT
                 cmp     #$95
-                bne     @nr
-                jmp     EKRIGHT
-@nr:            cmp     #$8B
+                XB      XBEQ, EKRIGHT
+                cmp     #$8D
+                XB      XBEQ, EKRET
+                cmp     #$8B
                 XB      XBEQ, EKUP
                 cmp     #$8A
                 XB      XBEQ, EKDOWN
                 cmp     #$FF
-                XB      XBEQ, EKLEFT
-                cmp     #$8D
-                XB      XBEQ, EKRET
+                beq     @left
+                cmp     #$88
+@left:          XB      XBEQ, EKLEFT
                 cmp     #SP
-                bcs     @ins
+                XB      XBCS, EKINS
                 cmp     #$98            ; Ctrl-X
                 bne     EDLOOP          ; (another control key)
-                jmp     EKCAN
-@ins:           jmp     EKINS
+; Ctrl-X: abandon the entry.  The next prompt goes below it, or below
+; the message of a syntax error in it (EEND, from EDERR).
+                lda     EEND
+                dec     a
+                cmp     ELAST
+                bcs     @below
+                lda     ELAST
+@below:         sta     CV
+                jmp     LOOP
 
         .segment "LANGD1B"
-
-; Return: on the last row, parse and run the entry; otherwise a new row
-; below.
-EKRET:          lda     CV
-                cmp     ELAST
-                bne     ENEWR2
-                jmp     ERUNIT
-ENEWR2:         jsr     ENEWROW
-                bcc     EDLOOPB
-EBEEP:          jsr     BELL
-                bra     EDLOOPB
-
-; Up and down arrows.
-EKUP:           lda     CV
-                cmp     ETOPR
-                beq     EBEEP
-                dec     CV
-                bra     EDLOOPB
-EKDOWN:         lda     CV
-                cmp     ELAST
-                bcs     EBEEP
-                inc     CV
-                bra     EDLOOPB
-
-; Left arrow, and DEL: delete the character before the cursor.
-EKLEFT:         ldy     CH
-                dey
-                beq     EBEEP
-                sty     CH
-                cmp     #$FF
-                bne     EDLOOPB
-@l:             cpy     #EMAXW
-                bcs     @end
-                iny
-                lda     (BASL),y
-                dey
-                sta     (BASL),y
-                iny
-                bra     @l
-@end:           lda     #SP
-                sta     (BASL),y
-                bra     EDLOOPB
 
 ; Insert a character, if the last column is free.
 EKINS:          tax
@@ -134,8 +98,51 @@ EKRIGHT:        lda     CH
                 inc     CH
 EDLOOPB:        jmp     EDLOOP
 
-ELONG:          ldx     #ERRLONG        ; (EDSTART: the line took more
-                jmp     ERROR           ; than one row)
+; Return: on the last row, parse and run the entry; otherwise a new row
+; below.
+EKRET:          lda     CV
+                cmp     ELAST
+                bne     ENEWR2
+                jmp     ERUNIT
+EMORE2:         and     #$1F            ; (EMORE; deep: start again from
+                sta     CH              ; the left)
+ENEWR2:         jsr     ENEWROW
+                bcc     EDLOOPB
+                bra     EBEEP
+
+; Up and down arrows.
+EKUP:           lda     CV
+                cmp     ETOPR
+                beq     EBEEP
+                dec     CV
+                bra     EDLOOPB
+EKDOWN:         lda     CV
+                cmp     ELAST
+                bcs     EBEEP
+                inc     CV
+                bra     EDLOOPB
+
+; Left arrow, and Delete: delete the character before the cursor.
+EKLEFT:         ldy     CH
+                dey
+                beq     EBEEP
+                sty     CH
+                cmp     #$FF
+                bne     EDLOOPB
+@l:             cpy     #EMAXW
+                bcs     @end
+                iny
+                lda     (BASL),y
+                dey
+                sta     (BASL),y
+                iny
+                bra     @l
+@end:           lda     #SP
+                sta     (BASL),y
+                bra     EDLOOPB
+
+EBEEP:          jsr     BELL
+                bra     EDLOOPB
 
         .segment "LANGM4"
 
@@ -143,8 +150,7 @@ ERUNIT:         lda     ETOPR           ; (from LOOP: EGETLN)
                 sta     ELS
                 inc     a
                 sta     ERUN
-; Ctrl-X: abandon the entry.
-EKCAN:          lda     ELAST
+                lda     ELAST
                 sta     CV
                 jsr     VTAB
                 jsr     CROUT
@@ -153,40 +159,15 @@ EKCAN:          lda     ELAST
 
         .segment "LANGD2"
 
-; Start editing (LEX): the line in IN, on the row above the cursor, has
-; left NESTN brackets open.
-EDSTART:        ldy     #$FF
-@len:           iny
-                lda     IN,y
-                bne     @len
-                cpy     #EMAXW + 1
-                XB      XBCS, ELONG
-                ldx     CV
-                dex
-                stx     ELAST
-                stx     ETOPR
-; The entry is parsed to its end with brackets still open (ENEXTL): a
-; new row at the end, indented two spaces for each.
-EMORE:          ldx     #$FF
-                txs
-                stz     PARSING
-                lda     ELAST
-                sta     CV
-                lda     NESTN
-                asl     a
-                inc     a
-                sta     CH
-                jmp     ENEWR2
-
 ; The entry's next row, in IN for the lexer, with ELS the one after.  C
-; set at the end, unless brackets are still open: then edit it again.
+; clear at the end, unless brackets are still open: then edit it again.
 ENEXTL:         lda     ELAST
                 cmp     ELS
                 bcs     @row
                 dec     NESTN           ; (the entry's own)
-                bne     EMORE
-                sec
-                rts
+                beq     @eof
+                jmp     EMORE
+@eof:           rts
 @row:           lda     ELS
                 inc     ELS
                 jsr     BASCALC
@@ -204,7 +185,7 @@ ENEXTL:         lda     ELAST
                 bpl     @c
                 stz     LEXP
                 jsr     VTAB            ; (BASL back for printing)
-                clc
+                sec
                 rts
 
 ; A new row below the cursor's, with the cursor on it.  C set if there
@@ -239,25 +220,43 @@ ENEWROW:        lda     ELAST
                 bra     @down
 @new:           inc     ELAST           ; clear the new one (BASL)
                 inc     CV
-                ldy     #EMAXW
-                lda     #SP
-@clr:           sta     (BASL),y
-                dey
-                bne     @clr
-                lda     #'+' | $80
-                sta     (BASL)
+                ldx     #'+' | $80
+                jsr     ECLR
                 clc
 @rts:           rts
 
-; The prompt (LOOP): read a line into IN, or take the entry's first row.
-; A is PARSING: 1, or $81 for the entry, which is like a block.
+; Clear row BASL, with X in column 0.
+ECLR:           ldy     #EMAXW
+                lda     #SP
+@c:             sta     (BASL),y
+                dey
+                bne     @c
+                txa
+                sta     (BASL)
+                rts
+
+; The prompt (LOOP): edit a new entry, or take the entry's first row to
+; parse it.  A is PARSING ($81), with NESTN as if in a block.
 EGETLN:         lda     ERUN
                 bne     @run
-                jsr     GETLN
-                jsr     STRIP
-                stz     NESTN
+                lda     CH              ; a new entry: on a row of its own,
+                beq     @col0           ; above the bottom one
+                jsr     CROUT
+@col0:          lda     CV
+                cmp     #23
+                bcc     @row
+                jsr     SCROLL          ; (the bottom row is empty)
+                dec     CV
+@row:           lda     CV
+                sta     ETOPR
+                sta     ELAST
+                jsr     VTAB
+                ldx     #'>' | $80
+                jsr     ECLR
                 lda     #1
-                rts
+                sta     CH
+                sta     EEND            ; (no error message)
+                jmp     EDLOOP
 @run:           stz     ERUN
                 jsr     ENEXTL
                 lda     #1
@@ -275,6 +274,7 @@ EDERR:          bit     PARSING
                 txs
                 stz     PARSING
                 lda     CV              ; the entry ends three rows up
+                sta     EEND            ; (for Ctrl-X)
                 sec                     ; (the caret and the message may
                 sbc     #3              ; have scrolled it)
                 tax
@@ -295,6 +295,20 @@ EDERR:          bit     PARSING
                 inx
                 stx     CH
                 jmp     EDLOOP
+
+        .segment "LANG"
+
+; The entry is parsed to its end with brackets still open (ENEXTL): a
+; new row at the end, indented two spaces for each.
+EMORE:          ldx     #$FF
+                txs
+                stz     PARSING
+                lda     ELAST
+                sta     CV
+                lda     NESTN
+                asl     a
+                inc     a
+                jmp     EMORE2
 
         .segment "LANG2"
 
