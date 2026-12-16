@@ -519,6 +519,38 @@ Applesoft now, so the stock Monitor needs no changes.
 
 ## Memory
 
+### Memory map, as built
+
+Main memory only; aux memory and the language card's RAM aren't used
+yet. The exact addresses, with comments, are in `src/lang/zp.s`.
+
+| Range | Size | What | Why there |
+|---|---|---|---|
+| $00–$4F | | The Monitor's zero page. The collector borrows a few bytes ($00–$01, $0C, $10–$11, A1–A4, $40, $4A–$4B) that the Monitor uses only while it boots or runs its own commands | |
+| $50–$8F | 64 bytes | The interpreter's zero page: value registers, pointers, the lexer's and parser's state | |
+| $90–$B0 | 33 bytes | The floating-point routines' zero page (`fp.s`) | Woz's code needs X2, M2, X1, M1 and E together |
+| $B1–$B4 | 4 bytes | Multi-line input: the last token, and the open brackets | |
+| $B5–$CF | 27 bytes | Free | |
+| $D0–$FF | 48 bytes | More of the interpreter's zero page | |
+| $0100–$01FF | 256 bytes | The 6502 stack. `FOUT` builds a number's text and digits at its bottom ($0100–$011E) | The stack never gets that deep: `CPXERR` stops nesting at $40 left |
+| $0200–$02FF | 256 bytes | `IN`, the Monitor's input buffer: the line being typed | `GETLN` reads into it |
+| $0300–$03CF | | $0340–$034C: a few variables (saved string views for `indexOf`, `to.str`'s output capture, `math.rnd`'s state). The rest is free | |
+| $03D0–$03FF | | The Monitor's vectors (Reset) | |
+| $0400–$07FF | 1K | Text page 1 (and aux, for 80 columns) | The screen |
+| $0800–$0FFF | 2K | The code buffer: the tokens of the line, or lines, being typed and run | Close to the code that fills it; this is the limit on one entry |
+| $1000–$117F | 384 bytes | The parser's tables: the names of a function's locals, and where each nested function starts | |
+| $1180–$11FF | 128 bytes | The collector's variables | Not in the heap, which it moves |
+| $1200–$1FFF | 3.5K | The collector's mark stack: 1,792 object addresses | Enough for the widest list the heap can hold, so it almost never overflows. It can be any size: when it fills, the collector walks the heap again, which was slow with 256 entries and a list of 300 lists |
+| $2000–$5FFF | 16K | The heap's second region (the hi-res pages), used when the first is full | Last, so that graphics can have the pages back while there is room elsewhere |
+| $6000–$BFFF | 24K | The heap, growing up from $6000, and the value stack, growing down from $C000 | |
+
+$0800–$1FFF was planned as heap (`docs/values.md`) but holds the
+interpreter's working memory instead. Making it a third heap region
+would cost collector and allocator code, for which there is no room.
+The bigger gain is aux memory, about 46K, which is the next region to
+add. When ProDOS comes, its `.system` file loads at $2000, and its file
+buffers lower the top of memory, so this map will change then.
+
 ### Zero page
 
 Applesoft's zero page, $50–$FF, belongs to the new interpreter, except
@@ -539,6 +571,8 @@ The interpreter's own zero page:
 * **Pointers** for reading heap objects with `(zp),Y`, and scratch bytes.
 
 ### Heap
+
+(See the memory map above for what is where now.)
 
 At first the heap is main memory only, using the regions from
 `docs/values.md`: $0800–$1FFF, then $6000 up to the value stack. The

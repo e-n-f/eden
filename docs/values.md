@@ -135,6 +135,11 @@ Further constants can be added as needed.
 
 ### Where the heap lives
 
+(This is the plan. As built so far, the heap is main $6000 up to the
+value stack, then the hi-res pages; $0800–$1FFF holds the interpreter's
+code buffer and the collector's mark stack instead, and aux memory isn't
+used yet. See "Memory map, as built" in `docs/implementation.md`.)
+
 The heap is a few separate regions, and no object crosses from one to
 another.
 
