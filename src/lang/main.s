@@ -181,7 +181,6 @@ ERROR:          cld
                 jsr     PRMSG
                 ldx     #MSGERROR
                 jsr     PRMSG
-                jsr     CROUT
                 jmp     EDERR
 
 ; Leave room on the 6502 stack for the operators, ERROR and the firmware
@@ -268,8 +267,8 @@ MSGS:           MSG     "syntax"
                 MSG     "bad index"
                 MSG     "unknown method"
                 MSG     "argument count"
-                MSG     "undefined name"
+                MSG     "undeclared name"
                 MSG     "duplicate name"
-                MSG     " error"
+                .byte   " error", $0D | $80  ; (and a Return)
                 MSG     "NEW LANGUAGE, STEP 8"
 

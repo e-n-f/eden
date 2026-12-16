@@ -376,7 +376,9 @@ Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
   their own (`MON_FED7`, `MON_FEF6`; the Applesoft ROM is unchanged):
   `ECEND` is in the first.
 
-  An undefined name error prints the name first (`LOOKUP`), with
+  An undeclared name error (once "undefined name"; the error's Return
+  is now in its " error" message, which paid for the longer word)
+  prints the name first (`LOOKUP`), with
   `PRRAW`, since a name is laid out like a short string. For its 6
   bytes, `ECTRLE` moved next to `EBEEPX`, to branch to it, and
   `ECTRLX`, `HCALL`, `GOTO` and `ESTR` moved into $D000–$DFFF, with
@@ -477,7 +479,7 @@ What is different from the plan, for now:
 | The rest of `dict` out | about −120 |
 | `to.chr` moved to the internal $C4xx ROM | −12 |
 | Ctrl-E, and breaking a function's rows to fit | about 190 |
-| **Free** in $D000–$F7FF | **1** |
+| **Free** in $D000–$F7FF | **2** |
 | The collector and most of `math` in the internal $Cxxx ROM ($C4C7–$C7FF, $CE3E–$CFFE) | about 1,250 |
 | **Free** there | **11** |
 | Language code in the Monitor's free blocks | 62 |

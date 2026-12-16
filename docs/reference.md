@@ -171,7 +171,7 @@ Variables declared at the prompt are global. They survive errors and Ctrl-Reset;
 only a cold start clears them.
 Declaring one twice is a duplicate name error, including `for (let i …)` at the prompt
 when `i` already exists. Inside a function, `let` and parameters are local, and a local
-must be declared before it is used. Using a name that exists nowhere is an undefined
+must be declared before it is used. Using a name that exists nowhere is an undeclared
 name error. A `let` run again by a loop sets the variable again.
 
 ## Functions
@@ -250,9 +250,9 @@ Addresses and bytes are integers; a negative address counts as its low 16 bits
 
 syntax error, type error, overflow, division by zero, illegal quantity, out of memory,
 too complex (nesting too deep), string too long, bad index, unknown method, argument
-count, undefined name, duplicate name.
+count, undeclared name, duplicate name.
 
-A syntax error in an entry puts a `^` under where it was found. An undefined name error
+A syntax error in an entry puts a `^` under where it was found. An undeclared name error
 prints the name on the row above the message (after anything the entry printed on its
 last row, if it didn't end the row).
 
