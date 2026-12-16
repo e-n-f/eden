@@ -74,9 +74,10 @@ EDLOOP:         jsr     VTAB            ; (BASL is the cursor's row)
 
         .segment "LANGD1B"
 
-; Insert a character, if the last column is free.
+; Insert a character, if there are fewer than EMAXW - 1 in the row (the
+; cursor may be after the last).
 EKINS:          tax
-                ldy     #EMAXW
+                ldy     #EMAXW - 1
                 lda     (BASL),y
                 cmp     #SP
                 bne     EBEEP
@@ -118,10 +119,11 @@ EKDOWN:         lda     CV
                 inc     CV
                 bra     EDLOOPB
 
-; Left arrow, and Delete: delete the character before the cursor.
+; Left arrow, and Delete: delete the character before the cursor.  At
+; the start of the row, Delete joins it to the row above (EJOIN).
 EKLEFT:         ldy     CH
                 dey
-                beq     EBEEP
+                beq     EKJOIN
                 sty     CH
                 cmp     #$FF
                 bne     EDLOOPB
@@ -139,6 +141,7 @@ EKLEFT:         ldy     CH
 
 EBEEP:          jsr     BELL
                 bra     EDLOOPB
+EKJOIN:         jmp     EJOIN
 
         .segment "LANGM4"
 
@@ -294,6 +297,73 @@ EDERR:          bit     PARSING
 
         .segment "LANG"
 
+; A = the brackets open before the cursor, from the entry's first row,
+; outside strings and comments (0 if more have closed).  BASL is the
+; cursor's row after.
+EDEPTH:         stz     ETMP
+                lda     ETOPR
+                sta     ER
+@row:           lda     ER
+                jsr     BASCALC
+                stz     EQ              ; (strings end with the row)
+                ldy     #1
+@ch:            lda     ER
+                cmp     CV
+                bne     @any
+                cpy     CH
+                bcs     @done
+@any:           cpy     #EMAXW + 1
+                bcs     @next
+                lda     (BASL),y
+                iny
+                and     #$7F
+                bit     EQ
+                bpl     @code
+                cmp     #$5C            ; \ in a string: skip the next
+                bne     @q
+                iny
+@q:             cmp     #'"'
+                bne     @ch
+@tog:           lda     EQ
+                eor     #$80
+                sta     EQ
+                bra     @ch
+@code:          cmp     #'"'
+                beq     @tog
+                cmp     #'/'
+                bne     @br
+                lda     (BASL),y
+                cmp     #'/' | $80
+                beq     @next           ; a comment: the rest of the row
+                bra     @ch
+@br:            ldx     #5
+@t:             cmp     EBRACK,x
+                beq     @hit
+                dex
+                bpl     @t
+                bra     @ch
+@hit:           inc     ETMP
+                cpx     #3
+                bcc     @ch             ; (an opening one)
+                dec     ETMP
+                dec     ETMP
+                bra     @ch
+@next:          lda     ER
+                cmp     CV
+                bcs     @done
+                inc     ER
+                bra     @row
+@done:          lda     CV
+                jsr     BASCALC
+                lda     ETMP
+                bpl     @rts
+                lda     #0
+@rts:           rts
+
+EBRACK:         .byte   "([{)]}"
+
+        .segment "LANG2"
+
 ; The entry is parsed to its end with brackets still open (ENEXTL): a
 ; new row at the end, indented two spaces for each.
 EMORE:          ldx     #$FF
@@ -306,24 +376,189 @@ EMORE:          ldx     #$FF
                 inc     a
                 jmp     EMORE2
 
-        .segment "LANG2"
-
-; Return: on the last row, parse and run the entry; otherwise a new row
-; below, with the cursor at the indent of the row it is under.
-EKRETX:         lda     CV
-                cmp     ELAST
-                bne     @mid
-                jmp     ERUNIT
-@mid:           ldy     #0              ; (BASL is the cursor's row)
-@l:             iny
+; Return: on the last row with nothing after the cursor, parse and run
+; the entry.  Otherwise split the row at the cursor: what is after it,
+; from column EF without the spaces, goes on a new row below (EINDENT).
+EKRETX:         ldy     #EMAXW + 1      ; the end of the text after the
+@last:          dey                     ; cursor
+                cpy     CH
+                bcc     @end
                 lda     (BASL),y
                 cmp     #SP
-                bne     @ch
-                cpy     #EMAXW
-                bcc     @l
-                ldy     #1              ; (an empty row)
-@ch:            sty     CH
-                jmp     ENEWR2
+                beq     @last
+@end:           iny
+                sty     ELEND           ; (CH if there is none)
+                cpy     CH
+                bne     @split
+                lda     CV
+                cmp     ELAST
+                bne     @split
+                jmp     ERUNIT
+@split:         ldy     CH
+@sp:            cpy     ELEND
+                bcs     @first
+                lda     (BASL),y
+                cmp     #SP
+                bne     @first
+                iny
+                bra     @sp
+@first:         sty     EF
+                jsr     EINDENT
+                pha
+                jsr     ENEWROW         ; (BASL: the new row)
+                pla
+                bcs     EBEEPX
+                sta     ER
+                ldy     EF
+                jsr     EPTR            ; BAS2 = there, less column EF
+                lda     CV
+                dec     a
+                jsr     BASCALC
+                ldy     EF
+                jsr     ECOPY
+                lda     ER
+                sta     CH
+                jmp     EDLOOP
+EBEEPX:         jmp     EBEEP
+
+; Delete at the start of a row (EKLEFT): join it to the row above, with
+; a space between, if it fits.  Left arrow there beeps.
+EJOIN:          cmp     #$FF
+                bne     EBEEPX
+                lda     CV
+                cmp     ETOPR
+                beq     EBEEPX          ; (the first row)
+                ldy     #1              ; its text, columns EQ to ELEND - 1
+                sty     EQ
+                sty     ELEND
+                ldy     #EMAXW
+@last:          lda     (BASL),y
+                cmp     #SP
+                bne     @text
+                dey
+                bne     @last
+                bra     @above          ; (empty)
+@text:          iny
+                sty     ELEND
+                ldy     #0
+@first:         iny
+                lda     (BASL),y
+                cmp     #SP
+                beq     @first
+                sty     EQ
+@above:         lda     CV              ; where it goes in the row above:
+                dec     a               ; column ER
+                jsr     BASCALC
+                ldy     #EMAXW
+@alast:         lda     (BASL),y
+                cmp     #SP
+                bne     @afound
+                dey
+                bne     @alast
+                bra     @at             ; (empty: column 1)
+@afound:        lda     ELEND           ; a space, unless nothing moves
+                cmp     EQ
+                beq     @at
+                iny
+@at:            iny
+                sty     ER
+                tya                     ; room for it?
+                clc
+                adc     ELEND
+                sec
+                sbc     EQ
+                cmp     #EMAXW + 1
+                bcs     EBEEPX
+                lda     ER
+                ldy     EQ
+                jsr     EPTR
+                lda     CV
+                jsr     BASCALC
+                ldy     EQ
+                jsr     ECOPY
+                ldx     CV              ; take the row out: the rows below
+@up:            cpx     ELAST           ; move up
+                bcs     @clr
+                txa
+                jsr     BASCALC
+                lda     BASL
+                sta     BAS2L
+                lda     BASH
+                sta     BAS2H
+                inx
+                txa
+                jsr     BASCALC
+                ldy     #EMAXW
+@c:             lda     (BASL),y
+                sta     (BAS2L),y
+                dey
+                bpl     @c
+                bra     @up
+@clr:           ldx     #SP
+                jsr     ECLR            ; (BASL: row ELAST)
+                dec     ELAST
+                dec     CV
+                lda     ER
+                sta     CH
+                jmp     EDLOOP
+
+; BAS2 = BASL + A - Y.
+EPTR:           clc
+                adc     BASL
+                sta     BAS2L
+                lda     BASH
+                adc     #0
+                sta     BAS2H
+                tya
+                eor     #$FF            ; (- Y, with the carry)
+                sec
+                adc     BAS2L
+                sta     BAS2L
+                bcs     @rts
+                dec     BAS2H
+@rts:           rts
+
+; Move columns Y to ELEND - 1 of row BASL to the same columns at BAS2,
+; leaving spaces.
+ECOPY:          cpy     ELEND
+                bcs     @rts
+                lda     (BASL),y
+                sta     (BAS2L),y
+                lda     #SP
+                sta     (BASL),y
+                iny
+                bra     ECOPY
+@rts:           rts
+
+; A = the column for text moved to a new row (EKRETX): two for each
+; bracket open before the cursor, one fewer if the text starts with a
+; closing one, and no further than leaves room for the text.
+EINDENT:        jsr     EDEPTH
+                tax
+                beq     @col
+                ldy     EF
+                lda     (BASL),y
+                and     #$7F
+                ldy     #2
+@cl:            cmp     EBRACK + 3,y
+                beq     @out
+                dey
+                bpl     @cl
+                bra     @col
+@out:           dex
+@col:           txa
+                asl     a
+                inc     a
+                sta     ETMP
+                lda     #EMAXW          ; room: 39 - (ELEND - EF)
+                clc
+                adc     EF
+                sec
+                sbc     ELEND
+                cmp     ETMP
+                bcc     @rts
+                lda     ETMP
+@rts:           rts
 
 ; (BRK in the Monitor prints the PC with this, the disassembler's.)
         .export INSDS1

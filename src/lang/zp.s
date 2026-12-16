@@ -71,6 +71,10 @@ ELS     = $B7                           ; the next to run;
 ERUN    = $B8                           ; nonzero: run the entry;
 ETMP    = $B9                           ; scratch;
 EEND    = $BA                           ; the row after an error message
+ELEND   = $BB                           ; editing: one past a row's text;
+EQ      = $BC                           ; in a string, or a column;
+ER      = $BD                           ; a row, or a column;
+EF      = $BE                           ; the first column to move
 PARSING = $FD                           ; nonzero while parsing (for ^)
 
 ; Scratch in Applesoft's old TXTTAB...VARNAM ($67-$82), which the

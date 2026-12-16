@@ -24,19 +24,24 @@ brackets close:
 In the editor:
 
 - Typing inserts at the cursor. The arrow keys move it, within the entry's rows.
-- Delete deletes the character before the cursor, within its row.
-- Return on the last row runs the entry if its brackets are closed. If they aren't, it
-  starts a new row, indented two spaces for each bracket still open; to type a closing
-  `}` at the left, press Delete twice first. Return on any other row starts a new empty
-  row below that one, with the cursor at that row's indent. Return on an empty entry
-  only gives a new prompt.
+- Delete deletes the character before the cursor. At the start of a row, it joins the
+  row to the one above, without its indent and with a space between; if the two don't
+  fit in one row, it beeps. So Delete at the start of an empty row removes it.
+- Return with the cursor after the end of the last row runs the entry if its brackets
+  are closed. If they aren't, it starts a new row, indented two spaces for each bracket
+  still open; to type a closing `}` at the left, press Delete twice first. Return on an
+  empty entry only gives a new prompt.
+- Return anywhere else splits the row at the cursor: what is after the cursor goes on a
+  new row below, indented two spaces for each bracket open before it (not counting
+  brackets in strings and comments), and one level less if it starts with a closing
+  bracket. With nothing after the cursor, that is a new empty row.
 - A syntax error shows its message and puts the cursor where the error was found, to
-  fix it and press Return on the last row again.
+  fix it and press Return at the end of the last row again.
 - Ctrl-X abandons the entry, as Ctrl-Reset does. After a syntax error, the message
   stays on the screen, and the new prompt goes below it.
-- Each row is a line, of up to 39 characters; a row can't be split or joined. When a
-  row is full, typing in it beeps: spread a long line over rows instead, after a `(`,
-  `[`, `{`, an operator or a `,`, or between statements.
+- Each row is a line, of up to 38 characters. When a row is full, typing in it beeps:
+  split a long line over rows instead, after a `(`, `[`, `{`, an operator or a `,`, or
+  between statements.
 - The entry is what is on the screen, so the editor needs 40 columns. It keeps the
   last row above the bottom of the screen, scrolling up as rows are added, until the
   entry fills the screen.

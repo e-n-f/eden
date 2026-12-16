@@ -318,13 +318,16 @@ Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
   without a value (null) took 2 bytes, and starting `LASTT` as a `;`,
   so that an empty entry isn't an empty statement, 2 more.
 
-  Return on a row other than the last starts the new row at that row's
-  indent (28 bytes, in $D000–$F7FF, with room the `to.int` cut made).
-  Taking the deeper of the indents above and below, which would be
-  right after a `{` too, didn't fit.
+  After the second shrinking pass (below), Return splits a row and
+  Delete at the start of a row joins it to the one above (`EKRETX`,
+  `EJOIN`), about 410 bytes in $D000–$F7FF and 3 in the Monitor. A
+  split indents the new row for the brackets open before the cursor,
+  which `EDEPTH` counts from the entry's first row, skipping strings
+  and comments. A row holds 38 characters, so that the cursor can
+  always sit after the last one. Before that, Return on a row other
+  than the last opened an empty row at that row's indent.
 
-  Left out to fit: splitting a row with Return, joining rows with
-  Delete, Tab, and lines longer than a row. Room came from:
+  Left out to fit: Tab, and lines longer than a row. Room came from:
 
   * **The disassembler** ($F882–$F8B6, $F8D0–$F93F and its tables at
     $F962–$FA3F). `TSTROM` stays at $F8B7, since the 80-column firmware
@@ -413,12 +416,13 @@ What is different from the plan, for now:
 | Wozniak's floating point in place of Applesoft's | about −510 |
 | The collector, moved out (to the internal $C800 ROM) | about −360 |
 | A second pass to shrink the code (below) | −452 |
-| **Free** in $D000–$F7FF | **463** |
+| Splitting and joining rows in the editor | about 410 |
+| **Free** in $D000–$F7FF | **50** |
 | The collector and most of `math` in the internal $Cxxx ROM ($C4C7–$C7FF, $CE3E–$CFFE) | about 1,250 |
 | **Free** there | **26** |
 | Language code in the Monitor's free blocks | 62 |
-| The editor, where the disassembler and `L` were | 418 |
-| **Free** in the Monitor | **19** |
+| The editor, where the disassembler and `L` were | 421 |
+| **Free** in the Monitor | **16** |
 
 Steps 1 and 2 were first written with a parse tree, which left about
 2,070 bytes free. Then the lister and some of the list code were moved
@@ -599,7 +603,8 @@ yet. The exact addresses, with comments, are in `src/lang/zp.s`.
 | $90–$B0 | 33 bytes | The floating-point routines' zero page (`fp.s`) | Woz's code needs X2, M2, X1, M1 and E together |
 | $B1–$B4 | 4 bytes | Multi-line input: the last token, and the open brackets | |
 | $B5–$BA | 6 bytes | The editor: the entry's first and last rows, the next row to read, a flag to run it, scratch, the row below a syntax error's message | |
-| $BB–$CF | 21 bytes | Free | |
+| $BB–$BE | 4 bytes | The editor, splitting and joining rows: the end of a row's text, a flag for strings, a row, the first column to move | |
+| $BF–$CF | 17 bytes | Free | |
 | $D0–$FF | 48 bytes | More of the interpreter's zero page | |
 | $0100–$01FF | 256 bytes | The 6502 stack. `FOUT` builds a number's text and digits at its bottom ($0100–$011E) | The stack never gets that deep: `CPXERR` stops nesting at $40 left |
 | $0200–$02FF | 256 bytes | `IN`, the Monitor's input buffer: the row being lexed, or a line `con.input` reads | `GETLN` reads into it |

@@ -281,7 +281,7 @@ check "dict errors" '{LBRACE}a: 1{RBRACE}\n{^X}[1].x\n{LBRACE}{RBRACE}.f()\n{^X}
 >({}).f()
 ?type error'
 
-P='((((((((((((((((((((((((((((((((((((((('     # (a row: 39)
+P='(((((((((((((((((((((((((((((((((((((('     # (a row: 38)
 check "if and blocks" 'let a = 0; if (true) {LBRACE} a = 1 {RBRACE} a
 if (a == 2) {LBRACE} a = 3 {RBRACE} else {LBRACE} a = 4 {RBRACE} a
 if (a<0) {LBRACE}{RBRACE} else if (a>3) {LBRACE}a=5{RBRACE}; a
@@ -430,14 +430,16 @@ f(10)
 3628800'
 
 check "scope" 'let z = 1; let g = () => {LBRACE}\nlet z = 2; return z {RBRACE}\ng() + z
-let w = () => later; let later = 9; w()
+let w = () => later
+let later = 9; w()
 let fs = []\nfor (let i = 0; i < 3; i += 1) {LBRACE}\nfs.push(() => i) {RBRACE}\nfs[0]()
 ' \
 '>let z = 1; let g = () => {
 +  let z = 2; return z }
 >g() + z
 3
->let w = () => later; let later = 9; w()
+>let w = () => later
+>let later = 9; w()
 9
 >let fs = []
 >for (let i = 0; i < 3; i += 1) {
@@ -463,10 +465,10 @@ let c = 0; let inc = () => {LBRACE} c += 1 {RBRACE}\ninc(); inc(); c
 >inc(); inc(); c
 2'
 
-check "recursive globals" 'let m = (n) => n > 0 ? n + m(n - 1) : 0\nm(4)
+check "recursive globals" 'let m = (n) => n > 0 ? n + m(n-1) : 0\nm(4)
 m(5)
 ' \
-'>let m = (n) => n > 0 ? n + m(n - 1) : 0
+'>let m = (n) => n > 0 ? n + m(n-1) : 0
 >m(4)
 10
 >m(5)
@@ -549,7 +551,7 @@ let d = (a, a) => a
 1'
 
 check "too complex" "${P}\n{^X}2+2\n" \
-'>(((((((((((((((((((((((((((((((((((((((
+'>((((((((((((((((((((((((((((((((((((((
                         ^
 ?too complex error
 >2+2
@@ -586,14 +588,15 @@ con
 con'
 
 check "floats" '[1/3, 2/3, 1/7, 0.1+0.2]
-[1e10, 1e-5, 0.001, 1e38, 1e-38, 1e-40]
+[1e10, 1e-5, 0.001,\n1e38, 1e-38, 1e-40]
 [123456.7, 3.14159265,\n1.1*1.1, 8388607]
 [1000000*10, 2.5e-3, -1.5*4, 1e6/1e3]
 1e39
 {^X}' \
 '>[1/3, 2/3, 1/7, 0.1+0.2]
 [0.333333, 0.666667, 0.142857, 0.3]
->[1e10, 1e-5, 0.001, 1e38, 1e-38, 1e-40]
+>[1e10, 1e-5, 0.001,
++  1e38, 1e-38, 1e-40]
 [1E+10, 1E-05, 0.001, 1E+38, 1E-38, 0]
 >[123456.7, 3.14159265,
 +  1.1*1.1, 8388607]
@@ -681,11 +684,11 @@ for (let x in l) { s += x }; return s; }
 # and typing; Ctrl-X; let with no value.
 check "editor" 'let f = (x) => {LBRACE}
 return x +* 2
-{DEL}
+{DEL}{RIGHT}{RIGHT}{RIGHT}
 {DEL}{DEL}{RBRACE}
 f(5)
 let g = [
-10, 30]{LEFT}{LEFT}{LEFT}20, 
+10, 30]{LEFT}{LEFT}{LEFT}20, {RIGHT}{RIGHT}{RIGHT}
 g
 let h = [
 1,
@@ -716,8 +719,8 @@ i == null
 true'
 
 check "editor, one row" '
-2 3{LEFT}{LEFT}+
-1 +* 2{LEFT}{LEFT}{LEFT}{DEL}
+2 3{LEFT}{LEFT}+{RIGHT}{RIGHT}
+1 +* 2{LEFT}{LEFT}{LEFT}{DEL}{RIGHT}{RIGHT}{RIGHT}
 ' \
 '>
 >2+ 3
@@ -727,7 +730,7 @@ check "editor, one row" '
 
 check "editor, new rows" 'let f = (x) => {LBRACE}
 let y = x
-return y{UP}
+return y{UP}{RIGHT}
 y += 1{DOWN}{RIGHT}{RIGHT} {RBRACE}
 f(1)
 ' \
@@ -737,6 +740,37 @@ f(1)
 +  return y }
 >f(1)
 2'
+
+# Return splits a row, indenting for the brackets open before it;
+# Delete at the start of a row joins it to the row above.
+check "editor, split and join" 'let g = (a) => {LBRACE} if (a) {LBRACE} return 1 {RBRACE} {RBRACE}{LEFT}
+{UP}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{LEFT}{LEFT}{LEFT}
+{UP}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}
+{UP}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}
+{UP}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}\ng(true)\n[10,\n20,\n\n30{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{DEL}{DEL}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{DEL}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}]\n' \
+'>let g = (a) => {
++  if (a) {
++    return 1
++  }
++}
+>g(true)
+1
+>[10, 20, 30]
+[10, 20, 30]'
+
+# At most 38 characters in a row; brackets in strings and comments
+# don't count for the indent; a join that doesn't fit beeps.
+check "editor, limits" '"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx{DEL}"\n[1, "(", // [\n2]{UP}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}\n5,{DOWN}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}\n["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",\n"bbbbbb"{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{DEL}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}]\n' \
+'>"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+>[1, "(", // [
++  5,
++  2]
+[1, "(", 5, 2]
+>["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
++  "bbbbbb"]
+["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbb
+bb"]'
 
 check "package errors" 'let con = 1
 {^X}to.foo(1)
