@@ -1,10 +1,26 @@
 # Eden: reference
 
 This describes the language as it is built now, at step 8. It is not a design: where the
-other documents say what might be, this says what is. Byte counts are the ROM the
-feature costs, from the assembler listing, to help decide what to cut. The language
-is about 11,200 bytes, in $D000–$F7FF, the internal $Cxxx ROM and the Monitor's free
-blocks; about 50 bytes are free, in pieces.
+other documents say what might be, this says what is.
+
+Eden comes in two forms:
+
+- **Eden** is in the ROM, in place of Applesoft, and is there whenever the machine
+  starts without booting a disk: the language, its editor, and the packages `con`,
+  `hw`, `to` and a small `math`. The sections before "Extended Eden" describe this
+  (with Extended Eden's smaller heap under "Memory").
+- **Extended Eden** is Eden with EDEN.SYSTEM loaded from its ProDOS disk (`make
+  langdisk`), which adds the packages `os` (files) and `gr` (graphics), and the rest of
+  `math`. It takes 13K of the heap for itself, ProDOS and the hi-res page `gr` draws
+  on. See "Extended Eden" below.
+
+A program that uses only the first works in both. In plain Eden, a function of `os` or
+`gr`, or of `math` beyond the ROM's, is an unknown method error.
+
+Byte counts are the ROM a feature costs, from the assembler listing, to help decide
+what to cut. The ROM language is about 11,200 bytes, in $D000–$F7FF, the internal $Cxxx
+ROM and the Monitor's free blocks; about 50 bytes are free, in pieces. EDEN.SYSTEM is in
+RAM, so its size doesn't count against that.
 
 ## The prompt
 
@@ -104,7 +120,7 @@ error`; one too small is 0. They print with 6 digits, in plain form from 0.0001 
 999999 and as `d.dddddE±XX` otherwise; whole numbers below 8,388,608 print in full. A
 literal keeps its first 6 or 7 digits and rounds on the next one, so `985788.6898`
 reads as `985789` and `8388607` as `8388610`. The number functions are in the `math`
-package (below); `sin`, `log`, `exp` and the rest come from the disk.
+package (below); `sin`, `log`, `exp` and the rest come with Extended Eden.
 
 **Strings** hold up to 65,535 characters; a literal holds up to 255. Escapes: `\n` and
 `\r` (both Return), `\t`, `\a`, `\e`, `\0`, `\\`, `\"`, `\xHH`. Strings are immutable.
@@ -250,13 +266,58 @@ called: `con.print` without `(…)` is a type error.
 | `math.sqrt(x)` | the square root; a negative `x` is an illegal quantity error. Exact for perfect squares |
 | `math.rnd()`, `math.rnd(n)` | a random float from 0 to 1, or a whole number from 0 to `n` - 1. A 16-bit generator, seeded from the time spent waiting for keys |
 
+Addresses and bytes are integers; a negative address counts as its low 16 bits
+(`-1` is 65535).
+
+`to.str` and `to.val` are a text form for saving values: lists, dicts, strings,
+numbers, constants and functions. What the text can't hold: a function's captured
+variables (a copy of `mk(2)` from `let mk = (n) => (x) => x + n` has no `n`), shared
+structure (a list in two places becomes two lists), cycles (`too complex`), and float
+digits past the sixth. A row is at most 255 characters.
+
+## Errors
+
+syntax error, type error, overflow, division by zero, illegal quantity, out of memory,
+too complex (nesting too deep), string too long, bad index, unknown method, argument
+count, undeclared name, duplicate name.
+
+A syntax error in an entry puts a `^` under where it was found. An undeclared name error
+prints the name on the row above the message (after anything the entry printed on its
+last row, if it didn't end the row).
+
+## Memory
+
+Values live in a heap, which a garbage collector tidies when it fills, with a pause of
+about 2 seconds:
+
+- **Eden:** 40K: $6000 up to the value stack, then the hi-res pages $2000–$5FFF when
+  that is full.
+- **Extended Eden:** about 27K: $6000–$A9FF, then hi-res page 2 ($4000–$5FFF).
+  EDEN.SYSTEM takes $AA00–$BEFF (its code, a file buffer and a directory block),
+  ProDOS $BF00 up, and `gr` hi-res page 1.
+
+Out of memory means the live data really doesn't fit; the entry is abandoned and its
+data freed.
+
+## Extended Eden
+
+Booting Eden's ProDOS disk (`make langdisk` builds it as `build/lang/eden.po`; `make
+runlangdisk` boots it in MAME) runs EDEN.SYSTEM, which installs the packages below and
+starts Eden, with the same banner and prompt. It works only with this ROM, as it
+starts the language in it and calls its routines. Everything above works the same, except that the heap
+is smaller (see "Memory").
+
+| Package | Adds |
+|---|---|
+| `os` | files: read, write, save and load values, delete, list a directory, the prefix, quit to ProDOS |
+| `math` | `sin`, `cos`, `tan`, `atn`, `log`, `exp`, `pow` and `pi`, next to the ROM's `abs`, `floor`, `ceil`, `rnd` and `sqrt` |
+| `gr` | Applesoft's graphics: hi-res and lo-res plotting and lines, shapes, colours, text and mixed screens |
+
 ### os
 
-`os` is there only when the language was started from its ProDOS disk (`make
-langdisk`): ProDOS loads EDEN.SYSTEM, which installs it. Without it, any `os` function
-is an unknown method error. A failure gives null, and `os.error()` the ProDOS error
-number; anything else sets that to 0. Names are ProDOS pathnames, relative to the
-prefix, and may be typed in small letters.
+A failure gives null, and `os.error()` the ProDOS error number; anything else sets that
+to 0. Names are ProDOS pathnames, relative to the prefix, and may be typed in small
+letters.
 
 | Function | Gives |
 |---|---|
@@ -272,7 +333,7 @@ prefix, and may be typed in small letters.
 
 ### More of math
 
-EDEN.SYSTEM also adds these to `math` (without it, they are unknown methods). Results
+These join the ROM's `math` functions. Results
 are within about one part in a million of the true value, near the floats' own
 precision; `sin` and `cos` of a big angle lose more, as the angle itself is only that
 precise.
@@ -288,8 +349,7 @@ precise.
 
 ### gr
 
-`gr`, Applesoft's graphics, comes with `os` from EDEN.SYSTEM; without it, any `gr`
-function is an unknown method error. Hi-res is Applesoft's routines, with this ROM's
+Hi-res is Applesoft's routines, with this ROM's
 Applesoft changes: a line is centred (every dot within 0.71 pixels of the true line, and
 mostly the same dots drawn either way round) and clearing is 3.5 times faster. Only page
 1 ($2000–$3FFF) is used: the heap keeps page 2. Coordinates may be floats (they are
@@ -316,36 +376,9 @@ the shapes gives null.
 Lo-res and text share memory: text typed or printed on the top 20 rows (after
 `gr.text()`) draws over the lo-res picture, and plotting rows 40–47 over the text.
 
-Addresses and bytes are integers; a negative address counts as its low 16 bits
-(`-1` is 65535).
-
-`to.str` and `to.val` are a text form for saving values: lists, dicts, strings,
-numbers, constants and functions. What the text can't hold: a function's captured
-variables (a copy of `mk(2)` from `let mk = (n) => (x) => x + n` has no `n`), shared
-structure (a list in two places becomes two lists), cycles (`too complex`), and float
-digits past the sixth. A row is at most 255 characters.
-
-## Errors
-
-syntax error, type error, overflow, division by zero, illegal quantity, out of memory,
-too complex (nesting too deep), string too long, bad index, unknown method, argument
-count, undeclared name, duplicate name.
-
-A syntax error in an entry puts a `^` under where it was found. An undeclared name error
-prints the name on the row above the message (after anything the entry printed on its
-last row, if it didn't end the row).
-
-## Memory
-
-Values live in a 40K heap: $6000 up to the value stack, then the hi-res pages
-$2000–$5FFF when that is full. With `os` and `gr`, EDEN.SYSTEM takes $AA00–$BEFF (its
-code, a file buffer and a directory block), ProDOS $BF00 up, and `gr` hi-res page 1, so
-the heap is about 13K smaller: $6000–$A9FF, then page 2. A garbage collector reclaims what is no longer used when
-the heap fills, with a pause of about 2 seconds. Out of memory means the live data
-really doesn't fit; the line is abandoned and its data freed.
-
 ## What each feature costs
 
+This is the ROM, Eden itself; Extended Eden's packages are in RAM and cost none of it.
 Some features can't be cut without cutting the language: the lexer, expressions,
 values, lists, dicts (globals are a dict), functions and the collector. These are the
 parts that could go, with the ROM they would free and what would be lost.
