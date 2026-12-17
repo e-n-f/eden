@@ -9,10 +9,10 @@
 ; ProDOS's memory map: ProDOS refuses buffers in marked pages.
 ;
 ; Memory, from the top of the heap's main region:
-;   DBUF  $AA00-$ABFF  a directory block (os.cat), os.save's output, or
+;   DBUF  $A900-$AAFF  a directory block (os.cat), os.save's output, or
 ;                      a shape (gr.draw)
-;   FBUF  $AC00-$AFFF  ProDOS's buffer for the open file
-;   RUN   $B000-$BEFF  the resident code
+;   FBUF  $AB00-$AEFF  ProDOS's buffer for the open file
+;   RUN   $AF00-$BEFF  the resident code
 ;
 ; Each os function closes any file left open (by an error) first, and
 ; opens, uses and closes its file within the call.  A failure gives null,
@@ -27,9 +27,9 @@
 MLI     = $BF00                         ; ProDOS's entry point
 EP      = $C7                           ; os.cat: an entry in DBUF
 
-DBUF    = $AA00
-FBUF    = $AC00
-RUN     = $B000
+DBUF    = $A900
+FBUF    = $AB00
+RUN     = $AF00
 RUNEND  = $BF00
 
 ; MLI call numbers
@@ -134,19 +134,21 @@ RESSRC:
 
 ; os's table, as the ROM's package tables are (pkgs.s): name length,
 ; name, fewest and most arguments, handler.
-OSTAB:          .byte   4, "read", 1, 1
+; Each function that can fail takes one more argument, the fallback, to
+; give in place of an error (FAIL).
+OSTAB:          .byte   4, "read", 1, 2
                 .word   OREAD
-                .byte   5, "write", 2, 2
+                .byte   5, "write", 2, 3
                 .word   OWRITE
-                .byte   4, "save", 2, 2
+                .byte   4, "save", 2, 3
                 .word   OSAVE
-                .byte   4, "load", 1, 1
+                .byte   4, "load", 1, 2
                 .word   OLOAD
-                .byte   6, "delete", 1, 1
+                .byte   6, "delete", 1, 2
                 .word   ODELETE
-                .byte   3, "cat", 0, 0
+                .byte   3, "cat", 0, 1
                 .word   OCAT
-                .byte   6, "prefix", 0, 1
+                .byte   6, "prefix", 0, 2
                 .word   OPREFIX
                 .byte   5, "error", 0, 0
                 .word   OERROR
@@ -160,30 +162,108 @@ OTRUE:          stz     OSERR
                 lda     #C_TRUE
                 jmp     ECONST
 
-; Failure, with ProDOS error A: null.
+; Failure, with ProDOS error A: the fallback, argument OBASE, if there
+; is one; otherwise an error, with a message for the error (OSMSGS).
 FAIL:           sta     OSERR
                 jsr     CLOSEALL
-                jmp     ENULL
+                lda     OBASE
+                cmp     NARGS
+                bcs     @error
+                jsr     GETARG          ; R0 = the fallback
+                jmp     R1TOR0
+@error:         jsr     OUTRST          ; as ERROR does
+                lda     CH
+                beq     @col0
+                jsr     CROUT
+@col0:          lda     #'?'
+                jsr     PRCH
+                ldx     #0
+@find:          lda     OSMSGS,x        ; the error's message
+                beq     @num
+                inx
+                cmp     OSERR
+                beq     @msg
+@skip:          lda     OSMSGS,x
+                inx
+                tay
+                bne     @skip
+                bra     @find
+@msg:           lda     OSMSGS,x
+                beq     @end
+                jsr     PRCH
+                inx
+                bra     @msg
+@num:           ldx     #0              ; none: "ProDOS 82"
+@pro:           lda     PROMSG,x
+                beq     @n
+                jsr     PRCH
+                inx
+                bra     @pro
+@n:             stz     IV
+                lda     OSERR
+                sta     IV + 1
+                stz     IV + 2
+                ldx     #IV
+                jsr     INT2FAC
+                jsr     FOUT
+                jsr     STROUT
+@end:           ldx     #ERRDUP + 1     ; " error", and on as ERROR does
+                jsr     PRMSG
+                jmp     EDERR
+
+; ProDOS errors' messages: the error, then the text, then 0.
+OSMSGS:         .byte   $27, "I/O", 0
+                .byte   $28, "no disk drive", 0
+                .byte   $2B, "write protected", 0
+                .byte   $2F, "no disk", 0
+                .byte   $40, "bad path name", 0
+                .byte   $44, "path not found", 0
+                .byte   $45, "volume not found", 0
+                .byte   $46, "file not found", 0
+                .byte   $47, "duplicate file name", 0
+                .byte   $48, "disk full", 0
+                .byte   $49, "directory full", 0
+                .byte   $4A, "not a ProDOS file", 0
+                .byte   $4B, "wrong file type", 0
+                .byte   $4E, "file locked", 0
+                .byte   $50, "file open", 0
+                .byte   $52, "not a ProDOS disk", 0
+                .byte   0
+PROMSG:         .byte   "ProDOS ", 0
 
 ; os.read(path): the file's contents as a string.
-OREAD:          jsr     READF
+OREAD:          lda     #1              ; (where the fallback would be)
+                sta     OBASE
+                jsr     READF
                 JCS     FAIL
                 stz     OSERR
                 rts
 
 ; os.load(path): to.val of the file's contents.
-OLOAD:          jsr     READF
+OLOAD:          lda     #1
+                sta     OBASE
+                jsr     READF
                 JCS     FAIL
                 stz     OSERR
-                ldy     #2              ; in place of the path, for TVAL
-@arg:           lda     R0,y
+                lda     NARGS           ; in place of the path, for TVAL
+                dec     a
+                sta     T0
+                asl     a
+                adc     T0
+                adc     #2
+                tay
+                ldx     #2
+@arg:           lda     R0,x
                 sta     (VSP),y
                 dey
+                dex
                 bpl     @arg
                 jmp     TVAL
 
 ; os.write(path, s): the file is s (a text file, if it is new).
-OWRITE:         lda     #1
+OWRITE:         lda     #2
+                sta     OBASE
+                lda     #1
                 jsr     GETARG
                 ldx     #R1
                 ldy     #SB - SA
@@ -211,7 +291,9 @@ OWRITE:         lda     #1
 ; (outside strings and comments) once it is 200 characters long, and a
 ; Return at the end.  None of those can end a statement, so a Return
 ; after one adds no ; when it is read back.
-OSAVE:          jsr     CREATEF
+OSAVE:          lda     #2
+                sta     OBASE
+                jsr     CREATEF
                 JCS     FAIL
                 lda     #1
                 jsr     ARGR0           ; R0 = x
@@ -240,7 +322,9 @@ OSAVE:          jsr     CREATEF
                 jmp     OTRUE
 
 ; os.delete(path)
-ODELETE:        jsr     CLOSEALL
+ODELETE:        lda     #1
+                sta     OBASE
+                jsr     CLOSEALL
                 jsr     GETPATH
                 JCS     FAIL
                 MLICALL M_DESTROY, PATHP
@@ -248,7 +332,9 @@ ODELETE:        jsr     CLOSEALL
                 jmp     OTRUE
 
 ; os.prefix(): the prefix, as "/VOLUME/DIR/".  os.prefix(path): set it.
-OPREFIX:        lda     NARGS
+OPREFIX:        lda     #1              ; (setting it: os.prefix(path, f);
+                sta     OBASE           ; getting it has no fallback)
+                lda     NARGS
                 bne     @set
                 MLICALL M_GETPFX, PATHP
                 JCS     FAIL
@@ -277,7 +363,8 @@ OQUIT:          jsr     CLOSEALL
                 MLICALL M_QUIT, QUITP
 
 ; os.cat(): a list of the names of the files in the prefix's directory.
-OCAT:           jsr     CLOSEALL
+OCAT:           stz     OBASE
+                jsr     CLOSEALL
                 MLICALL M_GETPFX, PATHP
                 JCS     FAIL
                 jsr     OPENF
@@ -554,6 +641,7 @@ WFLUSH:         lda     WPOS
 ; Data.
 
 OSERR:          .byte   0               ; the last error (os.error)
+OBASE:          .byte   0               ; the fallback's argument (FAIL)
 WPOS:           .byte   0               ; os.save: bytes in DBUF,
 OCOL:           .byte   0               ; the row's length so far,
 STATE:          .byte   0               ; 0 code, 1 string, 2 escape,

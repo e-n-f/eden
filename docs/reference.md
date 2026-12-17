@@ -308,8 +308,8 @@ about 2 seconds:
 
 - **Eden:** 40K: $6000 up to the value stack, then the hi-res pages $2000–$5FFF when
   that is full.
-- **Extended Eden:** about 27K: $6000–$A9FF, then hi-res page 2 ($4000–$5FFF).
-  EDEN.SYSTEM takes $AA00–$BEFF (its code, a file buffer and a directory block),
+- **Extended Eden:** about 27K: $6000–$A8FF, then hi-res page 2 ($4000–$5FFF).
+  EDEN.SYSTEM takes $A900–$BEFF (its code, a file buffer and a directory block),
   ProDOS $BF00 up, and `gr` hi-res page 1.
 
 Out of memory means the live data really doesn't fit; the entry is abandoned and its
@@ -340,21 +340,35 @@ into that name:
 
 ### os
 
-A failure gives null, and `os.error()` the ProDOS error number; anything else sets that
-to 0. Names are ProDOS pathnames, relative to the prefix, and may be typed in small
-letters.
+Names are ProDOS pathnames, relative to the prefix, and may be typed in small letters.
 
-| Function | Gives |
-|---|---|
-| `os.read(name)` | the file's contents, as a string (at most 64K) |
-| `os.write(name, s)` | writes the string as the file's contents (a new file is a text file); true |
-| `os.save(name, x)` | writes `x` as `to.str` would, with no limit on length, a row broken after a `, `, `; ` or `{ ` once it is 200 characters long, and a Return at the end; true |
-| `os.load(name)` | `to.val` of the file: what `os.save` wrote |
-| `os.delete(name)` | removes the file; true |
-| `os.cat()` | a list of the names of the files in the prefix's directory |
-| `os.prefix()`, `os.prefix(name)` | the prefix, as `"/EDEN/"`; or sets it (true) |
-| `os.error()` | the last `os` function's ProDOS error, or 0 (70 is "file not found") |
-| `os.quit()` | leaves the language, for ProDOS's launcher |
+**Failures.** A function that fails (a missing file, a full disk) is an error, with
+ProDOS's reason: `?file not found error`, `?disk full error`, `?write protected error`,
+`?path not found error`, `?volume not found error` and so on, or `?ProDOS 82 error` for
+one without a message. To handle a failure instead, give one more argument, the
+fallback: the function then gives it in place of the error, and `os.error()` says why.
+
+```
+let qsort = os.load("QSORT")         // missing: ?file not found error
+let cfg = os.load("CONFIG", null)    // missing: null
+os.delete("TEMP", false)             // delete it if it is there
+if (os.read("NOTES", null) == null && os.error() == 70) { … }
+```
+
+A file that `os.load` can't read as a value (a syntax error in it) is an error even with
+a fallback, which is only for ProDOS's failures.
+
+| Function | Gives | Fallback |
+|---|---|---|
+| `os.read(name)` | the file's contents, as a string (at most 64K) | `os.read(name, f)` |
+| `os.write(name, s)` | writes the string as the file's contents (a new file is a text file); true | `os.write(name, s, f)` |
+| `os.save(name, x)` | writes `x` as `to.str` would, with no limit on length, a row broken after a `, `, `; ` or `{ ` once it is 200 characters long, and a Return at the end; true | `os.save(name, x, f)` |
+| `os.load(name)` | `to.val` of the file: what `os.save` wrote | `os.load(name, f)` |
+| `os.delete(name)` | removes the file; true | `os.delete(name, f)` |
+| `os.cat()` | a list of the names of the files in the prefix's directory | `os.cat(f)` |
+| `os.prefix()`, `os.prefix(name)` | the prefix, as `"/EDEN/"`; or sets it (true) | `os.prefix(name, f)` (getting it has none) |
+| `os.error()` | the last `os` function's ProDOS error, or 0 if it worked (70 is "file not found") | |
+| `os.quit()` | leaves the language, for ProDOS's launcher | |
 
 ### More of math
 

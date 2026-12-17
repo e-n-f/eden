@@ -472,7 +472,7 @@ Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
   ProDOS 2.4.3 disk) and EDEN.SYSTEM. ProDOS loads EDEN.SYSTEM at $2000
   and runs it; it checks that the ROM's $E000 jumps to the `COLD` it
   was built with (otherwise it says so and quits), copies its resident
-  part to $B000, puts its own package tables in `PKGRAM` and starts the
+  part to $AF00, puts its own package tables in `PKGRAM` and starts the
   language at `COLDOS`. The ROM's side, about 40 bytes:
 
   * `os` and `gr` are keywords, `N_OS` ($0C) and `N_GR` ($0D, with
@@ -491,9 +491,9 @@ Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
     page 2 (the allocator, the collector's `START2`/`ATEND2`, `INHEAP`
     and `FINDOBJ` read it). `VSTOPH` ($035D), the value stack's top
     page, is $C0 from `COLD`, and $AA from EDEN.SYSTEM: its code
-    ($B000–$BEFF), ProDOS's file buffer ($AC00–$AFFF) and a block for
+    ($AF00–$BEFF), ProDOS's file buffer ($AB00–$AEFF) and a block for
     directories, `os.save`'s output and `gr.draw`'s shape
-    ($AA00–$ABFF) are above it, and ProDOS's global page at $BF00.
+    ($A900–$AAFF) are above it, and ProDOS's global page at $BF00.
     `COLDOS` is `COLD` after the copy. `EMPTY` moved to the Monitor's
     $FCC9 block, for room.
   * `MCALL` switches in the internal $Cxxx ROM only for a handler in
@@ -530,10 +530,16 @@ Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
   EDEN.SYSTEM's pages aren't marked in ProDOS's memory map: ProDOS
   refuses a buffer in a marked page ("bad buffer address"). An `os`
   function opens, uses and closes its file within the call, and closes
-  every file first, in case an error stopped the last one. Errors are
-  values, as `docs/syntax.md` decided, in the simplest form: null, with
-  `os.error()` giving the ProDOS error number, since the language has
-  no way to ask a value's type. `os.save` points `CSW` at its own
+  every file first, in case an error stopped the last one. A failure
+  is an error, with a message from EDEN.SYSTEM's own table (`OSMSGS`;
+  the ROM's table has no room), printed as `ERROR` would and finished by
+  the ROM's `EDERR`. A call with one argument more than it needs gives
+  that argument, its fallback, in place of the error, with `os.error()`
+  giving the ProDOS error number. (At first a failure was null, as
+  `docs/syntax.md` decided, but a mistyped name at the prompt then
+  failed in silence.) Each function sets `OBASE` to where its fallback
+  would be, for `FAIL`. The messages cost the resident part a page, so it
+  starts at $AF00. `os.save` points `CSW` at its own
   routine, as `to.str` does (so `ERROR` puts it back), and buffers 256
   bytes at a time; it tracks strings, escapes and comments so that it
   breaks a row only after a `, `, `; ` or `{ ` in code, none of which

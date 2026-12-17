@@ -1103,7 +1103,7 @@ check "os files" 'os.prefix()
 {WAIT6}os.cat()
 {WAIT6}os.write("HI", "hello" + to.chr(13))
 {WAIT9}os.read("hi")
-{WAIT6}os.read("nope")
+{WAIT6}os.read("nope", null)
 {WAIT6}os.error()
 os.delete("hi")
 {WAIT9}[os.cat(), os.error()]
@@ -1116,13 +1116,38 @@ os.delete("hi")
 true
 >os.read("hi")
 "hello\n"
->os.read("nope")
+>os.read("nope", null)
 >os.error()
 70
 >os.delete("hi")
 true
 >[os.cat(), os.error()]
 [["PRODOS", "EDEN.SYSTEM", "QSORT"], 0]' 6
+
+# A failure is an error, unless the call has a fallback, one more
+# argument, which it gives in place of the error.
+check "os errors and fallbacks" 'os.load("NOPE")
+{WAIT6}os.load("NOPE", 5)
+{WAIT6}os.delete("NOPE", false)
+{WAIT6}os.read("/X/Y")
+{WAIT6}let f = () => os.read("A", "-")
+f()
+{WAIT6}con.write("ab"); os.cat(1, 2)
+' \
+'>os.load("NOPE")
+?file not found error
+>os.load("NOPE", 5)
+5
+>os.delete("NOPE", false)
+false
+>os.read("/X/Y")
+?volume not found error
+>let f = () => os.read("A", "-")
+>f()
+"-"
+>con.write("ab"); os.cat(1, 2)
+ab
+?argument count error' 6
 
 check "os save and load" 'let x = {LBRACE}a: [1, "x,y"]}
 x.f = (n) => n * 2
