@@ -4,7 +4,7 @@ This describes the language as it is built now, at step 8. It is not a design: w
 other documents say what might be, this says what is. Byte counts are the ROM the
 feature costs, from the assembler listing, to help decide what to cut. The language
 is about 11,200 bytes, in $D000–$F7FF, the internal $Cxxx ROM and the Monitor's free
-blocks; about 35 bytes are free, in pieces.
+blocks; about 130 bytes are free, in pieces.
 
 ## The prompt
 

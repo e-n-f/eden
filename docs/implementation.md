@@ -479,7 +479,8 @@ What is different from the plan, for now:
 | The rest of `dict` out | about −120 |
 | `to.chr` moved to the internal $C4xx ROM | −12 |
 | Ctrl-E, and breaking a function's rows to fit | about 190 |
-| **Free** in $D000–$F7FF | **2** |
+| A third pass to shrink the code (shared tails and helpers) | −107 |
+| **Free** in $D000–$F7FF | **109** |
 | The collector and most of `math` in the internal $Cxxx ROM ($C4C7–$C7FF, $CE3E–$CFFE) | about 1,250 |
 | **Free** there | **11** |
 | Language code in the Monitor's free blocks | 62 |

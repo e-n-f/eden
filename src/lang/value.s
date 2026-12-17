@@ -40,15 +40,16 @@ DROP:           clc
                 inc     VSP + 1
 @1:             rts
 
-; R0 = the value on top of the value stack, or (PEEKY) the one whose last
-; byte is Y bytes from the top.
 ; R0 = the value under the NARGS values on top of the value stack.
+; (NARGS is small: no carry from the ASL or the first ADC.)
 PEEKN:          lda     NARGS
                 asl     a
                 adc     NARGS
                 adc     #2
                 tay
                 bra     PEEKY
+; R0 = the value on top of the value stack, or (PEEKY) the one whose last
+; byte is Y bytes from the top.
 PEEK:           ldy     #2
 PEEKY:          ldx     #2
 @copy:          lda     (VSP),y
