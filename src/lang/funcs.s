@@ -315,7 +315,15 @@ CALL:           jsr     IFRUN
                 adc     #E_SLOTS
                 sta     T0
                 stz     T1
-                lda     #TG_BLK
+                lda     VSP             ; under 2 pages left for the value
+                cmp     HEAPNX          ; stack (which the 6502 stack is
+                lda     VSP + 1         ; about to be moved to): collect
+                sbc     HEAPNX + 1      ; first, as ALLOCH only keeps
+                cmp     #2              ; RESERVE free
+                bcs     @room
+                lda     #1
+                jsr     COLLECT
+@room:          lda     #TG_BLK
                 jsr     ALLOCH
                 ldy     #F_ENV + 2      ; its parent: the closure's
 @par:           lda     (OBJ),y

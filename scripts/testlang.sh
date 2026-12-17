@@ -540,6 +540,19 @@ f(10)
 >f(10)
 3628800'
 
+# A full heap: a call collects first if the value stack, which it moves
+# the 6502 stack to, has little room left (ALLOCH only keeps RESERVE).
+checktail "recursion near a full heap" 'let r = (n) => (n == 0 ? 0 :
+1 + r(n - 1))
+let s = 0
+for (let i = 0; i < 150; i += 1) {LBRACE}
+let g = [i, i, i, i, i, i]
+s += r(20) {RBRACE}
+{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}s
+' \
+'>s
+3000' 5
+
 check "scope" 'let z = 1; let g = () => {LBRACE}\nlet z = 2; return z {RBRACE}\ng() + z
 let w = () => later
 let later = 9; w()

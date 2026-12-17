@@ -223,8 +223,14 @@ Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
     lists overflowed it in every collection; the bigger stack made a
     loop that makes garbage around such a list spend 19% of its time
     collecting instead of 24%.)
-  * Allocation keeps 256 bytes free for the value stack, so that deep
-    recursion collects before the stack runs into the heap.
+  * Allocation keeps 256 bytes free for the value stack, and a call
+    collects first if under 512 are left, since it moves the 6502 stack
+    in use (up to about 200 bytes) to the value stack. Without that, a
+    recursive function whose calls made garbage, such as a quicksort of
+    100 numbers, filled the heap to within 256 bytes of the value stack
+    and then ran out of memory a few calls deep with most of the heap
+    garbage. A program whose live data leaves between 256 and 512 bytes
+    collects on every call.
 
   A collection of the full heap (24K) takes about 2 seconds. A loop
   that does nothing but make garbage spends about a fifth of its time
