@@ -272,7 +272,7 @@ LEXOPS:          .byte   "<=", N_LE, "<", 0, N_LT
                 .byte   "||", N_OR, "|", 0, N_BOR
                 .byte   "??", N_NULLC, "?", 0, T_QUEST
                 .byte   "+", 0, N_ADD, "-", 0, N_SUB, "*", 0, N_MUL
-                .byte   "/", 0, N_DIV, "%", 0, N_MOD, "^", 0, N_BXOR
+                .byte   "/", 0, N_DIV, "^", 0, N_BXOR
                 .byte   "~", 0, N_BNOT, ":", 0, T_COLON, "(", 0, T_LP
                 .byte   ")", 0, T_RP, ";", 0, T_SEMI, "[", 0, T_LB
                 .byte   "]", 0, T_RB, ",", 0, T_COMMA, ".", 0, T_DOT

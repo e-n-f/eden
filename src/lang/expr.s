@@ -7,7 +7,7 @@
 
 ; Binary operator precedences, from N_ADD to N_NULLC.  The conditional
 ; operator (?:) is 1.
-PRECTAB:        .byte   11, 11, 12, 12, 12      ; + - * / %
+PRECTAB:        .byte   11, 11, 12, 12          ; + - * /
                 .byte   7, 5, 6                 ; & | ^
                 .byte   8, 8                    ; == !=
                 .byte   9, 9, 9, 9              ; < > <= >=
@@ -140,7 +140,7 @@ APPLY:          jsr     IFRUN
                 plx
                 jmp     (OPTAB,x)
 
-OPTAB:          .word   OPADD, OPSUB, OPMUL, OPDIV, OPMOD, OPBAND, OPBOR
+OPTAB:          .word   OPADD, OPSUB, OPMUL, OPDIV, OPBAND, OPBOR
                 .word   OPBXOR, OPEQ, OPNE, OPLT, OPGT, OPLE, OPGE
 
 ; If the current token is a comma, go on to the next one, with Z set.
@@ -406,8 +406,13 @@ PRIMARY:        lda     TOK
                 beq     @end
                 lda     $0101,x
                 cmp     #T_RB
-                beq     @value
-                lda     TOK             ; a dict's key: a name is the
+                bne     @key
+                lda     TOK             ; a list's for
+                cmp     #T_FOR
+                bne     @value
+                jsr     LFOR
+                bra     @more
+@key:           lda     TOK             ; a dict's key: a name is the
                 cmp     #T_NAME         ; key itself
                 bne     @kexpr
                 jsr     NAMER0
@@ -421,7 +426,7 @@ PRIMARY:        lda     TOK
                 pla
                 pha
                 jsr     ADDITEM
-                jsr     COMMAQ
+@more:          jsr     COMMAQ
                 beq     @item
 @end:           pla
                 jsr     EXPECT

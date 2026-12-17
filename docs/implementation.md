@@ -628,7 +628,12 @@ What is different from the plan, for now:
 | Block scope (`SCOPEIN`, `SCOPEOUT`, `BBASE`) | about 50 |
 | Hex literals out | about −120 |
 | Block scope at the prompt (`PENV`, `SDEPTH`) | about 45 |
-| **Free** in $D000–$F7FF | **75** |
+| `FIN` rounding on the first digit it drops | 22 |
+| A call collects first when the value stack is short of room | 17 |
+| The banner `EDEN` | −16 |
+| `%` out | −44 |
+| `for` in a list literal (`LFOR`, `BODY`, the lister's space after `)`) | 92 |
+| **Free** in $D000–$F7FF | **4** |
 | The collector, most of `math`, `length` and `pop` in the internal $Cxxx ROM ($C3D3–$C3F3, $C4C7–$C7FF, $CE3E–$CFFE) | about 1,280 |
 | **Free** there | **10** |
 | Language code in the Monitor's free blocks | 62 |
@@ -651,7 +656,7 @@ A pass over the code after step 3 saved about 750 bytes:
   a number (as in JavaScript); `(5).length()` works.
 * Converting a float result to an integer when it is whole uses
   Applesoft's `QINT` and a comparison, instead of its own shifting.
-* Unary minus is `0 - x`, `a - b` is `a + -b` for integers, and `%` on
+* (`%` went in step 8, for `for` in list literals.) Unary minus is `0 - x`, `a - b` is `a + -b` for integers, and `%` on
   integers goes through floating point, whose division is exact when
   the quotient is a whole number.
 * List and dict literals are built as they are read, by the same loop,

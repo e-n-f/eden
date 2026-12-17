@@ -58,15 +58,9 @@ checktail() {
     fi
 }
 
-check "arithmetic" '7/2\n-5%3\n5.5%2\n-7.5%2\n100000\n2*-3\n1e3\n' \
+check "arithmetic" '7/2\n100000\n2*-3\n1e3\n' \
 '>7/2
 3.5
->-5%3
--2
->5.5%2
-1.5
->-7.5%2
--1.5
 >100000
 100000
 >2*-3
@@ -150,7 +144,7 @@ true
 >"" + "x"
 "x"'
 
-check "errors" '1 && 2\n"a" - 1\n1/0\n(1+2]\n{^X}1 2\n{^X}"abc\n{^X}5 % 0\n' \
+check "errors" '1 && 2\n"a" - 1\n1/0\n(1+2]\n{^X}1 2\n{^X}"abc\n{^X}5 % 2\n{^X}' \
 '>1 && 2
 ?type error
 >"a" - 1
@@ -166,8 +160,9 @@ check "errors" '1 && 2\n"a" - 1\n1/0\n(1+2]\n{^X}1 2\n{^X}"abc\n{^X}5 % 0\n' \
 >"abc
  ^
 ?syntax error
->5 % 0
-?division by zero error'
+>5 % 2
+   ^
+?syntax error'
 
 check "lists" '[1,2,3]\n[]\n[1,[2,"abc"],3.5,null]\n[1,2,]\n[1,2]==[1,2]\nfalse ? [1,[2,3]] : [4]\n' \
 '>[1,2,3]
@@ -413,7 +408,7 @@ z
 check "for loops" 'let s = 0\nfor (let i = 0; i < 5; i += 1) {LBRACE}\ns += i {RBRACE}\ns
 {WAIT}for (;s > 3;) {LBRACE} s -= 4 {RBRACE} s
 {WAIT}for (s = 0; ; s += 1) {LBRACE}\nif (s == 7) {LBRACE} break {RBRACE} {RBRACE}\ns
-{WAIT}let n = 0\nfor (let k = 0; k < 9; k += 1) {LBRACE}\nif (k % 3 == 0) {LBRACE} continue {RBRACE}\nn += k {RBRACE}\nn
+{WAIT}let n = 0\nfor (let k = 0; k < 9; k += 1) {LBRACE}\nif ([0, 3, 6].indexOf(k) >= 0) {LBRACE}\ncontinue {RBRACE}\nn += k {RBRACE}\nn
 ' \
 '>let s = 0
 >for (let i = 0; i < 5; i += 1) {
@@ -428,10 +423,53 @@ check "for loops" 'let s = 0\nfor (let i = 0; i < 5; i += 1) {LBRACE}\ns += i {R
 7
 >let n = 0
 >for (let k = 0; k < 9; k += 1) {
-+  if (k % 3 == 0) { continue }
++  if ([0, 3, 6].indexOf(k) >= 0) {
++    continue }
 +  n += k }
 >n
 27'
+
+# for in a list literal: the body is an element, perhaps after if/else.
+check "for in a list" 'let m = [[1, 2], [3]]
+[for (let x in m)\n[for (let y in x) y * 10]]
+{WAIT}[for (let c in "abc") c, "d"]
+{WAIT}[0, for (let i = 1; i < 4; i += 1) i]
+{WAIT}let f = () => [for (let x in m) x]
+f
+' \
+'>let m = [[1, 2], [3]]
+>[for (let x in m)
++  [for (let y in x) y * 10]]
+[[10, 20], [30]]
+>[for (let c in "abc") c, "d"]
+["a", "b", "c", "d"]
+>[0, for (let i = 1; i < 4; i += 1) i]
+[0, 1, 2, 3]
+>let f = () => [for (let x in m) x]
+>f
+() => [for (let x in m) x]'
+
+check "for in a list, if and errors" 'let m = [[1, 2], [3]]
+[for (let x in [1, 5, 2, 7])\nif (x > 2) x else 0]
+{WAIT}[for (let x in m) if (false) x]
+{WAIT}[for (let x in [1]) ({LBRACE}a: x{RBRACE})]
+{WAIT}[for (let x in [1]) {LBRACE}a: x{RBRACE}]
+{WAIT}{^X}for (let x in m) x
+{^X}' \
+'>let m = [[1, 2], [3]]
+>[for (let x in [1, 5, 2, 7])
++  if (x > 2) x else 0]
+[0, 5, 0, 7]
+>[for (let x in m) if (false) x]
+[]
+>[for (let x in [1]) ({a: x})]
+[{"a": 1}]
+>[for (let x in [1]) {a: x}]
+                       ^
+?syntax error
+>for (let x in m) x
+                  ^
+?syntax error'
 
 check "for in" 'let l = []\nfor (let x in [1, 2, 3]) {LBRACE}\nl.push(x * x) {RBRACE}\nl
 {WAIT}let d = {LBRACE}a: 1, b: 2{RBRACE}\nfor (let k in d) {LBRACE} l.push(k) {RBRACE}\nl

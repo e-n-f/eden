@@ -22,8 +22,11 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 sta     LTOK
                 bne     @1
 @done:          rts
-@1:             cmp     #N_LITEND
-                bcs     @notlit
+@1:             cmp     #N_LITEND       ; (a literal or a name after an
+                bcs     @notlit         ; operand: after a for's ")" in
+                pha                     ; a list literal)
+                jsr     @sp
+                pla
                 jsr     @lit
 @operand:       lda     #1
                 sta     T3
@@ -36,6 +39,7 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 jmp     (LLITTAB - 2,x)
 @notlit:        cmp     #T_NAME
                 bne     @notname
+                jsr     @sp
                 jsr     PRTEXT
                 bra     @operand
 @notname:       cmp     #T_COMMENT

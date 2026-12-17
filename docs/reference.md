@@ -19,7 +19,7 @@ A program that uses only the first works in both. In plain Eden, a function of `
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
 what to cut. The ROM language is about 11,200 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 50 bytes are free, in pieces. EDEN.SYSTEM is in
+ROM and the Monitor's free blocks; about 20 bytes are free, in pieces. EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
 ## The prompt
@@ -126,6 +126,22 @@ package (below); `sin`, `log`, `exp` and the rest come with Extended Eden.
 `\r` (both Return), `\t`, `\a`, `\e`, `\0`, `\\`, `\"`, `\xHH`. Strings are immutable.
 
 **Lists and dicts** may have a trailing comma. A list holds up to about 8,000 values.
+
+**`for` in a list literal** builds a list from a loop, as in Dart: an element may be a
+`for`, with either kind of header, whose body is an element in place of a block. Each
+pass adds that element; an `if` (with an optional `else`) before it chooses whether to
+add it, or what:
+
+```
+[for (let x in l) x * x]
+[for (let x in l) if (x > 0) x]
+[0, for (let i = 1; i < 4; i += 1) i, 9]      // [0, 1, 2, 3, 9]
+[for (let r in m) [for (let x in r) -x]]
+```
+
+As in a `for` statement, the variable needs `let` (or must exist), and is known only in
+the loop. A `{` after the header starts a block, so a dict element needs parentheses:
+`[for (let k in ks) ({key: k})]`. A `for` statement still needs a block for its body.
 Dict keys may be any value; a bare name before `:` is a string key, except
 `true`, `false` and `null`. Dicts keep their keys in the order added. A `{` at
 the start of a statement opens a block, so write `({a: 1})` to show a dict literal
@@ -138,7 +154,7 @@ From tightest to loosest:
 | Precedence | Operators | Notes |
 |---|---|---|
 | unary | `-x` `!x` `~x` | `!` needs a boolean; `~0` is 65535 |
-| 12 | `*` `/` `%` | `%` takes the dividend's sign; works on floats |
+| 12 | `*` `/` | there is no `%`: write `a - b * math.floor(a / b)` |
 | 11 | `+` `-` | `+` also joins two strings |
 | 9 | `<` `>` `<=` `>=` | numbers, or strings (by character code) |
 | 8 | `==` `!=` | |
@@ -170,7 +186,7 @@ string gives a one-character string.
 | `expr` | evaluates; the line's last one is printed |
 | `let x = expr`, `let x` | declares a variable; `let x` alone gives it null |
 | `x = expr` | assigns to a variable, element or field |
-| `x op= expr` | `+= -= *= /= %= &= \|= ^=` |
+| `x op= expr` | `+= -= *= /= &= \|= ^=` |
 | `if (c) { … }` | with optional `else { … }` or `else if …` |
 | `for (init; cond; step) { … }` | every part optional; `cond` must be boolean |
 | `for (x in c) { … }` | over a list's values, a string's characters or a dict's keys; `let x` also allowed |
@@ -178,7 +194,7 @@ string gives a one-character string.
 | `return expr` | in a function; `return` alone returns null |
 | `{ … }` | a block |
 
-Bodies of `if`, `else` and `for` must be blocks in braces. Assignment is a statement,
+Bodies of `if`, `else` and `for` must be blocks in braces (except in a list literal: see "`for` in a list literal"). Assignment is a statement,
 not an expression: `a = b = 1` is a syntax error, and so is `let a, b`.
 
 ## Variables
@@ -229,7 +245,7 @@ unknown method or type error.
 
 | Type | Works with | Type error |
 |---|---|---|
-| integer, float | arithmetic `+ - * / %`, unary `-`, comparison `< > <= >=`, `==`; as an index (if whole) | `.length()` and other methods |
+| integer, float | arithmetic `+ - * /`, unary `-`, comparison `< > <= >=`, `==`; as an index (if whole) | `.length()` and other methods |
 | integer (and whole floats in range) | bitwise `& \| ^ ~` (on the low 16 bits) | bitwise on a float with a fraction |
 | string | `+` joins two strings; `+=`; `< > <= >=` by character code; `==`; `s[i]` (a one-character string); `length()`, `slice()`, `indexOf()` (finds a substring); `for (c in s)` gives each character as a one-character string | `-`, `*` (no repeating), assigning `s[i] = …` (strings can't be changed) |
 | list | `l[i]` and `l[i] = …`; `length()`, `push()`, `pop()`, `slice()`, `indexOf()`; `for (x in l)` gives each value; `==` (same list only) | `+` (no joining), `<` and the other comparisons |
@@ -398,12 +414,12 @@ parts that could go, with the ROM they would free and what would be lost.
 | Methods: the dispatcher and its table | ~300 | (needed for any method) |
 | `slice` | ~175 | |
 | `for (x in c)` | ~165 | only the counting `for` |
+| `for` in a list literal | ~90 | `push` in a loop (`%` went for it) |
 | Error message text | 152 | numbered errors |
 | Bitwise `& \| ^ ~` | ~90 | (`<<` and `>>` went, for block scope; multiply or divide by a power of 2) |
 | `indexOf` | ~130 | |
 | Hex literals (`$C000`) | ~120 | taken out to scope blocks at the prompt: decimal only (`\xHH` escapes stay) |
 | Quoted strings in printing (`PRQSTR`) | 79 | strings print raw, ambiguous in lists |
-| `%` | 58 | |
 | `push` and `pop` | ~50 | lists only grow by literals |
 | Compound assignment `op=` | ~45 | `x = x + 1` |
 | `?:` | ~30 | `if`/`else` |

@@ -63,11 +63,7 @@ STMT:           jsr     STKCHK          ; leave room on the 6502 stack
                 rts
 @if:            jsr     IF
                 bra     @comp
-@for:           jsr     SCOPEIN         ; let in the header: in the loop
-                pha
-                jsr     FOR
-                pla
-                jsr     SCOPEOUT
+@for:           jsr     FORS
                 bra     @comp
 @block:         jsr     BLOCK
 @comp:          lda     #1
@@ -149,6 +145,24 @@ BLOCK:          jsr     FIXBLK
 ; still use.  (At run time there are none, and SDEPTH may drift, as a
 ; return leaves blocks: LOOP clears it.)
         .segment "LANG"                 ; (for room)
+; for in a list literal ([for (x in l) x * 2], from PRIMARY): the list is
+; on top of the value stack, and LISTV says where, for EBODY.
+LFOR:           lda     LISTV
+                pha
+                lda     LISTV + 1
+                pha
+                lda     VSP
+                sta     LISTV
+                lda     VSP + 1
+                sta     LISTV + 1
+                jsr     FORS
+                stz     QUIET           ; (a let in it set it: the list
+                pla                     ; is a value, to print)
+                sta     LISTV + 1
+                pla
+                sta     LISTV
+                rts
+
 SCOPEIN:        inc     SDEPTH
                 lda     BBASE
                 ldx     NNAMES
@@ -168,9 +182,17 @@ SCOPEOUT:       dec     SDEPTH
 @rts:           rts
         .segment "LANG2"
 
-; A loop body: a block that break and continue may be in.
+; for, with a let in its header known only in the loop.
+FORS:           jsr     SCOPEIN
+                pha
+                jsr     FOR
+                pla
+                jmp     SCOPEOUT
+
+; A loop body: a block that break and continue may be in, or for a for
+; in a list literal, an element (BODY).
 LBLOCK:         inc     LOOPD
-                jsr     BLOCK
+                jsr     BODY
                 dec     LOOPD
                 rts
 
@@ -218,10 +240,35 @@ MAYBE:          stx     T0
                 jsr     @run
                 dec     SKIPN
                 rts
-@run:           lda     TOK
+@run:           ; (into BODY)
+
+; The body of an if, an else or a loop: a block, or an if.  In a for in
+; a list literal ([for (x in l) if (x > 0) x * 2], from LFOR) it may also
+; be an element, which goes on the list at LISTV.
+BODY:           lda     TOK
                 cmp     #T_IF
                 beq     IF
-                jmp     BLOCK
+                cmp     #T_LBRACE
+                beq     @blk
+                cmp     #T_BLOCK
+                beq     @blk
+                ldx     LISTV + 1       ; (not in a list: it needs a
+                beq     @syn            ; block)
+                jsr     EXPR1
+                jsr     IFRUN
+                jsr     R0TOR2
+                lda     LISTV           ; R0 = the list
+                sec
+                sbc     VSP
+                clc
+                adc     #2
+                tay
+                jsr     PEEKY
+                jsr     LISTINFO
+                jsr     R2TOR0
+                jmp     APPEND
+@blk:           jmp     BLOCK
+@syn:           jmp     SYNERR
 
 ; A, Y = where the current token starts in the code.
 HERE:           ldy     TOKP + 1

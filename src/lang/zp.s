@@ -99,6 +99,8 @@ QUIET   = $7B                           ; set if a line has nothing to print
 LOOPD   = $7C                           ; how many loops deep
 LOOPF   = $7D                           ; T_BREAK or T_CONTINUE: on the way out
 LETBASE = $7E                           ; ENV's count when the line started
+LISTV   = $83                           ; for in a list literal: where the
+                                        ; list is on the value stack (2)
 FENV    = $80                           ; the running function's environment
                                         ; (a value: null at the prompt)
 TOKF    = $50                           ; a float literal from the lexer

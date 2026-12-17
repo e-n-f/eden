@@ -47,6 +47,7 @@ LOOP:           ldx     #$FF
                 stz     NNAMES
                 stz     BBASE
                 stz     SDEPTH
+                stz     LISTV + 1       ; (not in a list's for)
                 stz     FBASE           ; (the entry's names start at 0)
                 stz     FDEPTH
                 stz     HASFN

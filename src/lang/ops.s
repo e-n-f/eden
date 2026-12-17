@@ -43,25 +43,6 @@ NUMOP:          phx
                 jmp     FLOATOP
 @bad:           jmp     TYPERR
 
-; a % b: a - b * trunc(a / b), so the remainder has the sign of a, as in
-; JavaScript.  Integers go this way too: the division gives an exact
-; quotient when there is one.
-OPMOD:          jsr     BOTHNUM
-                bcs     @bad
-                jsr     LEFTRIGHT       ; a in the ARG and TMPF, b in the FAC
-                ldx     #TMPF2
-                jsr     MOVMFZ          ; b
-                jsr     DIVIDE          ; a / b
-                jsr     TRUNC
-                lda     #TMPF2
-                jsr     LOADZ
-                jsr     WFMUL           ; b * trunc(a / b)
-                lda     #TMPF
-                jsr     LOADZ
-                jsr     WFSUB           ; a - that
-                jmp     FAC2VAL
-@bad:           jmp     TYPERR
-
 ; Negate the 24-bit integer in the register at X.
 NEG24:          sec
                 lda     #0
