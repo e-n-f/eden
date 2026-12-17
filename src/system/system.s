@@ -1,4 +1,4 @@
-; LANG.SYSTEM: the os and gr packages and more of math, loaded by ProDOS
+; EDEN.SYSTEM: the os and gr packages and more of math, loaded by ProDOS
 ; (docs/implementation.md, "ProDOS"), for the language ROM it was built with.
 ;
 ; ProDOS loads this at $2000 and runs it.  It copies its resident part to
@@ -116,7 +116,7 @@ WRONG:          ldx     #0
 @quit:          MLICALL M_QUIT, QUITP0
 QUITP0:         .byte   4, 0, 0, 0, 0, 0, 0
 
-WRONGMSG:       .byte   $0D, "LANG.SYSTEM WAS BUILT FOR ANOTHER ROM", $0D, 0
+WRONGMSG:       .byte   $0D, "EDEN.SYSTEM WAS BUILT FOR ANOTHER ROM", $0D, 0
 
 ; For PKGRAM (defs.s): the tables, gr to con, then the first page of the
 ; heap's hi-res region (page 2: gr has page 1) and the value stack's top.

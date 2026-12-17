@@ -1,4 +1,4 @@
-; LANG.SYSTEM's math: the ROM's functions and sin, cos, tan, atn, log,
+; EDEN.SYSTEM's math: the ROM's functions and sin, cos, tan, atn, log,
 ; exp, pow and pi (docs/reference.md, "math").
 ;
 ; The ROM's math table is replaced by this one, which lists the ROM's

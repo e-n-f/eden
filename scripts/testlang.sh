@@ -20,7 +20,7 @@ screen() {
 fail=0
 
 # The same, booting a copy of the language's ProDOS disk (make langdisk).
-DISK=build/lang/lang.po
+DISK=build/lang/eden.po
 diskscreen() {
     cp "$DISK" build/lang/test.po
     ALTROM_MAMEDIR=build/lang/mame ALTROM_WAIT=10 ALTROM_AFTER=${2:-2} \
@@ -33,7 +33,7 @@ diskscreen() {
 check() {
     out=$(${SCREEN:-screen} "$2" "$4" | sed -n '/^----- screen/,/^-\{18\}$/p' | grep -v '^-----' |
           sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')
-    got=$(printf "%s\n" "$out" | sed '1,/^NEW LANGUAGE/d' | sed '$d')
+    got=$(printf "%s\n" "$out" | sed '1,/^EDEN$/d' | sed '$d')
     if [ "$got" = "$3" ]; then
         echo "PASS: $1"
     else
@@ -1071,9 +1071,9 @@ os.delete("hi")
 {WAIT9}[os.cat(), os.error()]
 ' \
 '>os.prefix()
-"/LANG/"
+"/EDEN/"
 >os.cat()
-["PRODOS", "LANG.SYSTEM"]
+["PRODOS", "EDEN.SYSTEM"]
 >os.write("HI", "hello" + to.chr(13))
 true
 >os.read("hi")
@@ -1084,7 +1084,7 @@ true
 >os.delete("hi")
 true
 >[os.cat(), os.error()]
-[["PRODOS", "LANG.SYSTEM"], 0]' 6
+[["PRODOS", "EDEN.SYSTEM"], 0]' 6
 
 check "os save and load" 'let x = {LBRACE}a: [1, "x,y"]}
 x.f = (n) => n * 2

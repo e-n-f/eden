@@ -1,4 +1,4 @@
-; LANG.SYSTEM's gr package: Applesoft's graphics (docs/reference.md, "gr").
+; EDEN.SYSTEM's gr package: Applesoft's graphics (docs/reference.md, "gr").
 ;
 ; Hi-res is Woz's routines from Applesoft (src/applesoft/romsoftj.s), with
 ; the changes of the Applesoft side of this ROM: lines are centred (HLHALF)

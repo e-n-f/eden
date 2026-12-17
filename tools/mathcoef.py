@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Fit the polynomials of LANG.SYSTEM's math (src/system/math.s), in least
+Fit the polynomials of EDEN.SYSTEM's math (src/system/math.s), in least
 squares on relative error at Chebyshev points, and print them and the
 constants as ca65 .byte lines, in the 4-byte floats of src/lang/fp.s
 (exponent + $80, then a 24-bit two's complement mantissa from 1 to 2).

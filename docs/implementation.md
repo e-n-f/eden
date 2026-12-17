@@ -462,14 +462,14 @@ Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
     comes out byte for byte the same.
 
 * **ProDOS comes from disk.** ProDOS support is a `.system` file,
-  LANG.SYSTEM (`src/system/system.s`), not part of the ROM. At most,
+  EDEN.SYSTEM (`src/system/system.s`), not part of the ROM. At most,
   the ROM may grow stdin/stdout pseudo-files for `con`, so that
   programs can be written the same way for the console and for files.
 
   As built: `make langdisk` assembles it against the ROM's labels
   (`tools/romsyms.py` turns ld65's label file into equates), and
   `tools/prodos.py` makes a 140K ProDOS disk with PRODOS (from the
-  ProDOS 2.4.3 disk) and LANG.SYSTEM. ProDOS loads LANG.SYSTEM at $2000
+  ProDOS 2.4.3 disk) and EDEN.SYSTEM. ProDOS loads EDEN.SYSTEM at $2000
   and runs it; it checks that the ROM's $E000 jumps to the `COLD` it
   was built with (otherwise it says so and quits), copies its resident
   part to $B000, puts its own package tables in `PKGRAM` and starts the
@@ -481,16 +481,16 @@ Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
     page 3 (`PKGRAM`, $0350–$035B), and `DOMCALL` finds a package's
     table there. The ROM's entries for `gr` and `os` point at an empty
     table (`NOTAB`, the 0 that ends `KWTAB`), so without the disk every
-    `gr` or `os` function is an unknown method. LANG.SYSTEM's copy has
+    `gr` or `os` function is an unknown method. EDEN.SYSTEM's copy has
     its own tables for those two and the ROM's for the rest; it could
     replace any of them (a bigger `math`, say) with a table in RAM that
     lists the ROM's handlers and its own.
   * Two more bytes are copied with the tables. `H2LO` ($035C) is the
     page where the heap's hi-res region starts: $20 from `COLD`, and
-    $40 from LANG.SYSTEM, so that `gr` has hi-res page 1 and the heap
+    $40 from EDEN.SYSTEM, so that `gr` has hi-res page 1 and the heap
     page 2 (the allocator, the collector's `START2`/`ATEND2`, `INHEAP`
     and `FINDOBJ` read it). `VSTOPH` ($035D), the value stack's top
-    page, is $C0 from `COLD`, and $AA from LANG.SYSTEM: its code
+    page, is $C0 from `COLD`, and $AA from EDEN.SYSTEM: its code
     ($B000–$BEFF), ProDOS's file buffer ($AC00–$AFFF) and a block for
     directories, `os.save`'s output and `gr.draw`'s shape
     ($AA00–$ABFF) are above it, and ProDOS's global page at $BF00.
@@ -502,7 +502,7 @@ Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
     that cost. A RAM handler that calls the ROM's $Cxxx code (`gr`
     floors a float coordinate with `FLOOR`) switches it in itself.
 
-  LANG.SYSTEM's `math` table (`src/system/math.s`) lists the ROM's
+  EDEN.SYSTEM's `math` table (`src/system/math.s`) lists the ROM's
   five functions and its own `sin`, `cos`, `tan`, `atn`, `log`, `exp`,
   `pow` and `pi`, which work on the FAC and ARG of `fp.s`. Each reduces
   its argument and evaluates a polynomial fitted by `tools/mathcoef.py`
@@ -527,7 +527,7 @@ Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
   the editor works in the four rows. A shape is a string, copied to the
   directory block with a 0 after it for `DRAW`/`XDRAW`.
 
-  LANG.SYSTEM's pages aren't marked in ProDOS's memory map: ProDOS
+  EDEN.SYSTEM's pages aren't marked in ProDOS's memory map: ProDOS
   refuses a buffer in a marked page ("bad buffer address"). An `os`
   function opens, uses and closes its file within the call, and closes
   every file first, in case an error stopped the last one. Errors are
@@ -622,7 +622,7 @@ What is different from the plan, for now:
 | `to.val`, `to.str` quoting strings, and printing functions while code runs | about 140 |
 | `length` and `pop` moved to the internal $C3xx ROM | −33 |
 | `to.num` out (`to.val` reads a number) | −49 |
-| LANG.SYSTEM's hooks: `os`, `VSTOPH`, `MCALL` for RAM | about 31 |
+| EDEN.SYSTEM's hooks: `os`, `VSTOPH`, `MCALL` for RAM | about 31 |
 | `gr`'s hooks: the keyword, the tables copied to page 3, `H2LO` | about 12 |
 | `<<` and `>>` out | −51 |
 | Block scope (`SCOPEIN`, `SCOPEOUT`, `BBASE`) | about 50 |
@@ -809,7 +809,7 @@ yet. The exact addresses, with comments, are in `src/lang/zp.s`.
 
 | Range | Size | What | Why there |
 |---|---|---|---|
-| $00–$4F | | The Monitor's zero page. The collector borrows a few bytes ($00–$01, $0C, $10–$11, A1–A4, $40, $4A–$4B) that the Monitor uses only while it boots or runs its own commands. The interpreter has $02–$14; LANG.SYSTEM's `gr` uses $15–$1F, and $26–$27 as Applesoft does | |
+| $00–$4F | | The Monitor's zero page. The collector borrows a few bytes ($00–$01, $0C, $10–$11, A1–A4, $40, $4A–$4B) that the Monitor uses only while it boots or runs its own commands. The interpreter has $02–$14; EDEN.SYSTEM's `gr` uses $15–$1F, and $26–$27 as Applesoft does | |
 | $50–$8F | 64 bytes | The interpreter's zero page: value registers, pointers, the lexer's and parser's state | |
 | $90–$B0 | 33 bytes | The floating-point routines' zero page (`fp.s`) | Woz's code needs X2, M2, X1, M1 and E together |
 | $B1–$B4 | 4 bytes | Multi-line input: the last token, and the open brackets | |
@@ -818,19 +818,19 @@ yet. The exact addresses, with comments, are in `src/lang/zp.s`.
 | $BF | 1 byte | Ctrl-E: $85, halved by each pass through `LOOP`, so $42 when its entry has run, and $43 while its value is listed | |
 | $C0–$C2 | 3 bytes | The lister: the last token, measuring, and the column measured to | |
 | $C3–$C6 | 4 bytes | `to.val`: the rest of its string | |
-| $C7–$C8 | 2 bytes | LANG.SYSTEM: `os.cat`'s directory entry | |
-| $C9–$CF | 7 bytes | LANG.SYSTEM's `gr`: the last point, the hi-res colour, the byte in the row, a shape's scale and collisions | |
+| $C7–$C8 | 2 bytes | EDEN.SYSTEM: `os.cat`'s directory entry | |
+| $C9–$CF | 7 bytes | EDEN.SYSTEM's `gr`: the last point, the hi-res colour, the byte in the row, a shape's scale and collisions | |
 | $D0–$FF | 48 bytes | More of the interpreter's zero page | |
 | $0100–$01FF | 256 bytes | The 6502 stack. `FOUT` builds a number's text and digits at its bottom ($0100–$011E) | The stack never gets that deep: `CPXERR` stops nesting at $40 left |
 | $0200–$02FF | 256 bytes | `IN`, the Monitor's input buffer: the row being lexed, or a line `con.input` reads | `GETLN` reads into it |
-| $0300–$03CF | | $0340–$034C: a few variables (saved string views for `indexOf`, `to.str`'s output capture, `math.rnd`'s state). $0350–$035D: `PKGRAM`, the packages' tables, then `H2LO` and `VSTOPH` (from `COLD`, or LANG.SYSTEM). The rest is free | |
+| $0300–$03CF | | $0340–$034C: a few variables (saved string views for `indexOf`, `to.str`'s output capture, `math.rnd`'s state). $0350–$035D: `PKGRAM`, the packages' tables, then `H2LO` and `VSTOPH` (from `COLD`, or EDEN.SYSTEM). The rest is free | |
 | $03D0–$03FF | | The Monitor's vectors (Reset) | |
 | $0400–$07FF | 1K | Text page 1 (and aux, for 80 columns) | The screen |
 | $0800–$0FFF | 2K | The code buffer: the tokens of the line, or lines, being typed and run | Close to the code that fills it; this is the limit on one entry |
 | $1000–$117F | 384 bytes | The parser's tables: the names of a function's locals, and where each nested function starts | |
 | $1180–$11FF | 128 bytes | The collector's variables | Not in the heap, which it moves |
 | $1200–$1FFF | 3.5K | The collector's mark stack: 1,792 object addresses | Enough for the widest list the heap can hold, so it almost never overflows. It can be any size: when it fills, the collector walks the heap again, which was slow with 256 entries and a list of 300 lists |
-| $2000–$5FFF | 16K | The heap's second region (the hi-res pages, from `H2LO`), used when the first is full; with LANG.SYSTEM, page 2 only, and `gr` has page 1 | Last, so that graphics can have the pages back while there is room elsewhere |
+| $2000–$5FFF | 16K | The heap's second region (the hi-res pages, from `H2LO`), used when the first is full; with EDEN.SYSTEM, page 2 only, and `gr` has page 1 | Last, so that graphics can have the pages back while there is room elsewhere |
 | $6000–$BFFF | 24K | The heap, growing up from $6000, and the value stack, growing down from $C000 | |
 
 $0800–$1FFF was planned as heap (`docs/values.md`) but holds the

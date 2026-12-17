@@ -1,10 +1,10 @@
-# The new language: reference
+# Eden: reference
 
 This describes the language as it is built now, at step 8. It is not a design: where the
 other documents say what might be, this says what is. Byte counts are the ROM the
 feature costs, from the assembler listing, to help decide what to cut. The language
 is about 11,200 bytes, in $D000–$F7FF, the internal $Cxxx ROM and the Monitor's free
-blocks; about 75 bytes are free, in pieces.
+blocks; about 50 bytes are free, in pieces.
 
 ## The prompt
 
@@ -253,7 +253,7 @@ called: `con.print` without `(…)` is a type error.
 ### os
 
 `os` is there only when the language was started from its ProDOS disk (`make
-langdisk`): ProDOS loads LANG.SYSTEM, which installs it. Without it, any `os` function
+langdisk`): ProDOS loads EDEN.SYSTEM, which installs it. Without it, any `os` function
 is an unknown method error. A failure gives null, and `os.error()` the ProDOS error
 number; anything else sets that to 0. Names are ProDOS pathnames, relative to the
 prefix, and may be typed in small letters.
@@ -266,13 +266,13 @@ prefix, and may be typed in small letters.
 | `os.load(name)` | `to.val` of the file: what `os.save` wrote |
 | `os.delete(name)` | removes the file; true |
 | `os.cat()` | a list of the names of the files in the prefix's directory |
-| `os.prefix()`, `os.prefix(name)` | the prefix, as `"/LANG/"`; or sets it (true) |
+| `os.prefix()`, `os.prefix(name)` | the prefix, as `"/EDEN/"`; or sets it (true) |
 | `os.error()` | the last `os` function's ProDOS error, or 0 (70 is "file not found") |
 | `os.quit()` | leaves the language, for ProDOS's launcher |
 
 ### More of math
 
-LANG.SYSTEM also adds these to `math` (without it, they are unknown methods). Results
+EDEN.SYSTEM also adds these to `math` (without it, they are unknown methods). Results
 are within about one part in a million of the true value, near the floats' own
 precision; `sin` and `cos` of a big angle lose more, as the angle itself is only that
 precise.
@@ -288,7 +288,7 @@ precise.
 
 ### gr
 
-`gr`, Applesoft's graphics, comes with `os` from LANG.SYSTEM; without it, any `gr`
+`gr`, Applesoft's graphics, comes with `os` from EDEN.SYSTEM; without it, any `gr`
 function is an unknown method error. Hi-res is Applesoft's routines, with this ROM's
 Applesoft changes: a line is centred (every dot within 0.71 pixels of the true line, and
 mostly the same dots drawn either way round) and clearing is 3.5 times faster. Only page
@@ -338,7 +338,7 @@ last row, if it didn't end the row).
 ## Memory
 
 Values live in a 40K heap: $6000 up to the value stack, then the hi-res pages
-$2000–$5FFF when that is full. With `os` and `gr`, LANG.SYSTEM takes $AA00–$BEFF (its
+$2000–$5FFF when that is full. With `os` and `gr`, EDEN.SYSTEM takes $AA00–$BEFF (its
 code, a file buffer and a directory block), ProDOS $BF00 up, and `gr` hi-res page 1, so
 the heap is about 13K smaller: $6000–$A9FF, then page 2. A garbage collector reclaims what is no longer used when
 the heap fills, with a pause of about 2 seconds. Out of memory means the live data

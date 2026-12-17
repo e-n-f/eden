@@ -313,5 +313,5 @@ MSGS:           MSG     "syntax"
                 MSG     "undeclared name"
                 MSG     "duplicate name"
                 .byte   " error", $0D | $80  ; (and a Return)
-                MSG     "NEW LANGUAGE, STEP 8"
+                MSG     "EDEN"
 

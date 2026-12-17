@@ -11,7 +11,7 @@ build the language's boot disk and to check what a test wrote to it.
 `new` makes an empty 140K volume whose boot blocks (0 and 1) come from
 the image SRC, copies the files named by --copy from SRC (PRODOS, say),
 and adds files from the host: TYPE and AUX are hex (default 06, 0000:
-BIN), e.g. --add LANG.SYSTEM=build/lang.system,FF,2000.
+BIN), e.g. --add EDEN.SYSTEM=build/eden.system,FF,2000.
 
 Only the volume directory is used (no subdirectories), and files are
 seedlings or saplings (up to 128K), which is all a 140K disk needs.
