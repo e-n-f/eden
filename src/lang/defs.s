@@ -60,7 +60,7 @@ MAXFN    = 15                           ; functions inside functions
 ; the token's operands.
 
 N_INT    = $01                          ; lo hi: decimal integer 0-65535
-N_HEX    = $02                          ; digits lo hi: $hex literal
+N_HEX    = $02                          ; (was $hex literals: unused)
 N_FLOAT  = $03                          ; 4 bytes, a float (fp.s)
 N_STR    = $04                          ; len chars: string literal
 N_TRUE   = $05
@@ -146,7 +146,9 @@ SAVEV    = $0340                        ; string views saved by indexOf
 SAVCSW   = $0348                         ; CSW while to.str captures output
 CAPN     = $034A                         ; how much it has captured
 BBASE    = $034D                        ; parsing: the first of SCOPES's
-                                        ; names that are in this block
+                                        ; names that are in this block,
+SDEPTH   = $034E                        ; and how many blocks deep (at the
+                                        ; prompt, a let in one is local)
 PKGRAM   = $0350                        ; the packages' tables, gr to con
                                         ; (COLD copies PKGTABS, pkgs.s, and
                                         ; the next two; the .system file

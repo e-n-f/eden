@@ -45,9 +45,11 @@ the rest are proposals.
   became slots found while parsing, a block's names are simply
   forgotten by the parser at its end (keeping their slots), so blocks
   and `for`'s header have their own scope inside functions, at no cost
-  when running. At the prompt, `let` still makes a global, block or
-  not: globals are found by name in the global dict, and a block there
-  would need an environment of its own.
+  when running. At the prompt, the entry is parsed whole before it
+  runs, as a function's body is, so a `let` in one of its blocks (or a
+  `for`'s header) is a slot in an environment made for the entry; only
+  a `let` at its top level, outside blocks, makes a global, in the
+  global dict, which keeps growing from entry to entry.
 * Declaring a name with `let` when it is already declared in the same
   scope is an error: twice in one block (or as two parameters), or, at
   the prompt, a global that already exists.
@@ -166,9 +168,9 @@ applies the operator and stores the result. Finding it once matters for
 
 ## Literals
 
-* **Numbers:** **Decided:** hex is written `$C000`, as on the Apple II.
-  `$` isn't allowed in names. The printer keeps whichever form was
-  typed.
+* **Numbers:** decimal only. Hex (`$C000`, as on the Apple II, printed
+  as typed) was built and then taken out for room, to scope blocks at
+  the prompt; `\xHH` in strings stays.
 * **Lists:** `[1, 2, 3]`.
 * **Dicts:** `{name: "x", "two words": 2}`. **Decided:** a `{` at the
   start of a statement starts a block; anywhere an expression is

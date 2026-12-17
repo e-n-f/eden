@@ -233,7 +233,7 @@ PRTEXT:         lda     (TOKP)
                 bra     @loop
 @done:          rts
 
-LLITTAB:        .word   LINT, LHEX, LFLOAT, LSTR
+LLITTAB:        .word   LINT, LINT, LFLOAT, LSTR ; (N_HEX is unused)
 
 LINT:           stz     IV
                 lda     (TOKP)
@@ -244,27 +244,6 @@ LINT:           stz     IV
                 ldx     #IV
                 jsr     INT2FAC
                 bra     LFOUT
-
-LHEX:           lda     #'$'
-                jsr     PRCH
-                lda     (TOKP)          ; digits
-                tax
-                ldy     #1
-                lda     (TOKP),y
-                sta     T0
-                iny
-                lda     (TOKP),y
-                cpx     #3
-                bcc     @low
-                beq     @three
-                jsr     PRBYTE          ; four digits
-                bra     @low
-@three:         jsr     PRHEX
-@low:           lda     T0
-                cpx     #1
-                bne     @two
-                jmp     PRHEX
-@two:           jmp     PRBYTE
 
 LFLOAT:         lda     TOKP
                 ldy     TOKP + 1
@@ -305,6 +284,4 @@ COMMA:          lda     #','
 PRCHSP:         jsr     PRCH
                 jmp     PRSP
 
-; Print a monitor hex digit (low 4 bits of A).
-PRHEX           = $FDE3
 

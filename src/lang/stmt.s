@@ -146,12 +146,16 @@ BLOCK:          jsr     FIXBLK
 ; the next name; A = where the enclosing block's started, to be pushed.
 ; SCOPEOUT, with that A: no name since SCOPEIN can be found any more (it
 ; points at an empty name), but it keeps its slot, which a closure may
-; still use.  At run time and at the prompt, there are none.
-SCOPEIN:        lda     BBASE
+; still use.  (At run time there are none, and SDEPTH may drift, as a
+; return leaves blocks: LOOP clears it.)
+        .segment "LANG"                 ; (for room)
+SCOPEIN:        inc     SDEPTH
+                lda     BBASE
                 ldx     NNAMES
                 stx     BBASE
                 rts
-SCOPEOUT:       ldx     BBASE
+SCOPEOUT:       dec     SDEPTH
+                ldx     BBASE
                 sta     BBASE
 @hide:          cpx     NNAMES
                 bcs     @rts
@@ -162,6 +166,7 @@ SCOPEOUT:       ldx     BBASE
                 inx
                 bra     @hide
 @rts:           rts
+        .segment "LANG2"
 
 ; A loop body: a block that break and continue may be in.
 LBLOCK:         inc     LOOPD

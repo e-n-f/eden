@@ -46,6 +46,8 @@ LOOP:           ldx     #$FF
                 stz     LOOPF
                 stz     NNAMES
                 stz     BBASE
+                stz     SDEPTH
+                stz     FBASE           ; (the entry's names start at 0)
                 stz     FDEPTH
                 stz     HASFN
                 stz     LMEAS
@@ -80,6 +82,7 @@ LOOP:           ldx     #$FF
                 lda     (ENV + 1),y
                 sta     LETBASE + 1
                 jsr     PEND
+                jsr     PENV
                 jsr     LINE
                 lda     EDITF
                 cmp     #$42
@@ -107,6 +110,25 @@ PSTART:         sta     PARSING
                 lda     CODEW + 1
                 sta     CODEP + 1
                 jmp     NEXT
+
+; If the entry just parsed has locals (lets in its blocks, NNAMES of
+; them), an environment for them, as a call makes (funcs.s): FENV.  Its
+; parent and slots are 0 until set.
+PENV:           lda     NNAMES
+                beq     @rts
+                sta     T0
+                asl     a
+                adc     T0
+                adc     #E_SLOTS
+                sta     T0
+                stz     T1
+                lda     #TG_BLK
+                jsr     ALLOCH
+                jsr     SETR0
+                ldx     #R0
+                ldy     #FENV
+                jmp     MOVR
+@rts:           rts
 
 ; Run the code just parsed, from CODEP to CODEW: where it is, or, if it
 ; makes a function, from a copy in the heap, which a closure can point

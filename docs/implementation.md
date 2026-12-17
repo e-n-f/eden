@@ -126,6 +126,14 @@ Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
     `let` gets a new slot rather than sharing it. A duplicate is looked
     for from `BBASE`, so an inner `let` may hide an outer one. Nothing
     changes when the code runs, and a loop's passes share one variable.
+  * **An entry at the prompt is a function's body, for its blocks**
+    (paid for by hex literals). At the top level of an entry (`FDEPTH`
+    0), a `let` inside a block or a `for`'s header (`SDEPTH` nonzero) is
+    a local, its names starting at `FBASE` (0) and its uses "`FDEPTH`
+    functions out". After parsing, `PENV` makes an environment with a
+    slot for each (`NNAMES`), as a call does, and makes it `FENV`, so a
+    function made in the entry has it as its parent. A `let` at the top
+    level, outside blocks, is still a global, found by name.
   * **Globals are found by name only once.** The first time a use of a
     name finds it in the global dict, the entry's number is written into
     the same two bytes (the high byte with $80 added, so it can't be
@@ -609,7 +617,9 @@ What is different from the plan, for now:
 | `gr`'s hooks: the keyword, the tables copied to page 3, `H2LO` | about 12 |
 | `<<` and `>>` out | −51 |
 | Block scope (`SCOPEIN`, `SCOPEOUT`, `BBASE`) | about 50 |
-| **Free** in $D000–$F7FF | **8** |
+| Hex literals out | about −120 |
+| Block scope at the prompt (`PENV`, `SDEPTH`) | about 45 |
+| **Free** in $D000–$F7FF | **75** |
 | The collector, most of `math`, `length` and `pop` in the internal $Cxxx ROM ($C3D3–$C3F3, $C4C7–$C7FF, $CE3E–$CFFE) | about 1,280 |
 | **Free** there | **10** |
 | Language code in the Monitor's free blocks | 62 |

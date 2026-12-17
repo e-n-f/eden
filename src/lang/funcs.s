@@ -142,11 +142,14 @@ FBODY:          jsr     FIXBLK
 @expr:          jmp     EXPR1
 
 ; let name, or a parameter, while parsing: the name at TOKP is a new local
-; of the function being parsed (none at the prompt: globals are found by
-; name).  Two in one block, or two parameters, is an error; one in an
-; inner block hides the outer one.
-DECLARE:        jsr     INFN
-                bcc     @done
+; of the function being parsed, or at the prompt of the entry, if it is in
+; a block (otherwise a global, found by name).  Two in one block, or two
+; parameters, is an error; one in an inner block hides the outer one.
+DECLARE:        lda     PARSING
+                beq     @done
+                lda     FDEPTH
+                ora     SDEPTH
+                beq     @done
                 lda     BBASE
                 jsr     FINDIN
                 bcs     @dup
@@ -176,10 +179,11 @@ INFN:           lda     PARSING
                 rts
 
 ; A name used as a variable, while parsing: if it is a local of this
-; function or one it is in, note its slot and how many functions out.
-RESOLVE:        jsr     INFN
-                bcc     WHERERTS
-                lda     FBASE + 1       ; all the functions' names
+; function or one it is in, or of the entry, note its slot and how many
+; functions out (the entry's are FDEPTH out: FBASE is 0).
+RESOLVE:        lda     PARSING
+                beq     WHERERTS
+                lda     #0              ; all the names
                 jsr     FINDIN
                 bcc     WHERERTS        ; a global
                 ldy     FDEPTH          ; which function has it?

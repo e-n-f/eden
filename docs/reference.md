@@ -87,7 +87,7 @@ At the prompt:
 
 | Type | Literals | Prints as |
 |---|---|---|
-| integer | `42`, `$FF` | `42`; in a function's text, a hex literal as typed |
+| integer | `42` (decimal only) | `42` |
 | float | `1.5`, `.5`, `1e10` | 6 digits: `0.333333`, `1E+10`, `1E-05` |
 | string | `"hi\n"` | with quotes and escapes: `"hi\n"` |
 | boolean | `true`, `false` | `true`, `false` |
@@ -168,12 +168,14 @@ not an expression: `a = b = 1` is a syntax error, and so is `let a, b`.
 
 Variables declared at the prompt are global. They survive errors and Ctrl-Reset;
 only a cold start clears them.
-Declaring one twice is a duplicate name error, including `for (let i …)` at the prompt
-when `i` already exists: at the prompt, a `let` makes a global even inside a block or a
-loop's header. Inside a function, `let` and parameters are local, and a local must be
-declared before it is used. A `let` in a block, or in a `for`'s header, is only known
-until the block or loop ends, and may hide a variable of the same name outside it;
-twice in one block is a duplicate name error. A closure made in the block keeps it. A
+Declaring one twice is a duplicate name error. Only a `let` at the top level of an
+entry, outside any block, makes a global. Inside a function, `let` and parameters are
+local, and a local must be declared before it is used. A `let` in a block, or in a
+`for`'s header, at the prompt or in a function, is only known until the block or loop
+ends, and may hide a variable of the same name outside it; twice in one block is a
+duplicate name error. So `for (let i = 0; …)` at the prompt leaves no `i` behind, and
+can be typed again; to create a global inside a block, declare it first (`let g`) and
+assign it there. A closure made in the block keeps it. A
 loop's passes share the one variable (in JavaScript each pass has its own), so closures
 made in a loop all see its last value. Using a name that exists nowhere is an undeclared
 name error. A `let` run again by a loop sets the variable again.
@@ -365,7 +367,7 @@ parts that could go, with the ROM they would free and what would be lost.
 | Error message text | 152 | numbered errors |
 | Bitwise `& \| ^ ~` | ~90 | (`<<` and `>>` went, for block scope; multiply or divide by a power of 2) |
 | `indexOf` | ~130 | |
-| Hex literals and their listing | ~100 | decimal only (`\xHH` escapes stay) |
+| Hex literals (`$C000`) | ~120 | taken out to scope blocks at the prompt: decimal only (`\xHH` escapes stay) |
 | Quoted strings in printing (`PRQSTR`) | 79 | strings print raw, ambiguous in lists |
 | `%` | 58 | |
 | `push` and `pop` | ~50 | lists only grow by literals |

@@ -90,14 +90,12 @@ check "integer range" '65535+1\n65535 + 1 - 1\n-65536\n-65536 - 1\n-(-65536)\n6/
 >1e38*10
 ?overflow error'
 
-check "bitwise" '$C000\n$ff & 15\n~0\n$8000 | 3\n-1 & 255\n6 ^ 3\n' \
-'>$C000
-49152
->$ff & 15
+check "bitwise" '255 & 15\n~0\n32768 | 3\n-1 & 255\n6 ^ 3\n' \
+'>255 & 15
 15
 >~0
 65535
->$8000 | 3
+>32768 | 3
 32771
 >-1 & 255
 255
@@ -327,6 +325,40 @@ if (a > 1) {LBRACE}\nif (a > 20) {LBRACE} a = 0 {RBRACE} else {LBRACE}\na = 1 {R
 >a
 1'
 
+# Block scope at the prompt: a for's let and a block's are the entry's,
+# not globals, so the loop can be typed again; a closure keeps its block's.
+check "block scope at the prompt" 'let s = 0
+for (let i = 0; i < 4; i += 1) {LBRACE}
+s += i {RBRACE}
+{WAIT}for (let i = 0; i < 4; i += 1) {LBRACE}
+s += i {RBRACE}
+{WAIT}s
+i
+{WAIT}{LBRACE} let s = 5; con.print(s) {RBRACE}
+{WAIT}s
+let f
+{WAIT}{LBRACE} let z = 7; f = () => z {RBRACE}
+{WAIT}f()
+' \
+'>let s = 0
+>for (let i = 0; i < 4; i += 1) {
++  s += i }
+>for (let i = 0; i < 4; i += 1) {
++  s += i }
+>s
+12
+>i
+i
+?undeclared name error
+>{ let s = 5; con.print(s) }
+5
+>s
+12
+>let f
+>{ let z = 7; f = () => z }
+>f()
+7'
+
 # Block scope, in a function: for's let and a block's are gone after it,
 # an inner let hides an outer one, and a closure keeps its variable.
 check "block scope" 'let f = () => {LBRACE}
@@ -403,7 +435,7 @@ check "for loops" 'let s = 0\nfor (let i = 0; i < 5; i += 1) {LBRACE}\ns += i {R
 
 check "for in" 'let l = []\nfor (let x in [1, 2, 3]) {LBRACE}\nl.push(x * x) {RBRACE}\nl
 {WAIT}let d = {LBRACE}a: 1, b: 2{RBRACE}\nfor (let k in d) {LBRACE} l.push(k) {RBRACE}\nl
-{WAIT}for (x in "hi") {LBRACE} l.push(x) {RBRACE}\nl.length()
+{WAIT}let x\nfor (x in "hi") {LBRACE} l.push(x) {RBRACE}\nl.length()
 {WAIT}for (x in []) {LBRACE} l = 0 {RBRACE} x
 ' \
 '>let l = []
@@ -415,6 +447,7 @@ check "for in" 'let l = []\nfor (let x in [1, 2, 3]) {LBRACE}\nl.push(x * x) {RB
 >for (let k in d) { l.push(k) }
 >l
 [1, 4, 9, "a", "b"]
+>let x
 >for (x in "hi") { l.push(x) }
 >l.length()
 7
@@ -423,6 +456,7 @@ check "for in" 'let l = []\nfor (let x in [1, 2, 3]) {LBRACE}\nl.push(x * x) {RB
 
 check "nested loops" 'let l = []\nfor (let i = 0; i < 3; i += 1) {LBRACE}\nlet t = i * 2\nfor (let j in [1, 2, 3]) {LBRACE}\nif (j == 2) {LBRACE} continue {RBRACE}\nif (j > i) {LBRACE} break {RBRACE}\nl.push(t + j) {RBRACE} {RBRACE}\nl
 {WAIT}t
+let i
 for (let i = 0; i < 1; i += 1) {LBRACE}{RBRACE}
 ' \
 '>let l = []
@@ -435,9 +469,10 @@ for (let i = 0; i < 1; i += 1) {LBRACE}{RBRACE}
 >l
 [3, 5]
 >t
-4
->for (let i = 0; i < 1; i += 1) {}
-?duplicate name error'
+t
+?undeclared name error
+>let i
+>for (let i = 0; i < 1; i += 1) {}'
 
 check "statement errors" 'break
 {^X}for (1 in [1]) {LBRACE}{RBRACE}
@@ -739,8 +774,8 @@ e
 for (let k in e) {LBRACE} e[k] = null {RBRACE}
 e
 let ks = []
-for (k in e) {LBRACE} ks.push(k) {RBRACE}
-for (k in ks) {LBRACE} e[k] = null {RBRACE}
+for (let k in e) {LBRACE} ks.push(k) {RBRACE}
+for (let k in ks) {LBRACE} e[k] = null {RBRACE}
 [e, dict]
 ' \
 '>let d = {a: 1, "b c": [2], 7: true}
@@ -757,8 +792,8 @@ for (k in ks) {LBRACE} e[k] = null {RBRACE}
 >e
 {"z": 3}
 >let ks = []
->for (k in e) { ks.push(k) }
->for (k in ks) { e[k] = null }
+>for (let k in e) { ks.push(k) }
+>for (let k in ks) { e[k] = null }
 >[e, dict]
 dict
 ?undeclared name error'
@@ -925,7 +960,7 @@ check "editor, recall" '[1,\n2]\n{UP}\n[1, 2][5]\n{UP}{LEFT}{DEL}1{RIGHT}\n7\nx{
 8'
 
 check "editor, ctrl-e" 'let g = (x) => {LBRACE} // a note
-if (x > $FF) {LBRACE}
+if (x > 255) {LBRACE}
 return {LBRACE}a: x > 9 ? 1 : -2{RBRACE}
 {RBRACE} else {LBRACE}
 return [x, -1, "a long string"] {RBRACE} {RBRACE}
@@ -935,12 +970,12 @@ l{^E}{WAIT1}{LEFT}, 4{RIGHT}{RET}{WAIT1}l
 let m = [1111111, 2222222, 3333333,\n4444444, 5555555, 6666666]
 m{^E}{WAIT1}' \
 '>let g = (x) => { // a note
-+  if (x > $FF) {
++  if (x > 255) {
 +    return {a: x > 9 ? 1 : -2}
 +    } else {
 +    return [x, -1, "a long string"] }}
 >g = (x) => {  // a note
-+if (x > $FF) { return {a: x > 9 ? 1 :
++if (x > 255) { return {a: x > 9 ? 1 :
 +-2}; } else { return [x, -1,
 +"a long string", 0] } }
 >[g(1), g(256)]

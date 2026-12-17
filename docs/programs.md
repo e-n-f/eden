@@ -98,7 +98,7 @@ The token numbers are in `src/lang/lang.s`.
 | Token | Operands | Meaning |
 |-------|----------|---------|
 | `INT` | 2 bytes | An integer literal, 0–65535 |
-| `HEX` | digits, 2 bytes | A `$` literal, and how many digits were typed |
+| `HEX` | | Unused: was a `$` literal (taken out for room) |
 | `FLOAT` | 5 bytes | A packed float |
 | `STR` | length, characters | A string literal, escapes already decoded |
 | `TRUE`, `FALSE`, `NULL` | | |
@@ -124,9 +124,8 @@ isn't strictly read-only, but changing it never changes the meaning of
 the program. A value of 255 means "nothing remembered", which is also
 what happens for dicts too big to have entry numbers that fit in a byte.
 
-How a number literal was written is kept where it matters: `$C000`
-prints as typed, with its number of digits. Otherwise numbers print in a
-standard form, as Applesoft's do.
+Numbers print in a standard form, as Applesoft's do. (Hex literals,
+which printed as typed, were taken out for room.)
 
 ### Blocks and statements
 

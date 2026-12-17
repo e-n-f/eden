@@ -429,12 +429,9 @@ PRIMARY:        lda     TOK
                 jmp     POP
 
 ; Literals: TOKP points at their operands.
-LITTAB:         .word   EINT, EHEX, EFLOAT, ESTR
+LITTAB:         .word   EINT, EINT, EFLOAT, ESTR ; (N_HEX is unused)
 
-EHEX:           lda     #1              ; (after the digit count)
-                bra     ENUM
-EINT:           lda     #0
-ENUM:           tay
+EINT:           ldy     #0
                 stz     R0
                 lda     (TOKP),y
                 sta     R0 + 1

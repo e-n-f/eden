@@ -26,8 +26,6 @@ NEXT:           lda     PARSING
                 rts
 @opnds:         cmp     #N_INT          ; its operands
                 beq     @int
-                cmp     #N_HEX
-                beq     @hex
                 cmp     #N_FLOAT
                 beq     @float
                 cmp     #N_STR
@@ -37,8 +35,6 @@ NEXT:           lda     PARSING
                 cmp     #T_NAME
                 bcs     @text           ; T_NAME, T_COMMENT
 @none:          rts
-@hex:           lda     TOKX
-                jsr     EMIT
 @int:           lda     TOKV
                 jsr     EMIT
                 lda     TOKV + 1
@@ -102,7 +98,7 @@ RDTOK:          jsr     GETB
 @done:          lda     TOK
                 rts
 
-OPLENS:         .byte   0, 2, 3, 4      ; EOF, N_INT, N_HEX, N_FLOAT
+OPLENS:         .byte   0, 2, 3, 4      ; EOF, N_INT, (N_HEX), N_FLOAT
 
 ; Next byte of code, in A.  Keeps X and Y.
 GETB:           lda     (CODEP)
@@ -151,10 +147,7 @@ LEX:            ldy     LEXP
                 jsr     ISDIGIT
                 bcs     @ops            ; otherwise '.'
 @num:           jmp     NUMBER
-@notdot:        cmp     #'$'
-                bne     @nothex
-                jmp     HEXNUM
-@nothex:        cmp     #'"'
+@notdot:        cmp     #'"'
                 bne     @notstr
                 jmp     STRING
 @notstr:        jsr     ISALPHA
@@ -327,35 +320,6 @@ NUMBER:         jsr     FIN
                 lda     #N_FLOAT
                 sta     TOK
                 rts
-
-; A hex number: '$' and 1-4 hex digits.
-HEXNUM:         iny
-                stz     TOKV
-                stz     TOKV + 1
-                stz     TOKX            ; digit count
-@digit:         lda     IN,y
-                jsr     HEXVAL
-                bcs     @end
-                ldx     TOKX
-                cpx     #4
-                bcs     @syn
-                inc     TOKX
-                ldx     #4
-@shift:         asl     TOKV
-                rol     TOKV + 1
-                dex
-                bne     @shift
-                ora     TOKV
-                sta     TOKV
-                iny
-                bra     @digit
-@end:           lda     TOKX
-                beq     @syn
-                sty     LEXP
-                lda     #N_HEX
-                sta     TOK
-                rts
-@syn:           jmp     SYNERR
 
 ; A string: '"' ... '"'.  EMITSTR decodes the escapes; here
 ; we only find the end.  TOKV is where the characters start.
