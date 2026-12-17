@@ -1,10 +1,10 @@
-; LANG.SYSTEM: the os and gr packages, loaded by ProDOS (docs/implementation.md,
-; "ProDOS"), for the language ROM it was built with.
+; LANG.SYSTEM: the os and gr packages and more of math, loaded by ProDOS
+; (docs/implementation.md, "ProDOS"), for the language ROM it was built with.
 ;
 ; ProDOS loads this at $2000 and runs it.  It copies its resident part to
 ; RUN, below the ProDOS global page, and starts the language (COLDOS) with
-; its own package tables (PKGRAM, page 3): os and gr here, the rest the
-; ROM's.  It lowers the value stack below its memory (VSTOPH), and keeps
+; its own package tables (PKGRAM, page 3): os, gr and math here, the rest
+; the ROM's.  It lowers the value stack below its memory (VSTOPH), and keeps
 ; the heap off hi-res page 1, for gr (H2LO).  Its pages aren't marked in
 ; ProDOS's memory map: ProDOS refuses buffers in marked pages.
 ;
@@ -120,7 +120,7 @@ WRONGMSG:       .byte   $0D, "LANG.SYSTEM WAS BUILT FOR ANOTHER ROM", $0D, 0
 
 ; For PKGRAM (defs.s): the tables, gr to con, then the first page of the
 ; heap's hi-res region (page 2: gr has page 1) and the value stack's top.
-PKGINIT:        .word   GRTAB, OSTAB, MATHTAB, TOTAB, HWTAB, CONTAB
+PKGINIT:        .word   GRTAB, OSTAB, MATHTAB2, TOTAB, HWTAB, CONTAB
                 .byte   $40, >DBUF
 PKGLEN          = * - PKGINIT
                 .assert PKGLEN = VSTOPH + 1 - PKGRAM, error, "PKGRAM"
@@ -584,6 +584,7 @@ QUITP:          .byte   4, 0
 PATH:           .res    65              ; a length, then the characters
 
         .include "gr.s"
+        .include "math.s"
 
 RESEND:
 RESLEN          = RESEND - RUN

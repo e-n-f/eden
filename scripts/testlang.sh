@@ -1017,6 +1017,38 @@ true
 >[m.length(), m[99]]
 [100, 99000]' 6
 
+# math's functions from the disk, and the ROM's still there.
+check "math from the disk" 'let m = math
+[m.pi(),m.sin(1),m.cos(1),m.tan(1)]
+[m.sin(-2),m.atn(1),m.atn(-1e6)]
+[m.log(10),m.log(0.001),m.exp(-1)]
+[m.exp(88),m.exp(-100),m.pow(2,10)]
+[m.pow(2,-2),m.pow(-3,3),m.pow(2,0.5)]
+[m.sqrt(2),m.floor(-2.5),m.abs(-3)]
+m.log(0)
+m.exp(89)
+m.pow(-2,0.5)
+' \
+'>let m = math
+>[m.pi(),m.sin(1),m.cos(1),m.tan(1)]
+[3.14159, 0.841471, 0.540302, 1.55741]
+>[m.sin(-2),m.atn(1),m.atn(-1e6)]
+[-0.909297, 0.785398, -1.5708]
+>[m.log(10),m.log(0.001),m.exp(-1)]
+[2.30259, -6.90776, 0.367879]
+>[m.exp(88),m.exp(-100),m.pow(2,10)]
+[1.65162E+38, 0, 1024]
+>[m.pow(2,-2),m.pow(-3,3),m.pow(2,0.5)]
+[0.25, -27, 1.41421]
+>[m.sqrt(2),m.floor(-2.5),m.abs(-3)]
+[1.41421, -3, 3]
+>m.log(0)
+?illegal quantity error
+>m.exp(89)
+?overflow error
+>m.pow(-2,0.5)
+?illegal quantity error' 3
+
 # gr: a centred line, the same drawn back; clearing to a colour; xdraw's
 # collision counts (as Applesoft's); lo-res lines and scrn; range and
 # argument errors.

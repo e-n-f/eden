@@ -263,6 +263,22 @@ prefix, and may be typed in small letters.
 | `os.error()` | the last `os` function's ProDOS error, or 0 (70 is "file not found") |
 | `os.quit()` | leaves the language, for ProDOS's launcher |
 
+### More of math
+
+LANG.SYSTEM also adds these to `math` (without it, they are unknown methods). Results
+are within about one part in a million of the true value, near the floats' own
+precision; `sin` and `cos` of a big angle lose more, as the angle itself is only that
+precise.
+
+| Function | Gives |
+|---|---|
+| `math.sin(x)`, `math.cos(x)`, `math.tan(x)` | of an angle in radians |
+| `math.atn(x)` | the angle whose tangent is `x`, from -π/2 to π/2 |
+| `math.log(x)` | the natural logarithm; `x` must be more than 0 |
+| `math.exp(x)` | e to the `x`; above about 88 it is an overflow, below about -88 it is 0 |
+| `math.pow(x, y)` | `x` to the `y`. A whole `y` multiplies (so `math.pow(2, 10)` is exactly 1024, and `x` may be negative); otherwise `x` must be at least 0 |
+| `math.pi()` | π |
+
 ### gr
 
 `gr`, Applesoft's graphics, comes with `os` from LANG.SYSTEM; without it, any `gr`

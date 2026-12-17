@@ -479,6 +479,19 @@ Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
     that cost. A RAM handler that calls the ROM's $Cxxx code (`gr`
     floors a float coordinate with `FLOOR`) switches it in itself.
 
+  LANG.SYSTEM's `math` table (`src/system/math.s`) lists the ROM's
+  five functions and its own `sin`, `cos`, `tan`, `atn`, `log`, `exp`,
+  `pow` and `pi`, which work on the FAC and ARG of `fp.s`. Each reduces
+  its argument and evaluates a polynomial fitted by `tools/mathcoef.py`
+  (least squares, relative error, on Chebyshev points; the script also
+  writes the constants as `fp.s` keeps them): `sin(2πu)` for |u| ≤ 1/4,
+  `atan` up to tan(π/12) (with 1/x and the π/6 identity before),
+  `ln((1+z)/(1-z))` for `ln` of a mantissa from 1/√2 to √2, and `2^f`
+  for f from 0 to 1. The fits are within about 5e-8. `exp` splits `t`
+  into whole and fraction itself: `FACINT` takes −1, whose exponent is
+  $7F, as a fraction. `pow` with a whole `y` multiplies by squaring, so
+  its results are exact when they can be.
+
   `gr` (`src/system/gr.s`) is Woz's hi-res code from Applesoft
   (`romsoftj.s`), with the Applesoft side's centred lines and faster
   clear, and wrappers for the Monitor's lo-res `PLOT`, `HLINE`, `VLINE`
