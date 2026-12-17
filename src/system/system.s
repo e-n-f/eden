@@ -1,16 +1,18 @@
-; LANG.SYSTEM: the os package, loaded by ProDOS (docs/implementation.md,
+; LANG.SYSTEM: the os and gr packages, loaded by ProDOS (docs/implementation.md,
 ; "ProDOS"), for the language ROM it was built with.
 ;
 ; ProDOS loads this at $2000 and runs it.  It copies its resident part to
-; RUN, below the ProDOS global page, puts os's table at OSTAB (page 3),
-; where the ROM looks for it, lowers the value stack below its memory
-; (VSTOPH) and starts the language (COLDOS).  Its pages aren't marked in
+; RUN, below the ProDOS global page, and starts the language (COLDOS) with
+; its own package tables (PKGRAM, page 3): os and gr here, the rest the
+; ROM's.  It lowers the value stack below its memory (VSTOPH), and keeps
+; the heap off hi-res page 1, for gr (H2LO).  Its pages aren't marked in
 ; ProDOS's memory map: ProDOS refuses buffers in marked pages.
 ;
 ; Memory, from the top of the heap's main region:
-;   DBUF  $B200-$B3FF  a directory block (os.cat), or os.save's output
-;   FBUF  $B400-$B7FF  ProDOS's buffer for the open file
-;   RUN   $B800-$BEFF  the resident code
+;   DBUF  $AA00-$ABFF  a directory block (os.cat), os.save's output, or
+;                      a shape (gr.draw)
+;   FBUF  $AC00-$AFFF  ProDOS's buffer for the open file
+;   RUN   $B000-$BEFF  the resident code
 ;
 ; Each os function closes any file left open (by an error) first, and
 ; opens, uses and closes its file within the call.  A failure gives null,
@@ -25,9 +27,9 @@
 MLI     = $BF00                         ; ProDOS's entry point
 EP      = $C7                           ; os.cat: an entry in DBUF
 
-DBUF    = $B200
-FBUF    = $B400
-RUN     = $B800
+DBUF    = $AA00
+FBUF    = $AC00
+RUN     = $B000
 RUNEND  = $BF00
 
 ; MLI call numbers
@@ -95,13 +97,13 @@ LOADER:          bit     $C082           ; (the ROM)
                 sta     A4L + 1
                 ldy     #0
                 jsr     MOVE
-                ldx     #TABLEN - 1     ; os's table
-@tab:           lda     TABLE,x
-                sta     OSTAB,x
+                ldx     #PKGLEN - 1     ; the package tables, H2LO and
+@tab:           lda     PKGINIT,x       ; VSTOPH
+                sta     PKGRAM,x
                 dex
                 bpl     @tab
-                lda     #>DBUF          ; the value stack goes below
-                sta     VSTOPH
+                lda     #$7F            ; gr.hcolor(3)
+                sta     z:HCOLOR
                 jmp     COLDOS
 
 WRONG:          ldx     #0
@@ -116,9 +118,23 @@ QUITP0:         .byte   4, 0, 0, 0, 0, 0, 0
 
 WRONGMSG:       .byte   $0D, "LANG.SYSTEM WAS BUILT FOR ANOTHER ROM", $0D, 0
 
+; For PKGRAM (defs.s): the tables, gr to con, then the first page of the
+; heap's hi-res region (page 2: gr has page 1) and the value stack's top.
+PKGINIT:        .word   GRTAB, OSTAB, MATHTAB, TOTAB, HWTAB, CONTAB
+                .byte   $40, >DBUF
+PKGLEN          = * - PKGINIT
+                .assert PKGLEN = VSTOPH + 1 - PKGRAM, error, "PKGRAM"
+
+RESSRC:
+
+; ---------------------------------------------------------------------------
+; The resident part.
+
+        .org    RUN
+
 ; os's table, as the ROM's package tables are (pkgs.s): name length,
 ; name, fewest and most arguments, handler.
-TABLE:          .byte   4, "read", 1, 1
+OSTAB:          .byte   4, "read", 1, 1
                 .word   OREAD
                 .byte   5, "write", 2, 2
                 .word   OWRITE
@@ -137,15 +153,6 @@ TABLE:          .byte   4, "read", 1, 1
                 .byte   4, "quit", 0, 0
                 .word   OQUIT
                 .byte   0
-TABLEN          = * - TABLE
-                .assert TABLEN <= $80, error, "os's table is too big"
-
-RESSRC:
-
-; ---------------------------------------------------------------------------
-; The resident part.
-
-        .org    RUN
 
 ; Success: true.
 OTRUE:          stz     OSERR
@@ -575,6 +582,8 @@ QUITP:          .byte   4, 0
                 .byte   0
                 .word   0
 PATH:           .res    65              ; a length, then the characters
+
+        .include "gr.s"
 
 RESEND:
 RESLEN          = RESEND - RUN

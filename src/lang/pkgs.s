@@ -117,8 +117,14 @@ PRRAW:          jsr     R0STR
 
         .segment "LANG2"
 
-PKGTABS:        .word   OSTAB, MATHTAB, TOTAB, HWTAB, CONTAB    ; C_OS …
-                .assert C_MATH = C_OS + 1 && C_CON = C_OS + 4, error, "PKGTABS order"
+; The packages' tables, copied to PKGRAM by COLD, with the heap's hi-res
+; region's first page (H2LO) and the value stack's top (VSTOPH).  gr and os
+; are empty here: the .system file has them.
+PKGTABS:        .word   NOTAB, NOTAB, MATHTAB, TOTAB, HWTAB, CONTAB ; C_GR …
+                .byte   >HIRES, >VSTOP
+PKGEND:
+                .assert C_OS = C_GR + 1 && C_CON = C_GR + 5, error, "PKGTABS order"
+                .assert PKGEND - PKGTABS = VSTOPH + 1 - PKGRAM, error, "PKGRAM"
 
 ; ---------------------------------------------------------------------------
 ; to

@@ -449,23 +449,47 @@ Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
   ProDOS 2.4.3 disk) and LANG.SYSTEM. ProDOS loads LANG.SYSTEM at $2000
   and runs it; it checks that the ROM's $E000 jumps to the `COLD` it
   was built with (otherwise it says so and quits), copies its resident
-  part to $B800, copies `os`'s table to `OSTAB` and starts the
-  language at `COLDOS`. The ROM's side, about 30 bytes:
+  part to $B000, puts its own package tables in `PKGRAM` and starts the
+  language at `COLDOS`. The ROM's side, about 40 bytes:
 
-  * `os` is a keyword, `N_OS` ($0C, the free slot before `N_NOT`), so
-    `C_OS` is the first package in `PKGTABS`. Its table is in page 3
-    (`OSTAB`, $0350–$03CF), which `COLD` empties, so without the disk
-    every `os` function is an unknown method.
-  * The value stack's top is a variable, `VSTOPH` (a page), $C0 from
-    `COLD`, and $B2 from LANG.SYSTEM: its code ($B800–$BEFF), ProDOS's
-    file buffer ($B400–$B7FF) and a block for directories and
-    `os.save`'s output ($B200–$B3FF) are above it, and ProDOS's global
-    page at $BF00. `COLDOS` is `COLD` after setting `OSTAB` and
-    `VSTOPH`. `EMPTY` moved to the Monitor's $FCC9 block, for room.
+  * `os` and `gr` are keywords, `N_OS` ($0C) and `N_GR` ($0D, with
+    `N_NOT` and `N_BNOT` moved up to $0E and $0F), so `C_GR` and `C_OS`
+    are the first packages in `PKGTABS`. `COLD` copies `PKGTABS` to
+    page 3 (`PKGRAM`, $0350–$035B), and `DOMCALL` finds a package's
+    table there. The ROM's entries for `gr` and `os` point at an empty
+    table (`NOTAB`, the 0 that ends `KWTAB`), so without the disk every
+    `gr` or `os` function is an unknown method. LANG.SYSTEM's copy has
+    its own tables for those two and the ROM's for the rest; it could
+    replace any of them (a bigger `math`, say) with a table in RAM that
+    lists the ROM's handlers and its own.
+  * Two more bytes are copied with the tables. `H2LO` ($035C) is the
+    page where the heap's hi-res region starts: $20 from `COLD`, and
+    $40 from LANG.SYSTEM, so that `gr` has hi-res page 1 and the heap
+    page 2 (the allocator, the collector's `START2`/`ATEND2`, `INHEAP`
+    and `FINDOBJ` read it). `VSTOPH` ($035D), the value stack's top
+    page, is $C0 from `COLD`, and $AA from LANG.SYSTEM: its code
+    ($B000–$BEFF), ProDOS's file buffer ($AC00–$AFFF) and a block for
+    directories, `os.save`'s output and `gr.draw`'s shape
+    ($AA00–$ABFF) are above it, and ProDOS's global page at $BF00.
+    `COLDOS` is `COLD` after the copy. `EMPTY` moved to the Monitor's
+    $FCC9 block, for room.
   * `MCALL` switches in the internal $Cxxx ROM only for a handler in
     $C000–$CFFF, not for one in RAM: `os` calls ProDOS, whose drivers
     may need a card's ROM. It moved to $E000–$F7FF, with the 4 bytes
-    that cost.
+    that cost. A RAM handler that calls the ROM's $Cxxx code (`gr`
+    floors a float coordinate with `FLOOR`) switches it in itself.
+
+  `gr` (`src/system/gr.s`) is Woz's hi-res code from Applesoft
+  (`romsoftj.s`), with the Applesoft side's centred lines and faster
+  clear, and wrappers for the Monitor's lo-res `PLOT`, `HLINE`, `VLINE`
+  and `SCRN`. Its zero page moved off the interpreter's to $15–$1F and
+  $C9–$CF; the last point, the colour and the shape scale stay there
+  between calls. `HMASK` left $30, so lo-res `COLOR` survives hi-res
+  drawing (in Applesoft they share it). `hgr()`, `lores()` and `text()`
+  set the text window as Applesoft does (`SETWND`: four rows at the
+  bottom, or the whole screen) and put the cursor on the bottom row;
+  the editor works in the four rows. A shape is a string, copied to the
+  directory block with a 0 after it for `DRAW`/`XDRAW`.
 
   LANG.SYSTEM's pages aren't marked in ProDOS's memory map: ProDOS
   refuses a buffer in a marked page ("bad buffer address"). An `os`
@@ -559,9 +583,11 @@ What is different from the plan, for now:
 | `to.val`, `to.str` quoting strings, and printing functions while code runs | about 140 |
 | `length` and `pop` moved to the internal $C3xx ROM | −33 |
 | `to.num` out (`to.val` reads a number) | −49 |
-| **Free** in $D000–$F7FF | **52** |
+| LANG.SYSTEM's hooks: `os`, `VSTOPH`, `MCALL` for RAM | about 31 |
+| `gr`'s hooks: the keyword, the tables copied to page 3, `H2LO` | about 12 |
+| **Free** in $D000–$F7FF | **9** |
 | The collector, most of `math`, `length` and `pop` in the internal $Cxxx ROM ($C3D3–$C3F3, $C4C7–$C7FF, $CE3E–$CFFE) | about 1,280 |
-| **Free** there | **11** |
+| **Free** there | **10** |
 | Language code in the Monitor's free blocks | 62 |
 | The editor, where the disassembler and `L` were | 424 |
 | **Free** in the Monitor | **7** |
@@ -740,7 +766,7 @@ yet. The exact addresses, with comments, are in `src/lang/zp.s`.
 
 | Range | Size | What | Why there |
 |---|---|---|---|
-| $00–$4F | | The Monitor's zero page. The collector borrows a few bytes ($00–$01, $0C, $10–$11, A1–A4, $40, $4A–$4B) that the Monitor uses only while it boots or runs its own commands | |
+| $00–$4F | | The Monitor's zero page. The collector borrows a few bytes ($00–$01, $0C, $10–$11, A1–A4, $40, $4A–$4B) that the Monitor uses only while it boots or runs its own commands. The interpreter has $02–$14; LANG.SYSTEM's `gr` uses $15–$1F, and $26–$27 as Applesoft does | |
 | $50–$8F | 64 bytes | The interpreter's zero page: value registers, pointers, the lexer's and parser's state | |
 | $90–$B0 | 33 bytes | The floating-point routines' zero page (`fp.s`) | Woz's code needs X2, M2, X1, M1 and E together |
 | $B1–$B4 | 4 bytes | Multi-line input: the last token, and the open brackets | |
@@ -750,18 +776,18 @@ yet. The exact addresses, with comments, are in `src/lang/zp.s`.
 | $C0–$C2 | 3 bytes | The lister: the last token, measuring, and the column measured to | |
 | $C3–$C6 | 4 bytes | `to.val`: the rest of its string | |
 | $C7–$C8 | 2 bytes | LANG.SYSTEM: `os.cat`'s directory entry | |
-| $C9–$CF | 7 bytes | Free | |
+| $C9–$CF | 7 bytes | LANG.SYSTEM's `gr`: the last point, the hi-res colour, the byte in the row, a shape's scale and collisions | |
 | $D0–$FF | 48 bytes | More of the interpreter's zero page | |
 | $0100–$01FF | 256 bytes | The 6502 stack. `FOUT` builds a number's text and digits at its bottom ($0100–$011E) | The stack never gets that deep: `CPXERR` stops nesting at $40 left |
 | $0200–$02FF | 256 bytes | `IN`, the Monitor's input buffer: the row being lexed, or a line `con.input` reads | `GETLN` reads into it |
-| $0300–$03CF | | $0340–$034D: a few variables (saved string views for `indexOf`, `to.str`'s output capture, `math.rnd`'s state, the value stack's top page). $0350–$03CF: `os`'s table, from LANG.SYSTEM. The rest is free | |
+| $0300–$03CF | | $0340–$034C: a few variables (saved string views for `indexOf`, `to.str`'s output capture, `math.rnd`'s state). $0350–$035D: `PKGRAM`, the packages' tables, then `H2LO` and `VSTOPH` (from `COLD`, or LANG.SYSTEM). The rest is free | |
 | $03D0–$03FF | | The Monitor's vectors (Reset) | |
 | $0400–$07FF | 1K | Text page 1 (and aux, for 80 columns) | The screen |
 | $0800–$0FFF | 2K | The code buffer: the tokens of the line, or lines, being typed and run | Close to the code that fills it; this is the limit on one entry |
 | $1000–$117F | 384 bytes | The parser's tables: the names of a function's locals, and where each nested function starts | |
 | $1180–$11FF | 128 bytes | The collector's variables | Not in the heap, which it moves |
 | $1200–$1FFF | 3.5K | The collector's mark stack: 1,792 object addresses | Enough for the widest list the heap can hold, so it almost never overflows. It can be any size: when it fills, the collector walks the heap again, which was slow with 256 entries and a list of 300 lists |
-| $2000–$5FFF | 16K | The heap's second region (the hi-res pages), used when the first is full | Last, so that graphics can have the pages back while there is room elsewhere |
+| $2000–$5FFF | 16K | The heap's second region (the hi-res pages, from `H2LO`), used when the first is full; with LANG.SYSTEM, page 2 only, and `gr` has page 1 | Last, so that graphics can have the pages back while there is room elsewhere |
 | $6000–$BFFF | 24K | The heap, growing up from $6000, and the value stack, growing down from $C000 | |
 
 $0800–$1FFF was planned as heap (`docs/values.md`) but holds the

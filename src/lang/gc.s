@@ -468,7 +468,7 @@ FINDOBJ:        jsr     INHEAP
                 cmp     #>HEAPLO
                 lda     #>HEAPLO
                 bcs     @start
-                lda     #>HIRES
+                lda     H2LO
 @start:         sta     GV + 1
 @loop:          lda     GV
                 sta     GT
@@ -611,10 +611,9 @@ ATEND2:         lda     GV
                 sta     R1END
                 lda     GF + 1
                 sta     R1END + 1
-                lda     #<HIRES
-                sta     GV
-                sta     GF
-                lda     #>HIRES
+                stz     GV              ; (a page start)
+                stz     GF
+                lda     H2LO
                 sta     GV + 1
                 sta     GF + 1
                 lda     HEAPNX2
@@ -627,7 +626,7 @@ ATEND2:         lda     GV
 ; C set if GR is in the heap: in the main region below HEAPNX, or in the
 ; hi-res one below HEAPNX2.
 INHEAP:         lda     GR + 1
-                cmp     #>HIRES
+                cmp     H2LO
                 bcc     @no
                 ldx     #HEAPNX
                 cmp     #>HEAPLO

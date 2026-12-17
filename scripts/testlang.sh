@@ -42,6 +42,22 @@ check() {
     fi
 }
 
+# checktail NAME TYPED EXPECTED [SECONDS]: as check, but EXPECTED is only
+# the last rows before the final prompt (for graphics, which move the
+# text window, so that the banner scrolls away).
+checktail() {
+    out=$(${SCREEN:-screen} "$2" "$4" | sed -n '/^----- screen/,/^-\{18\}$/p' | grep -v '^-----' |
+          sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')
+    n=$(printf "%s\n" "$3" | wc -l)
+    got=$(printf "%s\n" "$out" | sed '$d' | tail -n "$n")
+    if [ "$got" = "$3" ]; then
+        echo "PASS: $1"
+    else
+        echo "FAIL: $1"; fail=1
+        echo "--- expected"; printf "%s\n" "$3"; echo "--- got"; printf "%s\n" "$out"
+    fi
+}
+
 check "arithmetic" '7/2\n-5%3\n5.5%2\n-7.5%2\n100000\n2*-3\n1e3\n' \
 '>7/2
 3.5
@@ -938,6 +954,14 @@ os.read("x")
 >os.read("x")
 ?unknown method error'
 
+check "gr without a disk" '[gr, os]
+gr.hgr()
+' \
+'>[gr, os]
+[gr, os]
+>gr.hgr()
+?unknown method error'
+
 if [ -f "$DISK" ]; then
 SCREEN=diskscreen
 check "os files" 'os.prefix()
@@ -992,6 +1016,44 @@ true
 >let m = os.load("L")
 >[m.length(), m[99]]
 [100, 99000]' 6
+
+# gr: a centred line, the same drawn back; clearing to a colour; xdraw's
+# collision counts (as Applesoft's); lo-res lines and scrn; range and
+# argument errors.
+checktail "gr" 'gr.hgr()
+gr.hcolor(3)
+gr.hplot(0,0,10,1)
+let p=[hw.peek(8192),hw.peek(9216)]
+gr.hto(0,0)
+p.push(hw.peek(8192))
+gr.hclear(1)
+p.push(hw.peek(8193))
+let s=to.chr(18)+to.chr(63)+to.chr(7)
+p.push(gr.xdraw(s,100,50))
+p.push(gr.xdraw(s,100,50))
+gr.lores()
+gr.color(9)
+gr.hlin(30,5,37)
+gr.vlin(3,39,39)
+p.push(gr.scrn(5,37))
+p.push(gr.scrn(39,3))
+p.push(gr.scrn(4,37))
+gr.text()
+p
+gr.plot(40,0)
+gr.hplot(0,0,1)
+gr.hcolor(8)
+gr.hplot(279.9,191)
+' \
+'>p
+[63, 96, 63, 85, 2, 1, 9, 9, 0]
+>gr.plot(40,0)
+?illegal quantity error
+>gr.hplot(0,0,1)
+?argument count error
+>gr.hcolor(8)
+?illegal quantity error
+>gr.hplot(279.9,191)' 3
 SCREEN=screen
 else
     echo "SKIP: os on a disk ($DISK not built: make langdisk)"

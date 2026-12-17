@@ -1,11 +1,13 @@
 ; Startup, the prompt, errors and output.
 
 ; Cold start: set up zero page and the Reset vector, then the prompt.
-; The .system file (src/system) starts at COLDOS, having put os's table
-; at OSTAB and its code above the value stack.
-COLD:           stz     OSTAB           ; no os
-                lda     #>VSTOP
-                sta     VSTOPH
+; The .system file (src/system) starts at COLDOS, having put its own
+; tables' addresses in PKGRAM, and H2LO and VSTOPH below and above its memory.
+COLD:           ldx     #PKGEND - PKGTABS - 1
+@pkg:           lda     PKGTABS,x
+                sta     PKGRAM,x
+                dex
+                bpl     @pkg
 COLDOS:         cld
                 ldx     #$FF
                 txs
@@ -23,7 +25,7 @@ COLDOS:         cld
                 sta     HEAPNX2
                 lda     #>HEAPLO
                 sta     HEAPNX + 1
-                lda     #>HIRES
+                lda     H2LO
                 sta     HEAPNX2 + 1
                 jsr     NEWDICT         ; and the global environment
                 ldx     #R0

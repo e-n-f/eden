@@ -273,13 +273,13 @@ DOMCALL:        jsr     IFRUN
                 bne     @nometh
                 lda     R0 + 1
                 sec
-                sbc     #C_OS
+                sbc     #C_GR
                 bcc     @nometh         ; null, false, true
                 asl     a
                 tay
                 stz     COL
-                lda     PKGTABS,y
-                ldx     PKGTABS + 1,y
+                lda     PKGRAM,y
+                ldx     PKGRAM + 1,y
                 ldy     #5              ; (entries: length + 5 bytes)
                 bra     @find
 @str:           ldx     #2

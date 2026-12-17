@@ -263,6 +263,36 @@ prefix, and may be typed in small letters.
 | `os.error()` | the last `os` function's ProDOS error, or 0 (70 is "file not found") |
 | `os.quit()` | leaves the language, for ProDOS's launcher |
 
+### gr
+
+`gr`, Applesoft's graphics, comes with `os` from LANG.SYSTEM; without it, any `gr`
+function is an unknown method error. Hi-res is Applesoft's routines, with this ROM's
+Applesoft changes: a line is centred (every dot within 0.71 pixels of the true line, and
+mostly the same dots drawn either way round) and clearing is 3.5 times faster. Only page
+1 ($2000–$3FFF) is used: the heap keeps page 2. Coordinates may be floats (they are
+floored); one off the screen is an illegal quantity error. Each function but `scrn` and
+the shapes gives null.
+
+| Function | Does |
+|---|---|
+| `gr.hgr()` | hi-res page 1 with four rows of text below, cleared to black (HGR). The text is those four rows, and the cursor goes to the bottom |
+| `gr.hcolor(c)` | the hi-res colour, 0–7 (HCOLOR=): black, green, violet, white, black, orange, blue, white. White at first |
+| `gr.hplot(x, y, x2, y2, …)` | a dot at (x, y), 0–279 and 0–191, then lines to each point after it (HPLOT x,y TO x2,y2 …) |
+| `gr.hto(x, y, …)` | lines from the last point to each point (HPLOT TO x,y …) |
+| `gr.hclear()`, `gr.hclear(c)` | the hi-res page to black, or to colour `c` |
+| `gr.draw(shape, x, y)`, `gr.draw(shape, x, y, rot, scale)` | DRAW: a shape at (x, y) in the colour. `shape` is a string of one shape's bytes (at most 255), from its first vector byte up to but not including the 0 that ends it, so `to.chr` and `\x` escapes build it. `rot` 0–63 turns it (16 is a quarter turn clockwise; 0 if none), `scale` 1–255 (0 is 256; 1 if none). Gives Applesoft's collision count: the dots that were already that colour |
+| `gr.xdraw(…)` | XDRAW: the same, but each dot inverts the screen's, so drawing it twice removes it. Its collision count (Applesoft's) is the dots it turned on |
+| `gr.lores()` | lo-res with four rows of text below, the graphics cleared to black (Applesoft's GR: `gr` itself is the package's name) |
+| `gr.color(c)` | the lo-res colour, 0–15 (COLOR=) |
+| `gr.plot(x, y)` | a lo-res block, x 0–39 and y 0–47 (rows 40–47 are the text rows, in mixed mode) |
+| `gr.hlin(x1, x2, y)`, `gr.vlin(y1, y2, x)` | a lo-res row or column (HLIN x1,x2 AT y; VLIN y1,y2 AT x), either way round |
+| `gr.scrn(x, y)` | the lo-res colour there (SCRN) |
+| `gr.text()` | text, the whole screen; the cursor goes to the bottom (TEXT) |
+| `gr.mix(b)` | four rows of text below the graphics if `b` is true, else graphics on the whole screen |
+
+Lo-res and text share memory: text typed or printed on the top 20 rows (after
+`gr.text()`) draws over the lo-res picture, and plotting rows 40–47 over the text.
+
 Addresses and bytes are integers; a negative address counts as its low 16 bits
 (`-1` is 65535).
 
@@ -285,9 +315,9 @@ last row, if it didn't end the row).
 ## Memory
 
 Values live in a 40K heap: $6000 up to the value stack, then the hi-res pages
-$2000–$5FFF when that is full. With `os`, LANG.SYSTEM takes $B200–$BEFF (its code, a
-file buffer and a directory block) and ProDOS $BF00 up, so the heap is about 3.5K
-smaller. A garbage collector reclaims what is no longer used when
+$2000–$5FFF when that is full. With `os` and `gr`, LANG.SYSTEM takes $AA00–$BEFF (its
+code, a file buffer and a directory block), ProDOS $BF00 up, and `gr` hi-res page 1, so
+the heap is about 13K smaller: $6000–$A9FF, then page 2. A garbage collector reclaims what is no longer used when
 the heap fills, with a pause of about 2 seconds. Out of memory means the live data
 really doesn't fit; the line is abandoned and its data freed.
 

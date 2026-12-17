@@ -427,6 +427,7 @@ KWTAB:          .byte   4, "true", N_TRUE
                 .byte   2, "to", N_TO
                 .byte   4, "math", N_MATH
                 .byte   2, "os", N_OS
+                .byte   2, "gr", N_GR
                 .byte   3, "let", T_LET
                 .byte   2, "if", T_IF
                 .byte   4, "else", T_ELSE
@@ -435,7 +436,7 @@ KWTAB:          .byte   4, "true", N_TRUE
                 .byte   5, "break", T_BREAK
                 .byte   8, "continue", T_CONTINUE
                 .byte   6, "return", T_RETURN
-                .byte   0
+NOTAB:          .byte   0               ; (also an empty package table)
 
 ; Add byte A to the code.  Keeps X and Y.
 EMIT:           sta     (CODEW)

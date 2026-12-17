@@ -19,8 +19,8 @@ TG_BYTES = $F2                          ; block of bytes (internal)
 C_NULL   = 0                            ; constants (payload of TG_CONST)
 C_FALSE  = 1
 C_TRUE   = 2
-C_OS     = N_OS ^ N_NULL ^ C_NULL       ; packages (from the keywords:
-                                        ; $0B to $0F)
+C_GR     = N_GR ^ N_NULL ^ C_NULL       ; packages (from the keywords:
+C_OS     = N_OS ^ N_NULL ^ C_NULL       ; $0A to $0F)
 C_MATH   = N_MATH ^ N_NULL ^ C_NULL
 C_TO     = N_TO ^ N_NULL ^ C_NULL
 C_HW     = N_HW ^ N_NULL ^ C_NULL
@@ -71,9 +71,10 @@ N_HW     = $09
 N_TO     = $0A
 N_MATH   = $0B
 N_OS     = $0C
-N_LITEND = N_OS + 1                     ; (literals are N_INT to N_OS)
-N_NOT    = $0D                          ; !e
-N_BNOT   = $0E                          ; ~e
+N_GR     = $0D
+N_LITEND = N_GR + 1                     ; (literals are N_INT to N_GR)
+N_NOT    = $0E                          ; !e
+N_BNOT   = $0F                          ; ~e
 N_ADD    = $10                          ; binary operators, in this order
 N_SUB    = $11                          ; (and unary minus)
 N_MUL    = $12
@@ -146,9 +147,13 @@ TMPF2    = $6B                          ; right operand, for %
 SAVEV    = $0340                        ; string views saved by indexOf
 SAVCSW   = $0348                         ; CSW while to.str captures output
 CAPN     = $034A                         ; how much it has captured
-VSTOPH   = $034D                        ; the value stack's top page ($C0,
+PKGRAM   = $0350                        ; the packages' tables, gr to con
+                                        ; (COLD copies PKGTABS, pkgs.s, and
+                                        ; the next two; the .system file
+                                        ; puts its own there)
+H2LO     = PKGRAM + 12                  ; the page the heap's hi-res region
+                                        ; starts at ($20, or above the
+                                        ; pages the .system file's gr uses)
+VSTOPH   = PKGRAM + 13                  ; the value stack's top page ($C0,
                                         ; or below the .system file's code)
-OSTAB    = $0350                        ; os's table (pkgs.s), to $03CF:
-                                        ; empty unless the .system file
-                                        ; put one there
 
