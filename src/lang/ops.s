@@ -311,15 +311,11 @@ PRQSTR:         lda     #'"'
                 bcs     @hex
                 jsr     PRCH
                 bra     @loop
-@escape:        cpx     #2              ; \r is printed as \n
-                beq     @loop0
-                lda     #'\'
+@escape:        lda     #'\'             ; (\n for $0D: ESCTAB has it after \r)
                 jsr     PRCH
                 lda     ESCTAB,x
                 jsr     PRCH
                 bra     @loop
-@loop0:         ldx     #0
-                bra     @escape
 @hex:           pha
                 lda     #'\'
                 jsr     PRCH

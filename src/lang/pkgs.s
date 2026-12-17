@@ -443,3 +443,14 @@ CPRINT:         jsr     CWRITE
                 jmp     CROUT
 
         .segment "LANG2"
+
+
+; Tables of the lexer's (lex.s), here for room.
+OPENS:          .byte   T_LP, T_LB, T_LBRACE
+BLKTOKS:        .byte   T_EOF, T_RP, T_ARROW, T_ELSE, T_SEMI, T_LBRACE, T_RBRACE
+
+; Escapes: the character after '\', and what it stands for.  (PRQSTR
+; prints the last that fits, so \n for $0D.)
+ESCTAB:         .byte   'r', $0D, 'n', $0D, 't', $09, 'a', $07
+                .byte   'e', $1B, '0', $00, '\', '\', '"', '"'
+ESCEND:

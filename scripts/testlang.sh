@@ -275,21 +275,21 @@ y
 >"ab"[0] = "c"
 ?type error'
 
-check "dicts" 'let d = {LBRACE}a: 1, "b c": [2], 7: true,{RBRACE}\nd\n(d.z ?? 10) + d.a + d["a"]\nd.n = 1; d.n *= 4; d[7] = false; d\nlet e = {LBRACE}x: d, y: true ? 2 : 3{RBRACE}\ne.x.n += e.y; d.n\n' \
-'>let d = {a: 1, "b c": [2], 7: true,}
+check "dicts" 'let d = {LBRACE}"a": 1, "b c": [2], 7: true,{RBRACE}\nd\n(d.z ?? 10) + d.a + d["a"]\nd.n = 1; d.n *= 4; d[7] = false; d\nlet e = {LBRACE}"x": d, "y": true ? 2 : 3{RBRACE}\ne.x.n += e.y; d.n\n' \
+'>let d = {"a": 1, "b c": [2], 7: true,}
 >d
 {"a": 1, "b c": [2], 7: true}
 >(d.z ?? 10) + d.a + d["a"]
 12
 >d.n = 1; d.n *= 4; d[7] = false; d
 {"a": 1, "b c": [2], 7: false, "n": 4}
->let e = {x: d, y: true ? 2 : 3}
+>let e = {"x": d, "y": true ? 2 : 3}
 >e.x.n += e.y; d.n
 6'
 
-check "dict errors" '{LBRACE}a: 1{RBRACE}\n{^X}[1].x\n{LBRACE}{RBRACE}.f()\n{^X}({LBRACE}{RBRACE}).f()\n' \
-'>{a: 1}
-   ^
+check "dict errors" '{LBRACE}"a": 1{RBRACE}\n{^X}[1].x\n{LBRACE}{RBRACE}.f()\n{^X}({LBRACE}{RBRACE}).f()\n' \
+'>{"a": 1}
+     ^
 ?syntax error
 >[1].x
 ?type error
@@ -331,7 +331,7 @@ s += i {RBRACE}
 i
 {WAIT}{LBRACE} let s = 5; con.print(s) {RBRACE}
 {WAIT}s
-let f
+let f = null
 {WAIT}{LBRACE} let z = 7; f = () => z {RBRACE}
 {WAIT}f()
 ' \
@@ -349,7 +349,7 @@ i
 5
 >s
 12
->let f
+>let f = null
 >{ let z = 7; f = () => z }
 >f()
 7'
@@ -389,7 +389,7 @@ let c = 0
 {LBRACE} let z = 5; c = () => z {RBRACE}
 return c() {RBRACE}
 h()
-let k = () => {LBRACE} {LBRACE} let z {RBRACE}
+let k = () => {LBRACE} {LBRACE} let z = 0 {RBRACE}
 return z {RBRACE}
 k()
 ' \
@@ -399,11 +399,33 @@ k()
 +  return c() }
 >h()
 5
->let k = () => { { let z }
+>let k = () => { { let z = 0 }
 +  return z }
 >k()
 z
 ?undeclared name error'
+
+check "++ and --, and keys and lets" 'let i = 5; i++; i++; i
+let l = [1]; l[0]--; l
+let f = () => {LBRACE} i-- {RBRACE}; f
+let k = "z"; ({LBRACE}"a": 1, k: 2{RBRACE})
+({LBRACE}a: 1{RBRACE})
+let x
+{^X}' \
+'>let i = 5; i++; i++; i
+7
+>let l = [1]; l[0]--; l
+[0]
+>let f = () => { i-- }; f
+() => { i -= 1 }
+>let k = "z"; ({"a": 1, k: 2})
+{"a": 1, "z": 2}
+>({a: 1})
+a
+?undeclared name error
+>let x
+      ^
+?syntax error'
 
 check "for loops" 'let s = 0\nfor (let i = 0; i < 5; i += 1) {LBRACE}\ns += i {RBRACE}\ns
 {WAIT}for (;s > 3;) {LBRACE} s -= 4 {RBRACE} s
@@ -452,8 +474,8 @@ f
 check "for in a list, if and errors" 'let m = [[1, 2], [3]]
 [for (let x in [1, 5, 2, 7])\nif (x > 2) x else 0]
 {WAIT}[for (let x in m) if (false) x]
-{WAIT}[for (let x in [1]) ({LBRACE}a: x{RBRACE})]
-{WAIT}[for (let x in [1]) {LBRACE}a: x{RBRACE}]
+{WAIT}[for (let x in [1]) ({LBRACE}"a": x{RBRACE})]
+{WAIT}[for (let x in [1]) {LBRACE}"a": x{RBRACE}]
 {WAIT}{^X}for (let x in m) x
 {^X}' \
 '>let m = [[1, 2], [3]]
@@ -462,18 +484,18 @@ check "for in a list, if and errors" 'let m = [[1, 2], [3]]
 [0, 5, 0, 7]
 >[for (let x in m) if (false) x]
 []
->[for (let x in [1]) ({a: x})]
+>[for (let x in [1]) ({"a": x})]
 [{"a": 1}]
->[for (let x in [1]) {a: x}]
-                       ^
+>[for (let x in [1]) {"a": x}]
+                         ^
 ?syntax error
 >for (let x in m) x
                   ^
 ?syntax error'
 
 check "for in" 'let l = []\nfor (let x in [1, 2, 3]) {LBRACE}\nl.push(x * x) {RBRACE}\nl
-{WAIT}let d = {LBRACE}a: 1, b: 2{RBRACE}\nfor (let k in d) {LBRACE} l.push(k) {RBRACE}\nl
-{WAIT}let x\nfor (x in "hi") {LBRACE} l.push(x) {RBRACE}\nl.length()
+{WAIT}let d = {LBRACE}"a": 1, "b": 2{RBRACE}\nfor (let k in d) {LBRACE} l.push(k) {RBRACE}\nl
+{WAIT}let x = 0\nfor (x in "hi") {LBRACE} l.push(x) {RBRACE}\nl.length()
 {WAIT}for (x in []) {LBRACE} l = 0 {RBRACE} x
 ' \
 '>let l = []
@@ -481,11 +503,11 @@ check "for in" 'let l = []\nfor (let x in [1, 2, 3]) {LBRACE}\nl.push(x * x) {RB
 +  l.push(x * x) }
 >l
 [1, 4, 9]
->let d = {a: 1, b: 2}
+>let d = {"a": 1, "b": 2}
 >for (let k in d) { l.push(k) }
 >l
 [1, 4, 9, "a", "b"]
->let x
+>let x = 0
 >for (x in "hi") { l.push(x) }
 >l.length()
 7
@@ -494,7 +516,7 @@ check "for in" 'let l = []\nfor (let x in [1, 2, 3]) {LBRACE}\nl.push(x * x) {RB
 
 check "nested loops" 'let l = []\nfor (let i = 0; i < 3; i += 1) {LBRACE}\nlet t = i * 2\nfor (let j in [1, 2, 3]) {LBRACE}\nif (j == 2) {LBRACE} continue {RBRACE}\nif (j > i) {LBRACE} break {RBRACE}\nl.push(t + j) {RBRACE} {RBRACE}\nl
 {WAIT}t
-let i
+let i = 0
 for (let i = 0; i < 1; i += 1) {LBRACE}{RBRACE}
 ' \
 '>let l = []
@@ -509,7 +531,7 @@ for (let i = 0; i < 1; i += 1) {LBRACE}{RBRACE}
 >t
 t
 ?undeclared name error
->let i
+>let i = 0
 >for (let i = 0; i < 1; i += 1) {}'
 
 check "statement errors" 'break
@@ -540,7 +562,7 @@ check "functions" 'let sq = (x) => x * x; sq(7)
 sq
 let sum = (l) => {LBRACE}\nlet s = 0\nfor (let x in l) {LBRACE} s += x {RBRACE}\nreturn s {RBRACE}
 {WAIT}sum([1, 2, 3]); [sq, sum([])]
-let o = {LBRACE}inc: (k) => k + 1{RBRACE}; o.inc(4)
+let o = {LBRACE}"i": (k) => k + 1{RBRACE}; o.i(4)
 let nb = () => {LBRACE} 1 {RBRACE}; [nb()]
 ' \
 '>let sq = (x) => x * x; sq(7)
@@ -553,7 +575,7 @@ let nb = () => {LBRACE} 1 {RBRACE}; [nb()]
 +  return s }
 >sum([1, 2, 3]); [sq, sum([])]
 [(x) => x * x, 0]
->let o = {inc: (k) => k + 1}; o.inc(4)
+>let o = {"i": (k) => k + 1}; o.i(4)
 5
 >let nb = () => { 1 }; [nb()]
 [null]'
@@ -750,11 +772,11 @@ con'
 
 check "to.val" 'con.print(to.str("ab"), to.str(1))
 to.val("[1, 2 + 3]")
-let d = {LBRACE}a: [1, "x"], f: (n) => n * 2}
+let d = {LBRACE}"a": [1], "f": (n) => n * 2}
 let e = to.val(to.str(d))
 [e.a, e.f(21)]
 let r = to.chr(13)
-to.val("{LBRACE}" + r + "b: [1," + r + "2]}")
+to.val("{LBRACE}" + r + "7: [1," + r + "2]}")
 let g = (s) => to.val(s) + 1
 g("2")
 to.val("to.val(\"[3]\")")
@@ -763,13 +785,13 @@ to.val("to.val(\"[3]\")")
 "ab"1
 >to.val("[1, 2 + 3]")
 [1, 5]
->let d = {a: [1, "x"], f: (n) => n * 2}
+>let d = {"a": [1], "f": (n) => n * 2}
 >let e = to.val(to.str(d))
 >[e.a, e.f(21)]
-[[1, "x"], 42]
+[[1], 42]
 >let r = to.chr(13)
->to.val("{" + r + "b: [1," + r + "2]}")
-{"b": [1, 2]}
+>to.val("{" + r + "7: [1," + r + "2]}")
+{7: [1, 2]}
 >let g = (s) => to.val(s) + 1
 >g("2")
 3
@@ -816,11 +838,11 @@ check "floats" '[1/3, 2/3, 1/7, 0.1+0.2]
  ^
 ?overflow error' 6
 
-check "dict" 'let d = {LBRACE}a: 1, "b c": [2], 7: true{RBRACE}
+check "dict" 'let d = {LBRACE}"a": 1, "b c": [2], 7: true{RBRACE}
 [d.a, d.z, d["b c"], d[7]]
 d["b c"] = null; d.z = null; d
 d[7] = null; d.a = null; d
-let e = {LBRACE}x: null, y: 2, z: 3{RBRACE}
+let e = {LBRACE}"x": null, "y": 2, "z": 3{RBRACE}
 e
 for (let k in e) {LBRACE} e[k] = null {RBRACE}
 e
@@ -829,14 +851,14 @@ for (let k in e) {LBRACE} ks.push(k) {RBRACE}
 for (let k in ks) {LBRACE} e[k] = null {RBRACE}
 [e, dict]
 ' \
-'>let d = {a: 1, "b c": [2], 7: true}
+'>let d = {"a": 1, "b c": [2], 7: true}
 >[d.a, d.z, d["b c"], d[7]]
 [1, null, [2], true]
 >d["b c"] = null; d.z = null; d
 {"a": 1, 7: true}
 >d[7] = null; d.a = null; d
 {}
->let e = {x: null, y: 2, z: 3}
+>let e = {"x": null, "y": 2, "z": 3}
 >e
 {"y": 2, "z": 3}
 >for (let k in e) { e[k] = null }
@@ -877,7 +899,7 @@ sum([1, 2,
 3])
 sum
 let d = {LBRACE}
-a: [1,
+"a": [1,
 2]
 {DEL}{DEL}{RBRACE}
 d
@@ -895,7 +917,7 @@ d
 for (let x in l) { s += x }; return s;
 }
 >let d = {
-+  a: [1,
++  "a": [1,
 +    2]
 +}
 >d
@@ -916,7 +938,7 @@ let h = [
 3]{UP}{LEFT}{LEFT}{RIGHT}{RIGHT}{DEL}, 2,{DOWN}
 h
 let k = [
-1{^X}let i
+1{^X}let i = null
 i == null
 ' \
 '>let f = (x) => {
@@ -935,7 +957,7 @@ i == null
 [1, 2, 3]
 >let k = [
 +  1
->let i
+>let i = null
 >i == null
 true'
 
@@ -1012,7 +1034,7 @@ check "editor, recall" '[1,\n2]\n{UP}\n[1, 2][5]\n{UP}{LEFT}{DEL}1{RIGHT}\n7\nx{
 
 check "editor, ctrl-e" 'let g = (x) => {LBRACE} // a note
 if (x > 255) {LBRACE}
-return {LBRACE}a: x > 9 ? 1 : -2{RBRACE}
+return {LBRACE}"a": x > 9 ? 1 : -2{RBRACE}
 {RBRACE} else {LBRACE}
 return [x, -1, "a long string"] {RBRACE} {RBRACE}
 g{^E}{WAIT1}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}, 0{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RET}{WAIT1}[g(1), g(256)]
@@ -1022,12 +1044,12 @@ let m = [1111111, 2222222, 3333333,\n4444444, 5555555, 6666666]
 m{^E}{WAIT1}' \
 '>let g = (x) => { // a note
 +  if (x > 255) {
-+    return {a: x > 9 ? 1 : -2}
++    return {"a": x > 9 ? 1 : -2}
 +    } else {
 +    return [x, -1, "a long string"] }}
 >g = (x) => {  // a note
-+if (x > 255) { return {a: x > 9 ? 1 :
-+-2}; } else { return [x, -1,
++if (x > 255) { return {"a": x > 9 ?
++1 : -2}; } else { return [x, -1,
 +"a long string", 0] } }
 >[g(1), g(256)]
 [[1, -1, "a long string", 0], {"a": 1}]
@@ -1040,12 +1062,12 @@ m{^E}{WAIT1}' \
 >m = [1111111, 2222222, 3333333, 4444444
 , 5555555, 6666666]'
 
-check "editor, ctrl-e limits" 'let d = {LBRACE}f: (x) => x + 1{RBRACE}
+check "editor, ctrl-e limits" 'let d = {LBRACE}"f": (x) => x + 1{RBRACE}
 let g = (a) =>{^E} a
 [1, 2{^E}]
 q r{^E}{^X}d.f{^E}{WAIT1}{RET}{WAIT1}d.f(1)
 [1, 2,\n3]{LEFT}{LEFT}{LEFT}{DOWN}{RET}' \
-'>let d = {f: (x) => x + 1}
+'>let d = {"f": (x) => x + 1}
 >let g = (a) => a
 >[1, 2]
 [1, 2]
@@ -1149,7 +1171,7 @@ false
 ab
 ?argument count error' 6
 
-check "os save and load" 'let x = {LBRACE}a: [1, "x,y"]}
+check "os save and load" 'let x = {LBRACE}"a": [1, "x,y"]}
 x.f = (n) => n * 2
 os.save("D", x)
 {WAIT9}let d = os.load("D")
@@ -1161,7 +1183,7 @@ l.push(i * 1000) {RBRACE}
 {WAIT9}{WAIT9}let m = os.load("L")
 {WAIT9}[m.length(), m[99]]
 ' \
-'>let x = {a: [1, "x,y"]}
+'>let x = {"a": [1, "x,y"]}
 >x.f = (n) => n * 2
 >os.save("D", x)
 true

@@ -141,11 +141,11 @@ add it, or what:
 
 As in a `for` statement, the variable needs `let` (or must exist), and is known only in
 the loop. A `{` after the header starts a block, so a dict element needs parentheses:
-`[for (let k in ks) ({key: k})]`. A `for` statement still needs a block for its body.
-Dict keys may be any value; a bare name before `:` is a string key, except
-`true`, `false` and `null`. Dicts keep their keys in the order added. A `{` at
-the start of a statement opens a block, so write `({a: 1})` to show a dict literal
-there.
+`[for (let k in ks) ({"key": k})]`. A `for` statement still needs a block for its body.
+Dict keys may be any value, and a key is an expression like any other, so a string
+key needs its quotes: `{"a": 1}`, while `{k: 1}` uses the value of `k`. Dicts keep
+their keys in the order added. A `{` at the start of a statement opens a block, so
+write `({"a": 1})` to show a dict literal there.
 
 ## Operators
 
@@ -176,7 +176,7 @@ counts from the end (`"abc"[-1]` is `"c"`); an index past the end is a bad index
 error. A missing dict key gives null, and assigning null to a key removes it (assigning
 null to a missing key adds nothing), so a dict never holds a null value. Removing the
 current key during `for (k in d)` skips the next one: to remove keys as you go, first
-put them in a list (`for (k in d) { ks.push(k) }`) and loop over that. Indexing a
+put them in a list (`let ks = [for (let k in d) k]`) and loop over that. Indexing a
 string gives a one-character string.
 
 ## Statements
@@ -184,9 +184,10 @@ string gives a one-character string.
 | Statement | Meaning |
 |---|---|
 | `expr` | evaluates; the line's last one is printed |
-| `let x = expr`, `let x` | declares a variable; `let x` alone gives it null |
+| `let x = expr` | declares a variable (it needs a value: `let x = null`) |
 | `x = expr` | assigns to a variable, element or field |
 | `x op= expr` | `+= -= *= /= &= \|= ^=` |
+| `x++`, `x--` | the same as `x += 1` and `x -= 1` (and listed that way). Only as statements: `++` and `--` are always read this way, so `a--1` is `a -= 11`; write `a - -1` |
 | `if (c) { … }` | with optional `else { … }` or `else if …` |
 | `for (init; cond; step) { … }` | every part optional; `cond` must be boolean |
 | `for (x in c) { … }` | over a list's values, a string's characters or a dict's keys; `let x` also allowed |

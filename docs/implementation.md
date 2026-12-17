@@ -32,11 +32,15 @@ Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
 
 * **Step 3:** variables in the global environment (`let x = 1;`,
   `x = 2;`), dict literals (`{name: "x", "two words": 2, 7: true}`, with
-  an optional trailing comma), fields (`d.name`, the same as
+  an optional trailing comma; a bare name as a key was later removed, so
+  a key is an expression like any other, which a dict comprehension
+  would need), fields (`d.name`, the same as
   `d["name"]`), assignment to variables, fields and list elements, and
   the compound assignments `+=`, `-=`, `*=`, `/=`, `%=`, `<<=`, `>>=`,
   `&=`, `|=` and `^=` (`<<`, `>>` and their assignments went later, to
-  pay for block scope). A line can hold several statements separated by
+  pay for block scope). Later, `x++` and `x--`: the lexer reads `++`
+  as `+=` and writes a `1` over the second `+` in the row it is lexing,
+  so they cost 20 bytes and list as `x += 1`. A line can hold several statements separated by
   `;`; the prompt prints the value of the last one if it is an
   expression. New errors: `undefined name` (reading or assigning a
   variable that was never declared) and `duplicate name` (a second
@@ -49,8 +53,8 @@ Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
   * Dicts print with their keys as values: `{"a": 1, 7: true}`, which
     reads back as the same dict.
   * A `{` at the start of a statement is a block (step 4), not a dict,
-    so `{a: 1}` alone is a syntax error; `({a: 1})` or `let d = {a: 1}`
-    work.
+    so `{"a": 1}` alone is a syntax error; `({"a": 1})` or
+    `let d = {"a": 1}` work.
   * Assigning outside a list (`a[5] = 1` on a shorter list) is a
     `bad index` error; lists grow only with `push`.
   * Dicts compare by identity, like lists.

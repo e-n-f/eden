@@ -190,7 +190,15 @@ LEX:            ldy     LEXP
 @two:           iny
 @one:           iny
                 lda     LEXOPS + 2,x
-                cmp     #N_ADD          ; + - * / % & | ^ then =
+                bpl     @op
+                dey                     ; ++ and --: += 1 and -= 1, with
+                pha                     ; the second character made a 1
+                lda     #'1'
+                sta     IN,y
+                pla
+                eor     #$80 ^ T_OPEQ
+                bra     @set
+@op:            cmp     #N_ADD          ; + - * / % & | ^ then =
                 bcc     @set
                 cmp     #N_BXOR + 1
                 bcs     @set
@@ -233,8 +241,6 @@ LEX:            ldy     LEXP
 
 @syn:           jmp     SYNERR
 
-OPENS:          .byte   T_LP, T_LB, T_LBRACE
-BLKTOKS:        .byte   T_EOF, T_RP, T_ARROW, T_ELSE, T_SEMI, T_LBRACE, T_RBRACE
 
 ; At the end of a line inside a block: C set if a ; ends a statement
 ; here, because the line ends with something that can end one (as in Go).
@@ -271,6 +277,7 @@ LEXOPS:          .byte   "<=", N_LE, "<", 0, N_LT
                 .byte   "&&", N_AND, "&", 0, N_BAND
                 .byte   "||", N_OR, "|", 0, N_BOR
                 .byte   "??", N_NULLC, "?", 0, T_QUEST
+                .byte   "++", N_ADD | $80, "--", N_SUB | $80 ; (x += 1)
                 .byte   "+", 0, N_ADD, "-", 0, N_SUB, "*", 0, N_MUL
                 .byte   "/", 0, N_DIV, "^", 0, N_BXOR
                 .byte   "~", 0, N_BNOT, ":", 0, T_COLON, "(", 0, T_LP
@@ -278,6 +285,7 @@ LEXOPS:          .byte   "<=", N_LE, "<", 0, N_LT
                 .byte   "]", 0, T_RB, ",", 0, T_COMMA, ".", 0, T_DOT
                 .byte   "{", 0, T_LBRACE, "}", 0, T_RBRACE
                 .byte   0
+
 
 ; C clear if A is a digit.  Keeps A.
 ISDIGIT:        pha
@@ -479,7 +487,3 @@ HEXVAL:         eor     #'0'
                 adc     #10             ; 'A'-'F' (C clear)
 @rts:           rts
 
-; Escapes: the character after '\', and what it stands for.
-ESCTAB:         .byte   'n', $0D, 'r', $0D, 't', $09, 'a', $07
-                .byte   'e', $1B, '0', $00, '\', '\', '"', '"'
-ESCEND:

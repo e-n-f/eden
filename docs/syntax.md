@@ -32,8 +32,9 @@ the rest are proposals.
 **Decided:**
 
 * `let x = 1;` creates `x` in the current function's environment, or in
-  the global environment at the prompt. `let x;` creates it with null,
-  for a variable that is set later, such as a loop's. Globals are declared with `let`
+  the global environment at the prompt. `let x;` created it with null,
+  for a variable set later, such as a loop's, until `for (let …)` made
+  that unneeded: now a `let` needs a value. Globals are declared with `let`
   like everything else; there is no exception for the prompt.
 * `x = 1;` changes the nearest existing `x`: in the current function, in
   an enclosing function, or in the global environment, in that order. If
@@ -172,7 +173,8 @@ applies the operator and stores the result. Finding it once matters for
   as typed) was built and then taken out for room, to scope blocks at
   the prompt; `\xHH` in strings stays.
 * **Lists:** `[1, 2, 3]`.
-* **Dicts:** `{name: "x", "two words": 2}`. **Decided:** a `{` at the
+* **Dicts:** `{"name": "x", "two words": 2}` (a bare name as a key was
+  taken out: a key is an expression, so `{k: 1}` uses `k`'s value). **Decided:** a `{` at the
   start of a statement starts a block; anywhere an expression is
   expected, it starts a dict.
 * **Strings:** **Decided:** `"…"` only; there are no `'…'` strings.

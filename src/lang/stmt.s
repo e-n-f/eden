@@ -98,11 +98,10 @@ STMT:           jsr     STKCHK          ; leave room on the 6502 stack
                 bne     @init
                 jsr     PUSHV           ; the name again, for FORIN
                 inc     STMTOK
-@null:          jsr     ENULL           ; (let name: null)
+                jsr     ENULL           ; (null until the loop sets it)
                 bra     @dolet
-@init:          cmp     #T_ASSIGN
-                bne     @null
-                jsr     NEXT
+@init:          lda     #T_ASSIGN
+                jsr     EXPECT
                 jsr     EXPR1
 @dolet:         inc     QUIET
                 jsr     DOLET

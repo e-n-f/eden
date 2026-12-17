@@ -412,15 +412,9 @@ PRIMARY:        lda     TOK
                 bne     @value
                 jsr     LFOR
                 bra     @more
-@key:           lda     TOK             ; a dict's key: a name is the
-                cmp     #T_NAME         ; key itself
-                bne     @kexpr
-                jsr     NAMER0
-                jsr     NEXT
-                bra     @kdone
-@kexpr:         lda     #2              ; (above ?:)
+@key:           lda     #2              ; a dict's key (above ?:)
                 jsr     EXPR
-@kdone:         jsr     PUSHV
+                jsr     PUSHV
                 jsr     EXPCOL
 @value:         jsr     EXPR1
                 pla
