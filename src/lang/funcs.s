@@ -285,11 +285,7 @@ DOFUNC:         ldx     SKIPN
 CALL:           jsr     IFRUN
                 dec     a
                 sta     NARGS
-                asl     a
-                adc     NARGS
-                adc     #2
-                tay
-                jsr     PEEKY           ; R0 = the function
+                jsr     PEEKN           ; R0 = the function
                 lda     R0
                 cmp     #TG_FUNC
                 beq     @fn

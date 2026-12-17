@@ -64,7 +64,7 @@ ELEMAT:         jsr     TIMES3
                 sta     PTR2
                 lda     PTR1 + 1
                 adc     PTR2 + 1
-                sta     PTR2 + 1
+P2HDR:          sta     PTR2 + 1        ; (and past the header)
                 lda     #HDRLEN
                 jmp     ADDP2
 
@@ -120,9 +120,7 @@ NEWBLK:         lda     #TG_BLK
                 iny
                 lda     PTR1 + 1
                 sta     (OBJ),y
-                sta     PTR2 + 1
-                lda     #HDRLEN
-                jmp     ADDP2
+                bra     P2HDR
 
 ; ---------------------------------------------------------------------------
 ; Indexes.  A negative index counts from the end.
@@ -149,7 +147,10 @@ IDXOF:          lda     0,x
                 rts
 @type:          jmp     TYPERR
 
-; The same, but it must be an element: an error if not.
+; The same, but it must be an element: an error if not.  (LIDXR1: R0 is
+; a list, and the index is R1; NORMR1: the index is R1.)
+LIDXR1:         jsr     LISTINFO
+NORMR1:         ldx     #R1
 NORMIDX:        jsr     IDXOF
                 bcc     @bad
                 jsr     IDXGE
@@ -158,7 +159,9 @@ NORMIDX:        jsr     IDXOF
 @bad:           ldx     #ERRRANGE
                 jmp     ERROR
 
-; The same, but brought into 0..LEN, as slice() does.
+; The same, but brought into 0..LEN, as slice() does.  (CLAMPR1: the
+; index is R1.)
+CLAMPR1:        ldx     #R1
 CLAMP:          jsr     IDXOF
                 bcs     @pos
                 stz     IDX
@@ -168,12 +171,13 @@ CLAMP:          jsr     IDXOF
                 cmp     IDX
                 lda     LEN + 1
                 sbc     IDX + 1
-                bcs     @ok
-                lda     LEN
+                bcs     LIRTS
+; IDX = LEN.
+LENIDX:         lda     LEN
                 sta     IDX
                 lda     LEN + 1
                 sta     IDX + 1
-@ok:            rts
+LIRTS:          rts
 
 ; ---------------------------------------------------------------------------
 ; Evaluating lists, indexes and method calls.
@@ -182,14 +186,11 @@ CLAMP:          jsr     IDXOF
 DOINDEX:        lda     R0
                 cmp     #TG_LIST
                 bne     @str
-                jsr     LISTINFO
-                ldx     #R1
-                jsr     NORMIDX
+                jsr     LIDXR1
                 jmp     GETELEM
 @str:           jsr     R0STR
                 bcs     NOTSTR
-                ldx     #R1
-                jsr     NORMIDX
+                jsr     NORMR1
 ; R0 = character IDX of the string at SA.  C clear.
 STRCHAR:        lda     SA
                 clc
@@ -209,9 +210,7 @@ NOTSTR:         jmp     TYPERR
 
 ; Point SA, SAL at the string in R0, and LEN = SAL.  C set if it isn't
 ; a string.
-R0STR:          ldx     #R0
-                ldy     #0
-                jsr     VIEW
+R0STR:          jsr     VIEWR0
 ; LEN = SAL.  Keeps C.
 SALLEN:         lda     SAL
                 sta     LEN
@@ -257,13 +256,7 @@ DOMCALL:        jsr     IFRUN
                 inc     MNAME
                 bne     @nm
                 inc     MNAME + 1
-@nm:            lda     NARGS
-                sta     T0              ; the object is below the arguments
-                asl     a
-                adc     T0
-                adc     #2              ; (C clear)
-                tay
-                jsr     PEEKY
+@nm:            jsr     PEEKN           ; the object, below the arguments
                 lda     R0              ; which column of METHTAB
                 cmp     #TG_DICT
                 beq     DMCALL
@@ -397,10 +390,7 @@ LPUSH:          jsr     GETARG0          ; R1 = x
                 bra     MLENGTH
 
 ; Add R0 at the end of the list at OBJ, LEN long (or of a dict's entries).
-APPEND:         lda     LEN
-                sta     IDX
-                lda     LEN + 1
-                sta     IDX + 1
+APPEND:         jsr     LENIDX
                 jsr     ROOM
                 bcs     @store
                 jsr     GROW
@@ -479,10 +469,7 @@ LPOP:           lda     LEN
                 dec     LEN + 1
 @1:             dec     LEN
                 jsr     SETLEN
-                lda     LEN
-                sta     IDX
-                lda     LEN + 1
-                sta     IDX + 1
+                jsr     LENIDX
                 jmp     GETELEM
 @empty:         jmp     ENULL
 
@@ -493,23 +480,18 @@ SLICEARGS:      stz     IDX
                 lda     NARGS
                 beq     @start
                 jsr     GETARG0
-                ldx     #R1
-                jsr     CLAMP
+                jsr     CLAMPR1
 @start:         lda     IDX
                 sta     START
                 lda     IDX + 1
                 sta     START + 1
-                lda     LEN
-                sta     IDX
-                lda     LEN + 1
-                sta     IDX + 1
+                jsr     LENIDX
                 lda     NARGS
                 cmp     #2
                 bcc     @end
                 lda     #1
                 jsr     GETARG
-                ldx     #R1
-                jsr     CLAMP
+                jsr     CLAMPR1
 @end:           lda     IDX             ; count = end - start, or 0
                 sec
                 sbc     START
@@ -557,18 +539,9 @@ SSLICE:         jsr     SLICEARGS
                 jmp     MKSTR
 
 ; a.indexOf(x): the index of the first element equal to x, or -1.
-LINDEXOF:       jsr     GETARG0          ; R1 = x
-                stz     IDX
-                stz     IDX + 1
-@loop:          jsr     IDXGE
-                bcs     MINUS1
-                jsr     GETELEM
-                jsr     EQUAL
-                beq     RETIDX
-                inc     IDX
-                bne     @loop
-                inc     IDX + 1
-                bra     @loop
+LINDEXOF:       jsr     GETARG0         ; R1 = x
+                jsr     LFIND
+                bcc     MINUS1
 
 ; R0 = IDX.
 RETIDX:         lda     IDX

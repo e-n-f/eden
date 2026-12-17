@@ -42,6 +42,13 @@ DROP:           clc
 
 ; R0 = the value on top of the value stack, or (PEEKY) the one whose last
 ; byte is Y bytes from the top.
+; R0 = the value under the NARGS values on top of the value stack.
+PEEKN:          lda     NARGS
+                asl     a
+                adc     NARGS
+                adc     #2
+                tay
+                bra     PEEKY
 PEEK:           ldy     #2
 PEEKY:          ldx     #2
 @copy:          lda     (VSP),y
@@ -322,7 +329,10 @@ LEFTRIGHT:      ldx     #R0
 ; SAL, or SB and SBL (SB - SA = 4).
 
 ; Point SA/SAL (Y = 0) or SB/SBL (Y = 4) at the characters of the string
-; in the register at X.  C set if it isn't a string.  X becomes Y.
+; in the register at X (VIEWR0: SA at R0).  C set if it isn't a string.
+; X becomes Y.
+VIEWR0:         ldx     #R0
+                ldy     #0
 VIEW:           lda     0,x
                 cmp     #TG_STR0
                 bcc     @no

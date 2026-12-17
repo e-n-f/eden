@@ -197,12 +197,14 @@ HERE:           ldy     TOKP + 1
 @1:             dec     a
                 rts
 
-        .segment "LANG"                 ; (for room)
-; Go on from the token at A, Y in the code.
+; Go on from the token at A, Y in the code (GOTOTOP: at the address on
+; top of the caller's 6502 stack, high byte first).
+GOTOTOP:        tsx
+                lda     $0104,x
+                ldy     $0103,x
 GOTO:           sta     CODEP
                 sty     CODEP + 1
                 jmp     NEXT
-        .segment "LANG2"
 
 ; for (init; cond; step) block, or for (name in coll) block.
 ; The 6502 stack has where the condition starts, then a flag that is
@@ -260,10 +262,7 @@ FOR:            jsr     NEXT
                 jsr     GOTO
                 jsr     STEP
                 pla                     ; and check the condition again
-                tsx
-                lda     $0102,x
-                ldy     $0101,x
-                jsr     GOTO
+                jsr     GOTOTOP
                 bra     @iter
 @last:          jsr     SKIPBODY
 @done:          pla
@@ -307,10 +306,7 @@ FORIN:          jsr     NEXT
                 jsr     SETVAR
                 jsr     RUNBODY
                 beq     @done
-                tsx
-                lda     $0102,x
-                ldy     $0101,x
-                jsr     GOTO
+                jsr     GOTOTOP
                 bra     @iter
 @last:          jsr     SKIPBODY
 @done:          pla
