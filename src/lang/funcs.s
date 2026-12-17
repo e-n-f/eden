@@ -68,8 +68,11 @@ FUNCDEF:        ldx     #T_LP
                 bcs     @cpx
                 inx
                 stx     FDEPTH
+                lda     BBASE           ; (the parameters' scope)
+                pha
                 lda     NNAMES
                 sta     FBASE,x
+                sta     BBASE
                 stx     HASFN           ; (nonzero)
                 jsr     NEXT
 @par:           lda     TOK             ; the parameters
@@ -95,6 +98,8 @@ FUNCDEF:        ldx     #T_LP
                 dec     FDEPTH
                 pla                     ; the operands: locals,
                 sta     T1
+                pla
+                sta     BBASE
                 pla
                 sta     PTR2 + 1
                 pla
@@ -138,11 +143,11 @@ FBODY:          jsr     FIXBLK
 
 ; let name, or a parameter, while parsing: the name at TOKP is a new local
 ; of the function being parsed (none at the prompt: globals are found by
-; name).  Two in one function is an error.
+; name).  Two in one block, or two parameters, is an error; one in an
+; inner block hides the outer one.
 DECLARE:        jsr     INFN
                 bcc     @done
-                ldx     FDEPTH
-                lda     FBASE,x
+                lda     BBASE
                 jsr     FINDIN
                 bcs     @dup
                 ldx     NNAMES

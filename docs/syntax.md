@@ -24,7 +24,7 @@ the rest are proposals.
 * `//` comments to the end of the line. There is no `/* */`.
 
 **Not planned:** `switch`, classes, `this`, `new`, getters and setters,
-`===`, `undefined`, block scope, labelled `break`/`continue`, `goto`,
+`===`, `undefined`, labelled `break`/`continue`, `goto`,
 `do`, `while`, and implicit type conversion.
 
 ## Variables and scope
@@ -39,12 +39,18 @@ the rest are proposals.
   an enclosing function, or in the global environment, in that order. If
   there is no `x` anywhere along that chain, it is an error. This
   catches misspelled names.
-* Scope is per function, not per block. A block scope would need a new
-  dict each time a block is entered, which would cost an allocation on
-  every pass through a loop.
+* Scope was per function, not per block, while environments were
+  dicts: a block scope would have needed a new dict each time a block
+  was entered, an allocation on every pass through a loop. Since locals
+  became slots found while parsing, a block's names are simply
+  forgotten by the parser at its end (keeping their slots), so blocks
+  and `for`'s header have their own scope inside functions, at no cost
+  when running. At the prompt, `let` still makes a global, block or
+  not: globals are found by name in the global dict, and a block there
+  would need an environment of its own.
 * Declaring a name with `let` when it is already declared in the same
-  environment is an error: twice in one function, or, at the prompt, a
-  global that already exists.
+  scope is an error: twice in one block (or as two parameters), or, at
+  the prompt, a global that already exists.
 
 Consequences and details:
 
@@ -149,7 +155,7 @@ printed anyway, which covers most interactive printing.
 
 * `/` always divides exactly (`7 / 2` is `3.5`); `%` is remainder.
   Integer division is a separate operator or function.
-* `&`, `|`, `^`, `~`, `<<`, `>>` work on 16-bit unsigned integers,
+* `&`, `|`, `^`, `~` work on 16-bit unsigned integers,
   matching addresses and bytes.
 * `&&`, `||`, `!`, and the conditional `c ? a : b`.
 

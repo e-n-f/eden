@@ -109,37 +109,6 @@ OPBXOR:         jsr     BITARGS
                 bpl     @loop
                 rts
 
-; Shift counts of 16 or more give 0.
-OPSHL:          jsr     SHCOUNT
-                beq     @done
-@loop:          asl     R0 + 1
-                rol     R0 + 2
-                dex
-                bne     @loop
-@done:          rts
-
-OPSHR:          jsr     SHCOUNT
-                beq     @done
-@loop:          lsr     R0 + 2
-                ror     R0 + 1
-                dex
-                bne     @loop
-@done:          rts
-
-; The shift count in X (Z set if 0).
-SHCOUNT:        jsr     BITARGS
-                lda     R1 + 2
-                bne     @zero
-                ldx     R1 + 1
-                cpx     #16
-                bcs     @zero
-                txa
-                rts
-@zero:          stz     R0 + 1
-                stz     R0 + 2
-                ldx     #0
-                rts
-
 ; ---------------------------------------------------------------------------
 ; Comparison.
 

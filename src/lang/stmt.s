@@ -63,7 +63,11 @@ STMT:           jsr     STKCHK          ; leave room on the 6502 stack
                 rts
 @if:            jsr     IF
                 bra     @comp
-@for:           jsr     FOR
+@for:           jsr     SCOPEIN         ; let in the header: in the loop
+                pha
+                jsr     FOR
+                pla
+                jsr     SCOPEOUT
                 bra     @comp
 @block:         jsr     BLOCK
 @comp:          lda     #1
@@ -129,10 +133,35 @@ FIXTOK:         cpx     TOK
 BLOCK:          jsr     FIXBLK
                 lda     #T_BLOCK
                 jsr     EXPECT
+                jsr     SCOPEIN         ; its own names
+                pha
                 lda     #T_ENDBLK
                 jsr     STMTS
+                pla
+                jsr     SCOPEOUT
                 lda     #T_ENDBLK
                 jmp     EXPECT
+
+; A block's names (or a for's), while parsing.  SCOPEIN: they start at
+; the next name; A = where the enclosing block's started, to be pushed.
+; SCOPEOUT, with that A: no name since SCOPEIN can be found any more (it
+; points at an empty name), but it keeps its slot, which a closure may
+; still use.  At run time and at the prompt, there are none.
+SCOPEIN:        lda     BBASE
+                ldx     NNAMES
+                stx     BBASE
+                rts
+SCOPEOUT:       ldx     BBASE
+                sta     BBASE
+@hide:          cpx     NNAMES
+                bcs     @rts
+                lda     #<NOTAB
+                sta     SCOPES,x
+                lda     #>NOTAB
+                sta     SCOPES + $80,x
+                inx
+                bra     @hide
+@rts:           rts
 
 ; A loop body: a block that break and continue may be in.
 LBLOCK:         inc     LOOPD

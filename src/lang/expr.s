@@ -8,7 +8,6 @@
 ; Binary operator precedences, from N_ADD to N_NULLC.  The conditional
 ; operator (?:) is 1.
 PRECTAB:        .byte   11, 11, 12, 12, 12      ; + - * / %
-                .byte   10, 10                  ; << >>
                 .byte   7, 5, 6                 ; & | ^
                 .byte   8, 8                    ; == !=
                 .byte   9, 9, 9, 9              ; < > <= >=
@@ -141,9 +140,8 @@ APPLY:          jsr     IFRUN
                 plx
                 jmp     (OPTAB,x)
 
-OPTAB:          .word   OPADD, OPSUB, OPMUL, OPDIV, OPMOD, OPSHL, OPSHR
-                .word   OPBAND, OPBOR, OPBXOR, OPEQ, OPNE, OPLT, OPGT
-                .word   OPLE, OPGE
+OPTAB:          .word   OPADD, OPSUB, OPMUL, OPDIV, OPMOD, OPBAND, OPBOR
+                .word   OPBXOR, OPEQ, OPNE, OPLT, OPGT, OPLE, OPGE
 
 ; If the current token is a comma, go on to the next one, with Z set.
 COMMAQ:         lda     TOK

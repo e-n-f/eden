@@ -123,7 +123,6 @@ From tightest to loosest:
 | unary | `-x` `!x` `~x` | `!` needs a boolean; `~0` is 65535 |
 | 12 | `*` `/` `%` | `%` takes the dividend's sign; works on floats |
 | 11 | `+` `-` | `+` also joins two strings |
-| 10 | `<<` `>>` | 16 bits: `1 << 16` is 0 |
 | 9 | `<` `>` `<=` `>=` | numbers, or strings (by character code) |
 | 8 | `==` `!=` | |
 | 7 | `&` | bitwise, on the low 16 bits: `-1 & 255` is 255 |
@@ -154,7 +153,7 @@ string gives a one-character string.
 | `expr` | evaluates; the line's last one is printed |
 | `let x = expr`, `let x` | declares a variable; `let x` alone gives it null |
 | `x = expr` | assigns to a variable, element or field |
-| `x op= expr` | `+= -= *= /= %= <<= >>= &= \|= ^=` |
+| `x op= expr` | `+= -= *= /= %= &= \|= ^=` |
 | `if (c) { … }` | with optional `else { … }` or `else if …` |
 | `for (init; cond; step) { … }` | every part optional; `cond` must be boolean |
 | `for (x in c) { … }` | over a list's values, a string's characters or a dict's keys; `let x` also allowed |
@@ -170,8 +169,13 @@ not an expression: `a = b = 1` is a syntax error, and so is `let a, b`.
 Variables declared at the prompt are global. They survive errors and Ctrl-Reset;
 only a cold start clears them.
 Declaring one twice is a duplicate name error, including `for (let i …)` at the prompt
-when `i` already exists. Inside a function, `let` and parameters are local, and a local
-must be declared before it is used. Using a name that exists nowhere is an undeclared
+when `i` already exists: at the prompt, a `let` makes a global even inside a block or a
+loop's header. Inside a function, `let` and parameters are local, and a local must be
+declared before it is used. A `let` in a block, or in a `for`'s header, is only known
+until the block or loop ends, and may hide a variable of the same name outside it;
+twice in one block is a duplicate name error. A closure made in the block keeps it. A
+loop's passes share the one variable (in JavaScript each pass has its own), so closures
+made in a loop all see its last value. Using a name that exists nowhere is an undeclared
 name error. A `let` run again by a loop sets the variable again.
 
 ## Functions
@@ -207,7 +211,7 @@ unknown method or type error.
 | Type | Works with | Type error |
 |---|---|---|
 | integer, float | arithmetic `+ - * / %`, unary `-`, comparison `< > <= >=`, `==`; as an index (if whole) | `.length()` and other methods |
-| integer (and whole floats in range) | bitwise `& \| ^ ~ << >>` (on the low 16 bits) | bitwise on a float with a fraction |
+| integer (and whole floats in range) | bitwise `& \| ^ ~` (on the low 16 bits) | bitwise on a float with a fraction |
 | string | `+` joins two strings; `+=`; `< > <= >=` by character code; `==`; `s[i]` (a one-character string); `length()`, `slice()`, `indexOf()` (finds a substring); `for (c in s)` gives each character as a one-character string | `-`, `*` (no repeating), assigning `s[i] = …` (strings can't be changed) |
 | list | `l[i]` and `l[i] = …`; `length()`, `push()`, `pop()`, `slice()`, `indexOf()`; `for (x in l)` gives each value; `==` (same list only) | `+` (no joining), `<` and the other comparisons |
 | dict | `d[k]`, `d.k`, and assigning to either; `for (k in d)` gives each key, in the order added; assigning null removes a key; `==` (same dict only); `d.f(x)` calls the function in field `f` | methods such as `length()` |
@@ -359,7 +363,7 @@ parts that could go, with the ROM they would free and what would be lost.
 | `slice` | ~175 | |
 | `for (x in c)` | ~165 | only the counting `for` |
 | Error message text | 152 | numbered errors |
-| Bitwise `& \| ^ ~ << >>` | ~140 | |
+| Bitwise `& \| ^ ~` | ~90 | (`<<` and `>>` went, for block scope; multiply or divide by a power of 2) |
 | `indexOf` | ~130 | |
 | Hex literals and their listing | ~100 | decimal only (`\xHH` escapes stay) |
 | Quoted strings in printing (`PRQSTR`) | 79 | strings print raw, ambiguous in lists |

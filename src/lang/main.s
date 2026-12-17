@@ -45,6 +45,7 @@ LOOP:           ldx     #$FF
                 stz     LOOPD
                 stz     LOOPF
                 stz     NNAMES
+                stz     BBASE
                 stz     FDEPTH
                 stz     HASFN
                 stz     LMEAS

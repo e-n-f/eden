@@ -197,7 +197,7 @@ LEX:            ldy     LEXP
 @two:           iny
 @one:           iny
                 lda     LEXOPS + 2,x
-                cmp     #N_ADD          ; + - * / % << >> & | ^ then =
+                cmp     #N_ADD          ; + - * / % & | ^ then =
                 bcc     @set
                 cmp     #N_BXOR + 1
                 bcs     @set
@@ -271,8 +271,8 @@ NOSPTOKS:       .byte   T_EOF, T_SEMI, T_COMMENT
 ENDTOKS:        .byte   T_RP, T_RB, T_RBRACE, T_NAME, T_RETURN, T_BREAK
                 .byte   T_CONTINUE, T_ENDBLK
 
-LEXOPS:          .byte   "<<", N_SHL, "<=", N_LE, "<", 0, N_LT
-                .byte   ">>", N_SHR, ">=", N_GE, ">", 0, N_GT
+LEXOPS:          .byte   "<=", N_LE, "<", 0, N_LT
+                .byte   ">=", N_GE, ">", 0, N_GT
                 .byte   "=>", T_ARROW, "==", N_EQ, "=", 0, T_ASSIGN
                 .byte   "!=", N_NE, "!", 0, N_NOT
                 .byte   "&&", N_AND, "&", 0, N_BAND

@@ -90,21 +90,19 @@ check "integer range" '65535+1\n65535 + 1 - 1\n-65536\n-65536 - 1\n-(-65536)\n6/
 >1e38*10
 ?overflow error'
 
-check "bitwise" '$C000\n$ff & 15\n~0\n1<<4\n$8000>>15\n-1 & 255\n1 << 16\n' \
+check "bitwise" '$C000\n$ff & 15\n~0\n$8000 | 3\n-1 & 255\n6 ^ 3\n' \
 '>$C000
 49152
 >$ff & 15
 15
 >~0
 65535
->1<<4
-16
->$8000>>15
-1
+>$8000 | 3
+32771
 >-1 & 255
 255
->1 << 16
-0'
+>6 ^ 3
+5'
 
 check "comparison and logic" '1<2 && 2<3\n1==1.0\n"a"<"b"\n"ab"=="ab"\n1=="1"\n3>2 ? "yes" : "no"\n!(1>2)\n' \
 '>1<2 && 2<3
@@ -284,13 +282,13 @@ y
 >"ab"[0] = "c"
 ?type error'
 
-check "dicts" 'let d = {LBRACE}a: 1, "b c": [2], 7: true,{RBRACE}\nd\n(d.z ?? 10) + d.a + d["a"]\nd.n = 1; d.n <<= 2; d[7] = false; d\nlet e = {LBRACE}x: d, y: true ? 2 : 3{RBRACE}\ne.x.n += e.y; d.n\n' \
+check "dicts" 'let d = {LBRACE}a: 1, "b c": [2], 7: true,{RBRACE}\nd\n(d.z ?? 10) + d.a + d["a"]\nd.n = 1; d.n *= 4; d[7] = false; d\nlet e = {LBRACE}x: d, y: true ? 2 : 3{RBRACE}\ne.x.n += e.y; d.n\n' \
 '>let d = {a: 1, "b c": [2], 7: true,}
 >d
 {"a": 1, "b c": [2], 7: true}
 >(d.z ?? 10) + d.a + d["a"]
 12
->d.n = 1; d.n <<= 2; d[7] = false; d
+>d.n = 1; d.n *= 4; d[7] = false; d
 {"a": 1, "b c": [2], 7: false, "n": 4}
 >let e = {x: d, y: true ? 2 : 3}
 >e.x.n += e.y; d.n
@@ -328,6 +326,57 @@ if (a > 1) {LBRACE}\nif (a > 20) {LBRACE} a = 0 {RBRACE} else {LBRACE}\na = 1 {R
 +    a = 1 } }
 >a
 1'
+
+# Block scope, in a function: for's let and a block's are gone after it,
+# an inner let hides an outer one, and a closure keeps its variable.
+check "block scope" 'let f = () => {LBRACE}
+let r = []
+for (let i = 0; i < 3; i += 1) {LBRACE}
+let j = i * 2; r.push(j) {RBRACE}
+let i = 9; let j = 8
+r.push(i + j); return r {RBRACE}
+f()
+let g = (x) => {LBRACE}
+let y = 1
+{LBRACE} let y = 2; x += y {RBRACE}
+return x + y {RBRACE}
+g(10)
+' \
+'>let f = () => {
++  let r = []
++  for (let i = 0; i < 3; i += 1) {
++    let j = i * 2; r.push(j) }
++  let i = 9; let j = 8
++  r.push(i + j); return r }
+>f()
+[0, 2, 4, 17]
+>let g = (x) => {
++  let y = 1
++  { let y = 2; x += y }
++  return x + y }
+>g(10)
+13'
+
+check "block scope, closures" 'let h = () => {LBRACE}
+let c = 0
+{LBRACE} let z = 5; c = () => z {RBRACE}
+return c() {RBRACE}
+h()
+let k = () => {LBRACE} {LBRACE} let z {RBRACE}
+return z {RBRACE}
+k()
+' \
+'>let h = () => {
++  let c = 0
++  { let z = 5; c = () => z }
++  return c() }
+>h()
+5
+>let k = () => { { let z }
++  return z }
+>k()
+z
+?undeclared name error'
 
 check "for loops" 'let s = 0\nfor (let i = 0; i < 5; i += 1) {LBRACE}\ns += i {RBRACE}\ns
 {WAIT}for (;s > 3;) {LBRACE} s -= 4 {RBRACE} s

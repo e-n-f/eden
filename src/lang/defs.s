@@ -80,20 +80,18 @@ N_SUB    = $11                          ; (and unary minus)
 N_MUL    = $12
 N_DIV    = $13
 N_MOD    = $14
-N_SHL    = $15
-N_SHR    = $16
-N_BAND   = $17
-N_BOR    = $18
-N_BXOR   = $19
-N_EQ     = $1A
-N_NE     = $1B
-N_LT     = $1C
-N_GT     = $1D
-N_LE     = $1E
-N_GE     = $1F
-N_AND    = $20                          ; these three short-circuit
-N_OR     = $21
-N_NULLC  = $22                          ; ??
+N_BAND   = $15
+N_BOR    = $16
+N_BXOR   = $17
+N_EQ     = $18
+N_NE     = $19
+N_LT     = $1A
+N_GT     = $1B
+N_LE     = $1C
+N_GE     = $1D
+N_AND    = $1E                          ; these three short-circuit
+N_OR     = $1F
+N_NULLC  = $20                          ; ??
 N_LAST   = N_NULLC
 
 T_EOF    = $00
@@ -147,6 +145,8 @@ TMPF2    = $6B                          ; right operand, for %
 SAVEV    = $0340                        ; string views saved by indexOf
 SAVCSW   = $0348                         ; CSW while to.str captures output
 CAPN     = $034A                         ; how much it has captured
+BBASE    = $034D                        ; parsing: the first of SCOPES's
+                                        ; names that are in this block
 PKGRAM   = $0350                        ; the packages' tables, gr to con
                                         ; (COLD copies PKGTABS, pkgs.s, and
                                         ; the next two; the .system file

@@ -35,7 +35,8 @@ Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
   an optional trailing comma), fields (`d.name`, the same as
   `d["name"]`), assignment to variables, fields and list elements, and
   the compound assignments `+=`, `-=`, `*=`, `/=`, `%=`, `<<=`, `>>=`,
-  `&=`, `|=` and `^=`. A line can hold several statements separated by
+  `&=`, `|=` and `^=` (`<<`, `>>` and their assignments went later, to
+  pay for block scope). A line can hold several statements separated by
   `;`; the prompt prints the value of the last one if it is an
   expression. New errors: `undefined name` (reading or assigning a
   variable that was never declared) and `duplicate name` (a second
@@ -117,6 +118,14 @@ Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
     JavaScript: `mk = () => { let n = 0; return () => { n += 1; return n } }`
     gives a counter. Globals are found by name in the global dict, so a
     function can use a global declared after it.
+  * **Blocks scope their names while parsing only** (added later, paid
+    for by `<<` and `>>`). A block, or a `for` with its header, notes
+    where its names start in the parser's table (`BBASE`), and at its end
+    points them at an empty name, so they can't be found but keep their
+    slots: a closure made in the block may still use one, and a later
+    `let` gets a new slot rather than sharing it. A duplicate is looked
+    for from `BBASE`, so an inner `let` may hide an outer one. Nothing
+    changes when the code runs, and a loop's passes share one variable.
   * **Globals are found by name only once.** The first time a use of a
     name finds it in the global dict, the entry's number is written into
     the same two bytes (the high byte with $80 added, so it can't be
@@ -598,7 +607,9 @@ What is different from the plan, for now:
 | `to.num` out (`to.val` reads a number) | −49 |
 | LANG.SYSTEM's hooks: `os`, `VSTOPH`, `MCALL` for RAM | about 31 |
 | `gr`'s hooks: the keyword, the tables copied to page 3, `H2LO` | about 12 |
-| **Free** in $D000–$F7FF | **9** |
+| `<<` and `>>` out | −51 |
+| Block scope (`SCOPEIN`, `SCOPEOUT`, `BBASE`) | about 50 |
+| **Free** in $D000–$F7FF | **8** |
 | The collector, most of `math`, `length` and `pop` in the internal $Cxxx ROM ($C3D3–$C3F3, $C4C7–$C7FF, $CE3E–$CFFE) | about 1,280 |
 | **Free** there | **10** |
 | Language code in the Monitor's free blocks | 62 |
