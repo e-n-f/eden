@@ -34,6 +34,8 @@ TOTAB:          .byte   3, "str", 1, 1
                 .word   TCHR
                 .byte   4, "code", 1, 1
                 .word   TCODE
+                .byte   3, "val", 1, 1
+                .word   TVAL
                 .byte   0
 
 MATHTAB:        .byte   3, "abs", 1, 1
@@ -127,11 +129,7 @@ PKGTABS:        .word   MATHTAB, TOTAB, HWTAB, CONTAB   ; C_MATH …
 
 ; to.str(x): x as the prompt would print it.  A string is itself.
 ; R0 = the first argument, with SA and LEN if it is a string (C clear).
-STRARG0:        jsr     ARG0R0
-                jmp     R0STR
-
-TSTR:           jsr     STRARG0
-                bcc     @rts
+TSTR:           jsr     ARG0R0
                 lda     CSW             ; print into IN
                 sta     SAVCSW
                 lda     CSW + 1
@@ -147,7 +145,6 @@ TSTR:           jsr     STRARG0
                 sta     SAL
                 stz     SAL + 1
                 jmp     INSTR
-@rts:           rts
 
 ; Output while to.str captures it (from COUT): keeps X and Y.
 CAPT:           phx
@@ -173,12 +170,74 @@ OUTRST:         lda     SAVCSW + 1
                 stz     SAVCSW + 1
 @rts:           rts
 
+; The next row for the lexer: the entry's (ENEXTL), or to.val's string's,
+; up to a return.  C clear at the end.
+NEXTL:          bit     PARSING
+                bvs     NEXTLS
+                jmp     ENEXTL
+NEXTLS:         ldy     #0
+                ldx     #<(VSRC - SA)   ; (GETCH's view X)
+@c:             jsr     GETCH
+                bcs     @end
+                cmp     #$0D
+                beq     @row            ; (C set)
+                sta     IN,y
+                iny
+                bne     @c
+                jmp     LONGERR
+@end:           cpy     #1              ; (C clear if nothing is left)
+@row:           lda     #0
+                sta     IN,y
+                stz     LEXP
+                rts
+
+; to.val(s): the value of the expression written in s, which may take
+; several rows (each ending with a return), as to.str writes them.  It is
+; parsed at the end of the code (CODEW) and run there, as an entry is, but
+; with every name global.  PARSING is $40 while it is parsed: no ^ under
+; an error, and the rows come from s (NEXTL), not the editor.
+TVAL:           jsr     STRARG0
+                ldx     #3              ; the rest of it: VSRC, VLEN
+@src:           lda     SA,x
+                sta     VSRC,x
+                dex
+                bpl     @src
+                ldx     #VALEND - VALTAB - 1
+@save:          ldy     VALTAB,x        ; save what the caller still needs
+                lda     a:0,y
+                pha
+                dex
+                bpl     @save
+                stz     HASFN
+                jsr     NEXTLS          ; its first row
+                lda     #$40            ; (X is no token: a { is a dict's)
+                jsr     PSTART
+                jsr     @expr
+                jsr     PEND
+                jsr     @expr
+                ldx     #0
+@rest:          ldy     VALTAB,x
+                pla
+                sta     a:0,y
+                inx
+                cpx     #VALEND - VALTAB
+                bne     @rest
+                rts
+@expr:          jsr     EXPR1           ; one expression, then the end
+                lda     #T_EOF
+                jmp     EXPECT
+
 FCERR1:         jmp     FCERR
+
+; The first argument, which must be a string, in R0, and its view SA.
+STRARG0:        jsr     ARG0R0
+                jsr     R0STR
+                bcs     TYPERR1
+                rts
 TYPERR1:        jmp     TYPERR
 
 ; to.num(s): the number written in s, or null if it isn't one.
 TNUM:           jsr     STRARG0
-                bcs     TYPERR1
                 ldx     SAL
                 beq     @null
                 lda     SAL + 1
@@ -200,7 +259,6 @@ TNUM:           jsr     STRARG0
 
 ; to.code(s): the code of the first character of s ("" is an error).
 TCODE:          jsr     STRARG0
-                bcs     TYPERR1
                 jsr     GETCH0
                 bcs     FCERR1
                 ldx     #0

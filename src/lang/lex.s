@@ -134,7 +134,7 @@ LEX:            ldy     LEXP
                 bne     @1
                 jsr     SEMIQ           ; the end of the line: a ;?
                 bcs     @semi
-                jsr     ENEXTL          ; or the next row of the entry
+                jsr     NEXTL           ; or the next row of the entry
                 bcc     @eof
                 bra     LEX
 @semi:          lda     #T_SEMI

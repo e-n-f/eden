@@ -378,16 +378,35 @@ METHTAB:        .byte   6, "length", 0, 0
 ; ---------------------------------------------------------------------------
 ; The methods.
 
+        .segment "LANGC3"               ; (for room: DOMCALL switches in
+                                        ; the $Cxxx ROM for these)
 ; a.length(), s.length()
 MLENGTH:        lda     LEN
                 ldx     LEN + 1
                 jmp     SETINT
 
+; a.pop(): the last element, removed; null if there are none.
+LPOP:           lda     LEN
+                ora     LEN + 1
+                beq     @empty
+                lda     LEN
+                bne     @1
+                dec     LEN + 1
+@1:             dec     LEN
+                jsr     SETLEN
+                jsr     LENIDX
+                jmp     GETELEM
+@empty:         jmp     ENULL
+
+        .segment "LANG2"
+
 ; a.push(x): returns the new length.
 LPUSH:          jsr     GETARG0          ; R1 = x
                 jsr     R1TOR0
                 jsr     APPEND
-                bra     MLENGTH
+                lda     LEN
+                ldx     LEN + 1
+                jmp     SETINT
 
 ; Add R0 at the end of the list at OBJ, LEN long (or of a dict's entries).
 APPEND:         jsr     LENIDX
@@ -460,18 +479,6 @@ GROW:           jsr     TIMES3V         ; (IDX = LEN) bytes to copy
                 jmp     COPYV0
 @mem:           jmp     MEMERR
 
-; a.pop(): the last element, removed; null if there are none.
-LPOP:           lda     LEN
-                ora     LEN + 1
-                beq     @empty
-                lda     LEN
-                bne     @1
-                dec     LEN + 1
-@1:             dec     LEN
-                jsr     SETLEN
-                jsr     LENIDX
-                jmp     GETELEM
-@empty:         jmp     ENULL
 
 ; slice(start, end): START and CNT, as in JavaScript.  Both are optional,
 ; and negative ones count from the end.

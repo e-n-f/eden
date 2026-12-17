@@ -589,6 +589,54 @@ con
 >con
 con'
 
+check "to.val" 'con.print(to.str("ab"), to.str(1))
+to.val("[1, 2 + 3]")
+let d = {LBRACE}a: [1, "x"], f: (n) => n * 2}
+let e = to.val(to.str(d))
+[e.a, e.f(21)]
+let r = to.chr(13)
+to.val("{LBRACE}" + r + "b: [1," + r + "2]}")
+let g = (s) => to.val(s) + 1
+g("2")
+to.val("to.val(\"[3]\")")
+' \
+'>con.print(to.str("ab"), to.str(1))
+"ab"1
+>to.val("[1, 2 + 3]")
+[1, 5]
+>let d = {a: [1, "x"], f: (n) => n * 2}
+>let e = to.val(to.str(d))
+>[e.a, e.f(21)]
+[[1, "x"], 42]
+>let r = to.chr(13)
+>to.val("{" + r + "b: [1," + r + "2]}")
+{"b": [1, 2]}
+>let g = (s) => to.val(s) + 1
+>g("2")
+3
+>to.val("to.val(\"[3]\")")
+[3]'
+
+check "to.val limits" 'let n = 0
+for (let i = 0; i < 300; i += 1) {LBRACE}
+n += to.val("1") {RBRACE}
+{WAIT9}n
+to.val("[1] 2")
+to.val("x = 1")
+to.val(5)
+' \
+'>let n = 0
+>for (let i = 0; i < 300; i += 1) {
++  n += to.val("1") }
+>n
+300
+>to.val("[1] 2")
+?syntax error
+>to.val("x = 1")
+?syntax error
+>to.val(5)
+?type error' 20
+
 check "floats" '[1/3, 2/3, 1/7, 0.1+0.2]
 [1e10, 1e-5, 0.001,\n1e38, 1e-38, 1e-40]
 [123456.7, 3.14159265,\n1.1*1.1, 8388607]

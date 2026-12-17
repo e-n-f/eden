@@ -258,7 +258,34 @@ Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
     (`CSW`) at a routine that stores into the input buffer, then
     printing the value the usual way. So its result is at most 255
     characters (more is a `string too long` error), and `ERROR` puts
-    the hook back.
+    the hook back. A string is printed with its quotes, as the prompt
+    prints it, so that `to.val` reads back what `to.str` writes.
+  * **`to.val` parses its string as an entry is parsed**, to code after
+    the running line's (at `CODEW`), then runs it there (`PSTART` and
+    `PEND`, shared with the prompt loop; `CODERUN` copies the code to
+    the heap if it makes a function). `PARSING` is $40 while it does:
+    the lexer then takes rows from the string, up to each Return
+    (`NEXTL`), `ERROR` puts no `^` under the error, and a syntax error
+    doesn't edit the entry. It parses one expression, as if after an
+    operator, so a `{` is a dict's; names in it are globals, since no
+    function is being parsed. Its caller's place in the code (`CODEP`,
+    `CODEBLK`, `CODEW`, `TOK`, `TOKP`) and `NARGS` are saved on the 6502
+    stack (`VALTAB`, which `CALL`'s `SAVETAB` continues). The string is
+    read through a view (`VSRC`, `VLEN`) the collector doesn't know
+    about, which is safe because parsing allocates nothing.
+  * **Printing a function reads its code as code is read** (`RDTOK`),
+    so `PRFN` goes back to the token being run afterwards (`HERE`,
+    `GOTO`). Before `to.val`, `to.str` of a function went on running
+    from the function's code: a syntax error, or worse.
+  * **Room for `to.val`** came from the internal ROM's $C3D3–$C3F3,
+    left free when the 80-column firmware's Pascal protocol went: the
+    firmware's segment is split there (`CX_C3F4`; the Applesoft ROM is
+    unchanged) and the language's build fills it (`LANGC3`) with the
+    `length` and `pop` methods. A handler there runs with the internal
+    ROM switched in, so it mustn't read a slot's ROM or print (output
+    may go to a card): that rules out `hw.peek` and `con`. `STRARG0`
+    raising the type error itself, and `PSTART` and `PEND`, paid for
+    the rest.
   * **The prompt doesn't print `null`**, as Python's doesn't print
     `None`, so `con.print(x)` doesn't print `null` after it.
 
@@ -480,8 +507,10 @@ What is different from the plan, for now:
 | `to.chr` moved to the internal $C4xx ROM | −12 |
 | Ctrl-E, and breaking a function's rows to fit | about 190 |
 | A third pass to shrink the code (shared tails and helpers) | −107 |
-| **Free** in $D000–$F7FF | **109** |
-| The collector and most of `math` in the internal $Cxxx ROM ($C4C7–$C7FF, $CE3E–$CFFE) | about 1,250 |
+| `to.val`, `to.str` quoting strings, and printing functions while code runs | about 140 |
+| `length` and `pop` moved to the internal $C3xx ROM | −33 |
+| **Free** in $D000–$F7FF | **3** |
+| The collector, most of `math`, `length` and `pop` in the internal $Cxxx ROM ($C3D3–$C3F3, $C4C7–$C7FF, $CE3E–$CFFE) | about 1,280 |
 | **Free** there | **11** |
 | Language code in the Monitor's free blocks | 62 |
 | The editor, where the disassembler and `L` were | 424 |
@@ -669,7 +698,8 @@ yet. The exact addresses, with comments, are in `src/lang/zp.s`.
 | $BB–$BE | 4 bytes | The editor, splitting and joining rows: the end of a row's text, a flag for strings, a row, the first column to move | |
 | $BF | 1 byte | Ctrl-E: $85, halved by each pass through `LOOP`, so $42 when its entry has run, and $43 while its value is listed | |
 | $C0–$C2 | 3 bytes | The lister: the last token, measuring, and the column measured to | |
-| $C3–$CF | 13 bytes | Free | |
+| $C3–$C6 | 4 bytes | `to.val`: the rest of its string | |
+| $C7–$CF | 9 bytes | Free | |
 | $D0–$FF | 48 bytes | More of the interpreter's zero page | |
 | $0100–$01FF | 256 bytes | The 6502 stack. `FOUT` builds a number's text and digits at its bottom ($0100–$011E) | The stack never gets that deep: `CPXERR` stops nesting at $40 left |
 | $0200–$02FF | 256 bytes | `IN`, the Monitor's input buffer: the row being lexed, or a line `con.input` reads | `GETLN` reads into it |

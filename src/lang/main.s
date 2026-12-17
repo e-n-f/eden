@@ -57,66 +57,21 @@ LOOP:           ldx     #$FF
 @prompt:        jsr     EGETLN          ; edit an entry (edit.s), then
 ; check it as it is tokenized into CODEBUF, then evaluate it from the
 ; tokens.  PARSING is $81 for an entry from the editor.
-                ldx     #1
-                stx     SKIPN
-                sta     PARSING
-                lda     #<CODEBUF
-                sta     CODEW
-                lda     #>CODEBUF
-                sta     CODEW + 1
-                stz     LEXP
-                lda     #T_SEMI         ; (as at the start of a statement)
-                sta     LASTT
-                jsr     NEXT
+                ldx     #<CODEBUF
+                stx     CODEW
+                ldx     #>CODEBUF
+                stx     CODEW + 1
+                ldx     #T_SEMI         ; (as at the start of a statement)
+                jsr     PSTART
                 beq     LOOP            ; nothing on the line
                 jsr     LINE
-                stz     PARSING
-                stz     SKIPN
                 ldy     #L_LEN + 1      ; what let may set again
                 lda     (ENV + 1),y
                 sta     LETBASE
                 iny
                 lda     (ENV + 1),y
                 sta     LETBASE + 1
-                lda     #<CODEBUF
-                sta     CODEP
-                sta     CODEBLK
-                lda     #>CODEBUF
-                sta     CODEP + 1
-                sta     CODEBLK + 1
-                lda     HASFN           ; a line that makes a function runs
-                beq     @run            ; from a copy in the heap, which
-                lda     CODEW           ; the function can point into
-                sec
-                sbc     #<(CODEBUF - HDRLEN - 1)
-                sta     T0
-                lda     CODEW + 1
-                sbc     #>(CODEBUF - HDRLEN - 1)
-                sta     T1
-                lda     #TG_BYTES
-                jsr     ALLOCH
-                lda     #<CODEBUF
-                sta     A1L
-                lda     #>CODEBUF
-                sta     A1L + 1
-                lda     CODEW
-                sta     A2L
-                lda     CODEW + 1
-                sta     A2L + 1
-                lda     PTR1
-                sta     CODEBLK
-                clc
-                adc     #HDRLEN
-                sta     A4L
-                sta     CODEP
-                lda     PTR1 + 1
-                sta     CODEBLK + 1
-                adc     #0
-                sta     A4L + 1
-                sta     CODEP + 1
-                ldy     #0
-                jsr     MOVE
-@run:           jsr     NEXT
+                jsr     PEND
                 jsr     LINE
                 lda     EDITF
                 cmp     #$42
@@ -132,6 +87,63 @@ LOOP:           ldx     #$FF
                 jsr     PRVAL
                 jsr     CROUT
 @quiet:         jmp     LOOP
+
+; Parse (PARSING = A) to code at CODEW, which is to run from CODEP: the
+; first token, as if after token X (LASTT: whether a { starts a block).
+PSTART:         sta     PARSING
+                stx     LASTT
+                lda     #1
+                sta     SKIPN
+                lda     CODEW
+                sta     CODEP
+                lda     CODEW + 1
+                sta     CODEP + 1
+                jmp     NEXT
+
+; Run the code just parsed, from CODEP to CODEW: where it is, or, if it
+; makes a function, from a copy in the heap, which a closure can point
+; into.  Read the first token.
+PEND:           stz     PARSING
+                stz     SKIPN
+CODERUN:        lda     CODEP
+                sta     CODEBLK
+                lda     CODEP + 1
+                sta     CODEBLK + 1
+                lda     HASFN
+                beq     @rts
+                lda     CODEW           ; its length + HDRLEN + 1 (MOVE
+                sec                     ; copies one byte more)
+                sbc     CODEP
+                tax
+                lda     CODEW + 1
+                sbc     CODEP + 1
+                sta     T1
+                txa
+                adc     #HDRLEN         ; (C set: + 1)
+                sta     T0
+                bcc     @1
+                inc     T1
+@1:             lda     #TG_BYTES       ; (the collector uses A1)
+                jsr     ALLOCH
+                ldx     #3
+@a:             lda     CODEP,x         ; A1, A2 = CODEP, CODEW
+                sta     A1L,x
+                dex
+                bpl     @a
+                lda     PTR1
+                sta     CODEBLK
+                clc
+                adc     #HDRLEN
+                sta     A4L
+                sta     CODEP
+                lda     PTR1 + 1
+                sta     CODEBLK + 1
+                adc     #0
+                sta     A4L + 1
+                sta     CODEP + 1
+                ldy     #0
+                jsr     MOVE
+@rts:           jmp     NEXT
 
 ; End the line GETLN read (X long) with a zero, and clear the high bits.
 ; Keeps X.
@@ -165,8 +177,8 @@ ERROR:          cld
                 lda     CH
                 beq     @col0
                 jsr     CROUT
-@col0:          lda     PARSING
-                beq     @msg
+@col0:          bit     PARSING         ; (not for to.val's string)
+                bpl     @msg
                 ldx     TOKS            ; the prompt is column 0
                 inx
 @sp:            jsr     PRSP

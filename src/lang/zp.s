@@ -80,6 +80,8 @@ EDITF   = $BF                           ; Ctrl-E: $85, then halved by LOOP
 LTOK    = $C0                           ; the lister: the last token,
 LMEAS   = $C1                           ; $FF while measuring,
 LCOL    = $C2                           ; and the column measured to
+VSRC    = $C3                           ; to.val: the rest of its string
+VLEN    = $C5                           ; (a view, as SA and SAL are)
 PARSING = $FD                           ; nonzero while parsing (for ^)
 
 ; Scratch in Applesoft's old TXTTAB...VARNAM ($67-$82), which the

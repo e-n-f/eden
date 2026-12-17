@@ -420,8 +420,11 @@ CALL:           jsr     IFRUN
                 bne     @restore
                 jmp     NEXT
 
-; What a call saves of the caller's state.
+; What to.val saves (TVAL, pkgs.s), then what a call saves of the
+; caller's state (the collector knows where FENV is in a call's frame).
+VALTAB:         .byte   CODEW, CODEW + 1, TOK, TOKP, TOKP + 1, NARGS
 SAVETAB:        .byte   CODEP, CODEP + 1, CODEBLK, CODEBLK + 1
+VALEND:
                 .byte   FENV, FENV + 1, FENV + 2, FRAMEV, FRAMEV + 1
                 .byte   LOOPD, QUIET
 SAVEEND:
@@ -541,8 +544,13 @@ FNCODE:         ldy     #F_CODE + 1
                 sta     PTR2 + 1
                 rts
 
-; Print the function in R0 as its code.
-PRFN:           jsr     FNCODE
+; Print the function in R0 as its code.  The lister reads it as code is
+; read, so afterwards the token being run is read again (to.str and
+; con.print run while code does).
+PRFN:           jsr     HERE
+                pha
+                phy
+                jsr     FNCODE
                 lda     PTR2
                 sta     CODEP
                 lda     PTR2 + 1
@@ -556,4 +564,7 @@ PRFN:           jsr     FNCODE
                 lda     (CODEP),y
                 adc     CODEP + 1
                 sta     LEND + 1
-                jmp     LISTFROM
+                jsr     LISTFROM
+                ply
+                pla
+                jmp     GOTO
