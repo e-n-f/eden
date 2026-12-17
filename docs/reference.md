@@ -4,7 +4,7 @@ This describes the language as it is built now, at step 8. It is not a design: w
 other documents say what might be, this says what is. Byte counts are the ROM the
 feature costs, from the assembler listing, to help decide what to cut. The language
 is about 11,200 bytes, in $D000–$F7FF, the internal $Cxxx ROM and the Monitor's free
-blocks; about 25 bytes are free, in pieces.
+blocks; about 75 bytes are free, in pieces.
 
 ## The prompt
 
@@ -236,7 +236,6 @@ called: `con.print` without `(…)` is a type error.
 | `hw.call(address)` | runs the machine code there (`JSR`); gives null |
 | `to.str(x)` | `x` as the prompt would print it, so a string is quoted; functions are printed as their code. At most 255 characters |
 | `to.val(s)` | the value of the expression written in `s`, as `to.str` writes it: `to.val(to.str(x))` is a copy of `x`. `s` may have several rows, each ending with a Return (`to.chr(13)`); names in it are globals. A statement, or anything after the expression, is a syntax error. A function's copy has lost what it captured (see below) |
-| `to.num(s)` | the number written in `s` (as `12`, `-1.5e2`), or null if it isn't one |
 | `to.chr(code)` | the one-character string with that code (0–255) |
 | `to.code(s)` | the code of the first character of `s`; `""` is an illegal quantity error |
 | `math.abs(x)` | the absolute value |
@@ -281,7 +280,6 @@ parts that could go, with the ROM they would free and what would be lost.
 | Packages: the mechanism and tables | ~130 | |
 | `to.str` (with output capture) | ~95 | |
 | `to.val` | ~130 | no way to read back what `to.str` writes |
-| `to.num` | 55 | |
 | `con.input` | ~30 | |
 | `hw` | ~55 | |
 | `math` (`abs`, `floor`, `ceil`, `rnd`) | ~200, mostly in the $Cxxx ROM | |

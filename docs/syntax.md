@@ -134,7 +134,6 @@ Proposal: a package called `to`, so a conversion reads as what it gives:
 |----------|--------|
 | `to.str(x)` | `x` as it would be printed (a string with quotes) |
 | `to.val(s)` | the value of the expression written in `s`: `to.val(to.str(x))` copies `x` |
-| `to.num(s)` | the number written in string `s`, or `null` if it isn't one |
 | `to.chr(n)` | the 1-character string with character code `n` |
 | `to.code(s)` | the character code of the first character of `s` |
 

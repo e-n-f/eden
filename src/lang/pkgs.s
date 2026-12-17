@@ -28,8 +28,6 @@ HWTAB:          .byte   4, "peek", 1, 1
                 .byte   0
 TOTAB:          .byte   3, "str", 1, 1
                 .word   TSTR
-                .byte   3, "num", 1, 1
-                .word   TNUM
                 .byte   3, "chr", 1, 1
                 .word   TCHR
                 .byte   4, "code", 1, 1
@@ -235,27 +233,6 @@ STRARG0:        jsr     ARG0R0
                 bcs     TYPERR1
                 rts
 TYPERR1:        jmp     TYPERR
-
-; to.num(s): the number written in s, or null if it isn't one.
-TNUM:           jsr     STRARG0
-                ldx     SAL
-                beq     @null
-                lda     SAL + 1
-                bne     @null
-                stz     IN,x            ; copy it to IN, with a zero
-                txa
-                tay
-@copy:          dey
-                lda     (SA),y
-                sta     IN,y
-                tya
-                bne     @copy
-                ldy     #0
-                jsr     FIN
-                lda     IN,y            ; all of it?
-                bne     @null
-                jmp     FAC2VAL
-@null:          jmp     ENULL
 
 ; to.code(s): the code of the first character of s ("" is an error).
 TCODE:          jsr     STRARG0

@@ -572,16 +572,15 @@ name? bob
 hi bob'
 
 check "to and hw" 'to.str([1, "a"]) + "!"
-[to.num("12"), to.num("-1.5e2"),\nto.num("x"), to.num("")]
+[to.val("12"), to.val("-1.5e2")]
 [to.chr(65), to.code("A")]
 hw.poke(768, 42); hw.peek(768)
 con
 ' \
 '>to.str([1, "a"]) + "!"
 "[1, \"a\"]!"
->[to.num("12"), to.num("-1.5e2"),
-+  to.num("x"), to.num("")]
-[12, -150, null, null]
+>[to.val("12"), to.val("-1.5e2")]
+[12, -150]
 >[to.chr(65), to.code("A")]
 ["A", 65]
 >hw.poke(768, 42); hw.peek(768)

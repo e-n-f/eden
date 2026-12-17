@@ -509,7 +509,8 @@ What is different from the plan, for now:
 | A third pass to shrink the code (shared tails and helpers) | −107 |
 | `to.val`, `to.str` quoting strings, and printing functions while code runs | about 140 |
 | `length` and `pop` moved to the internal $C3xx ROM | −33 |
-| **Free** in $D000–$F7FF | **3** |
+| `to.num` out (`to.val` reads a number) | −49 |
+| **Free** in $D000–$F7FF | **52** |
 | The collector, most of `math`, `length` and `pop` in the internal $Cxxx ROM ($C3D3–$C3F3, $C4C7–$C7FF, $CE3E–$CFFE) | about 1,280 |
 | **Free** there | **11** |
 | Language code in the Monitor's free blocks | 62 |
