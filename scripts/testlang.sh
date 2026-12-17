@@ -19,10 +19,19 @@ screen() {
 
 fail=0
 
+# The same, booting a copy of the language's ProDOS disk (make langdisk).
+DISK=build/lang/lang.po
+diskscreen() {
+    cp "$DISK" build/lang/test.po
+    ALTROM_MAMEDIR=build/lang/mame ALTROM_WAIT=10 ALTROM_AFTER=${2:-2} \
+    ALTROM_TYPE="$1" scripts/mame.sh -flop1 build/lang/test.po -video none \
+        -sound none -nothrottle -autoboot_script scripts/screen.lua 2>/dev/null
+}
+
 # check NAME TYPED EXPECTED [SECONDS]: EXPECTED is the screen between the
 # banner and the final prompt, SECONDS (default 2) after the typing ends.
 check() {
-    out=$(screen "$2" "$4" | sed -n '/^----- screen/,/^-\{18\}$/p' | grep -v '^-----' |
+    out=$(${SCREEN:-screen} "$2" "$4" | sed -n '/^----- screen/,/^-\{18\}$/p' | grep -v '^-----' |
           sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')
     got=$(printf "%s\n" "$out" | sed '1,/^NEW LANGUAGE/d' | sed '$d')
     if [ "$got" = "$3" ]; then
@@ -920,6 +929,73 @@ con.input(1, 2)
 ?illegal quantity error
 >con.input(1, 2)
 ?argument count error'
+
+check "os without a disk" '[os, con]
+os.read("x")
+' \
+'>[os, con]
+[os, con]
+>os.read("x")
+?unknown method error'
+
+if [ -f "$DISK" ]; then
+SCREEN=diskscreen
+check "os files" 'os.prefix()
+{WAIT6}os.cat()
+{WAIT6}os.write("HI", "hello" + to.chr(13))
+{WAIT9}os.read("hi")
+{WAIT6}os.read("nope")
+{WAIT6}os.error()
+os.delete("hi")
+{WAIT9}[os.cat(), os.error()]
+' \
+'>os.prefix()
+"/LANG/"
+>os.cat()
+["PRODOS", "LANG.SYSTEM"]
+>os.write("HI", "hello" + to.chr(13))
+true
+>os.read("hi")
+"hello\n"
+>os.read("nope")
+>os.error()
+70
+>os.delete("hi")
+true
+>[os.cat(), os.error()]
+[["PRODOS", "LANG.SYSTEM"], 0]' 6
+
+check "os save and load" 'let x = {LBRACE}a: [1, "x,y"]}
+x.f = (n) => n * 2
+os.save("D", x)
+{WAIT9}let d = os.load("D")
+{WAIT6}[d.a, d.f(4)]
+let l = []
+for (let i = 0; i < 100; i += 1) {LBRACE}
+l.push(i * 1000) {RBRACE}
+{WAIT9}os.save("L", l)
+{WAIT9}{WAIT9}let m = os.load("L")
+{WAIT9}[m.length(), m[99]]
+' \
+'>let x = {a: [1, "x,y"]}
+>x.f = (n) => n * 2
+>os.save("D", x)
+true
+>let d = os.load("D")
+>[d.a, d.f(4)]
+[[1, "x,y"], 8]
+>let l = []
+>for (let i = 0; i < 100; i += 1) {
++  l.push(i * 1000) }
+>os.save("L", l)
+true
+>let m = os.load("L")
+>[m.length(), m[99]]
+[100, 99000]' 6
+SCREEN=screen
+else
+    echo "SKIP: os on a disk ($DISK not built: make langdisk)"
+fi
 
 if python3 tools/romsum.py --check build/lang/lang.rom; then
     echo "PASS: checksums"

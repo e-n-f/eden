@@ -1,0 +1,581 @@
+; LANG.SYSTEM: the os package, loaded by ProDOS (docs/implementation.md,
+; "ProDOS"), for the language ROM it was built with.
+;
+; ProDOS loads this at $2000 and runs it.  It copies its resident part to
+; RUN, below the ProDOS global page, puts os's table at OSTAB (page 3),
+; where the ROM looks for it, lowers the value stack below its memory
+; (VSTOPH) and starts the language (COLDOS).  Its pages aren't marked in
+; ProDOS's memory map: ProDOS refuses buffers in marked pages.
+;
+; Memory, from the top of the heap's main region:
+;   DBUF  $B200-$B3FF  a directory block (os.cat), or os.save's output
+;   FBUF  $B400-$B7FF  ProDOS's buffer for the open file
+;   RUN   $B800-$BEFF  the resident code
+;
+; Each os function closes any file left open (by an error) first, and
+; opens, uses and closes its file within the call.  A failure gives null,
+; and os.error() the ProDOS error number (0 after a success).
+
+        .setcpu "65C02"
+        .include "edasm.inc"
+        .include "zp.s"
+        .include "defs.s"
+        .include "rom.inc"
+
+MLI     = $BF00                         ; ProDOS's entry point
+EP      = $C7                           ; os.cat: an entry in DBUF
+
+DBUF    = $B200
+FBUF    = $B400
+RUN     = $B800
+RUNEND  = $BF00
+
+; MLI call numbers
+M_QUIT     = $65
+M_CREATE   = $C0
+M_DESTROY  = $C1
+M_SETPFX   = $C6
+M_GETPFX   = $C7
+M_OPEN     = $C8
+M_READ     = $CA
+M_WRITE    = $CB
+M_CLOSE    = $CC
+M_SETEOF   = $D0
+M_GETEOF   = $D1
+
+E_DUP      = $47                        ; duplicate filename
+E_BADPATH  = $40                        ; invalid pathname
+
+.macro  JCS     addr                    ; long branches
+        bcc     :+
+        jmp     addr
+:
+.endmacro
+.macro  JNE     addr
+        beq     :+
+        jmp     addr
+:
+.endmacro
+.macro  JEQ     addr
+        bne     :+
+        jmp     addr
+:
+.endmacro
+
+.macro  MLICALL cmd, parms
+        jsr     MLI
+        .byte   cmd
+        .word   parms
+.endmacro
+
+        .segment "CODE"
+        .org    $2000
+
+; ---------------------------------------------------------------------------
+; The loader.
+
+LOADER:          bit     $C082           ; (the ROM)
+                lda     $E001           ; the ROM this was built for?
+                cmp     #<COLD
+                bne     WRONG
+                lda     $E002
+                cmp     #>COLD
+                bne     WRONG
+                lda     #<RESSRC        ; the resident part, to RUN
+                sta     A1L
+                lda     #>RESSRC
+                sta     A1L + 1
+                lda     #<(RESSRC + RESLEN - 1)
+                sta     A2L
+                lda     #>(RESSRC + RESLEN - 1)
+                sta     A2L + 1
+                lda     #<RUN
+                sta     A4L
+                lda     #>RUN
+                sta     A4L + 1
+                ldy     #0
+                jsr     MOVE
+                ldx     #TABLEN - 1     ; os's table
+@tab:           lda     TABLE,x
+                sta     OSTAB,x
+                dex
+                bpl     @tab
+                lda     #>DBUF          ; the value stack goes below
+                sta     VSTOPH
+                jmp     COLDOS
+
+WRONG:          ldx     #0
+@msg:           lda     WRONGMSG,x
+                beq     @quit
+                ora     #$80
+                jsr     COUT
+                inx
+                bne     @msg
+@quit:          MLICALL M_QUIT, QUITP0
+QUITP0:         .byte   4, 0, 0, 0, 0, 0, 0
+
+WRONGMSG:       .byte   $0D, "LANG.SYSTEM WAS BUILT FOR ANOTHER ROM", $0D, 0
+
+; os's table, as the ROM's package tables are (pkgs.s): name length,
+; name, fewest and most arguments, handler.
+TABLE:          .byte   4, "read", 1, 1
+                .word   OREAD
+                .byte   5, "write", 2, 2
+                .word   OWRITE
+                .byte   4, "save", 2, 2
+                .word   OSAVE
+                .byte   4, "load", 1, 1
+                .word   OLOAD
+                .byte   6, "delete", 1, 1
+                .word   ODELETE
+                .byte   3, "cat", 0, 0
+                .word   OCAT
+                .byte   6, "prefix", 0, 1
+                .word   OPREFIX
+                .byte   5, "error", 0, 0
+                .word   OERROR
+                .byte   4, "quit", 0, 0
+                .word   OQUIT
+                .byte   0
+TABLEN          = * - TABLE
+                .assert TABLEN <= $80, error, "os's table is too big"
+
+RESSRC:
+
+; ---------------------------------------------------------------------------
+; The resident part.
+
+        .org    RUN
+
+; Success: true.
+OTRUE:          stz     OSERR
+                jsr     CLOSEALL
+                lda     #C_TRUE
+                jmp     ECONST
+
+; Failure, with ProDOS error A: null.
+FAIL:           sta     OSERR
+                jsr     CLOSEALL
+                jmp     ENULL
+
+; os.read(path): the file's contents as a string.
+OREAD:          jsr     READF
+                JCS     FAIL
+                stz     OSERR
+                rts
+
+; os.load(path): to.val of the file's contents.
+OLOAD:          jsr     READF
+                JCS     FAIL
+                stz     OSERR
+                ldy     #2              ; in place of the path, for TVAL
+@arg:           lda     R0,y
+                sta     (VSP),y
+                dey
+                bpl     @arg
+                jmp     TVAL
+
+; os.write(path, s): the file is s (a text file, if it is new).
+OWRITE:         lda     #1
+                jsr     GETARG
+                ldx     #R1
+                ldy     #SB - SA
+                jsr     VIEW
+                bcc     @str
+                jmp     TYPERR
+@str:           jsr     CREATEF
+                JCS     FAIL
+                lda     SB
+                sta     RWBUF
+                lda     SB + 1
+                sta     RWBUF + 1
+                lda     SBL
+                sta     RWCNT
+                lda     SBL + 1
+                sta     RWCNT + 1
+                ora     RWCNT
+                JEQ     OTRUE
+                jsr     WRITEBUF
+                JCS     FAIL
+                jmp     OTRUE
+
+; os.save(path, x): the file is x as to.str would write it (to.val, or
+; os.load, reads it back), with a row broken after a ", " (outside
+; strings and comments) once it is 200 characters long, and a Return at
+; the end.
+OSAVE:          jsr     CREATEF
+                JCS     FAIL
+                lda     #1
+                jsr     ARGR0           ; R0 = x
+                stz     OSERR
+                stz     WPOS
+                stz     OCOL
+                stz     STATE
+                stz     PREV
+                lda     CSW             ; print into the file (ERROR puts
+                sta     SAVCSW          ; CSW back, as for to.str)
+                lda     CSW + 1
+                sta     SAVCSW + 1
+                lda     #<SAVOUT
+                sta     CSW
+                lda     #>SAVOUT
+                sta     CSW + 1
+                jsr     PRVAL
+                lda     #$8D
+                jsr     SAVOUT
+                jsr     OUTRST
+                lda     WPOS
+                beq     @done
+                jsr     WFLUSH
+@done:          lda     OSERR
+                JNE     FAIL
+                jmp     OTRUE
+
+; os.delete(path)
+ODELETE:        jsr     CLOSEALL
+                jsr     GETPATH
+                JCS     FAIL
+                MLICALL M_DESTROY, PATHP
+                JCS     FAIL
+                jmp     OTRUE
+
+; os.prefix(): the prefix, as "/VOLUME/DIR/".  os.prefix(path): set it.
+OPREFIX:        lda     NARGS
+                bne     @set
+                MLICALL M_GETPFX, PATHP
+                JCS     FAIL
+                stz     OSERR
+                lda     #<(PATH + 1)
+                sta     SA
+                lda     #>(PATH + 1)
+                sta     SA + 1
+                lda     PATH
+                sta     SAL
+                stz     SAL + 1
+                jmp     MKSTR
+@set:           jsr     GETPATH
+                JCS     FAIL
+                MLICALL M_SETPFX, PATHP
+                JCS     FAIL
+                jmp     OTRUE
+
+; os.error(): the last os function's ProDOS error, or 0.
+OERROR:         lda     OSERR
+                ldx     #0
+                jmp     SETINT
+
+; os.quit(): leave the language, back to ProDOS.
+OQUIT:          jsr     CLOSEALL
+                MLICALL M_QUIT, QUITP
+
+; os.cat(): a list of the names of the files in the prefix's directory.
+OCAT:           jsr     CLOSEALL
+                MLICALL M_GETPFX, PATHP
+                JCS     FAIL
+                jsr     OPENF
+                JCS     FAIL
+                stz     CNT
+                stz     CNT + 1
+                jsr     NEWLIST
+                jsr     PUSH            ; (where the collector sees it)
+                lda     #<DBUF
+                sta     RWBUF
+                lda     #>DBUF
+                sta     RWBUF + 1
+                stz     RWCNT
+                lda     #>512
+                sta     RWCNT + 1
+@block:         jsr     READBUF
+                bcs     @end
+                lda     DBUF + 4 + $1F  ; (the header's entry length and
+                ldx     EPB             ; entries per block, from the
+                bne     @entries        ; first block)
+                sta     ELEN
+                lda     DBUF + 4 + $20
+                sta     EPB
+@entries:       lda     EPB
+                sta     ECNT
+                lda     #<(DBUF + 4)
+                sta     EP
+                lda     #>(DBUF + 4)
+                sta     EP + 1
+@entry:         lda     (EP)            ; in use, and not a header?
+                and     #$F0
+                beq     @next
+                cmp     #$E0
+                bcs     @next
+                lda     (EP)
+                and     #$0F
+                sta     SAL
+                stz     SAL + 1
+                lda     EP
+                inc     a
+                sta     SA
+                lda     EP + 1
+                adc     #0
+                sta     SA + 1
+                jsr     MKSTR           ; the name
+                ldx     #R0
+                ldy     #R2
+                jsr     MOVR
+                jsr     PEEK            ; and the list
+                jsr     LISTINFO
+                jsr     R2TOR0
+                jsr     APPEND
+@next:          lda     EP
+                clc
+                adc     ELEN
+                sta     EP
+                bcc     @1
+                inc     EP + 1
+@1:             dec     ECNT
+                bne     @entry
+                bra     @block
+@end:           stz     EPB
+                jsr     CLOSEALL
+                stz     OSERR
+                jmp     POP
+
+; ---------------------------------------------------------------------------
+; Helpers.
+
+; Read the file named by argument 0 into R0, as a string.  C set, with
+; ProDOS error A, if it can't.
+READF:          jsr     CLOSEALL
+                jsr     GETPATH
+                bcs     @rts
+                jsr     OPENF
+                bcs     @rts
+                MLICALL M_GETEOF, EOFP
+                bcs     @rts
+                lda     EOF + 2
+                bne     @long
+                lda     EOF
+                sta     RWCNT
+                sta     CNT
+                lda     EOF + 1
+                sta     RWCNT + 1
+                sta     CNT + 1
+                bne     @heap
+                lda     CNT             ; 255 or fewer: into IN, then a
+                sta     SAL             ; string
+                stz     SAL + 1
+                beq     @in             ; (nothing to read)
+                lda     #<IN
+                sta     RWBUF
+                lda     #>IN
+                sta     RWBUF + 1
+                jsr     READBUF
+                bcs     @rts
+@in:            stz     SA
+                lda     #>IN
+                sta     SA + 1
+                jsr     MKSTR
+                bra     @done
+@heap:          jsr     NEWSTR          ; more: straight into a new string
+                lda     (PTR1)
+                jsr     SETR0
+                lda     PTR2
+                sta     RWBUF
+                lda     PTR2 + 1
+                sta     RWBUF + 1
+                jsr     READBUF
+                bcs     @rts
+@done:          jsr     CLOSEALL
+                clc
+@rts:           rts
+@long:          jsr     CLOSEALL
+                jmp     LONGERR
+
+; Argument 0, a string, as a ProDOS pathname in PATH (in capitals).  C
+; set, with ProDOS error A, if it is too long.
+GETPATH:        jsr     STRARG0
+                lda     SAL + 1
+                bne     @bad
+                lda     SAL
+                cmp     #65
+                bcs     @bad
+                sta     PATH
+                ldy     #0
+@char:          cpy     SAL
+                beq     @ok
+                lda     (SA),y
+                and     #$7F
+                cmp     #'a'
+                bcc     @put
+                cmp     #'z' + 1
+                bcs     @put
+                and     #$DF
+@put:           sta     PATH + 1,y
+                iny
+                bra     @char
+@ok:            clc
+                rts
+@bad:           lda     #E_BADPATH
+                sec
+                rts
+
+; Create the file named by argument 0 (as a text file) if it isn't there,
+; open it and empty it.  C set, with ProDOS error A, if it can't.
+CREATEF:        jsr     CLOSEALL
+                jsr     GETPATH
+                bcs     @rts
+                MLICALL M_CREATE, CREATEP
+                bcc     @open
+                cmp     #E_DUP
+                sec
+                bne     @rts
+@open:          jsr     OPENF
+                bcs     @rts
+                stz     EOF
+                stz     EOF + 1
+                stz     EOF + 2
+                MLICALL M_SETEOF, EOFP
+@rts:           rts
+
+; Open PATH.  C set, with ProDOS error A, if it can't.
+OPENF:          MLICALL M_OPEN, OPENP
+                bcs     @rts
+                lda     OPENREF
+                sta     RWREF
+                sta     EOFREF
+@rts:           rts
+
+READBUF:        MLICALL M_READ, RWP
+                rts
+
+WRITEBUF:       MLICALL M_WRITE, RWP
+                rts
+
+; Close every open file.
+CLOSEALL:       MLICALL M_CLOSE, CLOSEP
+                rts
+
+; os.save's output routine (CSW): A, into DBUF, and the file when that is
+; full.  Keeps A, X and Y.
+SAVOUT:         pha
+                phx
+                phy
+                and     #$7F
+                cmp     #$0D
+                bne     @notcr
+                stz     OCOL
+                ldx     STATE           ; (a comment ends here)
+                cpx     #3
+                bne     @put
+                stz     STATE
+                bra     @put
+@notcr:         inc     OCOL
+                bne     @1
+                dec     OCOL             ; (stays at 255)
+@1:             ldx     STATE
+                beq     @code
+                dex
+                beq     @str
+                dex
+                beq     @esc
+                bra     @put            ; (in a comment)
+@esc:           dec     STATE           ; back in the string
+                bra     @put
+@str:           cmp     #'\'
+                bne     @strend
+                inc     STATE           ; an escape: skip the next
+                bra     @put
+@strend:        cmp     #'"'
+                bne     @put
+                stz     STATE
+                bra     @put
+@code:          cmp     #'"'
+                bne     @slash
+                inc     STATE           ; a string starts
+                bra     @put
+@slash:         cmp     #'/'
+                bne     @space
+                cmp     PREV
+                bne     @put
+                ldx     #3              ; a comment, to the end of the row
+                stx     STATE
+                bra     @put
+@space:         cmp     #' '            ; ", " in a long row: ",", Return
+                bne     @put
+                ldx     PREV
+                cpx     #','
+                bne     @put
+                ldx     OCOL
+                cpx     #200
+                bcc     @put
+                lda     #$0D
+                stz     OCOL
+@put:           sta     PREV
+                ldx     WPOS
+                sta     DBUF,x
+                inx
+                stx     WPOS
+                bne     @done
+                jsr     WFLUSH          ; 256 bytes
+@done:          ply
+                plx
+                pla
+                rts
+
+; Write the WPOS bytes in DBUF (256 if WPOS is 0) to the file, unless a
+; write has failed already.
+WFLUSH:         lda     WPOS
+                sta     RWCNT
+                stz     RWCNT + 1
+                bne     @1
+                inc     RWCNT + 1
+@1:             stz     WPOS
+                lda     #<DBUF
+                sta     RWBUF
+                lda     #>DBUF
+                sta     RWBUF + 1
+                lda     OSERR
+                bne     @rts
+                jsr     WRITEBUF
+                bcc     @rts
+                sta     OSERR
+@rts:           rts
+
+; ---------------------------------------------------------------------------
+; Data.
+
+OSERR:          .byte   0               ; the last error (os.error)
+WPOS:           .byte   0               ; os.save: bytes in DBUF,
+OCOL:           .byte   0               ; the row's length so far,
+STATE:          .byte   0               ; 0 code, 1 string, 2 escape,
+                                        ; 3 comment,
+PREV:           .byte   0               ; and the last character
+ELEN:           .byte   0               ; os.cat: a directory's entry
+EPB:            .byte   0               ; length and entries per block,
+ECNT:           .byte   0               ; and entries left in the block
+
+OPENP:          .byte   3
+                .word   PATH, FBUF
+OPENREF:        .byte   0
+RWP:            .byte   4               ; READ and WRITE
+RWREF:          .byte   0
+RWBUF:          .word   0
+RWCNT:          .word   0
+                .word   0
+CLOSEP:         .byte   1, 0            ; (0: all files)
+EOFP:           .byte   2               ; GET_EOF and SET_EOF
+EOFREF:         .byte   0
+EOF:            .byte   0, 0, 0
+CREATEP:        .byte   7
+                .word   PATH
+                .byte   $C3, $04        ; access, type (text)
+                .word   0               ; aux type
+                .byte   1               ; storage type
+                .word   0, 0            ; date and time (ProDOS's clock)
+PATHP:          .byte   1               ; DESTROY, SET_ and GET_PREFIX
+                .word   PATH
+QUITP:          .byte   4, 0
+                .word   0
+                .byte   0
+                .word   0
+PATH:           .res    65              ; a length, then the characters
+
+RESEND:
+RESLEN          = RESEND - RUN
+                .assert RESEND <= RUNEND, error, "the resident part is too big"

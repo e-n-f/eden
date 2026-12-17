@@ -1,7 +1,12 @@
 ; Startup, the prompt, errors and output.
 
 ; Cold start: set up zero page and the Reset vector, then the prompt.
-COLD:           cld
+; The .system file (src/system) starts at COLDOS, having put os's table
+; at OSTAB and its code above the value stack.
+COLD:           stz     OSTAB           ; no os
+                lda     #>VSTOP
+                sta     VSTOPH
+COLDOS:         cld
                 ldx     #$FF
                 txs
                 lda     #<WARM          ; Reset comes back to the prompt
@@ -158,14 +163,15 @@ STRIP:          stz     IN,x
                 plx
                 rts
 
+        .segment "LANGM1"               ; (for room)
 ; Empty the value stack.
-EMPTY:          lda     #<VSTOP
-                sta     VSP
-                sta     FRAMEV          ; (no calls)
-                lda     #>VSTOP
+EMPTY:          stz     VSP
+                stz     FRAMEV          ; (no calls)
+                lda     VSTOPH
                 sta     VSP + 1
                 sta     FRAMEV + 1
                 rts
+        .segment "LANG"
 
 ; Report error X and go back to the prompt (or to the editor: EDERR).  A
 ; syntax error while parsing also shows where it was found.

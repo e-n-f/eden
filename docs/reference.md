@@ -243,6 +243,26 @@ called: `con.print` without `(…)` is a type error.
 | `math.sqrt(x)` | the square root; a negative `x` is an illegal quantity error. Exact for perfect squares |
 | `math.rnd()`, `math.rnd(n)` | a random float from 0 to 1, or a whole number from 0 to `n` - 1. A 16-bit generator, seeded from the time spent waiting for keys |
 
+### os
+
+`os` is there only when the language was started from its ProDOS disk (`make
+langdisk`): ProDOS loads LANG.SYSTEM, which installs it. Without it, any `os` function
+is an unknown method error. A failure gives null, and `os.error()` the ProDOS error
+number; anything else sets that to 0. Names are ProDOS pathnames, relative to the
+prefix, and may be typed in small letters.
+
+| Function | Gives |
+|---|---|
+| `os.read(name)` | the file's contents, as a string (at most 64K) |
+| `os.write(name, s)` | writes the string as the file's contents (a new file is a text file); true |
+| `os.save(name, x)` | writes `x` as `to.str` would, with no limit on length, a row broken after a `, ` once it is 200 characters long, and a Return at the end; true |
+| `os.load(name)` | `to.val` of the file: what `os.save` wrote |
+| `os.delete(name)` | removes the file; true |
+| `os.cat()` | a list of the names of the files in the prefix's directory |
+| `os.prefix()`, `os.prefix(name)` | the prefix, as `"/LANG/"`; or sets it (true) |
+| `os.error()` | the last `os` function's ProDOS error, or 0 (70 is "file not found") |
+| `os.quit()` | leaves the language, for ProDOS's launcher |
+
 Addresses and bytes are integers; a negative address counts as its low 16 bits
 (`-1` is 65535).
 
@@ -265,7 +285,9 @@ last row, if it didn't end the row).
 ## Memory
 
 Values live in a 40K heap: $6000 up to the value stack, then the hi-res pages
-$2000–$5FFF when that is full. A garbage collector reclaims what is no longer used when
+$2000–$5FFF when that is full. With `os`, LANG.SYSTEM takes $B200–$BEFF (its code, a
+file buffer and a directory block) and ProDOS $BF00 up, so the heap is about 3.5K
+smaller. A garbage collector reclaims what is no longer used when
 the heap fills, with a pause of about 2 seconds. Out of memory means the live data
 really doesn't fit; the line is abandoned and its data freed.
 

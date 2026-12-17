@@ -511,10 +511,8 @@ ROOTS:          sta     RVEC
                 sta     GT
                 lda     FRAMEV + 1
                 sta     GT + 1
-@stack:         lda     GV
-                cmp     #<VSTOP
-                lda     GV + 1
-                sbc     #>VSTOP
+@stack:         lda     GV + 1          ; (VSTOP is a page start)
+                cmp     VSTOPH
                 bcs     @rts
                 lda     GV
                 cmp     GT

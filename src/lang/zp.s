@@ -158,3 +158,4 @@ HIRES   = $2000                         ; the heap's second region, the
                                         ; used when the first is full
 HEAPLO  = $6000                         ; the heap, upwards from here
 VSTOP   = $C000                         ; value stack, downwards from here
+                                        ; (VSTOPH: under the .system file)

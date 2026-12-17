@@ -260,6 +260,15 @@ Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
     characters (more is a `string too long` error), and `ERROR` puts
     the hook back. A string is printed with its quotes, as the prompt
     prints it, so that `to.val` reads back what `to.str` writes.
+  * **`to.str` and `to.val` carry functions.** `to.str` prints a
+    function as its code, `(n) => n * 2`, and `to.val` parses that
+    back into a new function that works the same, so
+    `to.val(to.str(x))` copies lists, dicts, strings, numbers,
+    constants and functions alike. What a function's text can't carry
+    is what it captured: `to.val` makes it a closure of the global
+    environment, so a copy of `mk(2)` from
+    `let mk = (n) => (x) => x + n` finds no `n` (an undeclared name
+    error when it runs), unless there is a global `n`.
   * **`to.val` parses its string as an entry is parsed**, to code after
     the running line's (at `CODEW`), then runs it there (`PSTART` and
     `PEND`, shared with the prompt loop; `CODERUN` copies the code to
@@ -267,16 +276,20 @@ Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
     the lexer then takes rows from the string, up to each Return
     (`NEXTL`), `ERROR` puts no `^` under the error, and a syntax error
     doesn't edit the entry. It parses one expression, as if after an
-    operator, so a `{` is a dict's; names in it are globals, since no
-    function is being parsed. Its caller's place in the code (`CODEP`,
+    operator, so a `{` is a dict's. Names in it, outside any function it
+    makes, are globals: the string is parsed at the top level, whatever
+    function calls `to.val`. (Inside a function it makes, its own
+    parameters and `let`s are locals, as usual.) Its caller's place in the code (`CODEP`,
     `CODEBLK`, `CODEW`, `TOK`, `TOKP`) and `NARGS` are saved on the 6502
     stack (`VALTAB`, which `CALL`'s `SAVETAB` continues). The string is
     read through a view (`VSRC`, `VLEN`) the collector doesn't know
     about, which is safe because parsing allocates nothing.
   * **Printing a function reads its code as code is read** (`RDTOK`),
     so `PRFN` goes back to the token being run afterwards (`HERE`,
-    `GOTO`). Before `to.val`, `to.str` of a function went on running
-    from the function's code: a syntax error, or worse.
+    `GOTO`). Until this was fixed (with `to.val`), `to.str` of a
+    function printed it but then went on running from the function's
+    code: a syntax error, or worse. That was a bug in `to.str`, not a
+    limit on functions.
   * **Room for `to.val`** came from the internal ROM's $C3D3–$C3F3,
     left free when the 80-column firmware's Pascal protocol went: the
     firmware's segment is split there (`CX_C3F4`; the Applesoft ROM is
@@ -425,11 +438,47 @@ Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
     (`MON_F8B7`, `MON_F940`, `MON_FA40`, `MON_FE75`); the Applesoft ROM
     comes out byte for byte the same.
 
-* **ProDOS comes from disk.** ProDOS support will be a `.system` file
-  that loads with the language's extensions (the `os` package and file
-  I/O), not part of the ROM. At most, the ROM may grow stdin/stdout
-  pseudo-files for `con`, so that programs can be written the same
-  way for the console and for files.
+* **ProDOS comes from disk.** ProDOS support is a `.system` file,
+  LANG.SYSTEM (`src/system/system.s`), not part of the ROM. At most,
+  the ROM may grow stdin/stdout pseudo-files for `con`, so that
+  programs can be written the same way for the console and for files.
+
+  As built: `make langdisk` assembles it against the ROM's labels
+  (`tools/romsyms.py` turns ld65's label file into equates), and
+  `tools/prodos.py` makes a 140K ProDOS disk with PRODOS (from the
+  ProDOS 2.4.3 disk) and LANG.SYSTEM. ProDOS loads LANG.SYSTEM at $2000
+  and runs it; it checks that the ROM's $E000 jumps to the `COLD` it
+  was built with (otherwise it says so and quits), copies its resident
+  part to $B800, copies `os`'s table to `OSTAB` and starts the
+  language at `COLDOS`. The ROM's side, about 30 bytes:
+
+  * `os` is a keyword, `N_OS` ($0C, the free slot before `N_NOT`), so
+    `C_OS` is the first package in `PKGTABS`. Its table is in page 3
+    (`OSTAB`, $0350–$03CF), which `COLD` empties, so without the disk
+    every `os` function is an unknown method.
+  * The value stack's top is a variable, `VSTOPH` (a page), $C0 from
+    `COLD`, and $B2 from LANG.SYSTEM: its code ($B800–$BEFF), ProDOS's
+    file buffer ($B400–$B7FF) and a block for directories and
+    `os.save`'s output ($B200–$B3FF) are above it, and ProDOS's global
+    page at $BF00. `COLDOS` is `COLD` after setting `OSTAB` and
+    `VSTOPH`. `EMPTY` moved to the Monitor's $FCC9 block, for room.
+  * `MCALL` switches in the internal $Cxxx ROM only for a handler in
+    $C000–$CFFF, not for one in RAM: `os` calls ProDOS, whose drivers
+    may need a card's ROM. It moved to $E000–$F7FF, with the 4 bytes
+    that cost.
+
+  LANG.SYSTEM's pages aren't marked in ProDOS's memory map: ProDOS
+  refuses a buffer in a marked page ("bad buffer address"). An `os`
+  function opens, uses and closes its file within the call, and closes
+  every file first, in case an error stopped the last one. Errors are
+  values, as `docs/syntax.md` decided, in the simplest form: null, with
+  `os.error()` giving the ProDOS error number, since the language has
+  no way to ask a value's type. `os.save` points `CSW` at its own
+  routine, as `to.str` does (so `ERROR` puts it back), and buffers 256
+  bytes at a time; it tracks strings, escapes and comments so that it
+  breaks a row only after a `, ` in code, which can't end a statement.
+  `os.load` reads the file, puts the string in place of its argument
+  and goes on into `TVAL`.
 
 * **Slots as file handles, not stdin and stdout:** `os` should give a
   handle for input from or output to a slot, to write to a printer or
@@ -700,11 +749,12 @@ yet. The exact addresses, with comments, are in `src/lang/zp.s`.
 | $BF | 1 byte | Ctrl-E: $85, halved by each pass through `LOOP`, so $42 when its entry has run, and $43 while its value is listed | |
 | $C0–$C2 | 3 bytes | The lister: the last token, measuring, and the column measured to | |
 | $C3–$C6 | 4 bytes | `to.val`: the rest of its string | |
-| $C7–$CF | 9 bytes | Free | |
+| $C7–$C8 | 2 bytes | LANG.SYSTEM: `os.cat`'s directory entry | |
+| $C9–$CF | 7 bytes | Free | |
 | $D0–$FF | 48 bytes | More of the interpreter's zero page | |
 | $0100–$01FF | 256 bytes | The 6502 stack. `FOUT` builds a number's text and digits at its bottom ($0100–$011E) | The stack never gets that deep: `CPXERR` stops nesting at $40 left |
 | $0200–$02FF | 256 bytes | `IN`, the Monitor's input buffer: the row being lexed, or a line `con.input` reads | `GETLN` reads into it |
-| $0300–$03CF | | $0340–$034C: a few variables (saved string views for `indexOf`, `to.str`'s output capture, `math.rnd`'s state). The rest is free | |
+| $0300–$03CF | | $0340–$034D: a few variables (saved string views for `indexOf`, `to.str`'s output capture, `math.rnd`'s state, the value stack's top page). $0350–$03CF: `os`'s table, from LANG.SYSTEM. The rest is free | |
 | $03D0–$03FF | | The Monitor's vectors (Reset) | |
 | $0400–$07FF | 1K | Text page 1 (and aux, for 80 columns) | The screen |
 | $0800–$0FFF | 2K | The code buffer: the tokens of the line, or lines, being typed and run | Close to the code that fills it; this is the limit on one entry |

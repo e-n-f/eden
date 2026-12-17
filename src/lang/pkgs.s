@@ -4,8 +4,6 @@
 ; con.print(x) is a method call on the constant con.
 
 GETLN1  = $FD6F                         ; GETLN without the prompt
-SAVCSW  = $0348                         ; CSW while to.str captures output
-CAPN    = $034A                         ; how much it has captured
 RNDS    = $034B                         ; math.rnd's state (2 bytes)
 RNDL    = $4E                           ; counted by the Monitor's KEYIN
 
@@ -119,8 +117,8 @@ PRRAW:          jsr     R0STR
 
         .segment "LANG2"
 
-PKGTABS:        .word   MATHTAB, TOTAB, HWTAB, CONTAB   ; C_MATH …
-                .assert C_TO = C_MATH + 1 && C_CON = C_MATH + 3, error, "PKGTABS order"
+PKGTABS:        .word   OSTAB, MATHTAB, TOTAB, HWTAB, CONTAB    ; C_OS …
+                .assert C_MATH = C_OS + 1 && C_CON = C_OS + 4, error, "PKGTABS order"
 
 ; ---------------------------------------------------------------------------
 ; to
@@ -233,6 +231,23 @@ STRARG0:        jsr     ARG0R0
                 bcs     TYPERR1
                 rts
 TYPERR1:        jmp     TYPERR
+
+; Call the method or package handler at MH, switching in the internal
+; $Cxxx ROM if it is there (math), but not for one in RAM (os).
+MCALL:          lda     MH + 1
+                cmp     #$D0
+                bcs     @direct
+                cmp     #$C0
+                bcc     @direct
+                lda     RDCXROM
+                pha
+                sta     SETCXROM
+                jsr     @direct
+                pla
+                bmi     @in
+                sta     CLRCXROM
+@in:            rts
+@direct:        jmp     (MH)
 
 ; to.code(s): the code of the first character of s ("" is an error).
 TCODE:          jsr     STRARG0
@@ -396,20 +411,6 @@ FORGET:         stz     OBJ + 1
 LCOUNT:         inc     LCOL
                 rts
 
-; Call the method or package handler at MH, switching in the internal
-; $Cxxx ROM if it is there (math).
-MCALL:          lda     MH + 1
-                cmp     #$D0
-                bcs     @direct
-                lda     RDCXROM
-                pha
-                sta     SETCXROM
-                jsr     @direct
-                pla
-                bmi     @in
-                sta     CLRCXROM
-@in:            rts
-@direct:        jmp     (MH)
 
 ; The first argument, which must be a number, in R0 and the FAC.
 NUMARG:         jsr     ARG0R0
