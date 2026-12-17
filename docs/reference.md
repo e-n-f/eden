@@ -262,7 +262,7 @@ prefix, and may be typed in small letters.
 |---|---|
 | `os.read(name)` | the file's contents, as a string (at most 64K) |
 | `os.write(name, s)` | writes the string as the file's contents (a new file is a text file); true |
-| `os.save(name, x)` | writes `x` as `to.str` would, with no limit on length, a row broken after a `, ` once it is 200 characters long, and a Return at the end; true |
+| `os.save(name, x)` | writes `x` as `to.str` would, with no limit on length, a row broken after a `, `, `; ` or `{ ` once it is 200 characters long, and a Return at the end; true |
 | `os.load(name)` | `to.val` of the file: what `os.save` wrote |
 | `os.delete(name)` | removes the file; true |
 | `os.cat()` | a list of the names of the files in the prefix's directory |

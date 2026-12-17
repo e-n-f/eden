@@ -536,7 +536,10 @@ Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
   no way to ask a value's type. `os.save` points `CSW` at its own
   routine, as `to.str` does (so `ERROR` puts it back), and buffers 256
   bytes at a time; it tracks strings, escapes and comments so that it
-  breaks a row only after a `, ` in code, which can't end a statement.
+  breaks a row only after a `, `, `; ` or `{ ` in code, none of which
+  can end a statement. (At first it was only `, `, so a function with
+  none for 255 characters, such as a 400-character quicksort, saved as
+  a row that `os.load` couldn't read: string too long.)
   `os.load` reads the file, puts the string in place of its argument
   and goes on into `TVAL`.
 

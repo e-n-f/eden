@@ -207,9 +207,10 @@ OWRITE:         lda     #1
                 jmp     OTRUE
 
 ; os.save(path, x): the file is x as to.str would write it (to.val, or
-; os.load, reads it back), with a row broken after a ", " (outside
-; strings and comments) once it is 200 characters long, and a Return at
-; the end.
+; os.load, reads it back), with a row broken after a ", ", "; " or "{ "
+; (outside strings and comments) once it is 200 characters long, and a
+; Return at the end.  None of those can end a statement, so a Return
+; after one adds no ; when it is read back.
 OSAVE:          jsr     CREATEF
                 JCS     FAIL
                 lda     #1
@@ -504,10 +505,15 @@ SAVOUT:         pha
                 stx     STATE
                 bra     @put
 @space:         cmp     #' '            ; ", " in a long row: ",", Return
+                bne     @put            ; (and "; " and "{ ", as a
+                ldx     PREV            ; function's code may have no
+                cpx     #','            ; ", " for long)
+                beq     @long
+                cpx     #';'
+                beq     @long
+                cpx     #'{'
                 bne     @put
-                ldx     PREV
-                cpx     #','
-                bne     @put
+@long:
                 ldx     OCOL
                 cpx     #200
                 bcc     @put

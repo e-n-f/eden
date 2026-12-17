@@ -1114,6 +1114,27 @@ true
 >[m.length(), m[99]]
 [100, 99000]' 6
 
+# A function with no ", " for 255 characters: os.save breaks its rows
+# after "; " too, as to.val reads at most 255 characters a row.
+checktail "os save of a long function" 'let f = () => {LBRACE}
+let x = 0
+x += 1; x += 1; x += 1; x += 1
+x += 1; x += 1; x += 1; x += 1
+x += 1; x += 1; x += 1; x += 1
+x += 1; x += 1; x += 1; x += 1
+x += 1; x += 1; x += 1; x += 1
+x += 1; x += 1; x += 1; x += 1
+x += 1; x += 1; x += 1; x += 1
+x += 1; x += 1; x += 1; x += 1
+x += 1; x += 1; x += 1; x += 1
+return x {RBRACE}
+{WAIT}os.save("F", f)
+{WAIT9}let g = os.load("F")
+{WAIT6}[g(), os.read("F").length()]
+' \
+'>[g(), os.read("F").length()]
+[36, 318]' 8
+
 # math's functions from the disk, and the ROM's still there.
 check "math from the disk" 'let m = math
 [m.pi(),m.sin(1),m.cos(1),m.tan(1)]
