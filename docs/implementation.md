@@ -75,6 +75,12 @@ Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
     separate code is needed to find its end. `break` and `continue` set a
     flag and skip the rest of the loop body the same way. A loop jumps
     back by remembering where its condition or body starts in the code.
+    Later, a profile of a quicksort found 38% of its time going to this
+    reading of code that wasn't run, so now a block skipped while code
+    runs (not while it is parsed) is passed by `SKIPQ` (`stmt.s`), which
+    reads only tokens, counting the blocks in it to find its end: the
+    parser has marked a block's braces `T_BLOCK` and `T_ENDBLK`, apart
+    from a dict's. The sort ran 40% faster, for 32 bytes.
   * A `for` loop's step comes before the body in the code, so each pass
     checks the step without running it, runs the body, then goes back to
     run the step and the condition.

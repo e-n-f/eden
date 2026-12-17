@@ -742,14 +742,14 @@ check "too complex" "${P}\n{^X}2+2\n" \
 4'
 
 check "con" 'con.print("a", 1, [2, "b"])\ncon.write("x="); con.print(5)
-let n = con.input("name? ")\nbob\ncon.print("hi ", n)
+con.write("? "); let n = con.input()\nbob\ncon.print("hi ", n)
 ' \
 '>con.print("a", 1, [2, "b"])
 a1[2, "b"]
 >con.write("x="); con.print(5)
 x=5
->let n = con.input("name? ")
-name? bob
+>con.write("? "); let n = con.input()
+? bob
 >con.print("hi ", n)
 hi bob'
 
@@ -1085,7 +1085,7 @@ to.int(1)
 math.floor("a")
 to.chr(256)
 to.code("")
-con.input(1, 2)
+con.input(1)
 ' \
 '>let con = 1
      ^
@@ -1100,7 +1100,7 @@ con.input(1, 2)
 ?illegal quantity error
 >to.code("")
 ?illegal quantity error
->con.input(1, 2)
+>con.input(1)
 ?argument count error'
 
 check "os without a disk" '[os, con]

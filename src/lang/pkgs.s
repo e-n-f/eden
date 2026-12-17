@@ -14,7 +14,7 @@ CONTAB:         .byte   5, "print", 0, 255
                 .word   CPRINT
                 .byte   5, "write", 0, 255
                 .word   CWRITE
-                .byte   5, "input", 0, 1
+                .byte   5, "input", 0, 0
                 .word   CINPUT
                 .byte   0
 HWTAB:          .byte   4, "peek", 1, 1
@@ -92,11 +92,7 @@ CWRITE:         lda     #0
 @done:          jmp     ENULL
 
 ; con.input(prompt): a line typed at the keyboard, as a string.
-CINPUT:         lda     NARGS
-                beq     @read
-                jsr     ARG0R0
-                jsr     PRRAW
-@read:          jsr     GETLN1
+CINPUT:         jsr     GETLN1
                 jsr     STRIP
                 stx     SAL             ; (X: the length)
                 stz     SAL + 1
@@ -446,7 +442,6 @@ CPRINT:         jsr     CWRITE
 
 
 ; Tables of the lexer's (lex.s), here for room.
-OPENS:          .byte   T_LP, T_LB, T_LBRACE
 BLKTOKS:        .byte   T_EOF, T_RP, T_ARROW, T_ELSE, T_SEMI, T_LBRACE, T_RBRACE
 
 ; Escapes: the character after '\', and what it stands for.  (PRQSTR

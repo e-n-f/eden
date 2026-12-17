@@ -90,15 +90,13 @@ RDTOK:          jsr     GETB
                 bra     @skip
 @lit:           cmp     #N_FLOAT + 1
                 bcs     @done
-                tax
-                lda     OPLENS,x
+                cmp     #1              ; N_INT, (N_HEX), N_FLOAT: 2, 3 or
+                adc     #0              ; 4 bytes; T_EOF: none
                 bra     @skip
 @len:           jsr     GETB            ; a length, and that many bytes
 @skip:          jsr     SKIPA
 @done:          lda     TOK
                 rts
-
-OPLENS:         .byte   0, 2, 3, 4      ; EOF, N_INT, (N_HEX), N_FLOAT
 
 ; Next byte of code, in A.  Keeps X and Y.
 GETB:           lda     (CODEP)
@@ -265,10 +263,13 @@ ENDNO:          clc
 ENDYES:         sec
                 rts
 
+        .segment "LANGM1"               ; (for room)
 ; (The lister puts no space before these, the first six.)
 NOSPTOKS:       .byte   T_EOF, T_SEMI, T_COMMENT
 ENDTOKS:        .byte   T_RP, T_RB, T_RBRACE, T_NAME, T_RETURN, T_BREAK
                 .byte   T_CONTINUE, T_ENDBLK
+OPENS:          .byte   T_LP, T_LB, T_LBRACE
+        .segment "LANG"
 
 LEXOPS:          .byte   "<=", N_LE, "<", 0, N_LT
                 .byte   ">=", N_GE, ">", 0, N_GT

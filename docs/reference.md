@@ -270,7 +270,7 @@ called: `con.print` without `(…)` is a type error.
 |---|---|
 | `con.print(a, b, …)` | prints each value with nothing between, then a Return; strings without quotes, anything else as the prompt prints it; gives null |
 | `con.write(a, b, …)` | the same without the Return |
-| `con.input()`, `con.input(prompt)` | prints the prompt the way `con.write` does, then reads a line from the keyboard and gives it as a string |
+| `con.input()` | reads a line from the keyboard and gives it as a string (print a prompt first with `con.write`) |
 | `hw.peek(address)` | the byte at that address |
 | `hw.poke(address, byte)` | stores the byte; a value over 255 is an illegal quantity error |
 | `hw.call(address)` | runs the machine code there (`JSR`); gives null |

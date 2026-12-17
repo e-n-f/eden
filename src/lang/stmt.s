@@ -125,7 +125,9 @@ FIXTOK:         cpx     TOK
                 rts
 
 ; { statements }
-BLOCK:          jsr     FIXBLK
+BLOCK:          jsr     SKIPQ           ; (skipping it while running: past
+                beq     @end            ; it at once)
+                jsr     FIXBLK
                 lda     #T_BLOCK
                 jsr     EXPECT
                 jsr     SCOPEIN         ; its own names
@@ -134,7 +136,7 @@ BLOCK:          jsr     FIXBLK
                 jsr     STMTS
                 pla
                 jsr     SCOPEOUT
-                lda     #T_ENDBLK
+@end:           lda     #T_ENDBLK
                 jmp     EXPECT
 
 ; A block's names (or a for's), while parsing.  SCOPEIN: they start at
@@ -161,6 +163,26 @@ LFOR:           lda     LISTV
                 pla
                 sta     LISTV
                 rts
+
+; BLOCK, at a block's {: if it is being skipped while code runs (not
+; while it is parsed), read past it, counting the blocks in it, to its }
+; (with Z set).  Its code has been checked, so nothing in it needs
+; looking at.  Otherwise Z clear.
+SKIPQ:          lda     PARSING
+                bne     @rts
+                ldx     SKIPN
+                dex
+                bmi     @rts            ; (not skipping)
+                ldy     #0
+@in:            iny
+@scan:          jsr     RDTOK           ; (keeps Y)
+                cmp     #T_BLOCK
+                beq     @in
+                cmp     #T_ENDBLK
+                bne     @scan
+                dey
+                bne     @scan
+@rts:           rts
 
 SCOPEIN:        inc     SDEPTH
                 lda     BBASE
