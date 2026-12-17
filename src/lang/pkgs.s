@@ -34,9 +34,7 @@ TOTAB:          .byte   3, "str", 1, 1
                 .word   TVAL
                 .byte   0
 
-MATHTAB:        .byte   3, "abs", 1, 1
-                .word   MABS
-                .byte   5, "floor", 1, 1
+MATHTAB:        .byte   5, "floor", 1, 1
                 .word   MFLOOR
                 .byte   4, "ceil", 1, 1
                 .word   MCEIL
@@ -334,12 +332,6 @@ TCHR:           jsr     ARGINT0
 @ok:            lda     R1 + 1
                 jmp     CHR1
 
-; math.abs(x)
-MABS:           jsr     NUMARG
-                lda     M1
-                bpl     @rts
-                jmp     NEGR0
-@rts:           rts
 
 
         .segment "LANGC8"

@@ -278,7 +278,6 @@ called: `con.print` without `(…)` is a type error.
 | `to.val(s)` | the value of the expression written in `s`, as `to.str` writes it: `to.val(to.str(x))` is a copy of `x`. `s` may have several rows, each ending with a Return (`to.chr(13)`); names in it are globals. A statement, or anything after the expression, is a syntax error. A function's copy has lost what it captured (see below) |
 | `to.chr(code)` | the one-character string with that code (0–255) |
 | `to.code(s)` | the code of the first character of `s`; `""` is an illegal quantity error |
-| `math.abs(x)` | the absolute value |
 | `math.floor(x)`, `math.ceil(x)` | the whole number at or below `x`, or at or above it (there is no `to.int`: for rounding towards zero, `floor` a positive number and `ceil` a negative one) |
 | `math.sqrt(x)` | the square root; a negative `x` is an illegal quantity error. Exact for perfect squares |
 | `math.rnd()`, `math.rnd(n)` | a random float from 0 to 1, or a whole number from 0 to `n` - 1. A 16-bit generator, seeded from the time spent waiting for keys |
@@ -327,7 +326,7 @@ is smaller (see "Memory").
 | Package | Adds |
 |---|---|
 | `os` | files: read, write, save and load values, delete, list a directory, the prefix, quit to ProDOS |
-| `math` | `sin`, `cos`, `tan`, `atn`, `log`, `exp`, `pow`, `mod` and `pi`, next to the ROM's `abs`, `floor`, `ceil`, `rnd` and `sqrt` |
+| `math` | `sin`, `cos`, `tan`, `atn`, `log`, `exp`, `pow`, `mod`, `abs` and `pi`, next to the ROM's `floor`, `ceil`, `rnd` and `sqrt` |
 | `gr` | Applesoft's graphics: hi-res and lo-res plotting and lines, shapes, colours, text and mixed screens |
 
 The disk also holds Eden code, as text files that `os.load` reads: each is one value,
@@ -380,6 +379,7 @@ precise.
 
 | Function | Gives |
 |---|---|
+| `math.abs(x)` | the absolute value (in ROM-only Eden, write `x < 0 ? -x : x`) |
 | `math.sin(x)`, `math.cos(x)`, `math.tan(x)` | of an angle in radians |
 | `math.atn(x)` | the angle whose tangent is `x`, from -π/2 to π/2 |
 | `math.log(x)` | the natural logarithm; `x` must be more than 0 |
@@ -431,7 +431,7 @@ parts that could go, with the ROM they would free and what would be lost.
 | `to.val` | ~130 | no way to read back what `to.str` writes |
 | `con.input` | ~30 | |
 | `hw` | ~55 | |
-| `math` (`abs`, `floor`, `ceil`, `rnd`) | ~200, mostly in the $Cxxx ROM | |
+| `math` (`floor`, `ceil`, `rnd`, `sqrt`) | ~200, mostly in the $Cxxx ROM | |
 | `math.sqrt` | ~75 | |
 | Floats (Wozniak's arithmetic, plus input, output and conversions) | ~1,330 | integers only; `/` would divide whole numbers |
 | Function printing (listing.s) | ~500 | functions would print as a placeholder |

@@ -67,8 +67,11 @@ NEXT:           lda     PARSING
                 jmp     EMIT
 
 ; Read the token at CODEP into TOK (and A), and move CODEP past it.
-RDTOK:          jsr     GETB
-                sta     TOK
+RDTOK:          lda     (CODEP)         ; (GETB, here for speed)
+                inc     CODEP
+                bne     @1
+                inc     CODEP + 1
+@1:             sta     TOK
                 ldx     CODEP
                 stx     TOKP
                 ldx     CODEP + 1

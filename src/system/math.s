@@ -193,6 +193,13 @@ SINCOS:         php
                 ldx     #NSINC
                 jmp     ODDPOLY
 
+; math.abs(x).  (Not in the ROM, for room.)
+MABS:           jsr     NUMARG
+                lda     M1
+                bpl     @rts
+                jmp     NEGR0
+@rts:           rts
+
 ; math.atn(x): the angle whose tangent is x, -pi/2 to pi/2.  With
 ; |x| > 1, pi/2 - atn(1/|x|); then with |x| > tan(pi/12),
 ; pi/6 + atn((x sqrt 3 - 1) / (x + sqrt 3)).

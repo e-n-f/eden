@@ -871,14 +871,14 @@ for (let k in ks) {LBRACE} e[k] = null {RBRACE}
 dict
 ?undeclared name error'
 
-check "math" '[math.abs(-5), math.abs(-2.5),\nmath.floor(-2.5), math.ceil(-2.5)]
+check "math" '[math.floor(2.5), math.ceil(2.5),\nmath.floor(-2.5), math.ceil(-2.5)]
 [math.floor(-70000.5),\nmath.floor(-1e10), math.sqrt(16),\nmath.sqrt(2)]
 let r = math.rnd()\n[r >= 0 && r < 1, math.rnd(1),\nmath.rnd(6) < 6]
 math.sqrt(-1)
 ' \
-'>[math.abs(-5), math.abs(-2.5),
+'>[math.floor(2.5), math.ceil(2.5),
 +  math.floor(-2.5), math.ceil(-2.5)]
-[5, 2.5, -3, -2]
+[2, 3, -3, -2]
 >[math.floor(-70000.5),
 +  math.floor(-1e10), math.sqrt(16),
 +  math.sqrt(2)]
