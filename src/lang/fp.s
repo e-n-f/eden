@@ -426,6 +426,7 @@ SHL1:           asl     M1 + 2
 FIN:            jsr     ZEROF
                 stz     FD
                 stz     DPF
+                stz     EXN             ; (a digit has been dropped)
                 lda     IN,y
                 sta     FSN
                 cmp     #'-'
@@ -434,8 +435,8 @@ FIN:            jsr     ZEROF
 @dig:           lda     IN,y
                 cmp     #'.'
                 bne     @notdp
-                lda     DPF
-                bne     @end
+                lda     DPF             ; (a second point ends it, at
+                bne     @exp            ; @exp as it isn't an E)
                 inc     DPF
                 iny
                 bra     @dig
@@ -458,7 +459,17 @@ FIN:            jsr     ZEROF
                 beq     @dig
                 dec     FD              ; after the point
                 bra     @dig
-@full:          lda     DPF
+@full:          lda     EXN             ; no room: round on the first
+                bne     @drop           ; digit dropped
+                dec     EXN
+                cpx     #5
+                bcc     @drop
+                inc     M1 + 2          ; (M1 is at most 8388599)
+                bne     @drop
+                inc     M1 + 1
+                bne     @drop
+                inc     M1
+@drop:          lda     DPF
                 bne     @dig
                 inc     FD              ; before it
                 bra     @dig

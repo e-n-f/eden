@@ -102,8 +102,9 @@ that come out whole become integers again. Floats are Wozniak's 4-byte format: a
 significant digits, from about 1E-38 to 1E+38. A result too large is an `?overflow
 error`; one too small is 0. They print with 6 digits, in plain form from 0.0001 to
 999999 and as `d.dddddE±XX` otherwise; whole numbers below 8,388,608 print in full. A
-literal keeps its first 7 digits or so, so `8388607` reads as `8388600`. The number
-functions are in the `math` package (below); there is no `sin`, `log` or `exp`.
+literal keeps its first 6 or 7 digits and rounds on the next one, so `985788.6898`
+reads as `985789` and `8388607` as `8388610`. The number functions are in the `math`
+package (below); `sin`, `log`, `exp` and the rest come from the disk.
 
 **Strings** hold up to 65,535 characters; a literal holds up to 255. Escapes: `\n` and
 `\r` (both Return), `\t`, `\a`, `\e`, `\0`, `\\`, `\"`, `\xHH`. Strings are immutable.
