@@ -1111,7 +1111,7 @@ os.delete("hi")
 '>os.prefix()
 "/EDEN/"
 >os.cat()
-["PRODOS", "EDEN.SYSTEM"]
+["PRODOS", "EDEN.SYSTEM", "QSORT"]
 >os.write("HI", "hello" + to.chr(13))
 true
 >os.read("hi")
@@ -1122,7 +1122,7 @@ true
 >os.delete("hi")
 true
 >[os.cat(), os.error()]
-[["PRODOS", "EDEN.SYSTEM"], 0]' 6
+[["PRODOS", "EDEN.SYSTEM", "QSORT"], 0]' 6
 
 check "os save and load" 'let x = {LBRACE}a: [1, "x,y"]}
 x.f = (n) => n * 2
@@ -1172,6 +1172,37 @@ return x {RBRACE}
 ' \
 '>[g(), os.read("F").length()]
 [36, 318]' 8
+
+# Eden code on the disk (disk/*.eden).
+check "qsort from the disk" 'let qsort = os.load("QSORT")
+{WAIT9}let a = [5, 3, 9, 1, 7, 3, 2]
+qsort(a, 0, a.length()); a
+{WAIT9}let w = ["pear", "fig", "apple"]
+qsort(w, 0, 3); w
+' \
+'>let qsort = os.load("QSORT")
+>let a = [5, 3, 9, 1, 7, 3, 2]
+>qsort(a, 0, a.length()); a
+[1, 2, 3, 3, 5, 7, 9]
+>let w = ["pear", "fig", "apple"]
+>qsort(w, 0, 3); w
+["apple", "fig", "pear"]' 8
+
+check "math.mod from the disk" 'let m = math
+[m.mod(7, 3), m.mod(-7, 3)]
+[m.mod(7, -3), m.mod(5.5, 2)]
+[m.mod(-7.5, 2), m.mod(1e6, 7)]
+m.mod(5, 0)
+' \
+'>let m = math
+>[m.mod(7, 3), m.mod(-7, 3)]
+[1, 2]
+>[m.mod(7, -3), m.mod(5.5, 2)]
+[-2, 1.5]
+>[m.mod(-7.5, 2), m.mod(1e6, 7)]
+[0.5, 1]
+>m.mod(5, 0)
+?division by zero error' 6
 
 # math's functions from the disk, and the ROM's still there.
 check "math from the disk" 'let m = math

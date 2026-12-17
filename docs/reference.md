@@ -154,7 +154,7 @@ From tightest to loosest:
 | Precedence | Operators | Notes |
 |---|---|---|
 | unary | `-x` `!x` `~x` | `!` needs a boolean; `~0` is 65535 |
-| 12 | `*` `/` | there is no `%`: write `a - b * math.floor(a / b)` |
+| 12 | `*` `/` | there is no `%`: write `a - b * math.floor(a / b)`, or `math.mod(a, b)` in Extended Eden |
 | 11 | `+` `-` | `+` also joins two strings |
 | 9 | `<` `>` `<=` `>=` | numbers, or strings (by character code) |
 | 8 | `==` `!=` | |
@@ -326,8 +326,17 @@ is smaller (see "Memory").
 | Package | Adds |
 |---|---|
 | `os` | files: read, write, save and load values, delete, list a directory, the prefix, quit to ProDOS |
-| `math` | `sin`, `cos`, `tan`, `atn`, `log`, `exp`, `pow` and `pi`, next to the ROM's `abs`, `floor`, `ceil`, `rnd` and `sqrt` |
+| `math` | `sin`, `cos`, `tan`, `atn`, `log`, `exp`, `pow`, `mod` and `pi`, next to the ROM's `abs`, `floor`, `ceil`, `rnd` and `sqrt` |
 | `gr` | Applesoft's graphics: hi-res and lo-res plotting and lines, shapes, colours, text and mixed screens |
+
+The disk also holds Eden code, as text files that `os.load` reads: each is one value,
+usually a function. They come from `disk/*.eden` in the source (`disk/qsort.eden` is
+the file `QSORT`). A function that calls itself by a global name needs to be loaded
+into that name:
+
+| File | Load it with | Is |
+|---|---|---|
+| `QSORT` | `let qsort = os.load("QSORT")` | `qsort(a, lo, hi)`: sorts list `a` from `lo` up to but not including `hi` in place, by quicksort; numbers or strings. `qsort(a, 0, a.length())` sorts it all |
 
 ### os
 
@@ -361,6 +370,7 @@ precise.
 | `math.log(x)` | the natural logarithm; `x` must be more than 0 |
 | `math.exp(x)` | e to the `x`; above about 88 it is an overflow, below about -88 it is 0 |
 | `math.pow(x, y)` | `x` to the `y`. A whole `y` multiplies (so `math.pow(2, 10)` is exactly 1024, and `x` may be negative); otherwise `x` must be at least 0 |
+| `math.mod(a, b)` | `a - b * math.floor(a / b)`: the remainder, with `b`'s sign (as Python's `%`), so `math.mod(-7, 3)` is 2. Works on floats; a `b` of 0 is a division by zero error |
 | `math.pi()` | π |
 
 ### gr

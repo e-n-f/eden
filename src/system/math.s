@@ -39,6 +39,8 @@ MATHTAB2:       .byte   3, "abs", 1, 1
                 .word   MPOW
                 .byte   2, "pi", 0, 0
                 .word   MPI
+                .byte   3, "mod", 2, 2
+                .word   MMOD
                 .byte   0
 
 ; ---------------------------------------------------------------------------
@@ -369,6 +371,33 @@ EXPF:           lda     #<LOG2E
 @ovfl:          jmp     OVFL
 
 MFCERR2:        jmp     FCERR
+
+; math.mod(a, b): a - b * floor(a / b), the remainder with b's sign (as
+; Python's %), which the language's % (taken out for room) wasn't: it had
+; a's.  A b of 0 is a division by zero error (DIVIDE).
+MMOD:           jsr     NUMARG          ; FX = a
+                jsr     STFX
+                lda     #1              ; FT = b
+                jsr     GETARG
+                ldx     #R1
+                jsr     VAL2FAC
+                jsr     STFT
+                lda     #<FX            ; a / b
+                ldy     #>FX
+                jsr     FDIVAY
+                jsr     FAC2VAL
+                sta     SETCXROM        ; (FLOOR is in the $Cxxx ROM)
+                jsr     FLOOR
+                sta     CLRCXROM
+                ldx     #R0
+                jsr     VAL2FAC
+                lda     #<FT            ; b * floor(a / b)
+                ldy     #>FT
+                jsr     FMULAY
+                lda     #<FX            ; a - that
+                ldy     #>FX
+                jsr     FSUBAY
+                jmp     FAC2VAL
 
 ; math.pow(x, y): x to the y.  A whole y (an integer) multiplies, so the
 ; result is exact when it can be; otherwise exp(y ln x), with x > 0.
