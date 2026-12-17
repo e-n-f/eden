@@ -127,9 +127,9 @@ GR      = $40                           ; the object a value points to
 GF      = A4L                           ; where the next live object goes
 GTAG    = $67                           ; a thread: the tag, then
 GQ      = $68                           ; the value being looked at
-HEAPNX2 = $4A                           ; next free byte of the hi-res
-                                        ; heap region (Integer BASIC's
-                                        ; LOMEM, unused by the Monitor)
+HEAPNX2 = $85                           ; next free byte of the hi-res
+                                        ; heap region (not in $3A-$4F,
+                                        ; which ProDOS uses)
 NEWA    = $4C                           ; where the object at GV goes
 
 ; ---------------------------------------------------------------------------

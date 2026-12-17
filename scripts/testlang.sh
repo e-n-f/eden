@@ -1213,6 +1213,32 @@ qsort(w, 0, 3); w
 >qsort(w, 0, 3); w
 ["apple", "fig", "pear"]' 8
 
+# After a disk call, sorts that fill the heap: ProDOS's zero page once
+# held the hi-res heap region's next free byte, and the second sort or so
+# wrote over memory.
+check "many sorts after a disk call" 'let qsort = os.load("QSORT")
+{WAIT9}let b = 0
+for (let r = 0; r < 4; r += 1) {LBRACE}
+let v = []
+for (let i = 0; i < 100; i += 1) {LBRACE}
+v.push((i * 37) & 127) {RBRACE}
+qsort(v, 0, 100)
+for (let i = 1; i < 100; i += 1) {LBRACE}
+if (v[i] < v[i - 1]) {LBRACE} b += 1 {RBRACE} {RBRACE}
+con.write(r, ":", b, " ") {RBRACE}
+' \
+'>let qsort = os.load("QSORT")
+>let b = 0
+>for (let r = 0; r < 4; r += 1) {
++  let v = []
++  for (let i = 0; i < 100; i += 1) {
++    v.push((i * 37) & 127) }
++  qsort(v, 0, 100)
++  for (let i = 1; i < 100; i += 1) {
++    if (v[i] < v[i - 1]) { b += 1 } }
++  con.write(r, ":", b, " ") }
+0:0 1:0 2:0 3:0' 200
+
 check "math.mod from the disk" 'let m = math
 [m.mod(7, 3), m.mod(-7, 3)]
 [m.mod(7, -3), m.mod(5.5, 2)]

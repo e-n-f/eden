@@ -257,8 +257,10 @@ Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
     allocated while the main one was full and is still alive. Reserving
     a page will have to move what is left there, as planned ("Reserved
     areas" in `docs/values.md`).
-  * `HEAPNX2`, the hi-res region's next free byte, is at $4A–$4B
-    (Integer BASIC's `LOMEM`, which the Monitor doesn't use).
+  * `HEAPNX2`, the hi-res region's next free byte, is at $85–$86. (It
+    was at $4A–$4B, but ProDOS uses $3A–$4F as scratch, and a disk call
+    moved the region onto EDEN.SYSTEM's file buffer. Only scratch may be
+    kept there.)
   * A list's block, like any object, has to fit in one region, so a
     list still can't hold more than about 8,000 values (24K).
 
@@ -820,8 +822,8 @@ yet. The exact addresses, with comments, are in `src/lang/zp.s`.
 
 | Range | Size | What | Why there |
 |---|---|---|---|
-| $00–$4F | | The Monitor's zero page. The collector borrows a few bytes ($00–$01, $0C, $10–$11, A1–A4, $40, $4A–$4B) that the Monitor uses only while it boots or runs its own commands. The interpreter has $02–$14; EDEN.SYSTEM's `gr` uses $15–$1F, and $26–$27 as Applesoft does | |
-| $50–$8F | 64 bytes | The interpreter's zero page: value registers, pointers, the lexer's and parser's state | |
+| $00–$4F | | The Monitor's zero page. The collector borrows a few bytes ($00–$01, $0C, $10–$11, A1–A4, $40, $4C–$4D) that the Monitor uses only while it boots or runs its own commands. ProDOS uses $3A–$4F as scratch, so nothing kept between calls goes there. The interpreter has $02–$14; EDEN.SYSTEM's `gr` uses $15–$1F, and $26–$27 as Applesoft does | |
+| $50–$8F | 64 bytes | The interpreter's zero page: value registers, pointers, the lexer's and parser's state (including `HEAPNX2` at $85–$86); $87–$8F are free | |
 | $90–$B0 | 33 bytes | The floating-point routines' zero page (`fp.s`) | Woz's code needs X2, M2, X1, M1 and E together |
 | $B1–$B4 | 4 bytes | Multi-line input: the last token, and the open brackets | |
 | $B5–$BA | 6 bytes | The editor: the entry's first and last rows, the next row to read, a flag to run it, scratch, the row below a syntax error's message | |
