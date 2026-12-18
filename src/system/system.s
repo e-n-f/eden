@@ -14,6 +14,9 @@
 ;   FBUF  $AB00-$AEFF  ProDOS's buffer for the open file
 ;   RUN   $AF00-$BEFF  the resident code
 ;
+; and below the heap, HGR1 ($2000-$3FFF), hi-res page 1, for gr and for
+; os.bsave and os.bload: the heap's hi-res region starts above it (H2LO).
+;
 ; Each os function closes any file left open (by an error) first, and
 ; opens, uses and closes its file within the call.  A failure gives null,
 ; and os.error() the ProDOS error number (0 after a success).
@@ -27,6 +30,8 @@
 MLI     = $BF00                         ; ProDOS's entry point
 EP      = $C7                           ; os.cat: an entry in DBUF
 
+HGR1    = $2000                         ; hi-res page 1, and its length
+HGRLEN  = $2000
 DBUF    = $A900
 FBUF    = $AB00
 RUN     = $AF00
@@ -47,14 +52,10 @@ M_GETEOF   = $D1
 
 E_DUP      = $47                        ; duplicate filename
 E_BADPATH  = $40                        ; invalid pathname
+E_BADBUF   = $56                        ; bad buffer address
 
 .macro  JCS     addr                    ; long branches
         bcc     :+
-        jmp     addr
-:
-.endmacro
-.macro  JNE     addr
-        beq     :+
         jmp     addr
 :
 .endmacro
@@ -121,9 +122,10 @@ WRONGMSG:       .byte   $0D, "EDEN.SYSTEM WAS BUILT FOR ANOTHER ROM", $0D, 0
 ; For PKGRAM (defs.s): the tables, gr to con, then the first page of the
 ; heap's hi-res region (page 2: gr has page 1) and the value stack's top.
 PKGINIT:        .word   GRTAB, OSTAB, MATHTAB2, TOTAB, HWTAB, CONTAB
-                .byte   $40, >DBUF
+                .byte   >(HGR1 + HGRLEN), >DBUF
 PKGLEN          = * - PKGINIT
                 .assert PKGLEN = VSTOPH + 1 - PKGRAM, error, "PKGRAM"
+                .assert <HGRLEN = 0, error, "H2LO: hi-res page 1 is whole pages"
 
 RESSRC:
 
@@ -144,6 +146,10 @@ OSTAB:          .byte   4, "read", 1, 2
                 .word   OSAVE
                 .byte   4, "load", 1, 2
                 .word   OLOAD
+                .byte   5, "bsave", 1, 2
+                .word   OBSAVE
+                .byte   5, "bload", 1, 2
+                .word   OBLOAD
                 .byte   6, "delete", 1, 2
                 .word   ODELETE
                 .byte   3, "cat", 0, 1
@@ -155,6 +161,29 @@ OSTAB:          .byte   4, "read", 1, 2
                 .byte   4, "quit", 0, 0
                 .word   OQUIT
                 .byte   0
+
+; os.bsave(path): the file is hi-res page 1, as BSAVE path,A$2000,L$2000
+; (a BIN file, with $2000 as its address).
+OBSAVE:         jsr     BPRE
+                ldx     #$06            ; BIN
+                ldy     #>HGR1
+                jsr     CREATEX
+                bcs     FAIL
+                jsr     WRITEBUF
+                bra     BEND
+
+; os.bload(path): the file into hi-res page 1 (at most $2000 bytes), as
+; BLOAD path,A$2000, but only if the heap is off that page: if it isn't
+; gr's, a failure, "bad buffer address".
+OBLOAD:         jsr     BPRE
+                lda     H2LO
+                cmp     #>(HGR1 + HGRLEN)
+                lda     #E_BADBUF
+                bcc     FAIL
+                jsr     OPENARG
+                bcs     FAIL
+                jsr     READBUF
+BEND:           bcs     FAIL            ; (on to OTRUE)
 
 ; Success: true.
 OTRUE:          stz     OSERR
@@ -211,31 +240,11 @@ FAIL:           sta     OSERR
                 jsr     PRMSG
                 jmp     EDERR
 
-; ProDOS errors' messages: the error, then the text, then 0.
-OSMSGS:         .byte   $27, "I/O", 0
-                .byte   $28, "no disk drive", 0
-                .byte   $2B, "write protected", 0
-                .byte   $2F, "no disk", 0
-                .byte   $40, "bad path name", 0
-                .byte   $44, "path not found", 0
-                .byte   $45, "volume not found", 0
-                .byte   $46, "file not found", 0
-                .byte   $47, "duplicate file name", 0
-                .byte   $48, "disk full", 0
-                .byte   $49, "directory full", 0
-                .byte   $4A, "not a ProDOS file", 0
-                .byte   $4B, "wrong file type", 0
-                .byte   $4E, "file locked", 0
-                .byte   $50, "file open", 0
-                .byte   $52, "not a ProDOS disk", 0
-                .byte   0
-PROMSG:         .byte   "ProDOS ", 0
-
 ; os.read(path): the file's contents as a string.
 OREAD:          lda     #1              ; (where the fallback would be)
                 sta     OBASE
                 jsr     READF
-                JCS     FAIL
+                bcs     FAIL
                 stz     OSERR
                 rts
 
@@ -271,7 +280,7 @@ OWRITE:         lda     #2
                 bcc     @str
                 jmp     TYPERR
 @str:           jsr     CREATEF
-                JCS     FAIL
+                bcs     FAILJ
                 lda     SB
                 sta     RWBUF
                 lda     SB + 1
@@ -283,7 +292,7 @@ OWRITE:         lda     #2
                 ora     RWCNT
                 JEQ     OTRUE
                 jsr     WRITEBUF
-                JCS     FAIL
+                bcs     FAILJ
                 jmp     OTRUE
 
 ; os.save(path, x): the file is x as to.str would write it (to.val, or
@@ -294,7 +303,7 @@ OWRITE:         lda     #2
 OSAVE:          lda     #2
                 sta     OBASE
                 jsr     CREATEF
-                JCS     FAIL
+                bcs     FAILJ
                 lda     #1
                 jsr     ARGR0           ; R0 = x
                 stz     OSERR
@@ -318,17 +327,18 @@ OSAVE:          lda     #2
                 beq     @done
                 jsr     WFLUSH
 @done:          lda     OSERR
-                JNE     FAIL
+                bne     FAILJ
                 jmp     OTRUE
+
+FAILJ:          jmp     FAIL            ; (for short branches)
 
 ; os.delete(path)
 ODELETE:        lda     #1
                 sta     OBASE
-                jsr     CLOSEALL
                 jsr     GETPATH
-                JCS     FAIL
+                bcs     FAILJ
                 MLICALL M_DESTROY, PATHP
-                JCS     FAIL
+                bcs     FAILJ
                 jmp     OTRUE
 
 ; os.prefix(): the prefix, as "/VOLUME/DIR/".  os.prefix(path): set it.
@@ -337,7 +347,7 @@ OPREFIX:        lda     #1              ; (setting it: os.prefix(path, f);
                 lda     NARGS
                 bne     @set
                 MLICALL M_GETPFX, PATHP
-                JCS     FAIL
+                bcs     FAILJ
                 stz     OSERR
                 lda     #<(PATH + 1)
                 sta     SA
@@ -348,9 +358,9 @@ OPREFIX:        lda     #1              ; (setting it: os.prefix(path, f);
                 stz     SAL + 1
                 jmp     MKSTR
 @set:           jsr     GETPATH
-                JCS     FAIL
+                bcs     FAILJ
                 MLICALL M_SETPFX, PATHP
-                JCS     FAIL
+                bcs     FAILJ
                 jmp     OTRUE
 
 ; os.error(): the last os function's ProDOS error, or 0.
@@ -366,9 +376,9 @@ OQUIT:          jsr     CLOSEALL
 OCAT:           stz     OBASE
                 jsr     CLOSEALL
                 MLICALL M_GETPFX, PATHP
-                JCS     FAIL
+                bcs     FAILJ
                 jsr     OPENF
-                JCS     FAIL
+                bcs     FAILJ
                 stz     CNT
                 stz     CNT + 1
                 jsr     NEWLIST
@@ -436,10 +446,7 @@ OCAT:           stz     OBASE
 
 ; Read the file named by argument 0 into R0, as a string.  C set, with
 ; ProDOS error A, if it can't.
-READF:          jsr     CLOSEALL
-                jsr     GETPATH
-                bcs     @rts
-                jsr     OPENF
+READF:          jsr     OPENARG
                 bcs     @rts
                 MLICALL M_GETEOF, EOFP
                 bcs     @rts
@@ -482,9 +489,10 @@ READF:          jsr     CLOSEALL
 @long:          jsr     CLOSEALL
                 jmp     LONGERR
 
-; Argument 0, a string, as a ProDOS pathname in PATH (in capitals).  C
-; set, with ProDOS error A, if it is too long.
-GETPATH:        jsr     STRARG0
+; Close any open file, then argument 0, a string, as a ProDOS pathname in
+; PATH (in capitals).  C set, with ProDOS error A, if it is too long.
+GETPATH:        jsr     CLOSEALL
+                jsr     STRARG0
                 lda     SAL + 1
                 bne     @bad
                 lda     SAL
@@ -512,7 +520,12 @@ GETPATH:        jsr     STRARG0
 
 ; Create the file named by argument 0 (as a text file) if it isn't there,
 ; open it and empty it.  C set, with ProDOS error A, if it can't.
-CREATEF:        jsr     CLOSEALL
+; CREATEX: the same, but a new file's type is X and its address (aux
+; type) Y * 256.
+CREATEF:        ldx     #$04            ; text
+                ldy     #0
+CREATEX:        stx     CTYPE
+                sty     CAUX + 1
                 jsr     GETPATH
                 bcs     @rts
                 MLICALL M_CREATE, CREATEP
@@ -528,18 +541,33 @@ CREATEF:        jsr     CLOSEALL
                 MLICALL M_SETEOF, EOFP
 @rts:           rts
 
-; Open PATH.  C set, with ProDOS error A, if it can't.
+; Open the file named by argument 0 (OPENARG), or PATH.  C set, with
+; ProDOS error A, if it can't.
+OPENARG:        jsr     GETPATH
+                bcs     ORTS
 OPENF:          MLICALL M_OPEN, OPENP
-                bcs     @rts
+                bcs     ORTS
                 lda     OPENREF
                 sta     RWREF
                 sta     EOFREF
-@rts:           rts
+ORTS:           rts
 
 READBUF:        MLICALL M_READ, RWP
                 rts
 
 WRITEBUF:       MLICALL M_WRITE, RWP
+                rts
+
+; os.bsave and os.bload: the fallback is argument 1, and the transfer is
+; hi-res page 1.
+BPRE:           lda     #1
+                sta     OBASE
+                stz     RWBUF
+                stz     RWCNT
+                lda     #>HGR1
+                sta     RWBUF + 1
+                lda     #>HGRLEN
+                sta     RWCNT + 1
                 rts
 
 ; Close every open file.
@@ -640,6 +668,26 @@ WFLUSH:         lda     WPOS
 ; ---------------------------------------------------------------------------
 ; Data.
 
+; ProDOS errors' messages: the error, then the text, then 0.
+OSMSGS:         .byte   $27, "I/O", 0
+                .byte   $28, "no disk drive", 0
+                .byte   $2B, "write protected", 0
+                .byte   $2F, "no disk", 0
+                .byte   $40, "bad path name", 0
+                .byte   $44, "path not found", 0
+                .byte   $45, "volume not found", 0
+                .byte   $46, "file not found", 0
+                .byte   $47, "duplicate file name", 0
+                .byte   $48, "disk full", 0
+                .byte   $49, "directory full", 0
+                .byte   $4A, "not a ProDOS file", 0
+                .byte   $4B, "wrong file type", 0
+                .byte   $4E, "file locked", 0
+                .byte   $50, "file open", 0
+                .byte   $52, "not a ProDOS disk", 0
+                .byte   0
+PROMSG:         .byte   "ProDOS ", 0
+
 OSERR:          .byte   0               ; the last error (os.error)
 OBASE:          .byte   0               ; the fallback's argument (FAIL)
 WPOS:           .byte   0               ; os.save: bytes in DBUF,
@@ -665,8 +713,9 @@ EOFREF:         .byte   0
 EOF:            .byte   0, 0, 0
 CREATEP:        .byte   7
                 .word   PATH
-                .byte   $C3, $04        ; access, type (text)
-                .word   0               ; aux type
+                .byte   $C3             ; access
+CTYPE:          .byte   $04             ; type (CREATEX)
+CAUX:           .word   0               ; aux type
                 .byte   1               ; storage type
                 .word   0, 0            ; date and time (ProDOS's clock)
 PATHP:          .byte   1               ; DESTROY, SET_ and GET_PREFIX

@@ -578,6 +578,24 @@ was the layout there; the addresses now are in `lang.cfg` and
   `os.load` reads the file, puts the string in place of its argument
   and goes on into `TVAL`.
 
+  `os.bsave` and `os.bload` move hi-res page 1 ($2000–$3FFF) to and
+  from a file in one 8K `WRITE` or `READ`, straight from or into the
+  page. `os.bsave` creates a BIN file with $2000 as its aux type, as
+  `BSAVE` does (`CREATEX`: `CREATEF` with another type and aux type; an
+  existing file keeps its own). `os.bload` asks for 8K, so a shorter
+  file reads what it has and a longer one stops at $3FFF. It first
+  checks that `H2LO` is above page 1, i.e. that the heap's hi-res region
+  doesn't reach it, and fails with ProDOS's "bad buffer address" if it
+  does: EDEN.SYSTEM always sets `H2LO` to $40 (from `HGR1` and `HGRLEN`),
+  so page 1 is `gr`'s from the start, not from `gr.hgr()`, but the check
+  keeps a load from ever writing over live heap objects. They cost the
+  resident part 52 bytes, leaving 21 (it ends at $BEEB). To fit,
+  `GETPATH` closes files itself (every caller but `os.prefix(name)` did
+  that first), `READF` and `os.bload` share `OPENARG`, the error
+  messages moved to the data at the end so that `FAIL` is near enough
+  for short branches, and `FAILJ` (a `jmp FAIL`) lets the other
+  functions branch short too.
+
 * **Slots as file handles, not stdin and stdout:** `os` should give a
   handle for input from or output to a slot, to write to a printer or
   read from a modem. Output to a slot points `CSW` at $Cn00 for each

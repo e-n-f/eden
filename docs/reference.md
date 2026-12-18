@@ -334,7 +334,7 @@ is smaller (see "Memory").
 
 | Package | Adds |
 |---|---|
-| `os` | files: read, write, save and load values, delete, list a directory, the prefix, quit to ProDOS |
+| `os` | files: read, write, save and load values, save and load the hi-res screen, delete, list a directory, the prefix, quit to ProDOS |
 | `math` | `sin`, `cos`, `tan`, `atn`, `log`, `exp`, `pow`, `mod`, `abs` and `pi`, next to the ROM's `floor`, `ceil`, `rnd` and `sqrt` |
 | `gr` | Applesoft's graphics: hi-res and lo-res plotting and lines, shapes, colours, text and mixed screens |
 
@@ -373,6 +373,8 @@ a fallback, which is only for ProDOS's failures.
 | `os.write(name, s)` | writes the string as the file's contents (a new file is a text file); true | `os.write(name, s, f)` |
 | `os.save(name, x)` | writes `x` as `to.str` would, with no limit on length, a row broken after a `, `, `; ` or `{ ` once it is 200 characters long, and a Return at the end; true | `os.save(name, x, f)` |
 | `os.load(name)` | `to.val` of the file: what `os.save` wrote | `os.load(name, f)` |
+| `os.bsave(name)` | writes hi-res page 1 ($2000–$3FFF, 8192 bytes) as the file's contents, as `BSAVE name,A$2000,L$2000` (a new file is a BIN file, with $2000 as its address); true | `os.bsave(name, f)` |
+| `os.bload(name)` | reads the file into hi-res page 1, as `BLOAD name,A$2000`: at most 8192 bytes, so a longer file is cut short and a shorter one (such as an 8184-byte picture) leaves the rest of the page as it was. It doesn't switch the screen: `gr.hgr()` clears the page, so call it first. That page is `gr`'s, never the heap's (see "Memory"); were it not, the call would fail with ProDOS's "bad buffer address" (86) rather than write over the heap; true | `os.bload(name, f)` |
 | `os.delete(name)` | removes the file; true | `os.delete(name, f)` |
 | `os.cat()` | a list of the names of the files in the prefix's directory | `os.cat(f)` |
 | `os.prefix()`, `os.prefix(name)` | the prefix, as `"/EDEN/"`; or sets it (true) | `os.prefix(name, f)` (getting it has none) |

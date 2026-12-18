@@ -1383,7 +1383,7 @@ let p=[hw.peek(8192),hw.peek(9216)]
 gr.hto(0,0)
 p.push(hw.peek(8192))
 gr.hclear(1)
-p.push(hw.peek(8193))
+p.push(hw.peek(8195))
 let s=to.chr(18)+to.chr(63)+to.chr(7)
 p.push(gr.xdraw(s,100,50))
 p.push(gr.xdraw(s,100,50))
@@ -1410,6 +1410,41 @@ gr.hplot(279.9,191)
 >gr.hcolor(8)
 ?illegal quantity error
 >gr.hplot(279.9,191)' 3
+
+# os.bsave and os.bload: hi-res page 1 to a file and back, all $2000
+# bytes; a shorter file loads only its bytes; failures and fallbacks.
+checktail "os bsave and bload" 'gr.hgr()
+gr.hplot(0,0,279,191)
+let p=[hw.peek(8192),hw.peek(16375)]
+{WAIT}os.bsave("PIC")
+{WAIT9}gr.hclear()
+p.push(hw.peek(8192))
+os.bload("pic")
+{WAIT9}p.push(hw.peek(8192))
+p.push(hw.peek(16375))
+p.push(os.read("PIC").length())
+{WAIT9}os.write("T", "UVW")
+{WAIT9}os.bload("T")
+{WAIT9}p.push(hw.peek(8192))
+p.push(hw.peek(8195))
+os.delete("PIC"); os.delete("T")
+{WAIT9}gr.text()
+p
+os.bload("NOPE", 0)
+{WAIT6}os.error()
+os.bload("NOPE")
+{WAIT6}os.bsave()
+' \
+'>p
+[3, 96, 0, 3, 96, 8192, 85, 0]
+>os.bload("NOPE", 0)
+0
+>os.error()
+70
+>os.bload("NOPE")
+?file not found error
+>os.bsave()
+?argument count error' 6
 SCREEN=screen
 else
     echo "SKIP: os on a disk ($DISK not built: make disk)"
