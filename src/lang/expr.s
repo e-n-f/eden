@@ -248,16 +248,14 @@ NOTR0:          jsr     BOOLR0
                 sta     R0 + 1
                 rts
 
-; BNOTR0: R0 = ~R0, on the low 16 bits of an integer (INTR0 makes it the
-; unsigned 16-bit integer, or gives a type error), so ~0 is 65535.
-BNOTR0:         jsr     INTR0
-                lda     R0 + 1
-                eor     #$FF
-                sta     R0 + 1
-                lda     R0 + 2
-                eor     #$FF
-                sta     R0 + 2
-                rts
+; BNOTR0: R0 = ~R0, as R0 ^ -1 (OPBIT, ops.s: an integer, or a type
+; error), so ~5 is -6 and ~-1 is 0.
+BNOTR0:         lda     #$FF            ; R1 = -1: all three bytes $FF
+                sta     R1
+                sta     R1 + 1
+                sta     R1 + 2
+                ldx     #(N_BXOR - N_ADD) * 2
+                jmp     OPBIT
 
 ; POSTFIX: a primary (or a variable's name), then any number of [index],
 ; .name, .name(args) and (args), then an assignment if one may come here.

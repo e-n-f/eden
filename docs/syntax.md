@@ -158,8 +158,12 @@ and `math.floor` and `math.ceil` round.)
 ### Arithmetic and bitwise operators
 
 * `/` divides exactly (`7 / 2` is `3.5`).
-* `&`, `|`, `^` and `~` work on the low 16 bits of integers, matching
-  addresses and bytes.
+* `&`, `|`, `^` and `~` work on integers, signed as in JavaScript
+  (`~5` is -6, `-1 & 255` is 255), and on nothing else. They do the
+  same thing to every byte of the integer's two's complement, so they
+  can't leave the integer range. (They were unsigned, on the low 16
+  bits, until signed turned out 8 bytes cheaper: masks for addresses
+  and bytes give the same answers either way.)
 * `&&`, `||`, `!`, and the conditional `c ? a : b`.
 * Compound assignments `+=`, `-=`, `*=`, `/=`, `&=`, `|=` and `^=`, which
   find the variable, element or field once, apply the operator and
