@@ -973,6 +973,7 @@ return "small" } } else { let h = (
 check "math" '[math.floor(2.5), math.ceil(2.5),\nmath.floor(-2.5), math.ceil(-2.5)]
 [math.floor(-70000.5),\nmath.floor(-1e10), math.sqrt(16),\nmath.sqrt(2)]
 let r = math.rnd()\n[r >= 0 && r < 1, math.rnd(1),\nmath.rnd(6) < 6]
+let q = math.rnd(-5)\n[q >= -5 && q < 0, math.rnd(0),\nmath.rnd(-1)]
 math.sqrt(-1)
 ' \
 '>[math.floor(2.5), math.ceil(2.5),
@@ -986,6 +987,10 @@ math.sqrt(-1)
 >[r >= 0 && r < 1, math.rnd(1),
 +  math.rnd(6) < 6]
 [true, 0, true]
+>let q = math.rnd(-5)
+>[q >= -5 && q < 0, math.rnd(0),
++  math.rnd(-1)]
+[true, 0, -1]
 >math.sqrt(-1)
 ?illegal quantity error'
 
