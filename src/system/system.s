@@ -342,24 +342,19 @@ OLOAD:          lda     #1
 
 ; os.write(path, s): the file is s (a text file, if it is new).
 ; os.write(path, s, f): the same, or f if ProDOS fails.  Gives true.
-; s that isn't a string is a type error, even with a fallback.
-; NOTE: the view of s is made in SB from R1 before CREATEF, whose
-; GETPATH fetches the path with GETARG, which overwrites R1.  A string
-; of 1 or 2 characters is kept inside the value itself, so SB then
-; points into R1 (VIEW, value.s), and what is written is 1 or 2 bytes of
-; the path's value instead of s.  Longer strings are on the heap, and an
-; empty one writes nothing, so they are right.
+; s that isn't a string is a type error, even with a fallback (checked
+; first, so that the file is left alone).
+; The view of s is made again after CREATEF, whose GETPATH fetches the
+; path with GETARG, into R1: a string of 1 or 2 characters is kept
+; inside the value itself, so its view points into R1 (VIEW, value.s).
 OWRITE:         lda     #2
                 sta     OBASE
-                lda     #1
-                jsr     GETARG          ; R1 = s
-                ldx     #R1
-                ldy     #SB - SA        ; SB, SBL = a view of s (SA is
-                jsr     VIEW            ; for the path, GETPATH)
+                jsr     @view           ; a string?
                 bcc     @str
                 jmp     TYPERR          ; (not a string)
 @str:           jsr     CREATEF         ; open the file, emptied
                 JCS     FAIL
+                jsr     @view           ; (R1 is the path now: again)
                 lda     SB              ; write SBL bytes from SB
                 sta     RWBUF
                 lda     SB + 1
@@ -373,6 +368,13 @@ OWRITE:         lda     #2
                 jsr     WRITEBUF
                 JCS     FAIL
                 jmp     OTRUE
+; SB, SBL = a view of s, from R1 (SA is for the path, GETPATH).  C set
+; if s isn't a string.
+@view:          lda     #1
+                jsr     GETARG          ; R1 = s
+                ldx     #R1
+                ldy     #SB - SA
+                jmp     VIEW
 
 ; os.save(path, x): the file is x as to.str would write it (to.val, or
 ; os.load, reads it back), with a row broken after a ", ", "; " or "{ "

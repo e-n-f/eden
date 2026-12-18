@@ -59,6 +59,13 @@ COLDOS:         cld
                 sta     PWREDUP         ; for a warm Reset)
                 stz     SAVCSW + 1      ; (to.str isn't capturing output)
                 stz     ERUN            ; (nor is the editor running)
+                                        ; (EDITF and GCFLAG may hold
+                                        ; anything at power-on: harmless.
+                                        ; LOOP halves EDITF twice before
+                                        ; the first entry runs, so it is
+                                        ; $3F or less, never $42 or $43,
+                                        ; and GCFLAG only collects the
+                                        ; empty heap once)
                 jsr     EMPTY           ; an empty heap
                 lda     #<HEAPLO        ; both regions start empty: the main
                 sta     HEAPNX          ; one at HEAPLO, the hi-res one at

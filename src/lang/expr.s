@@ -115,19 +115,16 @@ EXPR:           pha                     ; the minimum precedence
 ; NEEDB: whether a && b or a || b needs b, with a in R0 and the operator
 ; in A: Z set if so.  Always, when not evaluating (so b is checked).
 ; Otherwise a must be a boolean (BOOLR0), and T0 is what a must be for b
-; to be needed: 255 - op + N_OR + 2 (+ C) is $02 = C_TRUE for N_AND and
-; $01 = C_FALSE for N_OR, when C is clear.
-; C comes from the NEXT just before this, at @short: at run time NEXT
-; ends with CMP #T_COMMENT, so C is clear when the token after the
-; operator is below T_COMMENT, which every token that starts an
-; expression is except T_LBRACE (a dict literal) and T_FUNC.
-; NOTE: so when b starts with a dict literal (a && {"k": x}.k), C is
-; set, T0 is 3 for && and 2 for ||, and the test is wrong: && never
-; evaluates b, and || evaluates it only when a is true.
+; to be needed: 255 - op + N_OR + 2 is $02 = C_TRUE for N_AND and
+; $01 = C_FALSE for N_OR.
+; (The CLC matters: C is whatever the NEXT at @short left, and at run
+; time that ends with CMP #T_COMMENT, so C is set when b starts with a
+; dict literal's { or a function.)
 NEEDB:          ldy     SKIPN
                 bne     @yes
-                eor     #$FF            ; (C clear) && needs true,
-                adc     #N_OR + 2       ; || needs false
+                eor     #$FF            ; && needs true,
+                clc                     ; || needs false
+                adc     #N_OR + 2
                 sta     T0
                 jsr     BOOLR0          ; A = a: C_FALSE or C_TRUE
                 cmp     T0

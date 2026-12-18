@@ -1,10 +1,9 @@
 #!/bin/sh
 # Headless tests of Eden's ROM ("make test") in MAME.
 #
-# Each test boots the ROM with no disk, types some lines at the prompt and
-# compares the screen below the banner with what is expected.  Last, it
-# checks the ROM checksums.  The prompt
-# lists each line back before printing its value (step 1).
+# Each test boots the ROM with no disk (or, further down, Eden's ProDOS
+# disk), types some lines at the prompt and compares the screen below the
+# banner with what is expected.  Last, it checks the ROM checksums.
 #
 # In the typed text, \n is Return; to type a backslash followed by n, use
 # \{n}.
@@ -954,6 +953,59 @@ math.sqrt(-1)
 >math.sqrt(-1)
 ?illegal quantity error'
 
+# && and || with a dict literal on the right: NEEDB once took the carry
+# NEXT left, and skipped the right side.
+check "&& and || before a dict" '[true && {LBRACE}"k": false{RBRACE}.k,\nfalse || {LBRACE}"k": true{RBRACE}.k]
+[true || {LBRACE}"k": 1{RBRACE}.k,\nfalse && {LBRACE}"k": 1{RBRACE}.k]
+' \
+'>[true && {"k": false}.k,
++  false || {"k": true}.k]
+[false, true]
+>[true || {"k": 1}.k,
++  false && {"k": 1}.k]
+[true, false]'
+
+# -1.0 is a whole number (TOINT once took it for less than 1), and big
+# exponents overflow or give 0 rather than wrapping round (FIN).
+check "-1.0 and exponents" '[0.5 - 1.5 == -1, 1/3 - 4/3]
+[1e-150, 0e99, 1e0000005, 1e38]
+1e150
+{WAIT}{^X}1e1000
+{WAIT}{^X}' \
+'>[0.5 - 1.5 == -1, 1/3 - 4/3]
+[true, -1]
+>[1e-150, 0e99, 1e0000005, 1e38]
+[0, 0, 100000, 1E+38]
+>1e150
+ ^
+?overflow error
+>1e1000
+ ^
+?overflow error'
+
+# More than the mark stack's 1,792 objects waiting to be looked at: the
+# collector walks the heap again for them (WALK once used the last
+# collection's bounds, and freed what they led to).
+W9='{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}'
+check "the mark stack overflows" "let l = []
+for (let i = 0; i < 1850; i++) {LBRACE}
+l.push([i].slice())
+{RBRACE}
+$W9$W9${W9}for (let j = 0; j < 3000; j++) {LBRACE} [j] {RBRACE}
+$W9$W9${W9}let s = 0
+for (let x in l) {LBRACE} s += x[0] {RBRACE}
+$W9${W9}[s, l[1849], l[5]]
+" \
+'>let l = []
+>for (let i = 0; i < 1850; i++) {
++  l.push([i].slice())
++  }
+>for (let j = 0; j < 3000; j++) { [j] }
+>let s = 0
+>for (let x in l) { s += x[0] }
+>[s, l[1849], l[5]]
+[1710325, [1849], [5]]'
+
 check "multi-line" 'let sum = (l) => {LBRACE}
 let s = 0 // total
 for (let x in l) {LBRACE} s += x {RBRACE}
@@ -1340,6 +1392,39 @@ m.mod(5, 0)
 [0.5, 1]
 >m.mod(5, 0)
 ?division by zero error' 6
+
+# A whole y of -65536 (|y| was once worked out in 16 bits, as 0).
+check "math.pow of -65536" 'let m = math
+[m.pow(1, -65536), m.pow(-1, -65536)]
+[m.pow(-1, -65535), m.pow(2, -3)]
+' \
+'>let m = math
+>[m.pow(1, -65536), m.pow(-1, -65536)]
+[1, 1]
+>[m.pow(-1, -65535), m.pow(2, -3)]
+[-1, 0.125]' 6
+
+# os.write of a 1- or 2-character string (whose view once pointed into a
+# register that fetching the path then overwrote).
+check "os.write short strings" 'os.write("T1", "ab")
+{WAIT6}os.read("T1")
+{WAIT6}os.write("T2", "x")
+{WAIT6}os.read("T2")
+{WAIT6}os.write("T2", 5)
+{WAIT6}os.read("T2")
+' \
+'>os.write("T1", "ab")
+true
+>os.read("T1")
+"ab"
+>os.write("T2", "x")
+true
+>os.read("T2")
+"x"
+>os.write("T2", 5)
+?type error
+>os.read("T2")
+"x"' 6
 
 # math's functions from the disk, and the ROM's still there.
 check "math from the disk" 'let m = math
