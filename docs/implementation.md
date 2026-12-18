@@ -414,7 +414,7 @@ built for a package. `con.print(x)` is a method call on the constant
 `con`: `DOMCALL` finds the package's table through `PKGRAM` in page 3,
 which `COLD` copies from the ROM's `PKGTABS` and EDEN.SYSTEM replaces
 with its own. The ROM's entries for `os` and `gr` point at an empty
-table, so without the disk their functions are no method errors. A
+table, so without the disk their functions are unknown name errors. A
 handler (`MCALL`) gets the number of arguments (already checked against
 the table) and the arguments on the value stack, and leaves its result
 in `R0`. A package function isn't a value: `con.print` without a call

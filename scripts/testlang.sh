@@ -233,7 +233,7 @@ check "string methods" '"hello".length()\n"hello".slice(1,3)\n"hello".slice(-3)\
 >[1,2,3].slice(1).indexOf(3)
 1'
 
-check "method errors" '[1,2].foo()\n[1].push()\n(5).length()\n"ab".push(1)\n"x".y\n[,]\n{^X}' \
+check "method errors" '[1,2].foo()\n[1].push()\n(5).length()\n"ab".push(1)\n"x".y\nmath.foo()\ncon.print\n[,]\n{^X}' \
 '>[1,2].foo()
 ?no method error
 >[1].push()
@@ -244,6 +244,12 @@ check "method errors" '[1,2].foo()\n[1].push()\n(5).length()\n"ab".push(1)\n"x".
 ?no method error
 >"x".y
 ?type error
+>math.foo()
+foo
+?unknown name error
+>con.print
+print
+?unknown name error
 >[,]
   ^
 ?syntax error'
@@ -1314,9 +1320,11 @@ con.input(1)
      ^
 ?syntax error
 >to.foo(1)
-?no method error
+foo
+?unknown name error
 >to.int(1)
-?no method error
+int
+?unknown name error
 >math.floor("a")
 ?type error
 >to.chr(256)
@@ -1356,7 +1364,8 @@ os.read("x")
 '>[os, con]
 [os, con]
 >os.read("x")
-?no method error'
+read
+?unknown name error'
 
 check "gr without a disk" '[gr, os]
 gr.page(1)
@@ -1364,7 +1373,8 @@ gr.page(1)
 '>[gr, os]
 [gr, os]
 >gr.page(1)
-?no method error'
+page
+?unknown name error'
 
 if [ -f "$DISK" ]; then
 SCREEN=diskscreen
@@ -1724,7 +1734,7 @@ os.bload("T")
 {WAIT9}os.bload("T", 830)
 {WAIT9}os.bload_into(c, "T")
 os.bload("qsort")
-os.bload("T", null)
+{WAIT9}os.bload("T", null)
 ' \
 '>os.write("T", "abc")
 true

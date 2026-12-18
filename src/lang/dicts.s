@@ -156,9 +156,10 @@ SETP2:          ldy     #2
 ; and IDX as for DFIND.  An error if there is none.
 LOOKUP:         jsr     ENVTOR0
                 jsr     RFIND
-                bcc     @undef
+                bcc     UNDEF
                 rts
-@undef:         jsr     R1TOR0          ; say which name, on a row of
+; An unknown name error for R1 (UNKNOWN, lists.s, too).
+UNDEF:          jsr     R1TOR0          ; say which name, on a row of
                 jsr     PRRAW           ; its own before the message
                 ldx     #ERRUNDEF
                 jmp     ERROR
@@ -223,7 +224,12 @@ FETCH:          jsr     IFRUN
 GETC:           lda     R0
                 cmp     #TG_DICT
                 beq     @dict
-                jmp     DOINDEX         ; a list or string (lists.s)
+                cmp     #TG_CONST       ; pkg.name: an unknown name (a
+                bne     @index          ; package's functions are only
+                lda     R0 + 1          ; called: DOMCALL)
+                cmp     #C_GR
+                bcs     UNDEF
+@index:         jmp     DOINDEX         ; a list or string (lists.s)
 @dict:          jsr     RFIND
                 bcs     GETNEXT
                 jmp     ENULL

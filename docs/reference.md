@@ -15,7 +15,7 @@ Eden comes in two forms:
   `gr` draws on takes 8K more while it is in use. See "Extended Eden" below.
 
 A program that uses only the first works in both. In plain Eden, a function of `os` or
-`gr`, or of `math` beyond the ROM's, is a no method error.
+`gr`, or of `math` beyond the ROM's, is an unknown name error.
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
 what to cut. The ROM language is about 11,900 bytes, in $D000–$F7FF, the internal $Cxxx
@@ -279,7 +279,8 @@ expression like any other: `{a: 1}` uses the value of the variable `a`.
 
 All other built-in functions are in packages. A package name is a keyword, so it can't
 be used as a variable (`let con = 1` is a syntax error). Its functions can only be
-called: `con.print` without `(…)` is a type error.
+called: `con.print` without `(…)` is an unknown name error, as is a function the
+package doesn't have (`math.foo()`); either prints the name first, as for a variable.
 
 | Function | Gives |
 |---|---|
