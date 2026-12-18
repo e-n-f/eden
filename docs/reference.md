@@ -19,7 +19,7 @@ A program that uses only the first works in both. In plain Eden, a function of `
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
 what to cut. The ROM language is about 11,900 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 194 bytes are free, in pieces (164 of them in
+ROM and the Monitor's free blocks; about 224 bytes are free, in pieces (194 of them in
 $D000–$F7FF). EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
@@ -297,7 +297,7 @@ called: `con.print` without `(…)` is a type error.
 | `to.code(s)` | the code of the first character of `s`; `""` is an illegal quantity error |
 | `math.floor(x)`, `math.ceil(x)` | the whole number at or below `x`, or at or above it (there is no `to.int`: for rounding towards zero, `floor` a positive number and `ceil` a negative one) |
 | `math.sqrt(x)` | the square root; a negative `x` is an illegal quantity error. Exact for perfect squares |
-| `math.rnd()`, `math.rnd(n)` | a random float from 0 to 1, or a whole number from 0 to `n` - 1. A 16-bit generator, seeded from the time spent waiting for keys |
+| `math.rnd()`, `math.rnd(n)` | a random float from 0 to 1, never exactly either, or `math.floor(math.rnd() * n)`. So a positive `n` gives a whole number from 0 to `n` - 1, a negative one a whole number from `n` to -1, and 0 gives 0; a float `n` works the same way. A 16-bit generator, seeded from the time spent waiting for keys |
 
 Addresses and bytes are integers; a negative address counts as its low 16 bits
 (`-1` is 65535).

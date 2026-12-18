@@ -91,11 +91,11 @@ From the linker's map (`build/eden.map`):
 
 | Where | Used | Free |
 |---|---|---|
-| $D000–$F7FF (with the entry points at $E000) | 10,076 | 164 |
+| $D000–$F7FF (with the entry points at $E000) | 10,046 | 194 |
 | The internal $Cxxx ROM: the collector, most of `math`, `length`, `pop` | 1,277 | 27 (6 of them at $C84A) |
 | The disassembler's space: the editor | 402 | 0 |
 | The Monitor's free blocks and `L` | 98 | 2 |
-| **All** | **11,852** | **194** |
+| **All** | **11,822** | **224** |
 
 The floating point is about 2,400 bytes of it. `docs/reference.md`
 ("What each feature costs") estimates what each feature costs, and

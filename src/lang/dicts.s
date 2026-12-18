@@ -8,30 +8,28 @@
 
 ; ---------------------------------------------------------------------------
 ; Dicts (docs/values.md): a header, the number of values in the entries
-; block (two for each entry: the key, then the value), the entries block,
-; the index (always null for now: dicts are searched in order) and the
-; parent.  The count and the block are where a list has its length and
-; block, so LISTINFO, APPEND and the rest work on dicts too.
+; block (two for each entry: the key, then the value) and the entries
+; block, searched in order.  The count and the block are where a list has
+; its length and block, so LISTINFO, APPEND and the rest work on dicts
+; too.
 ;
-;   dict:     header (TG_DICT, size 15) | count | entries | index | parent
+;   dict:     header (TG_DICT, size 9) | count | entries
 ;   entries:  header (TG_BLK) | key 0 | value 0 | key 1 | value 1 | ...
 ;
 ; So key N is value 2 * N of the entries block, and its value 2 * N + 1;
-; IDX for a key found is always even.  The parent (D_PARENT) is followed
-; by LOOKUP, but no dict is ever given one: it is always null.  Setting
+; IDX for a key found is always even.  Setting
 ; a key to null (DSET) removes it, so a dict never holds a null value;
 ; the global dict is the exception, as a variable may hold null (DOLET
 ; and SETVAR store it as it is).
 
 ; R0 = a new, empty dict.
 NEWDICT:        lda     #TG_DICT
-                ldx     #DICTSIZE
-; R0 = a new list or dict: type A, X bytes, no values, and null in the
-; rest of its fields.  OBJ points at it too.
-; The fields after the header are copied from DICTINIT, as many as the
-; object has: a list (LISTSIZE) takes the count and the block, a dict
-; (DICTSIZE) all four.
-NEWOBJ:         stx     T0
+; R0 = a new list or dict (type A; both are LISTSIZE bytes): no values,
+; and no block.  OBJ points at it too.  The fields after the header, the
+; count and the block, are copied from DICTINIT.
+                .assert DICTSIZE = LISTSIZE, error, "NEWOBJ: one size"
+NEWOBJ:         ldx     #LISTSIZE
+                stx     T0
                 stz     T1
                 jsr     ALLOCH
                 pha                     ; (the type)
@@ -39,7 +37,7 @@ NEWOBJ:         stx     T0
 @init:          lda     DICTINIT - HDRLEN,y
                 sta     (PTR1),y
                 iny
-                cpy     T0
+                cpy     #LISTSIZE
                 bcc     @init
                 lda     PTR1
                 sta     OBJ
@@ -51,8 +49,6 @@ NEWOBJ:         stx     T0
 ; The fields of a new list or dict, after the header.
 DICTINIT:       .byte   0, 0, 0                 ; no values
                 .byte   TG_CONST, C_NULL, 0     ; no block
-                .byte   TG_CONST, C_NULL, 0     ; no index
-                .byte   TG_CONST, C_NULL, 0     ; no parent
 
 ; Find key R1 in the dict at OBJ (LEN values), or (LFIND) the value R1 in
 ; the list at OBJ.  C set if it is there, with IDX its position.  Uses R0
@@ -156,26 +152,12 @@ SETP2:          ldy     #2
                 bpl     @copy
                 rts
 
-; Find the variable named R1, in the environment and its parents: OBJ, LEN
+; Find the global variable named R1, in the global dict (ENV): OBJ, LEN
 ; and IDX as for DFIND.  An error if there is none.
-; (The environment is the global dict, ENV, which has no parent, so in
-; practice this searches the global dict only.)
 LOOKUP:         jsr     ENVTOR0
-@dict:          jsr     RFIND
-                bcs     @found
-                ldy     #D_PARENT       ; not there: try the parent, if
-                lda     (OBJ),y         ; it has one
-                cmp     #TG_DICT
-                bne     @undef
-                sta     R0
-                iny
-                lda     (OBJ),y
-                sta     R0 + 1
-                iny
-                lda     (OBJ),y
-                sta     R0 + 2
-                bra     @dict
-@found:         rts
+                jsr     RFIND
+                bcc     @undef
+                rts
 @undef:         jsr     R1TOR0          ; say which name, on a row of
                 jsr     PRRAW           ; its own before the message
                 ldx     #ERRUNDEF

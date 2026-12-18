@@ -65,15 +65,15 @@ L_LEN    = 3                            ; offset of the length value
 L_BLK    = 6                            ; offset of the block value
 LISTSIZE = 9
 
-; A dict: header, count, entries block, index and parent (docs/values.md).
-; The count is of values in the block, two to an entry (the key, then
-; the value).  The count and the block are at a list's L_LEN and L_BLK,
-; so the list routines work on dicts too.  The index is always null for
-; now (dicts are searched in order).
+; A dict: header, count and entries block (docs/values.md), laid out as
+; a list is.  The count is of values in the block, two to an entry (the
+; key, then the value).  The count and the block are at a list's L_LEN
+; and L_BLK, so the list routines work on dicts too.  (There were an
+; index and a parent too, from when environments were to be dicts; both
+; were always null.)
 ;
-;   +0 TG_DICT, size   +3 count   +6 entries   +9 index   +12 parent
-D_PARENT = 12
-DICTSIZE = 15
+;   +0 TG_DICT, size   +3 count   +6 entries
+DICTSIZE = LISTSIZE
 
 ; Functions (src/lang/funcs.s): a closure is the environment it was made
 ; in, the code block and the offset of its T_FUNC token there (an integer

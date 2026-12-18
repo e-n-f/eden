@@ -176,13 +176,14 @@ value block:   header | value 0 | value 1 | …     capacity comes from the size
 ### Dicts
 
 ```
-dict:          header | count (integer) | entries (TG_BLK value, or null) | index (null) | parent (null)
+dict:          header | count (integer) | entries (TG_BLK value, or null)
 entries:       header | key 0 | value 0 | key 1 | value 1 | …
 ```
 
-* The count is of values in the entries block, two for each entry, and
-  it and the block are where a list has its length and block, so the
-  list code (`APPEND`, `LISTINFO`, growing) works on dicts too.
+* A dict is laid out as a list is: the count is of values in the
+  entries block, two for each entry, and it and the block are where a
+  list has its length and block, so the list code (`APPEND`, `LISTINFO`,
+  growing) works on dicts too.
 * **Entries are kept in the order they were added**, so a dict prints
   and loops over its keys in that order, until a key is removed.
 * **Lookups are a search in order** (`DFIND`), comparing each key with
@@ -194,12 +195,13 @@ entries:       header | key 0 | value 0 | key 1 | value 1 | …
 * The global environment is a dict too, but is set by its own path
   (`let`), and its entries are never removed or moved, which is what
   lets a use of a global remember its entry number (`docs/programs.md`).
-  The index and parent fields are always null.
 
 Not built: an index (an open-addressing hash table of entry numbers and
 one hash byte each, for dicts of more than about 8 entries), deleted
 markers that keep entry numbers stable, and parent dicts for
-environments or prototypes. The fields are kept in the layout.
+environments or prototypes. (Dicts had index and parent fields for
+these, always null, until they were taken out for 30 bytes of ROM and
+6 of heap a dict.)
 
 ### Functions and environments
 

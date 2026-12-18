@@ -106,7 +106,6 @@ GETP2:          ldy     #2
 ; block (and leaves PTR2 alone).  16,384 or more is out of memory, as
 ; the block's size wouldn't fit in 16 bits.
 NEWLIST:        lda     #TG_LIST
-                ldx     #LISTSIZE
                 jsr     NEWOBJ          ; length 0, block null
                 lda     CNT
                 ora     CNT + 1
