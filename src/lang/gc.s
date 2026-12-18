@@ -8,13 +8,13 @@
 ; which may point into the middle of an object: those are turned
 ; into the object (as a value in DSLOT) and an offset, and back after.
 ;
-; Code blocks (TG_BYTES) move like everything else: code never runs from
-; the heap, only from copies (CODEBUF, or a function's copy on the value
-; stack: CALL, funcs.s), so no raw address points into a block.  The
-; block of each running copy is a root (CODEBV, and FR_CODEB in each
-; frame), and a copy on the value stack is stepped over, by its size in
-; the frame (FR_COPYN).  So after a collection every object is live, and
-; the objects are end to end, with nothing between them.
+; Code blocks (TG_BYTES) move like everything else, the running ones
+; too: the places in them that the interpreter keeps are offsets from
+; their start (stmt.s), and COLLECT (value.s) turns CODEP and TOKP into
+; offsets while this runs.  The block of each running function is a root
+; (CODEBV, and FR_CODEB in each frame).  So after a collection every
+; object is live, and the objects are end to end, with nothing between
+; them.
 ;
 ; ---------------------------------------------------------------------------
 ; What it works on.
@@ -566,20 +566,18 @@ FINDOBJ:        jsr     INHEAP
 ; First the roots in memory (ROOTLO, ROOTHI).  Then the value stack, from
 ; VSP up to the top (VSTOPH): mostly 3-byte values, but where a function
 ; was called (FRAMEV, and the FRAMEV each frame saved, going up), there
-; is a call's frame instead, and above it the function's copy of its
-; code, if it made one, as CALL (funcs.s) makes them:
+; is a call's frame instead, as CALL (funcs.s) makes them:
 ;
 ;       +0      n, the number of 6502 stack bytes saved
-;       +1..+n  the 6502 stack as it was: the size of the function's
-;               copy (0 if it made none), the caller's CODEP, COPYP,
-;               code block (a value), FENV (a value), FRAMEV (the frame
-;               before)... (FR_COPYN... in defs.s), and then the
-;               caller's own return addresses and loops
-;       then    the copy, that many bytes
+;       +1..+n  the 6502 stack as it was: the caller's CODEP (an offset
+;               in its code block), LOOPD, code block (a value), FRAMEV
+;               (the frame before), FENV (a value)... (FR_CODEP... in
+;               defs.s), and then the caller's own return addresses and
+;               loops (whose places in the code are offsets too)
 ;
-; In a frame, only the code block and FENV are values; the rest are raw
-; addresses, into code, the value stack or the ROM, or sizes.  At the
-; prompt FRAMEV is VSTOP, which isn't reached.
+; In a frame, only the code block and FENV are values; the rest are
+; offsets, raw addresses into the value stack or the ROM, or counts.  At
+; the prompt FRAMEV is VSTOP, which isn't reached.
 ROOTS:          sta     RVEC
                 stx     RVEC + 1
                 ldx     #NROOTS - 1
@@ -619,22 +617,12 @@ ROOTS:          sta     RVEC
                 jsr     @at
                 lda     #FR_FENV        ; and environment
                 jsr     @at
-                lda     (GV)            ; past the frame and the copy:
-                sec                     ; GV += n + 1 + its size
-                ldy     #FR_COPYN
-                adc     (GV),y
-                tax
-                iny
-                lda     (GV),y
-                adc     #0
-                tay
-                txa
-                clc
+                lda     (GV)            ; past the frame: GV += n + 1
+                sec
                 adc     GV
                 sta     GV
-                tya
-                adc     GV + 1
-                sta     GV + 1
+                bcc     @stack
+                inc     GV + 1
                 bra     @stack
 @value:         lda     #0              ; a value
                 jsr     @at

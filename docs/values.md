@@ -322,8 +322,7 @@ The value registers `R0`–`R2`, the global and current environments
 (`ENV`, `FENV`), the code block being run (`CODEBV`), every value on the
 value stack, and the environment and code block saved in each call's
 frame there (the frames are found from `FRAMEV`, each of which saved
-the one before; the copy of a function's code just below a frame is
-stepped over, by its size in the frame). Also `OBJ`, `SA` and `SB`,
+the one before). Also `OBJ`, `SA` and `SB`,
 pointers that the list and string code holds across an allocation,
 which may point into the middle of an object: the collector finds the
 object each one is in (a walk of the heap), keeps it alive, and moves
@@ -367,19 +366,18 @@ Compaction makes two passes over the heap, in address order:
 
 The new address skips memory blocks ("Memory blocks", above).
 
-### Code runs from copies, so code blocks move
+### Code blocks move while their code runs
 
-While a line runs, the interpreter holds raw addresses into the code
-it is running: in zero page, in names (`TG_NAME` values), on the 6502
-stack, where loops keep where their condition and step start, and in
-the 6502 stacks that calls save. Rather than make all of those offsets,
-code never runs from the heap: an entry runs from `CODEBUF`, and a
-function from a copy of its code on the value stack, made by the call
-(or one already running that holds it, such as the caller's), which
-stays put until the call returns. So code blocks are like any other
-object, and move at any collection; after one, every object is live.
-`docs/implementation.md` ("Running from copies") has the details and
-the cost.
+While a line runs, the interpreter keeps places in the code it is
+running: in zero page (`CODEP`, `TOKP`), in names (`TG_NAME` values)
+on the value stack, on the 6502 stack, where loops keep where their
+condition and step start, and in the 6502 stacks that calls save. All
+of those that a collection can find are offsets from the start of the
+running code block, which the collector moves as a root; `CODEP` and
+`TOKP` are made offsets while it runs. So code blocks are like any
+other object, and move at any collection; after one, every object is
+live. `docs/implementation.md` ("Running from the code block") has the
+details and the cost.
 
 ### Cost
 

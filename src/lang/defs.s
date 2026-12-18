@@ -97,35 +97,17 @@ E_SLOTS  = 6                            ; environment: the first local
 MAXLOC   = 80                           ; locals in one function
 MAXFN    = 15                           ; functions inside functions
 
-; Code runs from a copy, never from the heap, so that code blocks can move
-; while it runs (funcs.s): an entry runs where it was parsed, in CODEBUF,
-; and a call runs its function from a copy on the value stack, or from
-; the copy something it was called from is running, if that holds it.
-; A copy starts with a header, which COPYP points at:
-;
-;   +0 base       the address the code block's offset 0 would be at, so
-;                 that base + an offset in the block is its place here
-;   +2 offset     the offset in the block of the first byte copied,
-;   +4 end        and of the byte after the last one that counts
-;   +6            the code, from that first byte
-CH_BASE  = 0
-CH_OFS   = 2
-CH_END   = 4
-CPYHDR   = 6
-
 ; A call's frame on the value stack (CALL, funcs.s): its length byte, then
-; the 6502 stack as it was: the size of the copy the function made (0 if
-; it runs from one that was there), then the caller's state as SAVETAB
-; lists it.  The collector and FNCOPY read these.  The copy is just above
-; the frame.
-FR_COPYN = 1                            ; the copy's size (2 bytes),
-FR_CODEP = 3                            ; the caller's CODEP,
-FR_LOOPD = 5                            ; LOOPD,
-FR_CODEB = 6                            ; code block (a value: F_CODE, so
-                                        ; that FNCOPY can compare them),
-FR_COPYP = 9                            ; COPYP,
-FR_FRAMEV = 11                          ; FRAMEV,
-FR_FENV  = 13                           ; and FENV (a value)
+; the 6502 stack as it was: the caller's state as SAVETAB lists it, then
+; whatever the caller had on the 6502 stack.  The collector reads these.
+; Code runs from its code block, which may move at any collection, so the
+; caller's place in its code is kept as an offset from the block's start
+; (CODEBLK), as are the loops' places in the saved 6502 stack.
+FR_CODEP = 1                            ; the caller's CODEP (an offset),
+FR_LOOPD = 3                            ; LOOPD,
+FR_CODEB = 4                            ; code block (a value),
+FR_FRAMEV = 7                           ; FRAMEV,
+FR_FENV  = 9                            ; and FENV (a value)
 
 ; ---------------------------------------------------------------------------
 ; Tokens, as they are kept in the code (docs/programs.md): a byte, then
