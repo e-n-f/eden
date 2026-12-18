@@ -129,7 +129,7 @@ not. `src/lang/zp.s` has every address, with comments.
 | $2000–$5FFF | The heap's second region (the hi-res pages), used when the first is full; with EDEN.SYSTEM only page 2, $4000–$5FFF, since `gr` draws on page 1 |
 | $6000–$BFFF | The heap, growing up from $6000 (`HEAPLO`), and the value stack, growing down from `VSTOPH` × 256: $C000, or $A900 with EDEN.SYSTEM, whose memory is $A900–$BEFF |
 
-So the heap is about 40K in Eden and about 27K in Extended Eden. Aux
+So the heap is about 40K in Eden and about 26K in Extended Eden. Aux
 memory (another 46K or so) would need the bank switched around the
 roughly 130 places that read or write heap objects, which there has
 not been room for.
@@ -150,10 +150,11 @@ and leaves its result in `R0`.
 
 The heap is a bump allocator (`ALLOCH`, `value.s`). A new object is
 zeroed, so that a block of values not yet filled holds integers the
-collector can scan. When an object doesn't fit below the value stack
-(keeping 256 bytes for it), the collector runs (`COLLECT`); if it still
-doesn't fit, it goes in the hi-res region; if that is full too, it is
-an out of memory error. Pushing on the value stack checks that it
+collector can scan. A new object goes in the main region if it fits
+below the value stack (keeping 256 bytes for it), and otherwise in the
+hi-res region. Only when it fits in neither does the collector run
+(`COLLECT`), and then the allocation is tried again; if it still
+doesn't fit, it is an out of memory error. Pushing on the value stack checks that it
 doesn't run into the heap, and is an out of memory error if it would.
 
 ## An entry, from the keyboard to its result

@@ -258,7 +258,8 @@ page by moving what is in it.
 
 The collector is a precise, sliding mark-compact collector, which finds
 the pointers to each object by Jonkers' threading. It runs when an
-allocation doesn't fit in the main region.
+allocation fits in neither region: the main one, then the hi-res one,
+are tried first.
 
 ### Why this design
 

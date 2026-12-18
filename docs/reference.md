@@ -11,8 +11,8 @@ Eden comes in two forms:
   (with Extended Eden's smaller heap under "Memory").
 - **Extended Eden** is Eden with EDEN.SYSTEM loaded from its ProDOS disk (`make
   disk`), which adds the packages `os` (files) and `gr` (graphics), and the rest of
-  `math`. It takes 13K of the heap for itself, ProDOS and the hi-res page `gr` draws
-  on. See "Extended Eden" below.
+  `math`. It takes about 14K of the heap for itself, ProDOS and the hi-res page `gr`
+  draws on. See "Extended Eden" below.
 
 A program that uses only the first works in both. In plain Eden, a function of `os` or
 `gr`, or of `math` beyond the ROM's, is an unknown method error.
@@ -317,14 +317,18 @@ last row, if it didn't end the row).
 
 ## Memory
 
-Values live in a heap, which a garbage collector tidies when it fills, with a pause of
-about 2 seconds:
+Values live in a heap of two regions. A new value goes in the first, from $6000 up to
+the value stack (which grows down from the top of memory); when it doesn't fit there,
+in the second, the hi-res pages; and when it fits in neither, a garbage collector tidies
+both, with a pause of about 2 seconds:
 
-- **Eden:** 40K: $6000 up to the value stack, then the hi-res pages $2000–$5FFF when
-  that is full.
-- **Extended Eden:** about 27K: $6000–$A8FF, then hi-res page 2 ($4000–$5FFF).
-  EDEN.SYSTEM takes $A900–$BEFF (its code, a file buffer and a directory block),
-  ProDOS $BF00 up, and `gr` hi-res page 1.
+- **Eden:** 40K: $6000 up to the value stack, which grows down from $C000, then the
+  hi-res pages $2000–$5FFF.
+- **Extended Eden:** about 26K: $6000 up to the value stack, which grows down from
+  $A900, then hi-res page 2 ($4000–$5FFF) only. EDEN.SYSTEM takes $A900–$BEFF (its
+  code, a file buffer and a directory block) and ProDOS $BF00 up. Hi-res page 1 is
+  `gr`'s from the start, not only once `gr.hgr()` runs: EDEN.SYSTEM starts the heap's
+  second region at page 2, so nothing ever has to be moved off page 1.
 
 Out of memory means the live data really doesn't fit; the entry is abandoned and its
 data freed.
