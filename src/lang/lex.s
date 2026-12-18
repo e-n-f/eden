@@ -241,17 +241,6 @@ LEX:            ldy     LEXP
 @two:           iny
 @one:           iny                     ; Y: past the operator
                 lda     LEXOPS + 2,x    ; the token
-                bpl     @op
-; ++ and -- (the token with bit 7 set: N_ADD or N_SUB | $80) are read as
-; += 1 and -= 1: the second + or - in IN is overwritten with a '1', which
-; the next LEX reads as the operand.  (So a--1 is a -= 11.)
-                dey                     ; ++ and --: += 1 and -= 1, with
-                pha                     ; the second character made a 1
-                lda     #'1'
-                sta     IN,y
-                pla
-                eor     #$80 ^ T_OPEQ   ; bit 7 off, T_OPEQ on
-                bra     @set
 ; An arithmetic or bitwise operator followed by '=' is the compound
 ; assignment op= (the operator's token ORed with T_OPEQ).
 @op:            cmp     #N_ADD          ; + - * / & | ^ then =
@@ -349,9 +338,10 @@ OPENS:          .byte   T_LP, T_LB, T_LBRACE
 ; none), token.  A two-character operator comes before the one-character
 ; operator it starts with, so that LEX finds the longer one first.  The
 ; lister uses the same table to print a token (PROP, listing.s), taking
-; the first entry with that token.  "++" and "--" have bit 7 set in the
-; token: LEX reads them as += 1 and -= 1.  The zero at the end stops the
-; search.
+; the first entry with that token.  The zero at the end stops the
+; search.  (There are no ++ and --, which were read as += 1 and -= 1 and
+; so listed differently from how they were typed: x++ is a syntax error,
+; and a--1 is a - -1.)
 LEXOPS:          .byte   "<=", N_LE, "<", 0, N_LT
                 .byte   ">=", N_GE, ">", 0, N_GT
                 .byte   "=>", T_ARROW, "==", N_EQ, "=", 0, T_ASSIGN
@@ -359,7 +349,6 @@ LEXOPS:          .byte   "<=", N_LE, "<", 0, N_LT
                 .byte   "&&", N_AND, "&", 0, N_BAND
                 .byte   "||", N_OR, "|", 0, N_BOR
                 .byte   "?", 0, T_QUEST
-                .byte   "++", N_ADD | $80, "--", N_SUB | $80 ; (x += 1)
                 .byte   "+", 0, N_ADD, "-", 0, N_SUB, "*", 0, N_MUL
                 .byte   "/", 0, N_DIV, "^", 0, N_BXOR
                 .byte   "~", 0, N_BNOT, ":", 0, T_COLON, "(", 0, T_LP

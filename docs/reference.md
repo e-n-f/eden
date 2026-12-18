@@ -19,7 +19,7 @@ A program that uses only the first works in both. In plain Eden, a function of `
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
 what to cut. The ROM language is about 11,900 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 232 bytes are free, in pieces (202 of them in
+ROM and the Monitor's free blocks; about 252 bytes are free, in pieces (222 of them in
 $D000–$F7FF). EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
@@ -202,7 +202,6 @@ string gives a one-character string.
 | `let x = expr` | declares a variable (it needs a value: `let x = null`) |
 | `x = expr` | assigns to a variable, element or field |
 | `x op= expr` | `+= -= *= /= &= \|= ^=` |
-| `x++`, `x--` | the same as `x += 1` and `x -= 1` (and listed that way). Only as statements: `++` and `--` are always read this way, so `a--1` is `a -= 11`; write `a - -1` |
 | `if (c) { … }` | with optional `else { … }` or `else if …` |
 | `for (init; cond; step) { … }` | every part optional; `cond` must be boolean |
 | `for (x in c) { … }` | over a list's values, a string's characters or a dict's keys; `let x` also allowed |

@@ -168,8 +168,10 @@ and `math.floor` and `math.ceil` round.)
 * Compound assignments `+=`, `-=`, `*=`, `/=`, `&=`, `|=` and `^=`, which
   find the variable, element or field once, apply the operator and
   store the result: that matters for `a[f()] += 1`, where `f` must only
-  be called once. `x++` and `x--` are statements that mean `x += 1` and
-  `x -= 1`.
+  be called once. There are no `++` and `--`: write `x += 1`. (They
+  were built as statements that the lexer read as `+= 1` and `-= 1`,
+  so a function listed them that way, not as they were typed. They
+  were taken out for that, and saved 20 bytes.)
 
 (`%`, `<<` and `>>` were built and then taken out for room. Write
 `a - b * math.floor(a / b)` for `%`, or use `math.mod` in Extended Eden,
