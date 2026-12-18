@@ -144,7 +144,8 @@ the loop. A `{` after the header starts a block, so a dict element needs parenth
 `[for (let k in ks) ({"key": k})]`. A `for` statement still needs a block for its body.
 Dict keys may be any value, and a key is an expression like any other, so a string
 key needs its quotes: `{"a": 1}`, while `{k: 1}` uses the value of `k`. Dicts keep
-their keys in the order added. A `{` at the start of a statement opens a block, so
+their keys in the order added, except that removing a key moves the last key into its
+place. A `{` at the start of a statement opens a block, so
 write `({"a": 1})` to show a dict literal there.
 
 ## Operators
@@ -163,7 +164,6 @@ From tightest to loosest:
 | 5 | `\|` | bitwise or |
 | 4 | `&&` | booleans only; right side only if needed |
 | 3 | `\|\|` | booleans only; right side only if needed |
-| 2 | `??` | the left side unless it is null |
 | 1 | `c ? a : b` | `c` must be a boolean |
 
 There is no conversion between types: `"a" + 1`, `[1] + [2]`, `"ab" * 2` and `1 && 2`
@@ -250,9 +250,9 @@ unknown method or type error.
 | integer (and whole floats in range) | bitwise `& \| ^ ~` (on the low 16 bits) | bitwise on a float with a fraction |
 | string | `+` joins two strings; `+=`; `< > <= >=` by character code; `==`; `s[i]` (a one-character string); `length()`, `slice()`, `indexOf()` (finds a substring); `for (c in s)` gives each character as a one-character string | `-`, `*` (no repeating), assigning `s[i] = …` (strings can't be changed) |
 | list | `l[i]` and `l[i] = …`; `length()`, `push()`, `pop()`, `slice()`, `indexOf()`; `for (x in l)` gives each value; `==` (same list only) | `+` (no joining), `<` and the other comparisons |
-| dict | `d[k]`, `d.k`, and assigning to either; `for (k in d)` gives each key, in the order added; assigning null removes a key; `==` (same dict only); `d.f(x)` calls the function in field `f` | methods such as `length()` |
+| dict | `d[k]`, `d.k`, and assigning to either; `for (k in d)` gives each key, in the order added (removing one moves the last into its place); assigning null removes a key; `==` (same dict only); `d.f(x)` calls the function in field `f` | methods such as `length()` |
 | boolean | `! && \|\|`, `c ? a : b`, conditions of `if` and `for`, `==` | arithmetic, comparison |
-| null | `??`, `==` | anything else |
+| null | `==` | anything else |
 | function | calling, `==` (same function only) | everything else |
 
 Any value can be a dict key: strings, numbers (`1` and `1.0` are the same key),
@@ -449,7 +449,7 @@ parts that could go, with the ROM they would free and what would be lost.
 | Compound assignment `op=` | ~45 | `x = x + 1` |
 | `?:` | ~30 | `if`/`else` |
 | Negative indexes | ~20 | |
-| `??` | ~15 | |
+| `??` | ~22 | taken out to skip blocks faster: `a == null ? b : a` |
 
 The counts are approximate where a feature shares code or table entries with others.
 Removing one also removes its keyword or operator from the lexer, a few bytes more.

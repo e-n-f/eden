@@ -82,7 +82,7 @@ the size of programs while everything has to fit in the ROM:
   no longer has to build anything, insert operators in front of their
   left operands, or count list items.
 * **Skipping** an operand that isn't needed (the other side of `&&`,
-  `||`, `??` and `?:`) is the same routine again, with the skip count
+  `||` and `?:`) is the same routine again, with the skip count
   raised.
 * **Everything the person typed is kept** for free: parentheses, how a
   number was written, comments, a trailing comma.

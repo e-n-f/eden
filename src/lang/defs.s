@@ -88,10 +88,9 @@ N_LT     = $19
 N_GT     = $1A
 N_LE     = $1B
 N_GE     = $1C
-N_AND    = $1D                          ; these three short-circuit
-N_OR     = $1E
-N_NULLC  = $1F                          ; ??
-N_LAST   = N_NULLC
+N_AND    = $1D                          ; these two short-circuit
+N_OR     = $1E                          ; (?? was $1F)
+N_LAST   = N_OR
 
 T_EOF    = $00
 T_QUEST  = $30

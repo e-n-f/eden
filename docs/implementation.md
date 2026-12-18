@@ -57,7 +57,7 @@ was the layout there; the addresses now are in `lang.cfg` and
   Choices made along the way:
 
   * Reading a field a dict doesn't have gives `null`, so `d.x ?? 0`
-    works.
+    works.  (`??` has since been taken out.)
   * Dicts print with their keys as values: `{"a": 1, 7: true}`, which
     reads back as the same dict.
   * A `{` at the start of a statement is a block (step 4), not a dict,
@@ -88,7 +88,13 @@ was the layout there; the addresses now are in `lang.cfg` and
     runs (not while it is parsed) is passed by `SKIPQ` (`stmt.s`), which
     reads only tokens, counting the blocks in it to find its end: the
     parser has marked a block's braces `T_BLOCK` and `T_ENDBLK`, apart
-    from a dict's. The sort ran 40% faster, for 32 bytes.
+    from a dict's. The sort ran 40% faster, for 32 bytes. Then `T_BLOCK`
+    got 2 bytes after it, the distance to its `T_ENDBLK`, which `BLOCK`
+    writes when the parser reaches the end of the block, so `SKIPQ` goes
+    straight there: the tokens of skipped blocks had been a third of
+    those read, and the sort runs 11% faster. Room came from taking out
+    `??`, and from `DDEL` moving the last entry into a removed key's
+    place instead of moving all the entries after it down.
   * A `for` loop's step comes before the body in the code, so each pass
     checks the step without running it, runs the body, then goes back to
     run the step and the condition.
@@ -659,7 +665,10 @@ What is different from the plan, for now:
 | The banner `EDEN` | −16 |
 | `%` out | −44 |
 | `for` in a list literal (`LFOR`, `BODY`, the lister's space after `)`) | 92 |
-| **Free** in $D000–$F7FF | **4** |
+| `T_BLOCK`'s length (`BLOCK`, `SKIPQ`, `RDTOK`) | about 50 |
+| `??` out | −22 |
+| `DDEL` moves the last entry, not those after it | −22 |
+| **Free** in $D000–$F7FF | **1** |
 | The collector, most of `math`, `length` and `pop` in the internal $Cxxx ROM ($C34A–$C368, $C4C8–$C7FF, $C800–$C802, $C9A8–$CA70, $CE1F–$CE25, $CED4–$CEF3, $CF37–$CFFE) | about 1,280 |
 | **Free** there, in pieces (and $C84A–$C84F, 6 bytes) | **15** |
 | Language code in the Monitor's free blocks | 62 |

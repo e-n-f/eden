@@ -124,11 +124,20 @@ FIXTOK:         cpx     TOK
 @done:          lda     TOK
                 rts
 
-; { statements }
+; { statements }, after FIXBLK.  In the code, T_BLOCK is followed by 2
+; bytes, written here while parsing: how far its T_ENDBLK is from them,
+; for SKIPQ.
 BLOCK:          jsr     SKIPQ           ; (skipping it while running: past
                 beq     @end            ; it at once)
-                jsr     FIXBLK
-                lda     #T_BLOCK
+                ldx     CODEW + 1       ; where the length goes
+                phx
+                ldx     CODEW
+                phx
+                ldx     PARSING
+                beq     @run
+                jsr     EMIT            ; (room for it)
+                jsr     EMIT
+@run:           lda     #T_BLOCK
                 jsr     EXPECT
                 jsr     SCOPEIN         ; its own names
                 pha
@@ -136,6 +145,20 @@ BLOCK:          jsr     SKIPQ           ; (skipping it while running: past
                 jsr     STMTS
                 pla
                 jsr     SCOPEOUT
+                pla
+                sta     PTR2
+                pla
+                sta     PTR2 + 1
+                lda     PARSING
+                beq     @end
+                clc                     ; the T_ENDBLK just written, at
+                lda     CODEW           ; CODEW - 1
+                sbc     PTR2
+                sta     (PTR2)
+                lda     CODEW + 1
+                sbc     PTR2 + 1
+                ldy     #1
+                sta     (PTR2),y
 @end:           lda     #T_ENDBLK
                 jmp     EXPECT
 
@@ -165,23 +188,23 @@ LFOR:           lda     LISTV
                 rts
 
 ; BLOCK, at a block's {: if it is being skipped while code runs (not
-; while it is parsed), read past it, counting the blocks in it, to its }
-; (with Z set).  Its code has been checked, so nothing in it needs
-; looking at.  Otherwise Z clear.
+; while it is parsed), go straight to its } and read it (with Z set).  Its code has been
+; checked, so nothing in it needs looking at.  Otherwise Z clear.
 SKIPQ:          lda     PARSING
                 bne     @rts
                 ldx     SKIPN
                 dex
                 bmi     @rts            ; (not skipping)
-                ldy     #0
-@in:            iny
-@scan:          jsr     RDTOK           ; (keeps Y)
-                cmp     #T_BLOCK
-                beq     @in
-                cmp     #T_ENDBLK
-                bne     @scan
-                dey
-                bne     @scan
+                lda     (TOKP)          ; to the T_ENDBLK (BLOCK)
+                clc
+                adc     TOKP
+                sta     CODEP
+                ldy     #1
+                lda     (TOKP),y
+                adc     TOKP + 1
+                sta     CODEP + 1
+                jsr     RDTOK           ; (keeps Y)
+                dey                     ; (Z set)
 @rts:           rts
 
 SCOPEIN:        inc     SDEPTH
@@ -266,11 +289,9 @@ MAYBE:          stx     T0
 ; The body of an if, an else or a loop: a block, or an if.  In a for in
 ; a list literal ([for (x in l) if (x > 0) x * 2], from LFOR) it may also
 ; be an element, which goes on the list at LISTV.
-BODY:           lda     TOK
+BODY:           jsr     FIXBLK          ; (a block, not a dict)
                 cmp     #T_IF
                 beq     IF
-                cmp     #T_LBRACE
-                beq     @blk
                 cmp     #T_BLOCK
                 beq     @blk
                 ldx     LISTV + 1       ; (not in a list: it needs a

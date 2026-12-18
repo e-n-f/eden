@@ -112,7 +112,7 @@ false
 >!(1>2)
 true'
 
-check "precedence" '10-4-3\n2+3*4-1\n(2+3)*4\n1|2^3&4\n1<2==true\nfalse ? 1 : true ? 2 : 3\nnull ?? null ?? 7\n' \
+check "precedence" '10-4-3\n2+3*4-1\n(2+3)*4\n1|2^3&4\n1<2==true\nfalse ? 1 : true ? 2 : 3\n' \
 '>10-4-3
 3
 >2+3*4-1
@@ -124,9 +124,7 @@ check "precedence" '10-4-3\n2+3*4-1\n(2+3)*4\n1|2^3&4\n1<2==true\nfalse ? 1 : tr
 >1<2==true
 true
 >false ? 1 : true ? 2 : 3
-2
->null ?? null ?? 7
-7'
+2'
 
 check "strings" '"a\tb\{n}\"q\"\\"\n"\x41\x7f\e"\n"\{n}" == "\r"\n"x" < "xy"\n"abd" > "abc"\n"hello" + ", " + "world"\n"" + "x"\n' \
 '>"a\tb\n\"q\"\\"
@@ -275,12 +273,12 @@ y
 >"ab"[0] = "c"
 ?type error'
 
-check "dicts" 'let d = {LBRACE}"a": 1, "b c": [2], 7: true,{RBRACE}\nd\n(d.z ?? 10) + d.a + d["a"]\nd.n = 1; d.n *= 4; d[7] = false; d\nlet e = {LBRACE}"x": d, "y": true ? 2 : 3{RBRACE}\ne.x.n += e.y; d.n\n' \
+check "dicts" 'let d = {LBRACE}"a": 1, "b c": [2], 7: true,{RBRACE}\nd\n[d.z, d.a + d["a"]]\nd.n = 1; d.n *= 4; d[7] = false; d\nlet e = {LBRACE}"x": d, "y": true ? 2 : 3{RBRACE}\ne.x.n += e.y; d.n\n' \
 '>let d = {"a": 1, "b c": [2], 7: true,}
 >d
 {"a": 1, "b c": [2], 7: true}
->(d.z ?? 10) + d.a + d["a"]
-12
+>[d.z, d.a + d["a"]]
+[null, 2]
 >d.n = 1; d.n *= 4; d[7] = false; d
 {"a": 1, "b c": [2], 7: false, "n": 4}
 >let e = {"x": d, "y": true ? 2 : 3}
@@ -870,6 +868,37 @@ for (let k in ks) {LBRACE} e[k] = null {RBRACE}
 >[e, dict]
 dict
 ?undeclared name error'
+
+# Blocks that are skipped while code runs are passed over at once, by the
+# length after their T_BLOCK (BLOCK, SKIPQ); and removing a dict key moves
+# the last key into its place.
+check "skipped blocks" 'let g = (n) => {LBRACE}
+if (n > 0) {LBRACE} if (n > 5) {LBRACE}
+return "big" {RBRACE} else {LBRACE}
+return "small" {RBRACE} {RBRACE} else {LBRACE}
+let h = () => {LBRACE} return 1 {RBRACE}
+return "neg" {RBRACE} {RBRACE}
+[g(9), g(2), g(-1)]
+g
+let f = {LBRACE}"a": 1, "b": 2, "c": 3{RBRACE}
+f.a = null; f
+' \
+'>let g = (n) => {
++  if (n > 0) { if (n > 5) {
++      return "big" } else {
++      return "small" } } else {
++    let h = () => { return 1 }
++    return "neg" } }
+>[g(9), g(2), g(-1)]
+["big", "small", "neg"]
+>g
+(n) => { if (n > 0) { if (n > 5) {
+return "big" } else {
+return "small" } } else { let h = (
+) => { return 1 }; return "neg" } }
+>let f = {"a": 1, "b": 2, "c": 3}
+>f.a = null; f
+{"c": 3, "b": 2}'
 
 check "math" '[math.floor(2.5), math.ceil(2.5),\nmath.floor(-2.5), math.ceil(-2.5)]
 [math.floor(-70000.5),\nmath.floor(-1e10), math.sqrt(16),\nmath.sqrt(2)]

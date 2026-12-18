@@ -201,6 +201,7 @@ SETHDR:         sta     (PTR1)
 ; ---------------------------------------------------------------------------
 ; Checking types.
 
+        .segment "LANG"                 ; (for room)
 ; R0 must be a boolean; return its payload (C_FALSE or C_TRUE) in A.
 BOOLR0:         lda     R0
                 cmp     #TG_CONST
@@ -212,6 +213,7 @@ BOOLR0:         lda     R0
                 beq     @ok
 @bad:           jmp     TYPERR
 @ok:            rts
+        .segment "LANG2"
 
 ; R0 must be an integer; make it the unsigned 16-bit integer with the
 ; same low 16 bits.

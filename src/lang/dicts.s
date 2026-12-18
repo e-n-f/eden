@@ -86,40 +86,28 @@ DADD:           jsr     R1TOR0
                 jmp     APPEND
 
         .segment "LANG"
-; Remove the entry (key IDX) from the dict at OBJ (LEN values): move the
-; LEN - 2 - IDX values after it down over it.
-DDEL:           lda     LEN             ; two fewer
+; Remove the entry (key IDX) from the dict at OBJ (LEN values): the last
+; entry takes its place.
+DDEL:           jsr     ELEMAT          ; SA = the key
+                lda     PTR2
+                sta     SA
+                lda     PTR2 + 1
+                sta     SA + 1
+                lda     LEN             ; two fewer
                 sec
                 sbc     #2
                 sta     LEN
                 bcs     @1
                 dec     LEN + 1
 @1:             jsr     SETLEN
-                lda     IDX + 1
-                pha
-                lda     IDX
-                pha
-                sec
-                lda     LEN
-                sbc     IDX
-                sta     IDX
-                lda     LEN + 1
-                sbc     IDX + 1
-                sta     IDX + 1
-                jsr     TIMES3V         ; SAL = 3 * the count
-                pla
-                sta     IDX
-                pla
-                sta     IDX + 1
-                jsr     ELEMAT          ; PTR2 = the key
-                lda     PTR2
-                clc
-                adc     #6
-                sta     SA
-                lda     PTR2 + 1
-                adc     #0
-                sta     SA + 1
-                jmp     COPYV0
+                jsr     LENIDX          ; PTR2 = the last entry
+                jsr     ELEMAT
+                ldy     #5
+@copy:          lda     (PTR2),y
+                sta     (SA),y
+                dey
+                bpl     @copy
+                rts
 
         .segment "LANG2"
 ; Set the variable named R1 to R2.

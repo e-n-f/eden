@@ -82,7 +82,7 @@ RDTOK:          lda     (CODEP)         ; (GETB, here for speed)
                 beq     @func
                 cmp     #T_COMMENT
                 beq     @len
-                bcs     @done
+                bcs     @block
                 cmp     #T_NAME
                 bne     @lit
                 jsr     GETB            ; a name: length, characters, and
@@ -95,6 +95,10 @@ RDTOK:          lda     (CODEP)         ; (GETB, here for speed)
                 bcs     @done
                 cmp     #1              ; N_INT, (N_HEX), N_FLOAT: 2, 3 or
                 adc     #0              ; 4 bytes; T_EOF: none
+                bra     @skip
+@block:         cmp     #T_BLOCK        ; a block: its length (BLOCK)
+                bne     @done
+                lda     #2
                 bra     @skip
 @len:           jsr     GETB            ; a length, and that many bytes
 @skip:          jsr     SKIPA
@@ -280,7 +284,7 @@ LEXOPS:          .byte   "<=", N_LE, "<", 0, N_LT
                 .byte   "!=", N_NE, "!", 0, N_NOT
                 .byte   "&&", N_AND, "&", 0, N_BAND
                 .byte   "||", N_OR, "|", 0, N_BOR
-                .byte   "??", N_NULLC, "?", 0, T_QUEST
+                .byte   "?", 0, T_QUEST
                 .byte   "++", N_ADD | $80, "--", N_SUB | $80 ; (x += 1)
                 .byte   "+", 0, N_ADD, "-", 0, N_SUB, "*", 0, N_MUL
                 .byte   "/", 0, N_DIV, "^", 0, N_BXOR

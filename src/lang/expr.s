@@ -1,17 +1,17 @@
 ; Expressions: one routine both checks and evaluates them, reading tokens
 ; with NEXT (docs/programs.md).  When SKIPN is nonzero it only checks: this
-; is how a line is checked as it is typed, and how the side of && || ?? ?:
+; is how a line is checked as it is typed, and how the side of && || ?:
 ; that isn't needed is passed over.  Otherwise the value ends up in R0.
 ; Values the evaluator holds on to while it works go on the value stack,
 ; never on the 6502 stack (docs/implementation.md).
 
-; Binary operator precedences, from N_ADD to N_NULLC.  The conditional
+; Binary operator precedences, from N_ADD to N_OR.  The conditional
 ; operator (?:) is 1.
 PRECTAB:        .byte   11, 11, 12, 12          ; + - * /
                 .byte   7, 5, 6                 ; & | ^
                 .byte   8, 8                    ; == !=
                 .byte   9, 9, 9, 9              ; < > <= >=
-                .byte   4, 3, 2                 ; && || ??
+                .byte   4, 3                    ; && ||
 
 ; An expression whose operators all have precedence A or more (EXPR1:
 ; any expression).
@@ -66,7 +66,7 @@ EXPR:           pha                     ; the minimum precedence
                 jsr     EXPR1
                 bra     @loop
 
-; a && b, a || b, a ?? b: b only if it is needed.
+; a && b, a || b: b only if it is needed.
 @short:         jsr     NEXT
                 tsx
                 lda     $0102,x         ; the operator
@@ -79,26 +79,18 @@ EXPR:           pha                     ; the minimum precedence
 @right:         pla
                 jsr     EXPR            ; b is the result
                 pla
-                cmp     #N_NULLC
-                beq     @again
-                jsr     TRUTH           ; (for && and ||, a boolean)
-@again:         jmp     @loop
+                jsr     TRUTH           ; (a boolean)
+                jmp     @loop
 
-; Whether a && b, a || b or a ?? b needs b, with a in R0 and the operator
-; in A: Z set if so.  Always, when not evaluating.
+; Whether a && b or a || b needs b, with a in R0 and the operator in A:
+; Z set if so.  Always, when not evaluating.
 NEEDB:          ldy     SKIPN
                 bne     @yes
-                cmp     #N_NULLC
-                beq     @nullc
                 eor     #$FF            ; (C clear) && needs true,
-                adc     #N_NULLC + 1    ; || needs false
+                adc     #N_OR + 2       ; || needs false
                 sta     T0
                 jsr     BOOLR0
                 cmp     T0
-                rts
-@nullc:         lda     R0              ; ?? needs null
-                eor     #TG_CONST
-                ora     R0 + 1
                 rts
 @yes:           lda     #0
                 rts
