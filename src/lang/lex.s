@@ -76,34 +76,33 @@ RDTOK:          lda     (CODEP)         ; (GETB, here for speed)
                 stx     TOKP
                 ldx     CODEP + 1
                 stx     TOKP + 1
+                cmp     #T_NAME         ; (the commonest first: operators
+                bcs     @hi             ; and punctuation have no operands)
                 cmp     #N_STR
                 beq     @len
-                cmp     #T_FUNC
-                beq     @func
-                cmp     #T_COMMENT
-                beq     @len
-                bcs     @block
-                cmp     #T_NAME
-                bne     @lit
-                jsr     GETB            ; a name: length, characters, and
-                inc     a               ; slot and depth
-                inc     a
-                bra     @skip
-@func:          lda     #4
-                bra     @skip
-@lit:           cmp     #N_FLOAT + 1
-                bcs     @done
+                bcs     @rts
                 cmp     #1              ; N_INT, (N_HEX), N_FLOAT: 2, 3 or
                 adc     #0              ; 4 bytes; T_EOF: none
                 bra     @skip
-@block:         cmp     #T_BLOCK        ; a block: its length (BLOCK)
-                bne     @done
-                lda     #2
+@hi:            beq     @name
+                cmp     #T_COMMENT
+                beq     @len
+                cmp     #T_BLOCK        ; a block: its length (BLOCK)
+                beq     @block
+                cmp     #T_FUNC
+                bne     @rts
+                lda     #4
+                bra     @skip
+@block:         lda     #2
+                bra     @skip
+@name:          jsr     GETB            ; a name: length, characters, and
+                inc     a               ; slot and depth
+                inc     a
                 bra     @skip
 @len:           jsr     GETB            ; a length, and that many bytes
 @skip:          jsr     SKIPA
-@done:          lda     TOK
-                rts
+                lda     TOK             ; (Z set only for T_EOF)
+@rts:           rts
 
 ; Next byte of code, in A.  Keeps X and Y.
 GETB:           lda     (CODEP)

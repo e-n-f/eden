@@ -95,6 +95,9 @@ was the layout there; the addresses now are in `lang.cfg` and
     those read, and the sort runs 11% faster. Room came from taking out
     `??`, and from `DDEL` moving the last entry into a removed key's
     place instead of moving all the entries after it down.
+    `RDTOK` then tests for names first and leaves operators and
+    punctuation, the commonest tokens, after three comparisons: 5% fewer
+    instructions again, and 2 bytes smaller.
   * A `for` loop's step comes before the body in the code, so each pass
     checks the step without running it, runs the body, then goes back to
     run the step and the condition.
@@ -668,7 +671,7 @@ What is different from the plan, for now:
 | `T_BLOCK`'s length (`BLOCK`, `SKIPQ`, `RDTOK`) | about 50 |
 | `??` out | −22 |
 | `DDEL` moves the last entry, not those after it | −22 |
-| **Free** in $D000–$F7FF | **1** |
+| **Free** in $D000–$F7FF | **3** |
 | The collector, most of `math`, `length` and `pop` in the internal $Cxxx ROM ($C34A–$C368, $C4C8–$C7FF, $C800–$C802, $C9A8–$CA70, $CE1F–$CE25, $CED4–$CEF3, $CF37–$CFFE) | about 1,280 |
 | **Free** there, in pieces (and $C84A–$C84F, 6 bytes) | **15** |
 | Language code in the Monitor's free blocks | 62 |
