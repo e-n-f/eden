@@ -671,7 +671,8 @@ What is different from the plan, for now:
 | `T_BLOCK`'s length (`BLOCK`, `SKIPQ`, `RDTOK`) | about 50 |
 | `??` out | −22 |
 | `DDEL` moves the last entry, not those after it | −22 |
-| **Free** in $D000–$F7FF | **3** |
+| A size pass (e-n-f/eden#1: shared helpers and exits, `OPBIT`, `DOFTAB`, one M1 rounding) | about −190 |
+| **Free** in $D000–$F7FF | **192** |
 | The collector, most of `math`, `length` and `pop` in the internal $Cxxx ROM ($C34A–$C368, $C4C8–$C7FF, $C800–$C802, $C9A8–$CA70, $CE1F–$CE25, $CED4–$CEF3, $CF37–$CFFE) | about 1,280 |
 | **Free** there, in pieces (and $C84A–$C84F, 6 bytes) | **15** |
 | Language code in the Monitor's free blocks | 62 |
