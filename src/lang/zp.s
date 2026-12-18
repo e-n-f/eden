@@ -179,26 +179,24 @@ TMPF    = $55                           ; left operand of a float operation
                                         ; (4 bytes)
 NNAMES  = $5C                           ; parsing: names in SCOPES,
 FDEPTH  = $5D                           ; and how many functions deep
-; The code being run.  These are laid out as in a call's frame, as if
-; one began at $5A (CODEBV - FR_CODEB, defs.s): FR_CODEB, FR_COPYP and
-; FR_FRAMEV (FNCOPY reads only those), so that FNCOPY looks at the
-; running code as it does at a caller's state in a frame.
+; The code being run.  Code runs from its code block, which the
+; collector may move: places in it that are kept (loops, a call's frame,
+; a TG_NAME value) are offsets from CODEBLK, which is 0 for code that
+; isn't in the heap (an entry with no function, in CODEBUF), so that
+; there they are its addresses.
 CODEBV  = $60                           ; the code block being run, as a
 CODEBLK = CODEBV + 1                    ; value (a root): TG_BYTES and the
                                         ; heap object, or 0 and 0 for an
                                         ; entry with no function, which
                                         ; has none; closures keep offsets
                                         ; into it
-COPYP   = $63                           ; where the code being run is: the
-                                        ; header of its copy, on the value
-                                        ; stack or in CODEBUF (CPYHDR)
 FRAMEV  = $65                           ; the value stack when the running
                                         ; function was called: its frame
 LEND    = $EE                           ; where the lister stops
 HASFN   = $FC                           ; parsing: the line has a function
                                         ; (then CODERUN copies it to a
                                         ; code block, for the closures,
-                                        ; and runs it from CODEBUF)
+                                        ; and runs it from there)
 
 ; The collector's zero page.  The Monitor's A1-A4 are free except while
 ; the Monitor itself runs, and MOVE uses A1, A2 and A4.

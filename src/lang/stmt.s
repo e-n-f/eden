@@ -175,9 +175,11 @@ STMT:           jsr     STKCHK          ; leave room on the 6502 stack
                 jsr     DECLARE         ; (parse time: a slot if local)
                 jsr     NAMER0          ; R0 = the name, as a TG_NAME
                 jsr     PUSHNX          ; push it; past the name
+                jsr     NAMEOFS         ; (as an offset: dicts.s)
+                lda     TOK
                 cmp     #T_IN
                 bne     @init
-                jsr     PUSHV           ; the name again, for FORIN
+                jsr     PUSHNAME        ; the name again, for FORIN
                 inc     STMTOK          ; (tells FOR this was "name in")
                 jsr     ENULL           ; (null until the loop sets it)
                 bra     @dolet
@@ -481,31 +483,68 @@ CHKBRK:         lda     KBD
 ; ---------------------------------------------------------------------------
 ; Positions in the code, for loops.
 
-; HERE: A (low), Y (high) = where the current token starts in the code:
-; TOKP - 1, as TOKP points at its operands, just after the token's byte.
+; Places in the code are kept as offsets from the start of the code
+; block being run (CODEBLK), since a collection may move it: in loops, in
+; a call's frame, in TG_NAME values.  Code that isn't in the heap (an
+; entry with no function, in CODEBUF, or code being parsed) has CODEBLK
+; 0, so there the offsets are addresses.
+
+; HERE: A (low), Y (high) = where the current token starts in the code,
+; as an offset: TOKP - 1 (TOKP points at its operands, just after the
+; token's byte) less CODEBLK.
 ; SEMIHERE: first expect a ';' and go past it (EXPSEMI), so that it is
 ; where the token after the ';' starts.
 SEMIHERE:       jsr     EXPSEMI
-HERE:           ldy     TOKP + 1
-                lda     TOKP
-                bne     @1
-                dey
-@1:             dec     a
+HERE:           lda     TOKP            ; (TOKP - CODEBLK - 1: C clear
+                clc                     ; for the - 1)
+                sbc     CODEBLK
+                pha
+                lda     TOKP + 1
+                sbc     CODEBLK + 1
+                tay
+                pla
+                rts
+; A, Y -= CODEBLK: an address in the running code as an offset.  Keeps X.
+SUBBASE:        sec
+                sbc     CODEBLK
+                pha
+                tya
+                sbc     CODEBLK + 1
+                tay
+                pla
                 rts
 
-; GOTO: go on from the token at A (low), Y (high) in the code: CODEP =
-; A, Y and NEXT reads it as the current token.
-; GOTOTOP: the same, with the address on top of the caller's 6502 stack,
-; pushed low byte first (so high byte on top): above it is only the
-; return address to the caller, at $0101-$0102.  It is left there.
+; GOTO: go on from the token at offset A (low), Y (high) in the code:
+; CODEP = CODEBLK + A, Y, and NEXT reads it as the current token.
+; GOTOA: the same with an address.
+; GOTOTOP: the same as GOTO, with the offset on top of the caller's 6502
+; stack, pushed low byte first (so high byte on top): above it is only
+; the return address to the caller, at $0101-$0102.  It is left there.
 ; (While parsing, NEXT lexes from IN instead, but loops never jump back
 ; while parsing.)
 GOTOTOP:        tsx
                 lda     $0104,x
                 ldy     $0103,x
-GOTO:           sta     CODEP
+GOTO:           clc                     ; (ADDBASE, inline for speed)
+                adc     CODEBLK
+                sta     CODEP
+                tya
+                adc     CODEBLK + 1
+                sta     CODEP + 1
+                jmp     NEXT
+GOTOA:          sta     CODEP
                 sty     CODEP + 1
                 jmp     NEXT
+
+; A, Y += CODEBLK: an offset in the running code as an address.  Keeps X.
+ADDBASE:        clc
+                adc     CODEBLK
+                pha
+                tya
+                adc     CODEBLK + 1
+                tay
+                pla
+                rts
 
 ; ---------------------------------------------------------------------------
 ; for.
@@ -617,6 +656,7 @@ FORIN:          jsr     NEXT            ; past in
                 ldy     #8              ; (R1 = the name, the value
                 jsr     PEEKY           ; whose last byte is 8 from the
                 jsr     R0TOR1          ; top)
+                jsr     NAMEABS         ; (an address again: dicts.s)
                 jsr     SETVAR
                 jsr     RUNBODY
                 beq     @done           ; break

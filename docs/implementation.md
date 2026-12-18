@@ -112,7 +112,7 @@ not. `src/lang/zp.s` has every address, with comments.
 | $02–$14 | The interpreter: the value registers `R0`–`R2`, `SKIPN`, `TOKP`, `IV`; the collector's `GV` |
 | $15–$1F | EDEN.SYSTEM's `gr` |
 | $20–$4F | The Monitor. ProDOS uses $3A–$4F as scratch, so nothing kept between calls may be there. The collector borrows A1–A4 ($3C–$43) and $4C–$4D, and `gr` uses $26–$27 as Applesoft does |
-| $50–$87 | The interpreter (Applesoft's old zero page): `ENV`, `FENV`, the method and loop state, `HEAPLIM` and `VSFLR` ($85, $86: the heap's and the value stack's limits at memory blocks), `LISTV` and `LISTK`; the running code (`CODEBV`, `CODEBLK`, `COPYP`, `FRAMEV`) at $60–$66, laid out as in a call's frame; the collector's `GTAG` and `GQ` at $67–$69 and `fp.s`'s `INDEX` at $5E. EDEN.SYSTEM's `MP` (a memory block, or its heap walk) and `HP` (its hooks' pointer) at $88–$8B. A few bytes are free ($54, $59–$5B, $8C–$8F, and $0C–$0D and $EA–$EB elsewhere) |
+| $50–$87 | The interpreter (Applesoft's old zero page): `ENV`, `FENV`, the method and loop state, `HEAPLIM` and `VSFLR` ($85, $86: the heap's and the value stack's limits at memory blocks), `LISTV` and `LISTK`; the running code (`CODEBV`, `CODEBLK`, `FRAMEV`) at $60–$62 and $65–$66; the collector's `GTAG` and `GQ` at $67–$69 and `fp.s`'s `INDEX` at $5E. EDEN.SYSTEM's `MP` (a memory block, or its heap walk) and `HP` (its hooks' pointer) at $88–$8B. A few bytes are free ($54, $59–$5B, $63–$64, $8E–$8F, and $0C–$0D and $EA–$EB elsewhere; EDEN.SYSTEM uses $8C–$8D) |
 | $90–$B0 | The floating point (`fp.s`) |
 | $B1–$C6 | The parser's brackets, the editor, the lister and `to.val` |
 | $C7–$CF | EDEN.SYSTEM: `os.cat`'s entry, `gr`'s point, colour and shape state |
@@ -281,9 +281,9 @@ A function's code is the tokens of the line it was typed in. Its
 `(` becomes `T_FUNC`, followed by the number of locals, the number of
 parameters and the function's length, so that making a closure skips
 the body. A closure is the environment it was made in, the code block
-and the offset of its `T_FUNC` there. Code never runs from the block
-itself, which may move at any collection, but from a copy
-("Running from copies", below).
+and the offset of its `T_FUNC` there. A call runs the function from the
+block itself, which may move at any collection ("Running from the code
+block", below).
 
 **Locals** are found when the line is parsed. While parsing, `SCOPES`
 lists where in the code each name that can be a local is declared, and
@@ -311,10 +311,8 @@ it there, the entry's number is written into the name's two bytes (with
 $80 added to the high byte, so it can't be taken for a local), and
 later runs of that code use the entry directly (`LOOKUP`, `GLOBAL`).
 That is safe because entries are never removed from the global dict.
-The bytes written are in the copy that is running, not in the code
-block, so each new copy of a function looks up its globals by name
-again, the first time each is used; a copy that is reused (a loop, or
-recursion) keeps them.
+The bytes are written in the code block itself, so every later run of
+the code finds the global at once.
 A `let` of a name that already existed when the entry started is a
 `dup name` error (`LETBASE`); one that the same entry runs again,
 in a loop, just sets it.
@@ -326,48 +324,55 @@ of an expression, with the evaluation of the caller's expression
 still on it. So a call (`CALL`, `funcs.s`) copies the part of the 6502
 stack in use to the value stack, as a frame (a length byte, then the
 bytes), and starts the function with the 6502 stack empty. The bytes
-include the size of the copy of the function's code the call made
-(0 if none), the caller's place in the code (`CODEP`), its code block
-(`CODEBV`, a value) and copy (`COPYP`), its environment (`FENV`), the
-previous frame (`FRAMEV`), `LOOPD` and `QUIET` (`SAVETAB`; `defs.s` has
-the offsets, `FR_COPYN` and on). `return` (or the end of the body) puts the stack
-back from the frame. So the 6502 stack only ever holds one function's
-nesting, and recursion is limited by memory, not by the 6502 stack:
-`r(300)` with `r = (n) => n == 0 ? 0 : 1 + r(n - 1)` works, and deeper
-recursion runs out of memory cleanly. A call collects first if less
+include the caller's place in the code (`CODEP`, as an offset in its
+code block), its code block (`CODEBV`, a value), its environment
+(`FENV`), the previous frame (`FRAMEV`), `LOOPD` and `QUIET` (`SAVETAB`;
+`defs.s` has the offsets, `FR_CODEP` and on). `return` (or the end of
+the body) puts the stack back from the frame. So the 6502 stack only
+ever holds one function's nesting, and recursion is limited by memory,
+not by the 6502 stack: `r(1000)` with `r = (n) => n == 0 ? 0 : 1 +
+r(n - 1)` works, and deeper recursion runs out of memory cleanly. A call collects first if less
 than 512 bytes are left between the heap and the value stack.
 
-### Running from copies
+### Running from the code block
 
-The interpreter holds raw addresses into the code it is running:
-`CODEP`, the operands of names, loop positions on the 6502 stack and in
-saved frames. So code never runs from the heap, where the collector
-would move it. An entry runs from `CODEBUF`. A call (`FNCOPY`,
-`funcs.s`) runs the function from a copy on the value stack, just
-below its frame, which stays where it is until the call returns: a
-header of 6 bytes (where offset 0 of the block would be, `CH_BASE`, and
-the range of offsets the copy holds, `CH_OFS` to `CH_END`), then the
-code from the function's `T_FUNC` to the token after its body. `COPYP`
-points at the running copy's header, so making a closure works out its
-offset in the block as its address less `CH_BASE`.
+Code runs from where it is: an entry with no function from `CODEBUF`,
+and anything else (a function, or an entry that makes one) from its
+code block, a heap object the collector may move at any collection.
+`CODEBLK` is the running block's address (0 for code in `CODEBUF`), and
+every place in the code that is kept while other code may run, or a
+collection come, is an offset from it, which stays right when the
+block moves:
+- **Loops** keep where their condition, step or body starts on the 6502
+  stack as offsets: `HERE` gives the current token's offset, and `GOTO`
+  adds `CODEBLK` back (`stmt.s`).
+- **A call's frame** keeps the caller's `CODEP` as an offset, and its
+  code block as a value, which the collector moves; on return `CODEP`
+  is the block's new address plus the offset.
+- **Names on the value stack.** A `TG_NAME` value points at a name in
+  the code. In a register it is an address, but while it waits on the
+  value stack (an assignment's target while the right side is worked
+  out, a `for`'s variable) it is an offset (`NAMEOFS`, `NAMEABS`,
+  `dicts.s`).
+- **A method's name** waits on the 6502 stack as an offset while its
+  arguments are worked out (`POSTFIX`).
+- **`to.val`** saves `CODEP` and `TOKP` as offsets, and the code block
+  on the value stack.
+- **`CODEP` and `TOKP`** themselves are offsets while the collector runs
+  (`COLLECT` calls `UNBASE` before it and `REBASE` after, from
+  `CODEBV`'s new address), and while EDEN.SYSTEM moves objects out of a
+  memory block's way (`SHMOVE`).
 
-Before copying, `FNCOPY` looks for a copy that is running already and
-holds the function: the caller's (zero page is laid out like a frame,
-from `CODEBV - FR_CODEB`, for this), then the frames' (through
-`FR_FRAMEV`), up to 16 of them. A copy holds it if it is of the same
-code block and the function's offset is within its range. So recursion,
-mutual recursion, a loop calling a function from the same line, and a
-closure calling the function it was made in make no new copy. A new
-copy may collect first, and is an out of memory error if there is still
-no room.
+Closures already kept their code as a block and an offset. A global's
+dict entry, once found, is written into the block itself, so every
+later call finds it at once.
 
-The cost, against running from the heap (MAME, the times in "Speed"):
-`fib(15)` 4.7% slower (its recursion reuses its copy, but each frame
-is 5 bytes bigger), `qsort` 0.8%, a loop calling a small function
-from another line 9.9% (it copies the function on every call), and
-loops with no calls 0.2%. Recursion goes about 7% less deep. In
-return, code blocks are ordinary heap objects that any collection may
-move.
+The cost, against code copied for each call (the times in "Speed"):
+loops about 2.5% slower (`HERE` and `GOTO` work out offsets, and an
+assignment's target is made an offset and back), `qsort` 0.6% slower,
+`fib(15)` 4.3% faster and a loop calling a small function from another
+line 7.5% faster (no copy, and frames 4 bytes smaller). Recursion goes
+about 10% deeper than with copies.
 
 Nesting within one function is limited by the 6502 stack: the parser
 and the evaluator check the stack pointer as they go in (`STKCHK`) and
@@ -443,20 +448,20 @@ the pointers to each object by Jonkers' threading, so objects need no
 extra field. It lives in the internal $Cxxx ROM. `docs/values.md`
 ("Garbage collection") describes it.
 
-Code blocks move like everything else, whenever a collection comes:
-code runs only from copies outside the heap ("Running from copies").
-The block of each running copy is a root (`CODEBV`, and `FR_CODEB` in
-each frame), and the collector steps over a copy on the value stack by
-its size in the frame above it. So after a collection every object is
-live, and they lie end to end.
+Code blocks move like everything else, whenever a collection comes,
+even while their code runs: the places kept in them are offsets
+("Running from the code block"). The running block is a root
+(`CODEBV`, and `FR_CODEB` in each frame). So after a collection every
+object is live, and they lie end to end.
 
 `OBJ`, `SA` and `SB`, pointers that the list and string code holds
 across an allocation (the list being grown, the strings being joined),
 may point into the middle of an object; the collector finds the object
 each one is in, keeps it alive and moves the pointer with it. They are
 cleared at the start of each statement, so that a stale one doesn't
-keep a large structure alive. No other raw pointer may be held across
-anything that allocates.
+keep a large structure alive. `CODEP` and `TOKP` point into the running
+code, and are offsets while the collector runs. No other raw pointer
+may be held across anything that allocates.
 
 A collection of the full 40K heap takes about 2 seconds.
 

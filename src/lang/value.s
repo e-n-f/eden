@@ -221,7 +221,10 @@ FITS:           lda     HEAPNX
 @rts:           rts
 
 ; Collect garbage, with the internal $Cxxx ROM switched in.  Everything
-; may move, code blocks too: no code runs from the heap.  Keeps T0-T3.
+; may move, the running code's block too: CODEP and TOKP, which point
+; into it, are offsets in it while the collector runs (UNBASE), and
+; addresses in it again after (REBASE), from CODEBV's new address.
+; Keeps T0-T3.
 ; GC itself is in the internal $Cxxx ROM (segment LANGCX), which is only
 ; visible while SETCXROM is on; the switch is put back as it was, since a
 ; caller (a math handler, through MCALL) may already be running there.
@@ -230,6 +233,7 @@ COLLECT:        ldx     #3              ; save T0-T3 on the 6502 stack
                 pha
                 dex
                 bpl     @save
+                jsr     UNBASE
                 lda     RDCXROM         ; bit 7 set: internal ROM was in
                 pha
                 sta     SETCXROM
@@ -243,8 +247,28 @@ COLLECT:        ldx     #3              ; save T0-T3 on the 6502 stack
                 inx
                 cpx     #4
                 bne     @rest
+                jsr     REBASE
                 jmp     (GCHOOK)        ; (an RTS, or EDEN.SYSTEM's
                                         ; MEMHOOK: it must keep T0-T3)
+
+; UNBASE: CODEP and TOKP as offsets in the running code (less CODEBLK,
+; SUBBASE, stmt.s); REBASE: as addresses again (ADDBASE).  Keep T0-T3.
+UNBASE:         ldx     #CODEP
+                jsr     @one
+                ldx     #TOKP
+@one:           lda     0,x
+                ldy     1,x
+                jsr     SUBBASE
+                bra     PUTXY
+REBASE:         ldx     #CODEP
+                jsr     @one
+                ldx     #TOKP
+@one:           lda     0,x
+                ldy     1,x
+                jsr     ADDBASE
+PUTXY:          sta     0,x
+                sty     1,x
+                rts
 ; Write a heap header at PTR1: type A, size T0 (low), T1 (high).  Keeps A.
 SETHDR:         sta     (PTR1)
                 pha

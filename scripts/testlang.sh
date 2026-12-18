@@ -800,6 +800,48 @@ check "collector and strings" 'let s = ""\nfor (let k = 0; k < 1500; k += 1) {LB
 "xyabcabcabcabcabcabcabcabcabcabcabcabca
 bcabcabcabcabcabcabc"' 5
 
+# A function's code block moves while it runs: collections during h (its
+# garbage strings) slide it down past t's dropped list.  Each place
+# kept in it (a loop's, the caller's in a frame, an assignment's name on
+# the value stack, a for's, a method's name, to.val's) is an offset.
+checktail "code moves while it runs" 'let z = "0123456789"
+z = z + z + z + z; z = z + z + z
+let t = []
+for (let i=0; i<300; i+=1) {LBRACE}
+t.push([i]) {RBRACE}
+{WAIT9}let h = (n) => {LBRACE} let k = []
+for (let i=0; i<n; i+=1) {LBRACE}
+let j = z + z
+k.push("s" + to.str(i)) {RBRACE}
+return k {RBRACE}
+t = null
+let w = 0; w = h(300)[199]
+{WAIT9}{WAIT9}w
+let c = 0
+let f = (n) => {LBRACE}
+for (let x in h(n)) {LBRACE} c += 1 {RBRACE} {RBRACE}
+f(300); c
+{WAIT9}{WAIT9}let v = () => to.val("h(300)[7]")
+v()
+{WAIT9}{WAIT9}let q = []; q.push(h(300)[9]); q
+{WAIT9}{WAIT9}to.str(h).length()
+' \
+'>let w = 0; w = h(300)[199]
+>w
+"s199"
+>let c = 0
+>let f = (n) => {
++  for (let x in h(n)) { c += 1 } }
+>f(300); c
+300
+>let v = () => to.val("h(300)[7]")
+>v()
+"s7"
+>let q = []; q.push(h(300)[9]); q
+["s9"]
+>to.str(h).length()
+106' 30
+
 check "collector, more than 24K" 'let b2 = []\nfor (let j = 0; j < 1000; j += 1) {LBRACE}\nb2.push([j, "str" + "ing"]) {RBRACE}\n{WAIT60}[b2.length(), b2[999], b2[0]]
 ' \
 '>let b2 = []
@@ -1326,8 +1368,8 @@ gr.page(1)
 
 if [ -f "$DISK" ]; then
 SCREEN=diskscreen
-# Code blocks move at any collection, even one while their code runs (it
-# runs from a copy): gr.page collects, and g's list was before f's code.
+# Code blocks move at any collection, even one while their code runs:
+# gr.page collects, and g's list was before f's code.
 check "code blocks move" 'let g = [1, 2, 3, 4, 5, 6, 7, 8, 9]
 let f = (n) => {LBRACE}
 gr.page(1)

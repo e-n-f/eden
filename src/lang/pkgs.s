@@ -270,10 +270,13 @@ NEXTLS:         ldy     #0
 ;
 ; It runs in the middle of the expression that called it, so it saves
 ; what that still needs on the 6502 stack (VALTAB, funcs.s: CODEW, TOK,
-; TOKP, NARGS, CODEP, COPYP and the code block) and puts it back after;
-; the code it parsed at CODEW is then forgotten.  The code block is also
-; pushed on the value stack, and taken back from there, since a
-; collection while to.val's code runs may move it.  The expression is gone through
+; TOKP, NARGS, CODEP and the code block) and puts it back after; the code
+; it parsed at CODEW is then forgotten.  The code block is also pushed on
+; the value stack, and taken back from there, since a collection while
+; to.val's code runs may move it; so TOKP and CODEP are saved as offsets
+; in it (UNBASE), and made addresses again after (REBASE).  While it is
+; parsed there is no code block (CODEBV and CODEBLK 0), as for an entry.
+; The expression is gone through
 ; twice, as an entry is: parsed (and checked) with PSTART ... PEND, then
 ; run from the tokens.  Each time it must be one expression and then the
 ; end (T_EOF): anything more is a syntax error.  The value is left in R0.
@@ -283,6 +286,7 @@ TVAL:           jsr     STRARG0
                 sta     VSRC,x
                 dex
                 bpl     @src
+                jsr     UNBASE          ; CODEP and TOKP as offsets
                 ldx     #VALEND - VALTAB - 1
 @save:          ldy     VALTAB,x        ; save what the caller still needs
                 lda     a:0,y
@@ -296,16 +300,12 @@ TVAL:           jsr     STRARG0
                 sta     (VSP),y         ; and not through R0, which SA
                 dey                     ; may point into: a short string
                 bpl     @blk            ; is in the value itself)
+                stz     CODEBV          ; no code block while parsing
+                stz     CODEBLK
+                stz     CODEBLK + 1
                 stz     HASFN           ; (set if it makes a function:
                                         ; then PEND copies the code to the
                                         ; heap, for the closure)
-                lda     CODEW           ; room for a copy's header before
-                clc                     ; its code (CODERUN)
-                adc     #CPYHDR
-                sta     CODEW
-                bcc     @hdr
-                inc     CODEW + 1
-@hdr:
                 jsr     NEXTLS          ; its first row
                 ldx     #$FF            ; (X is no token: a { is a dict's)
                 lda     #$40
@@ -325,6 +325,7 @@ TVAL:           jsr     STRARG0
                 sta     CODEBV,y
                 dey
                 bpl     @back
+                jsr     REBASE          ; CODEP and TOKP in it again
                 lda     #3
                 jmp     DROP
 @expr:          jsr     EXPR1           ; one expression, then the end

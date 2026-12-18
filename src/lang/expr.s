@@ -321,7 +321,7 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
                 pla
                 pla
                 inc     STMTOK          ; (and tell FOR)
-                jmp     PUSHV
+                jmp     PUSHNAME        ; (as an offset: dicts.s)
 ; f(args): R0 = the function's value, pushed under the arguments, and
 ; CALL (funcs.s) leaves what it returns in R0.
 @call:          pla                     ; f(args)
@@ -344,15 +344,17 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
                 lda     #T_RB
                 jsr     EXPECT
                 bra     @key            ; R0 = i: a reference (kind 2)
-; a.name: the name's address in the code (TOKP, its length byte) is
-; kept on the 6502 stack in case it is a method call; otherwise the name
-; itself (as a TG_NAME value) is the key.
+; a.name: the name's place in the code (TOKP, its length byte, as an
+; offset: the arguments may collect) is kept on the 6502 stack in case it
+; is a method call; otherwise the name itself (as a TG_NAME value) is the
+; key.
 @dot:           lda     TOK             ; a.name, a.name(args)
                 cmp     #T_NAME
                 bne     @syn
-                lda     TOKP + 1        ; the name, in the code
-                pha
-                lda     TOKP
+                lda     TOKP            ; the name, in the code
+                ldy     TOKP + 1
+                jsr     SUBBASE
+                phy
                 pha
                 jsr     NAMER0          ; R0 = the name, as the key
                 jsr     NEXT
@@ -371,10 +373,13 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
 ; DOMCALL (lists.s) finds the method by the name at MNAME (or calls the
 ; function in a dict's field).
 @method:        jsr     ARGS            ; A = the arguments + 1
-                plx
-                stx     MNAME
-                plx
-                stx     MNAME + 1
+                tax                     ; (ADDBASE keeps X)
+                pla                     ; MNAME = the name's address
+                ply
+                jsr     ADDBASE
+                sta     MNAME
+                sty     MNAME + 1
+                txa
                 jsr     DOMCALL
                 bra     @value
 @syn:           jmp     SYNERR
@@ -389,6 +394,7 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
 @assign:        lda     TOK             ; the =, or op=
                 pha
                 jsr     PUSHNX          ; the name or key
+                jsr     NAMEOFS         ; (a name as an offset: dicts.s)
                 tsx
                 lda     $0101,x
                 cmp     #T_ASSIGN

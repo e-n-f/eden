@@ -181,9 +181,9 @@ be called as machine code, since it moves.
 
 ## Running code from copies
 
-*Done: an entry runs from `CODEBUF`, and a call from a copy of the
-function's code on the value stack, or from a copy that is running
-already and holds it.*
+*Done, then replaced by offsets into the code block (below): an entry
+ran from `CODEBUF`, and a call from a copy of the function's code on the
+value stack, or from a copy that was running already and held it.*
 
 The goal was a heap whose objects can all move whenever it collects,
 so that later work can move them out of a block's way. Code blocks
@@ -220,6 +220,39 @@ of the $D000 ROM, which had little free. To make room:
 
 The collector also lost its code for pinned blocks, dead strings and
 filler bytes, which nothing makes any more.
+
+## Offsets into the code block, not copies
+
+*Done: code runs from its code block, and every place in it that is
+kept is an offset from the block's start.*
+
+Copies were one way to let code blocks move while their code runs.
+The other is to keep places in the running code as offsets from its
+block's start, and make them addresses again when they are used. The
+places to find were:
+- `CODEP` and `TOKP` in zero page, which the collector's caller makes
+  offsets while it runs, and EDEN.SYSTEM while it moves objects out of
+  a memory block's way;
+- loops' places on the 6502 stack, which `HERE` gives as offsets and
+  `GOTO` takes;
+- the caller's `CODEP` in a call's frame, and what `to.val` saves;
+- names waiting on the value stack (an assignment's target, a `for`'s
+  variable) and a method's name while its arguments are worked out.
+
+A name in a register stays an address: making every name an offset,
+and back at each use, made counting loops 5% slower, against 2.7% when
+only names on the value stack are offsets.
+
+Against copies (#13, MAME): counting and summing loops 2.5–2.7% slower,
+`qsort` 0.6% slower, a garbage-making loop 1.2% slower, `fib(15)` 4.3%
+faster, and a loop calling a small function from another line 7.5%
+faster. Frames are 4 bytes smaller, so recursion goes about 10% deeper
+(`r(1000)` works; with copies 900 did and 950 didn't). A global's dict
+entry, once found, is written in the block, so every later call finds
+it at once. Removing the copies and their search freed about 245 bytes
+of the $D000 ROM (about 275 are free there now). The cost is the
+discipline: anything new that keeps a place
+in the code across an allocation must keep it as an offset.
 
 ## One heap, with memory blocks in it
 

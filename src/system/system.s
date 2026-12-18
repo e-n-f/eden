@@ -1140,9 +1140,12 @@ SHIFT:          ldx     RSP             ; the new block's pages: 2
 ; Carry out SHIFT's plan.  First every value that points into a run, in
 ; the roots and in the heap's objects, is moved as far as the run (SHVAL,
 ; through the collector's ROOTS, WALK and FIELDS, in the internal $Cxxx
-; ROM), and the raw pointers OBJ, SA and SB; then the runs' bytes, from
-; the last run's last byte down; then the gaps' dead objects.
-SHMOVE:         sta     SETCXROM        ; (the collector's routines)
+; ROM), and the raw pointers OBJ, SA and SB; CODEP and TOKP, in the
+; running code block, are offsets in it meanwhile (UNBASE, REBASE, as in
+; COLLECT).  Then the runs' bytes, from the last run's last byte down;
+; then the gaps' dead objects.
+SHMOVE:         jsr     UNBASE
+                sta     SETCXROM        ; (the collector's routines)
                 lda     #<SHVAL         ; the roots
                 ldx     #>SHVAL
                 jsr     ROOTS
@@ -1160,6 +1163,7 @@ SHMOVE:         sta     SETCXROM        ; (the collector's routines)
                 jsr     SHPTR
                 ldx     #SB
                 jsr     SHPTR
+                jsr     REBASE          ; (CODEBLK may have moved)
 @run:           lda     HP + 1          ; each run, from the last
                 cmp     #>RUNS
                 bcc     @gaps

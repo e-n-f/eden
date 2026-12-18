@@ -190,7 +190,9 @@ ADDLIST:        jsr     LISTINFO
 ; FETCH turns a reference into its value; STORE assigns through one.
 
 ; R0 = the name at TOKP, as a TG_NAME value.  It points 3 bytes before
-; the length, so it looks like a short string's header to VIEW.
+; the length, so it looks like a short string's header to VIEW.  On the
+; value stack, where a collection may find it, it is an offset in the
+; running code instead (NAMEOFS, NAMEABS), as the code may move.
 ; (In the code a name is T_NAME, its length, its characters, then two
 ; bytes saying where the variable is, which LOCAL and GLOBAL read and
 ; write; TOKP points at the length.)
@@ -260,7 +262,43 @@ STORE:          jsr     IFRUN
 ; R2 = R0 (the value), and R1 = the name or key, from the value stack.
 POPREF:         jsr     R0TOR2
                 jsr     POP
-                jmp     R0TOR1
+                jsr     R0TOR1
+; NAMEABS: if R1 is a name taken from the value stack (a TG_NAME value,
+; there an offset in the running code: NAMEOFS), make it an address
+; again (ADDBASE, stmt.s).
+NAMEABS:        lda     R1
+                cmp     #TG_NAME
+                bne     NAMERTS
+                lda     R1 + 1
+                clc
+                adc     CODEBLK
+                sta     R1 + 1
+                lda     R1 + 2
+                adc     CODEBLK + 1
+                sta     R1 + 2
+NAMERTS:        rts
+
+; NAMEOFS: if the value just pushed on the value stack (when running) is
+; a name, a TG_NAME value, make its address there an offset in the
+; running code (SUBBASE, stmt.s): while it is there, a collection may
+; move the code, and the offset stays right.  NAMEABS takes it back.
+; PUSHNAME: push R0 (PUSHV), then that.
+PUSHNAME:       jsr     PUSHV
+NAMEOFS:        lda     SKIPN           ; (nothing was pushed)
+                bne     NAMERTS
+                lda     (VSP)
+                cmp     #TG_NAME
+                bne     NAMERTS
+                ldy     #1
+                lda     (VSP),y
+                sec
+                sbc     CODEBLK
+                sta     (VSP),y
+                iny
+                lda     (VSP),y
+                sbc     CODEBLK + 1
+                sta     (VSP),y
+                rts
 
 ; let name = value: name on the value stack, the value in R0.  The name
 ; mustn't be declared already, unless by this line, which a loop may run
