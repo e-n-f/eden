@@ -1,4 +1,10 @@
 ; Dicts, variables and assignment.
+;
+; Globals are the entries of the global dict, ENV (made by COLD, main.s),
+; whose keys are strings.  Locals are not here: they are slots in a
+; call's environment block, found when the code is parsed (LOCAL and
+; GLOBAL, funcs.s).  The routines here look a name up through LOCAL
+; first, and fall back to searching the global dict.
 
 ; ---------------------------------------------------------------------------
 ; Dicts (docs/values.md): a header, the number of values in the entries
@@ -6,16 +12,29 @@
 ; the index (always null for now: dicts are searched in order) and the
 ; parent.  The count and the block are where a list has its length and
 ; block, so LISTINFO, APPEND and the rest work on dicts too.
+;
+;   dict:     header (TG_DICT, size 15) | count | entries | index | parent
+;   entries:  header (TG_BLK) | key 0 | value 0 | key 1 | value 1 | ...
+;
+; So key N is value 2 * N of the entries block, and its value 2 * N + 1;
+; IDX for a key found is always even.  The parent (D_PARENT) is followed
+; by LOOKUP, but no dict is ever given one: it is always null.  Setting
+; a key to null (DSET) removes it, so a dict never holds a null value;
+; the global dict is the exception, as a variable may hold null (DOLET
+; and SETVAR store it as it is).
 
 ; R0 = a new, empty dict.
 NEWDICT:        lda     #TG_DICT
                 ldx     #DICTSIZE
 ; R0 = a new list or dict: type A, X bytes, no values, and null in the
 ; rest of its fields.  OBJ points at it too.
+; The fields after the header are copied from DICTINIT, as many as the
+; object has: a list (LISTSIZE) takes the count and the block, a dict
+; (DICTSIZE) all four.
 NEWOBJ:         stx     T0
                 stz     T1
                 jsr     ALLOCH
-                pha
+                pha                     ; (the type)
                 ldy     #HDRLEN
 @init:          lda     DICTINIT - HDRLEN,y
                 sta     (PTR1),y
@@ -29,6 +48,7 @@ NEWOBJ:         stx     T0
                 pla
                 jmp     SETR0
 
+; The fields of a new list or dict, after the header.
 DICTINIT:       .byte   0, 0, 0                 ; no values
                 .byte   TG_CONST, C_NULL, 0     ; no block
                 .byte   TG_CONST, C_NULL, 0     ; no index
@@ -37,6 +57,10 @@ DICTINIT:       .byte   0, 0, 0                 ; no values
 ; Find key R1 in the dict at OBJ (LEN values), or (LFIND) the value R1 in
 ; the list at OBJ.  C set if it is there, with IDX its position.  Uses R0
 ; and T3.  (RFIND: the dict in R0.)
+; A linear search from the start, comparing with EQUAL (ops.s): keys are
+; equal as for ==, and a name (TG_NAME) matches the string key with the
+; same characters.  T3 is the step: 2 for a dict (only its keys), 1 for
+; a list.  EQUAL also uses SA, SB, T0, PTR2 and the FAC.
 RFIND:          jsr     LISTINFO
 DFIND:          lda     #2              ; (keys are every other value)
                 .byte   $2C             ; (skip the LDA)
@@ -44,12 +68,12 @@ LFIND:          lda     #1
                 sta     T3
                 stz     IDX
                 stz     IDX + 1
-@loop:          jsr     IDXGE
+@loop:          jsr     IDXGE           ; past the end: not there
                 bcs     @no
-                jsr     GETELEM
+                jsr     GETELEM         ; R0 = key or element IDX
                 jsr     EQUAL
                 beq     @yes
-                lda     IDX
+                lda     IDX             ; IDX += T3
                 clc
                 adc     T3
                 sta     IDX
@@ -67,27 +91,30 @@ DFRTS:          rts
 RDSET:          jsr     LISTINFO
 DSET:           jsr     DFIND
                 lda     R2              ; (C is kept)
-                eor     #TG_CONST
-                ora     R2 + 1          ; (C_NULL = 0)
+                eor     #TG_CONST       ; Z set if R2 is null: the tag is
+                ora     R2 + 1          ; (C_NULL = 0) TG_CONST, payload 0
                 bne     @set
-                bcc     DFRTS
-                jmp     DDEL
-@set:           bcs     SETVAL
+                bcc     DFRTS           ; null, not there: nothing to do
+                jmp     DDEL            ; null, there: remove it
+@set:           bcs     SETVAL          ; there: set its value
 ; Add key R1 with value R2 at the end of the dict at OBJ.  A name becomes
-; a string.
+; a string.  (OBJ and LEN must be set, as DFIND leaves them.)  May
+; allocate: the key string, and a bigger entries block.
 DADD:           jsr     R1TOR0
                 lda     R0
-                cmp     #TG_NAME
-                bne     @key
-                jsr     VIEWR0
+                cmp     #TG_NAME        ; a name in the code: copy its
+                bne     @key            ; characters into a string, as
+                jsr     VIEWR0          ; the code can go away
                 jsr     MKSTR
-@key:           jsr     APPEND
+@key:           jsr     APPEND          ; the key
                 jsr     R2TOR0
-                jmp     APPEND
+                jmp     APPEND          ; and the value
 
         .segment "LANG"
 ; Remove the entry (key IDX) from the dict at OBJ (LEN values): the last
-; entry takes its place.
+; entry takes its place.  So the order the keys were added in is kept
+; only until one is removed.  (SA is used as a second pointer here; the
+; last entry's old place, past the new count, is left as it was.)
 DDEL:           jsr     ELEMAT          ; SA = the key
                 lda     PTR2
                 sta     SA
@@ -102,21 +129,24 @@ DDEL:           jsr     ELEMAT          ; SA = the key
 @1:             jsr     SETLEN
                 jsr     LENIDX          ; PTR2 = the last entry
                 jsr     ELEMAT
-                ldy     #5
-@copy:          lda     (PTR2),y
+                ldy     #5              ; copy its key and value (6
+@copy:          lda     (PTR2),y        ; bytes) over the one removed
                 sta     (SA),y
                 dey
                 bpl     @copy
                 rts
 
         .segment "LANG2"
-; Set the variable named R1 to R2.
+; Set the variable named R1 to R2.  A local (or a global whose entry
+; the name already remembers) is set where LOCAL says it is; otherwise
+; GLOBAL finds it in the global dict, an undeclared name error if it
+; isn't there.
 SETVAR:         jsr     LOCAL
                 bcc     SETP2
                 jsr     GLOBAL
 ; Element IDX + 1 (the value after key IDX), or IDX, of the list or dict
 ; at OBJ = R2.
-SETVAL:         inc     IDX
+SETVAL:         inc     IDX             ; (IDX is even: no carry)
 SETELEM:        jsr     ELEMAT
 ; Store R2 at PTR2.
 SETP2:          ldy     #2
@@ -128,11 +158,13 @@ SETP2:          ldy     #2
 
 ; Find the variable named R1, in the environment and its parents: OBJ, LEN
 ; and IDX as for DFIND.  An error if there is none.
+; (The environment is the global dict, ENV, which has no parent, so in
+; practice this searches the global dict only.)
 LOOKUP:         jsr     ENVTOR0
 @dict:          jsr     RFIND
                 bcs     @found
-                ldy     #D_PARENT
-                lda     (OBJ),y
+                ldy     #D_PARENT       ; not there: try the parent, if
+                lda     (OBJ),y         ; it has one
                 cmp     #TG_DICT
                 bne     @undef
                 sta     R0
@@ -151,6 +183,8 @@ LOOKUP:         jsr     ENVTOR0
 
 ; Add R0 to the list on top of the value stack (A is T_RB), or set the key
 ; on top of the value stack to R0 in the dict under it.
+; (For list and dict literals, PRIMARY in expr.s: A is the literal's
+; closing token.  As for any dict, a null value adds nothing.)
 ADDITEM:        jsr     IFRUN
                 pha
                 jsr     R0TOR2          ; R2 = the value
@@ -159,9 +193,9 @@ ADDITEM:        jsr     IFRUN
                 beq     @list
                 jsr     POP
                 jsr     R0TOR1          ; R1 = the key
-                jsr     PEEK
+                jsr     PEEK            ; R0 = the dict (left on the stack)
                 jmp     RDSET
-@list:          jsr     PEEK
+@list:          jsr     PEEK            ; R0 = the list (left on the stack)
 ; Add R2 to the list in R0.
 ADDLIST:        jsr     LISTINFO
                 jsr     R2TOR0
@@ -171,9 +205,13 @@ ADDLIST:        jsr     LISTINFO
 ; References.  POSTFIX (expr.s) leaves one of these in R0, and A says
 ; which: 0, a value; 1, the name of a variable; 2, a key or index, with
 ; the dict, list or string it is in on the value stack.
+; FETCH turns a reference into its value; STORE assigns through one.
 
 ; R0 = the name at TOKP, as a TG_NAME value.  It points 3 bytes before
 ; the length, so it looks like a short string's header to VIEW.
+; (In the code a name is T_NAME, its length, its characters, then two
+; bytes saying where the variable is, which LOCAL and GLOBAL read and
+; write; TOKP points at the length.)
 NAMER0:         jsr     IFRUN           ; (not when skipping: R0 may
                 lda     #TG_NAME        ; be the result)
                 sta     R0
@@ -189,7 +227,7 @@ NAMER0:         jsr     IFRUN           ; (not when skipping: R0 may
 ; Make reference A into a value in R0.
 FETCH:          jsr     IFRUN
                 cmp     #1
-                bcc     GDONE
+                bcc     GDONE           ; 0: already a value
                 pha
                 jsr     R0TOR1          ; R1 = the name or key
                 pla
@@ -201,14 +239,15 @@ FETCH:          jsr     IFRUN
 GETC:           lda     R0
                 cmp     #TG_DICT
                 beq     @dict
-                jmp     DOINDEX
+                jmp     DOINDEX         ; a list or string (lists.s)
 @dict:          jsr     RFIND
                 bcs     GETNEXT
                 jmp     ENULL
-; R0 = the variable named R1.
+; R0 = the variable named R1.  An undeclared name error if there is
+; none.
 GETVAR:         jsr     LOCAL
                 bcs     @global
-                jmp     GETP2
+                jmp     GETP2           ; known: R0 = the value at PTR2
 @global:        jsr     GLOBAL
 GETNEXT:        inc     IDX             ; the value after the key
                 jmp     GETELEM
@@ -216,6 +255,8 @@ GDONE:          rts
 
 ; Store R0 through reference A (1 or 2).  The name or key is on top of
 ; the value stack, with what it is in under it.
+; A dict's key is set (or removed, for null) by RDSET; a list's element,
+; which must exist, is replaced; anything else is a type error.
 STORE:          jsr     IFRUN
                 pha
                 jsr     POPREF
@@ -242,6 +283,11 @@ POPREF:         jsr     R0TOR2
 ; let name = value: name on the value stack, the value in R0.  The name
 ; mustn't be declared already, unless by this line, which a loop may run
 ; more than once.
+; A local's slot (from the parser) is just set.  Otherwise it is a
+; global: added to the global dict if it isn't there.  If it is, it was
+; added by this line if its entry is at or after LETBASE (the dict's
+; count when the line started, main.s), and is set again; otherwise it
+; is a duplicate name error.
 DOLET:          jsr     IFRUN
                 jsr     POPREF
                 jsr     LOCAL           ; a local: just set it

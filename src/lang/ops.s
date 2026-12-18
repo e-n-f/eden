@@ -1,11 +1,26 @@
 ; The binary operators (left operand in R0, right in R1, result in R0),
 ; and printing values.
+;
+; APPLY (expr.s) pops the left operand into R0, puts the right one in R1
+; and jumps through OPTAB to OPADD ... OPGE, with X the operator's offset
+; in OPTAB: (token - N_ADD) * 2.  So + - * / are X = 0, 2, 4, 6 (the same
+; numbering FLOATOP uses), & | ^ are 8, 10, 12, and == != < > <= >= are
+; 14 to 24.  Each leaves its result in R0.
+;
+; There is no conversion between types: an operator given the wrong
+; types is a type error, except == and !=, which work on any two values.
 
 ; ---------------------------------------------------------------------------
-; Arithmetic.
+; Arithmetic.  Two integers are added or subtracted as 24-bit numbers
+; (the tag is the top byte), and the result becomes a float only if it
+; leaves the integer range; everything else goes through floating point.
 
+; a + b: integers, floats, or two strings (joined).
 OPADD:          jsr     BOTHINT
                 bcs     ADDSTR
+; R0 = R0 + R1, both integers: a 24-bit add, low byte, high byte, then
+; the tag (the top byte).  It can't overflow 24 bits, as both are in
+; -65536..65535.
 ADDINT:         clc
                 lda     R0 + 1
                 adc     R1 + 1
@@ -16,21 +31,26 @@ ADDINT:         clc
                 lda     R0
                 adc     R1
                 sta     R0
-                jmp     INTCHK
+                jmp     INTCHK          ; a float if out of range
+; Not two integers: two strings are joined, anything else must be two
+; numbers.
 ADDSTR:         jsr     VIEW2           ; two strings?
                 bcs     @num
                 jmp     CONCAT
-@num:           ldx     #0
+@num:           ldx     #0              ; FLOATOP's +
                 bra     NUMOP
 
+; a - b: integers as a + -b, anything else in floating point.
 OPSUB:          jsr     BOTHINT
                 bcs     @notint
                 ldx     #R1             ; a + -b (in 24 bits, -b fits)
                 jsr     NEG24
                 bra     ADDINT
-@notint:        ldx     #2
+@notint:        ldx     #2              ; FLOATOP's -
                 bra     NUMOP
 
+; a * b and a / b: always in floating point (FAC2VAL makes a whole
+; result an integer again, so 6 / 2 is 3).
 OPMUL:          ldx     #4
                 bra     NUMOP
 OPDIV:          ldx     #6
@@ -44,7 +64,8 @@ NUMOP:          phx
 @bad:
 TYPERR3:        jmp     TYPERR
 
-; Negate the 24-bit integer in the register at X.
+; Negate the 24-bit integer in the register at X: 0 - it, low byte,
+; high byte, then the tag.
 NEG24:          sec
                 lda     #0
                 sbc     1,x
@@ -61,19 +82,24 @@ NEG24:          sec
 ; Bitwise operators: on the low 16 bits of integers, giving 0-65535.
 
 ; & | ^: X is the operator's OPTAB offset (APPLY), 8, 10 or 12.
-; (Each $2C reads $06xx, the screen: it skips the next AND, ORA or EOR.)
+; INTR0 and INTX make both operands unsigned 16-bit integers (a type
+; error for anything else), so the result's tag is already 0.  The loop
+; does the high byte (X = 1), then the low one (X = 0).
+; (Each $2C reads $06xx, the screen: it skips the next AND, ORA or EOR.
+; Those are 2-byte zero-page,X instructions, whose operand byte is
+; R1 + 1 = $06, so the BIT absolute swallows the opcode and that byte.)
                 .assert R1 + 1 = 6, error, "OPBIT's BITs"
 OPBIT:          phx
                 jsr     INTR0
                 ldx     #R1
                 jsr     INTX
-                ply
+                ply                     ; Y = the operator
                 ldx     #1
 @loop:          lda     R0 + 1,x
                 cpy     #(N_BOR - N_ADD) * 2
-                beq     @or
-                bcs     @xor
-                and     R1 + 1,x
+                beq     @or             ; Y = 10: |
+                bcs     @xor            ; Y = 12: ^
+                and     R1 + 1,x        ; Y = 8: &
                 .byte   $2C
 @or:            ora     R1 + 1,x
                 .byte   $2C
@@ -87,9 +113,13 @@ OPBIT:          phx
 ; Comparison.
 
 ; Compare R0 with R1 for <, >, <= and >=.  A is $FF if R0 < R1, 0 if they
-; are equal, 1 if R0 > R1.  Both must be numbers, or both strings.
+; are equal, 1 if R0 > R1, with Z set from A.  Both must be numbers, or
+; both strings (by character code: a string that is the start of another
+; is less than it); anything else is a type error.
 COMPARE:        jsr     BOTHINT
                 bcs     @notint
+; Two integers: the sign of the 24-bit R0 - R1 says which is less, and
+; ORing its three bytes together says whether they are equal.
                 sec                     ; R0 - R1 can't overflow 24 bits
                 lda     R0 + 1
                 sbc     R1 + 1
@@ -97,12 +127,12 @@ COMPARE:        jsr     BOTHINT
                 lda     R0 + 2
                 sbc     R1 + 2
                 ora     T0
-                sta     T0
-                lda     R0
+                sta     T0              ; T0 = low | high
+                lda     R0              ; the top byte: its sign
                 sbc     R1
                 bmi     @less
                 ora     T0
-                beq     @done
+                beq     @done           ; all zero: equal
                 lda     #1
 @done:          rts
 @less:          lda     #$FF
@@ -111,9 +141,9 @@ COMPARE:        jsr     BOTHINT
                 bcs     @strings
                 jsr     LEFTRIGHT       ; floats
                 jsr     WFSUB           ; left - right
-                lda     X1
+                lda     X1              ; exponent 0: the FAC is 0
                 beq     @done           ; (A = 0)
-                lda     M1
+                lda     M1              ; the sign of the mantissa
                 bmi     @less
                 lda     #1
                 rts
@@ -130,11 +160,11 @@ VIEW2:          jsr     VIEWR0
 @rts:           rts
 
 ; Compare the strings at SA and SB, giving A as for COMPARE.  Uses up
-; the views.
-STRCMP:         jsr     GETCH0
+; the views (and T0).
+STRCMP:         jsr     GETCH0          ; the next character of a
                 bcs     @aend
                 sta     T0
-                ldx     #SB - SA
+                ldx     #SB - SA        ; and of b
                 jsr     GETCH
                 bcs     @more           ; b ended first: a > b
                 cmp     T0
@@ -142,8 +172,8 @@ STRCMP:         jsr     GETCH0
                 bcs     @less           ; b's character is higher
 @more:          lda     #1
                 rts
-@aend:          ldx     #SB - SA
-                jsr     GETCH
+@aend:          ldx     #SB - SA        ; a ended: equal if b did too,
+                jsr     GETCH           ; else a < b
                 lda     #0
                 bcs     @done           ; both ended: equal
 @less:          lda     #$FF
@@ -155,17 +185,20 @@ STRCMP:         jsr     GETCH0
 ; numbers are canonical.
 ; (COMPARE and STRCMP set Z from A.)  A string is only ever equal to
 ; another string, so if R0 is one and R1 isn't, their tags differ.
+; A name (TG_NAME) counts as a string here, as VIEW reads it as one:
+; that is how DFIND finds a name in the code among a dict's string keys.
+; Never an error.  Uses SA, SB, T0, PTR2, and the FAC and ARG.
 EQUAL:          lda     R0
                 cmp     #TG_FLOAT
                 bne     @notfloat
-                cmp     R1
-                bne     @done
-                bra     COMPARE
+                cmp     R1              ; a float and anything else
+                bne     @done           ; (Z clear)
+                bra     COMPARE         ; two floats
 @notfloat:      jsr     VIEW2
-                bcc     STRCMP
-@same:          lda     R0
-                cmp     R1
-                bne     @done
+                bcc     STRCMP          ; two strings
+@same:          lda     R0              ; otherwise all 3 bytes must be
+                cmp     R1              ; the same: the same integer or
+                bne     @done           ; constant, or the same object
                 lda     R0 + 1
                 cmp     R1 + 1
                 bne     @done
@@ -173,8 +206,10 @@ EQUAL:          lda     R0
                 cmp     R1 + 2
 @done:          rts
 
+; a == b and a != b: R0 = true or false.
 OPEQ:           jsr     EQUAL
                 beq     TRUE
+; R0 = false (FALSE) or true (TRUE).
 FALSE:          lda     #C_FALSE
                 .byte   $2C             ; (skip the LDA)
 TRUE:           lda     #C_TRUE
@@ -186,6 +221,9 @@ OPNE:           jsr     EQUAL
 
 ; <, >, <= and >=: a bit for each result of COMPARE that makes them true
 ; (1: less, 2: equal, 4: greater).
+; Each entry loads its mask and skips the other LDAs (the $2C swallows
+; the next 2-byte LDA #).  COMPARE's $FF, 0 or 1, plus 1, is X = 0, 1
+; or 2, and shifting the mask right X + 1 times leaves bit X in C.
 OPLT:           lda     #1
                 .byte   $2C             ; (each skips the next LDA)
 OPGT:           lda     #4
@@ -207,11 +245,15 @@ OPGE:           lda     #6
 ; ---------------------------------------------------------------------------
 ; Printing values.
 
-; Print R0 as it would be typed.
+; Print R0 as it would be typed: numbers as FOUT writes them, strings in
+; quotes with escapes, constants and packages as their keywords, lists
+; and dicts with their items, and functions as their code (PRFN, funcs.s).
+; Printing allocates nothing.  The prompt, con.print, to.str (which
+; captures the output) and Ctrl-E all come here.
 PRVAL:          tsx                     ; lists in lists
-                cpx     #$50
-                bcs     @room
-                jmp     CPXERR
+                cpx     #$50            ; (it recurses for each level:
+                bcs     @room           ; too complex when under $50 of
+                jmp     CPXERR          ; the 6502 stack is left)
 @room:          lda     R0
                 jsr     ISNUM
                 bcs     @notnum
@@ -224,6 +266,8 @@ PRVAL:          tsx                     ; lists in lists
 @notstr:        lda     R0
                 cmp     #TG_CONST
                 bne     @other
+; A constant's payload, XORed with N_NULL ^ C_NULL, is its keyword's
+; token (null, false, true, and the packages gr ... con; see defs.s).
                 lda     R0 + 1          ; as its keyword
                 eor     #N_NULL ^ C_NULL
                 jmp     PRKW
@@ -234,6 +278,13 @@ PRVAL:          tsx                     ; lists in lists
                 jmp     PRFN            ; a function
 
 ; Print the list or dict in R0: [a, b, …] or {k: v, …}.
+; A dict's entries block is a list of values too, key then value, so the
+; same loop prints both: in a dict an odd IDX is a value, printed after
+; ": ", and an even one a key, printed after ", ".  The opening bracket
+; stays on the 6502 stack, to tell which it is and to print the closing
+; one.  Each item is printed by PRVAL, recursively, so IDX and OBJ are
+; saved on the 6502 stack around it, and the length is read from the
+; object each time, as LEN is not saved.
 PRLIST:         jsr     LISTINFO
                 lda     #'['
                 ldx     R0
@@ -251,21 +302,21 @@ PRLIST:         jsr     LISTINFO
                 iny
                 sbc     (OBJ),y
                 bcs     @end
-                lda     IDX
+                lda     IDX             ; the first item: no separator
                 ora     IDX + 1
                 beq     @first
-                pla
+                pla                     ; a list or a dict?
                 pha
                 cmp     #'{'
                 bne     @comma
                 lda     IDX             ; a dict: key: value, …
                 lsr     a
-                bcc     @comma
+                bcc     @comma          ; (even: a key)
                 lda     #':'
                 jsr     PRCHSP
                 bra     @first
 @comma:         jsr     COMMA
-@first:         jsr     GETELEM
+@first:         jsr     GETELEM         ; R0 = item IDX
                 .assert OBJ = IDX + 2, error, "PRLIST saves IDX and OBJ as 4 bytes"
                 ldx     #3              ; the item may be a list too:
 @save:          lda     IDX,x           ; save IDX and OBJ
@@ -273,7 +324,7 @@ PRLIST:         jsr     LISTINFO
                 dex
                 bpl     @save
                 jsr     PRVAL
-                ldx     #$FC
+                ldx     #$FC            ; X = -4 up to -1
 @rest:          pla
                 sta     IDX + 4,x       ; (wraps in zero page)
                 inx
@@ -288,12 +339,16 @@ PRLIST:         jsr     LISTINFO
                 jmp     PRCH
 
 ; Print the SAL characters at SA in quotes, with escapes.
+; A character in ESCTAB (pkgs.s: pairs of the letter after '\' and the
+; character it stands for) prints as its escape, searching the table from
+; the end; any other control character or one of $7F and up prints as
+; \xHH; the rest as themselves.
 PRQSTR:         lda     #'"'
                 jsr     PRCH
 @loop:          jsr     GETCH0
                 bcs     @end
-                ldx     #ESCEND - ESCTAB - 2
-@esc:           cmp     ESCTAB + 1,x
+                ldx     #ESCEND - ESCTAB - 2 ; the last pair
+@esc:           cmp     ESCTAB + 1,x    ; what it stands for
                 beq     @escape
                 dex
                 dex
@@ -306,7 +361,7 @@ PRQSTR:         lda     #'"'
                 bra     @loop
 @escape:        lda     #'\'             ; (\n for $0D: ESCTAB has it after \r)
                 jsr     PRCH
-                lda     ESCTAB,x
+                lda     ESCTAB,x        ; the letter
                 jsr     PRCH
                 bra     @loop
 @hex:           pha
@@ -315,7 +370,7 @@ PRQSTR:         lda     #'"'
                 lda     #'x'
                 jsr     PRCH
                 pla
-                jsr     PRBYTE
+                jsr     PRBYTE          ; (the Monitor's: two hex digits)
                 bra     @loop
 @end:           lda     #'"'
                 jmp     PRCH

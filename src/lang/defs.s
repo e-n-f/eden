@@ -1,24 +1,50 @@
-; The language's constants: tags, tokens, error numbers, and its places
-; in page 3 (also used by the .system file, src/system).
+; The language's constants: tags, tokens, error numbers, the layouts of
+; heap objects, and its places in page 3 (also used by the .system file,
+; src/system, which includes this file too).
+;
+; Like zp.s, this file makes no bytes, and tools/romsyms.py reads it for
+; the names it defines, so every definition must stay a plain
+; "NAME = value" line.
 
 ; ---------------------------------------------------------------------------
-; Value tags (docs/values.md).
+; Value tags (docs/values.md).  A value is 3 bytes: this tag, then two
+; payload bytes.  Tags $00 and $FF are integers (the tag is the top byte
+; of a 24-bit two's complement number, so -65536 to 65535), $04-$08 are
+; inline values with no pointer, and $80-$EF are pointers to an object
+; in the heap (payload: its address).  $F0-$F3 are heap objects that no
+; program ever sees as a value.  The collector also uses $F4/$F5 for its
+; threads (gc.s).
 
-TG_STR0  = $04                          ; "" ($05: 1 char, $06: 2 chars)
-TG_CONST = $07                          ; null, false, true
+TG_STR0  = $04                          ; "" ($05: 1 char, $06: 2 chars,
+                                        ; in the payload; length = tag & 3)
+TG_CONST = $07                          ; null, false, true, packages
+                                        ; (payload: a C_ number, then 0)
 TG_NAME  = $08                          ; internal: a name in the code
+                                        ; (payload: its address)
 TG_FLOAT = $80                          ; float in the main-memory heap
 TG_STR   = $90                          ; short string in the main heap
-TG_LSTR  = $92                          ; long string (256+ characters)
+                                        ; (3-255 characters, 1-byte length)
+TG_LSTR  = $92                          ; long string (256+ characters,
+                                        ; 2-byte length)
 TG_LIST  = $A0                          ; list in the main heap
 TG_DICT  = $B0                          ; dict in the main heap
 TG_FUNC  = $C0                          ; function (a closure)
-TG_BLK   = $F0                          ; block of values (internal)
-TG_BYTES = $F2                          ; block of bytes (internal)
+TG_BLK   = $F0                          ; block of values (internal: a
+                                        ; list's elements, a dict's
+                                        ; entries, an environment)
+TG_BYTES = $F2                          ; block of bytes (internal: a copy
+                                        ; of a line's code that has a
+                                        ; function in it)
 
+; The constants: the first payload byte of a TG_CONST value.
 C_NULL   = 0                            ; constants (payload of TG_CONST)
 C_FALSE  = 1
 C_TRUE   = 2
+; The packages are constants too, numbered so that one EOR turns any
+; constant's keyword token into its value: token ^ N_NULL ^ C_NULL gives
+; null 0, false 1, true 2, then (N_CON to N_GR, $08-$0D) $0F down to
+; $0A (expr.s and ops.s use this).  PKGRAM (below) is indexed by
+; C_ - C_GR.
 C_GR     = N_GR ^ N_NULL ^ C_NULL       ; packages (from the keywords:
 C_OS     = N_OS ^ N_NULL ^ C_NULL       ; $0A to $0F)
 C_MATH   = N_MATH ^ N_NULL ^ C_NULL
@@ -33,12 +59,19 @@ HDRLEN   = 3
 ; A list: header, length (an integer value), block (a TG_BLK value, or
 ; null if the list has never had room for anything).  The block is a
 ; header and then the values; its size gives the capacity.
+;
+;   +0 TG_LIST, size   +3 length (int value)   +6 block (TG_BLK value)
 L_LEN    = 3                            ; offset of the length value
 L_BLK    = 6                            ; offset of the block value
 LISTSIZE = 9
 
 ; A dict: header, count, entries block, index and parent (docs/values.md).
-; The count is of values in the block, two to an entry.
+; The count is of values in the block, two to an entry (the key, then
+; the value).  The count and the block are at a list's L_LEN and L_BLK,
+; so the list routines work on dicts too.  The index is always null for
+; now (dicts are searched in order).
+;
+;   +0 TG_DICT, size   +3 count   +6 entries   +9 index   +12 parent
 D_PARENT = 12
 DICTSIZE = 15
 
@@ -47,6 +80,9 @@ DICTSIZE = 15
 ; value, so that the collector can see a closure as three values).  A call's
 ; environment is a block of values: the parent environment, then the
 ; local variables, parameters first.
+;
+;   closure:      +0 TG_FUNC, size  +3 env  +6 code block  +9 0, offset
+;   environment:  +0 TG_BLK, size   +3 parent env  +6 slot 0, slot 1...
 F_ENV    = 3                            ; closure: environment (a value)
 F_CODE   = 6                            ; the code block (a value)
 F_OFS    = 10                           ; offset of T_FUNC (after a 0 tag)
@@ -57,14 +93,19 @@ MAXFN    = 15                           ; functions inside functions
 
 ; ---------------------------------------------------------------------------
 ; Tokens, as they are kept in the code (docs/programs.md): a byte, then
-; the token's operands.
+; the token's operands.  The numbering matters: literals are a range
+; (N_INT to N_GR), binary operators are a range in precedence-table
+; order (N_ADD to N_OR, indexed from N_ADD), and keywords are a range
+; (T_LET to T_CONTINUE).  Tables such as PRECTAB (expr.s), LITTAB
+; (expr.s) and LLITTAB (listing.s) are indexed by these numbers.
 
 N_INT    = $01                          ; lo hi: decimal integer 0-65535
 N_HEX    = $02                          ; (was $hex literals: unused)
 N_FLOAT  = $03                          ; 4 bytes, a float (fp.s)
 N_STR    = $04                          ; len chars: string literal
-N_TRUE   = $05
-N_FALSE  = $06
+                                        ; (escapes already decoded)
+N_TRUE   = $05                          ; the keyword constants: their
+N_FALSE  = $06                          ; values are token ^ N_NULL (above)
 N_NULL   = $07
 N_CON    = $08                          ; the packages
 N_HW     = $09
@@ -92,24 +133,30 @@ N_AND    = $1D                          ; these two short-circuit
 N_OR     = $1E                          ; (?? was $1F)
 N_LAST   = N_OR
 
+; Punctuation and keywords.  T_EOF ends every line of code.
 T_EOF    = $00
-T_QUEST  = $30
+T_QUEST  = $30                          ; ? of ?:
 T_COLON  = $31
-T_LP     = $32
-T_RP     = $33
+T_LP     = $32                          ; (
+T_RP     = $33                          ; )
 T_SEMI   = $34
-T_ASSIGN = $35
+T_ASSIGN = $35                          ; =
 T_LB     = $36                          ; [
 T_RB     = $37                          ; ]
 T_COMMA  = $38
 T_DOT    = $39
-T_NAME   = $3A                          ; len chars: a name
+T_NAME   = $3A                          ; len chars: a name, then 2 bytes:
+                                        ; a local's slot and how many
+                                        ; functions out (RESOLVE), or
+                                        ; $FF, 0 for a global, which its
+                                        ; first run replaces with its
+                                        ; entry in ENV, high byte + $80
 T_COMMENT = $3B                         ; len chars: // and the text
-T_LBRACE = $3C
-T_RBRACE = $3D
+T_LBRACE = $3C                          ; { of a dict
+T_RBRACE = $3D                          ; } of a dict
 T_LET    = $3E                          ; keywords, T_LET to T_CONTINUE
 T_IF     = $3F
-T_ELSE   = $41
+T_ELSE   = $41                          ; ($40 is T_OPEQ, a flag: below)
 T_FOR    = $42
 T_IN     = $43
 T_BREAK  = $44
@@ -121,28 +168,35 @@ T_ARROW  = $49                          ; =>
 T_FUNC   = $4A                          ; the ( of a function: locals,
                                         ; parameters, length (2 bytes)
 T_OPEQ   = $40                          ; ORed with N_ADD-N_BXOR: += … ^=
+                                        ; (tokens $50-$56)
 
-; Error numbers: index into ERRTAB (main.s).  ERROV and ERRDV0 are the
-; names the floating-point code uses.
-ERRSYN   = 0
-ERRTYPE  = 1
-ERROV    = 2
-ERRDV0   = 3
-ERRFC    = 4
-ERRMEM   = 5
-ERRCPX   = 6
-ERRLONG  = 7
-ERRRANGE = 8
-ERRMETH  = 9
-ERRARGS  = 10
-ERRUNDEF = 11
-ERRDUP   = 12
+; Error numbers: the index of the message in MSGS (main.s), which PRMSG
+; prints; ERROR takes one in X.  ERROV and ERRDV0 are the names the
+; floating-point code uses.
+ERRSYN   = 0                            ; syntax
+ERRTYPE  = 1                            ; type
+ERROV    = 2                            ; overflow
+ERRDV0   = 3                            ; division by zero
+ERRFC    = 4                            ; illegal quantity
+ERRMEM   = 5                            ; out of memory
+ERRCPX   = 6                            ; too complex
+ERRLONG  = 7                            ; string too long
+ERRRANGE = 8                            ; bad index
+ERRMETH  = 9                            ; unknown method
+ERRARGS  = 10                           ; argument count
+ERRUNDEF = 11                           ; undeclared name
+ERRDUP   = 12                           ; duplicate name
 
-; Temporaries for packed floats.
+; ---------------------------------------------------------------------------
+; Temporaries for packed floats, and the language's variables in page 3
+; ($0340-$035D; math.rnd's state, RNDS, is $034B-$034C, in pkgs.s).
 TMPF2    = $6B                          ; a float, for math.pow
+                                        ; (zero page, 4 bytes)
 SAVEV    = $0340                        ; string views saved by indexOf
-SAVCSW   = $0348                         ; CSW while to.str captures output
-CAPN     = $034A                         ; how much it has captured
+                                        ; (SA to SBL, 8 bytes)
+SAVCSW   = $0348                        ; CSW while to.str captures output
+                                        ; (high byte 0: not capturing)
+CAPN     = $034A                        ; how much it has captured
 BBASE    = $034D                        ; parsing: the first of SCOPES's
                                         ; names that are in this block,
 SDEPTH   = $034E                        ; and how many blocks deep (at the
@@ -150,10 +204,10 @@ SDEPTH   = $034E                        ; and how many blocks deep (at the
 PKGRAM   = $0350                        ; the packages' tables, gr to con
                                         ; (COLD copies PKGTABS, pkgs.s, and
                                         ; the next two; the .system file
-                                        ; puts its own there)
+                                        ; puts its own there): 6 words,
+                                        ; indexed by 2 * (C_ - C_GR)
 H2LO     = PKGRAM + 12                  ; the page the heap's hi-res region
                                         ; starts at ($20, or above the
                                         ; pages the .system file's gr uses)
 VSTOPH   = PKGRAM + 13                  ; the value stack's top page ($C0,
                                         ; or below the .system file's code)
-

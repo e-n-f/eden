@@ -1,112 +1,177 @@
 ; Startup, the prompt, errors and output.
+;
+; This is the top of the interpreter: COLD and WARM (the entry points at
+; $E000 and $E003, lang.s) and LOOP, the prompt loop that every entry,
+; error and Ctrl-Reset comes back to.  It also has the routines that
+; start parsing a line (PSTART), switch from parsing to running it (PEND,
+; CODERUN, PENV), report errors (ERROR and the xxxERR stubs) and print
+; characters and messages (PRCH, PRSP, PRMSG, STROUT).
+;
+; How an entry is handled.  An entry is parsed twice over, from the same
+; routine (LINE, stmt.s), first to check it and then to run it
+; (docs/programs.md):
+;
+;   1. EGETLN (edit.s) runs the screen editor.  When Return asks for the
+;      entry to run, the editor sets ERUN and jumps back to LOOP, which
+;      calls EGETLN again; this time it loads the entry's first row into
+;      IN and returns with A = $81 (the PARSING value for an entry).
+;   2. PSTART sets up parsing: the lexer reads IN, and NEXT writes each
+;      token to CODEBUF as it goes, while SKIPN = 1 keeps the statement
+;      and expression routines from evaluating anything.  LINE checks the
+;      whole entry this way (asking the editor for more rows as needed),
+;      so a syntax error is found before anything has run.
+;   3. PEND clears PARSING and SKIPN, and points CODEP back at the start
+;      of the tokens (copying them to the heap first if the entry makes
+;      a function, so that closures can point into them).  PENV gives the
+;      entry's block-local variables an environment.  LINE runs again,
+;      now reading the tokens from the code and evaluating.
+;   4. The last statement's value, left in R0, is printed unless it is
+;      null or the statement has nothing to print (QUIET).
+;
+; An error at any point (ERROR) prints its message and goes back to the
+; prompt (LOOP), or for a syntax error in an entry back to the editor
+; (EDERR, edit.s), by resetting the 6502 stack, so nothing has to unwind.
 
+; ---------------------------------------------------------------------------
 ; Cold start: set up zero page and the Reset vector, then the prompt.
 ; The .system file (src/system) starts at COLDOS, having put its own
 ; tables' addresses in PKGRAM, and H2LO and VSTOPH below and above its memory.
+;
+; COLD copies the ROM's PKGTABS (pkgs.s: the six package tables' addresses,
+; then H2LO and VSTOPH) to PKGRAM in page 3, so that EDEN.SYSTEM can put
+; its own there instead.  Then both: reset the 6502 stack, point Reset at
+; WARM, make an empty heap and value stack, and a new, empty global
+; environment (ENV), print the banner, and fall into WARM.  Variables made
+; before a cold start are lost; WARM keeps them.
 COLD:           ldx     #PKGEND - PKGTABS - 1
-@pkg:           lda     PKGTABS,x
+@pkg:           lda     PKGTABS,x       ; the ROM's tables, H2LO and VSTOPH
                 sta     PKGRAM,x
                 dex
                 bpl     @pkg
 COLDOS:         cld
-                ldx     #$FF
+                ldx     #$FF            ; an empty 6502 stack
                 txs
                 lda     #<WARM          ; Reset comes back to the prompt
                 sta     SOFTEV
                 lda     #>WARM
                 sta     SOFTEV + 1
-                eor     #$A5
-                sta     PWREDUP
+                eor     #$A5            ; (the check byte the Monitor wants
+                sta     PWREDUP         ; for a warm Reset)
                 stz     SAVCSW + 1      ; (to.str isn't capturing output)
                 stz     ERUN            ; (nor is the editor running)
                 jsr     EMPTY           ; an empty heap
-                lda     #<HEAPLO
-                sta     HEAPNX
-                sta     HEAPNX2
-                lda     #>HEAPLO
+                lda     #<HEAPLO        ; both regions start empty: the main
+                sta     HEAPNX          ; one at HEAPLO, the hi-res one at
+                sta     HEAPNX2         ; page H2LO (both page-aligned, so
+                lda     #>HEAPLO        ; one low byte of 0 does for both)
                 sta     HEAPNX + 1
                 lda     H2LO
                 sta     HEAPNX2 + 1
                 jsr     NEWDICT         ; and the global environment
-                ldx     #R0
+                ldx     #R0             ; ENV = the new dict
                 ldy     #ENV
                 jsr     MOVR
-                jsr     CROUT
-                ldx     #MSGBANNER
+                jsr     CROUT           ; the banner: "EDEN" on a row of
+                ldx     #MSGBANNER      ; its own
                 jsr     PRMSG
                 jsr     CROUT
 
+; ---------------------------------------------------------------------------
 ; Warm start, and the prompt loop.
+;
+; WARM is where Reset (SOFTEV), the Monitor's Ctrl-C and $E003 come in;
+; LOOP is where every entry, Ctrl-X and error ends (a syntax error in an
+; entry goes back to the editor first, and comes here once the entry is
+; run or abandoned).  Both start afresh
+; from an empty 6502 stack and value stack, and clear all the state of
+; the last entry; only the global variables (ENV) and the heap objects
+; they reach survive.
 WARM:           cld
-LOOP:           ldx     #$FF
-                txs
-                jsr     EMPTY
-                stz     PARSING
-                stz     LOOPD
-                stz     LOOPF
-                stz     NNAMES
+LOOP:           ldx     #$FF            ; drop whatever was on the 6502
+                txs                     ; stack (an error may come here
+                                        ; from deep in a call)
+                jsr     EMPTY           ; and on the value stack
+                stz     PARSING         ; (running, not parsing)
+                stz     LOOPD           ; (in no loop,
+                stz     LOOPF           ; not on the way out of one,
+                stz     NNAMES          ; with no locals,
                 stz     BBASE
-                stz     SDEPTH
+                stz     SDEPTH          ; in no block)
                 stz     LISTV + 1       ; (not in a list's for)
                 stz     FBASE           ; (the entry's names start at 0)
-                stz     FDEPTH
-                stz     HASFN
-                stz     LMEAS
+                stz     FDEPTH          ; (in no function,
+                stz     HASFN           ; and none made yet)
+                stz     LMEAS           ; (the lister is printing, not
+                                        ; measuring)
                 lsr     EDITF           ; ($42 for an entry from Ctrl-E)
                 lda     #TG_CONST       ; at the prompt, not in a function
-                sta     FENV
+                sta     FENV            ; (FENV = null)
                 stz     FENV + 1
                 stz     FENV + 2
                 stz     R0              ; nothing is kept from the last
                 stz     R1              ; line but variables
-                stz     R2
-                jsr     FORGET
+                stz     R2              ; (tag 0: each is an integer, which
+                                        ; the collector doesn't follow)
+                jsr     FORGET          ; (nor OBJ, SA and SB: pkgs.s)
                 lda     GCFLAG          ; collected while running the last
                 beq     @prompt         ; line: again, moving code blocks
                 lda     #0              ; too, which can only stay where
                 jsr     COLLECT         ; they are while code runs
+                                        ; (A = 0 also clears GCFLAG)
 @prompt:        jsr     EGETLN          ; edit an entry (edit.s), then
 ; check it as it is tokenized into CODEBUF, then evaluate it from the
-; tokens.  PARSING is $81 for an entry from the editor.
-                ldx     #<CODEBUF
-                stx     CODEW
+; tokens.  PARSING is $81 for an entry from the editor.  (EGETLN only
+; returns once the entry is to run: while it is being edited, Return
+; goes through ERUNIT, edit.s, back to LOOP, and the next EGETLN returns
+; with the entry's first row in IN.)
+                ldx     #<CODEBUF       ; the code goes at the start of
+                stx     CODEW           ; CODEBUF
                 ldx     #>CODEBUF
                 stx     CODEW + 1
                 ldx     #T_SEMI         ; (as at the start of a statement)
                 jsr     PSTART
                 beq     LOOP            ; nothing on the line
-                jsr     LINE
+                jsr     LINE            ; check all of it (SKIPN = 1)
                 ldy     #L_LEN + 1      ; what let may set again
-                lda     (ENV + 1),y
-                sta     LETBASE
-                iny
-                lda     (ENV + 1),y
-                sta     LETBASE + 1
-                jsr     PEND
-                jsr     PENV
-                jsr     LINE
-                lda     EDITF
-                cmp     #$42
+                lda     (ENV + 1),y     ; LETBASE = the global dict's
+                sta     LETBASE         ; count (its L_LEN value's low and
+                iny                     ; high bytes) before the entry
+                lda     (ENV + 1),y     ; runs: globals added after that
+                sta     LETBASE + 1     ; were made by this entry
+                jsr     PEND            ; switch to running, at the start
+                jsr     PENV            ; an environment for its locals
+                jsr     LINE            ; and run it
+                lda     EDITF           ; from Ctrl-E: the editor shows the
+                cmp     #$42            ; value after the entry instead
                 bne     @print
                 jmp     EPRE            ; (edit.s)
 @print:
-                lda     QUIET
+                lda     QUIET           ; (an assignment, a let, a loop...)
                 bne     @quiet
                 lda     R0              ; null isn't printed either
-                eor     #TG_CONST
-                ora     R0 + 1
+                eor     #TG_CONST       ; (zero only for tag TG_CONST and
+                ora     R0 + 1          ; payload C_NULL)
                 beq     @quiet
-                jsr     PRVAL
+                jsr     PRVAL           ; print the value (ops.s)
                 jsr     CROUT
 @quiet:         jmp     LOOP
 
+; ---------------------------------------------------------------------------
 ; Parse (PARSING = A) to code at CODEW, which is to run from CODEP: the
 ; first token, as if after token X (LASTT: whether a { starts a block).
+;
+; In: A = the PARSING value ($81 for an entry, $40 for to.val's string),
+; X = the token to pretend came before (T_SEMI: a { then starts a block;
+; anything else, as to.val passes, makes it a dict), CODEW = where the
+; tokens go, and IN/LEXP = the first row.  Sets SKIPN to 1, so that the
+; routines only check, and CODEP = CODEW, the start of the code, for PEND.
+; Out: the first token read (NEXT): A = TOK, Z set if the line is empty
+; (T_EOF is 0).  Callers: LOOP, and TVAL (pkgs.s).
 PSTART:         sta     PARSING
                 stx     LASTT
-                lda     #1
+                lda     #1              ; only check while parsing
                 sta     SKIPN
-                lda     CODEW
+                lda     CODEW           ; the code will run from here
                 sta     CODEP
                 lda     CODEW + 1
                 sta     CODEP + 1
@@ -115,15 +180,22 @@ PSTART:         sta     PARSING
 ; If the entry just parsed has locals (lets in its blocks, NNAMES of
 ; them), an environment for them, as a call makes (funcs.s): FENV.  Its
 ; parent and slots are 0 until set.
+;
+; The block is TG_BLK, with E_SLOTS bytes of header and parent and then
+; 3 bytes a local: SLOTOF (funcs.s) gives that size for NNAMES locals.
+; ALLOCH zeroes it, so its parent and slots read as the integer 0 (a
+; let sets its slot when it runs).  With no locals FENV stays null.
+; ALLOCH may collect (with code blocks pinned) or fail with out of memory.
 PENV:           lda     NNAMES
-                beq     PENVRTS
-                jsr     SLOTOF
-                sta     T0
+                beq     PENVRTS         ; no locals: FENV stays null
+                jsr     SLOTOF          ; A = the block's size,
+                sta     T0              ; less than a page
                 stz     T1
                 lda     #TG_BLK
-                jsr     ALLOCH
-; FENV = the block of type A at PTR1.
-SETFENV:        jsr     SETR0
+                jsr     ALLOCH          ; PTR1 = the block (A kept)
+; FENV = the block of type A at PTR1.  (Also called by a function call,
+; funcs.s, for its new environment.)  Goes through R0, so R0 is lost.
+SETFENV:        jsr     SETR0           ; R0 = the value: tag A, PTR1
                 ldx     #R0
                 ldy     #FENV
                 jmp     MOVR
@@ -132,36 +204,48 @@ PENVRTS:        rts
 ; Run the code just parsed, from CODEP to CODEW: where it is, or, if it
 ; makes a function, from a copy in the heap, which a closure can point
 ; into.  Read the first token.
+;
+; PEND clears PARSING and SKIPN (now evaluate, and read the tokens from
+; the code), then falls into CODERUN.  CODERUN sets CODEBLK, the code
+; block that closures made while running record (with an offset into
+; it): the start of the code in CODEBUF, or, if HASFN says the code has
+; a function in it, a TG_BYTES heap object holding a copy of it.  CODEBUF
+; is reused by the next entry, but the heap copy lives as long as a
+; closure points into it.  Callers: LOOP, and TVAL (pkgs.s).
+; Out: as NEXT, the first token in A and TOK.
 PEND:           stz     PARSING
                 stz     SKIPN
-CODERUN:        lda     CODEP
+CODERUN:        lda     CODEP           ; CODEBLK = the code's start
                 sta     CODEBLK
                 lda     CODEP + 1
                 sta     CODEBLK + 1
                 lda     HASFN
-                beq     @rts
+                beq     @rts            ; no function: run it where it is
                 lda     CODEW           ; its length + HDRLEN + 1 (MOVE
                 sec                     ; copies one byte more)
                 sbc     CODEP
-                tax
+                tax                     ; (X = the length's low byte)
                 lda     CODEW + 1
                 sbc     CODEP + 1
-                sta     T1
+                sta     T1              ; T1 = its high byte
                 txa
                 adc     #HDRLEN         ; (C set: + 1)
                 sta     T0
                 bcc     @1
                 inc     T1
 @1:             lda     #TG_BYTES       ; (the collector uses A1)
-                jsr     ALLOCH
+                jsr     ALLOCH          ; PTR1 = the new block
+; MOVE's pointers are set only now, after ALLOCH, since a collection
+; there would use A1-A4 itself.  CODEP and CODEW are not in the heap, so
+; they are still right.
                 ldx     #3
 @a:             lda     CODEP,x         ; A1, A2 = CODEP, CODEW
-                sta     A1L,x
-                dex
+                sta     A1L,x           ; (relies on CODEW = CODEP + 2,
+                dex                     ; and A2L = A1L + 2)
                 bpl     @a
-                lda     PTR1
-                sta     CODEBLK
-                clc
+                lda     PTR1            ; CODEBLK = the block, and A4 and
+                sta     CODEBLK         ; CODEP = its first byte after the
+                clc                     ; header, where the code goes
                 adc     #HDRLEN
                 sta     A4L
                 sta     CODEP
@@ -170,25 +254,32 @@ CODERUN:        lda     CODEP
                 adc     #0
                 sta     A4L + 1
                 sta     CODEP + 1
-                ldy     #0
-                jsr     MOVE
+                ldy     #0              ; (MOVE wants Y = 0)
+                jsr     MOVE            ; copy CODEP..CODEW, inclusive
 @rts:           jmp     NEXT
 
 ; End the line GETLN read (X long) with a zero, and clear the high bits.
 ; Keeps X.
-STRIP:          stz     IN,x
+;
+; GETLN leaves the characters with their high bit set, as the screen
+; has them; the lexer wants plain ASCII.  Used by con.input (pkgs.s).
+STRIP:          stz     IN,x            ; the terminator
                 phx
-@loop:          lda     IN,x
+@loop:          lda     IN,x            ; from the end down to IN[0]
                 and     #$7F
                 sta     IN,x
                 dex
                 cpx     #$FF            ; (lines can be over 128)
-                bne     @loop
+                bne     @loop           ; (so not BPL)
                 plx
                 rts
 
         .segment "LANGM1"               ; (for room)
 ; Empty the value stack.
+;
+; VSP = FRAMEV = VSTOPH's page, $00: the stack's top ($C000, or lower
+; under EDEN.SYSTEM), with no values and no call frames.  Called by COLD
+; and LOOP.
 EMPTY:          stz     VSP
                 stz     FRAMEV          ; (no calls)
                 lda     VSTOPH
@@ -197,66 +288,97 @@ EMPTY:          stz     VSP
                 rts
         .segment "LANG"
 
+; ---------------------------------------------------------------------------
 ; Report error X and go back to the prompt (or to the editor: EDERR).  A
 ; syntax error while parsing also shows where it was found.
+;
+; In: X = the error number (ERRSYN... in defs.s).  Reached by JMP from
+; anywhere, at any depth: it never returns, and EDERR (edit.s) resets the
+; 6502 stack.  It first undoes what may be in effect: the internal $Cxxx
+; ROM switched in (by DOMCALL or COLLECT) and to.str's capture of the
+; output.  Then, on a fresh row, for an entry from the editor (PARSING
+; bit 7), a ^ under the token where parsing stopped: IN[0] is shown in
+; column 1, after the '>' or '+' in column 0, so the ^ goes TOKS + 1
+; columns in.  Then "?", the message and " error".
+;
+; (EDEN.SYSTEM's FAIL, system.s, does the same for ProDOS's errors,
+; ending with MSGERROR and EDERR as this does.)
 ERROR:          cld
                 sta     CLRCXROM        ; (a math handler may have been
                                         ; running from the $Cxxx ROM)
-                phx
+                phx                     ; (keep the error number)
                 jsr     OUTRST          ; (to.str may have been printing)
-                lda     CH
-                beq     @col0
+                lda     CH              ; start a new row if the cursor
+                beq     @col0           ; isn't at its start
                 jsr     CROUT
 @col0:          bit     PARSING         ; (not for to.val's string)
                 bpl     @msg
                 ldx     TOKS            ; the prompt is column 0
                 inx
-@sp:            jsr     PRSP
+@sp:            jsr     PRSP            ; TOKS + 1 spaces,
                 dex
                 bne     @sp
-                lda     #'^'
+                lda     #'^'            ; then the ^
                 jsr     PRCH
                 jsr     CROUT
 @msg:           lda     #'?'
                 jsr     PRCH
                 plx
+                jsr     PRMSG           ; the message,
+                ldx     #MSGERROR       ; " error" and a Return
                 jsr     PRMSG
-                ldx     #MSGERROR
-                jsr     PRMSG
-                jmp     EDERR
+                jmp     EDERR           ; (edit.s: back to the editor or
+                                        ; to LOOP)
 
 ; Leave room on the 6502 stack for the operators, ERROR and the firmware
 ; (as at least $40 free at the call), or a "too complex" error.
+;
+; The 6502 stack is $0100-$01FF and S counts down from $FF, so S is
+; how many bytes are free.  Called by STMT and UNARY, which recurse for
+; nested statements and expressions.  Keeps A and Y.
 STKCHK:         tsx
                 cpx     #$40 - 2        ; (with this call's return address)
-                bcc     CPXERR
+                bcc     CPXERR          ; under $40 free: too deep
                 rts
 
 ; Errors raised by the floating-point code.
 ; (Each $2C skips the next LDX, as a BIT of an address in pages 0-12.)
-FCERR:          ldx     #ERRFC
+;
+; So "ldx #n" followed by $2C reads as "bit $mmA2" for the next stub's
+; number mm, which only changes the flags: entering at any of these
+; loads its own error number and falls through to "bra ERROR".  The
+; rest of the interpreter uses them too (as jmp or branch targets).
+FCERR:          ldx     #ERRFC          ; illegal quantity
                 .byte   $2C
-SYNERR:         ldx     #ERRSYN
+SYNERR:         ldx     #ERRSYN         ; syntax
                 .byte   $2C
-TYPERR:         ldx     #ERRTYPE
+TYPERR:         ldx     #ERRTYPE        ; type
                 .byte   $2C
-CPXERR:         ldx     #ERRCPX
+CPXERR:         ldx     #ERRCPX         ; too complex
                 .byte   $2C
-LONGERR:        ldx     #ERRLONG
+LONGERR:        ldx     #ERRLONG        ; string too long
                 bra     ERROR
 
 ; Print the zero-terminated string at A (low), Y (high).
+;
+; It stops after 256 characters at most (when Y wraps).  Uses PTR2.
+; Callers: the lister (listing.s), and EDEN.SYSTEM for FOUT's text.
 STROUT:         sta     PTR2
                 sty     PTR2 + 1
                 ldy     #0
 @loop:          lda     (PTR2),y
-                beq     @done
+                beq     @done           ; the zero ends it
                 jsr     PRCH
                 iny
                 bne     @loop
 @done:          rts
 
 ; Copy R0 to R2 or R1 (in LANG for room).
+;
+; R0TOR2 skips the "ldy #R1" with a $2C (BIT absolute), whose operand is
+; then $xxA0 with xx = R1: page 5, the text screen, so reading it does
+; nothing (the .assert checks it isn't the I/O page).  Both end in MOVR
+; (value.s), X = from, Y = to.
                 .assert R1 < $C0, error, "BIT of I/O" ; (the $2C)
 R0TOR2:         ldy     #R2
                 .byte   $2C             ; (skip the LDY)
@@ -265,32 +387,42 @@ R0TOR1:         ldy     #R1
                 jmp     MOVR
 
 ; Print character A (high bit clear), or (PRSP) a space.
+;
+; COUT wants the high bit set for normal text; it goes through CSW, so
+; to.str can capture what is printed.  Keeps X and Y, as COUT and every
+; routine CSW is pointed at must (PRMSG and STROUT count on Y).
 PRSP:           lda     #' '
 PRCH:           ora     #$80
                 jmp     COUT
 
 ; Print message X of MSGS.
+;
+; The messages are packed one after another, each ending with a
+; character whose high bit is set (as DCI makes them), so message X is
+; found by skipping X such ends.  Y is the index into MSGS (so MSGS must
+; be under 256 bytes).  Keeps nothing.
 PRMSG:          ldy     #0
-@skip:          dex
+@skip:          dex                     ; skipped enough?
                 bmi     @print
-@find:          lda     MSGS,y
-                iny
-                asl     a
+@find:          lda     MSGS,y          ; skip one message: up to and
+                iny                     ; including the byte with bit 7
+                asl     a               ; set (C = bit 7)
                 bcc     @find
                 bra     @skip
 @print:         lda     MSGS,y
-                pha
-                jsr     PRCH
+                pha                     ; (PRCH sets bit 7: keep the byte
+                jsr     PRCH            ; to see if it was the last)
                 iny
                 pla
-                bpl     @print
+                bpl     @print          ; bit 7 clear: more to come
                 rts
 
 ; The messages, each with the high bit set on its last character: the
-; errors (in the order of their numbers in lang.s), then these.
-MSGERROR = ERRDUP + 1
-MSGBANNER = ERRDUP + 2
+; errors (in the order of their numbers in defs.s), then these.
+MSGERROR = ERRDUP + 1                   ; " error" and a Return
+MSGBANNER = ERRDUP + 2                  ; "EDEN", at a cold start
 
+; The same as edasm.inc's DCI: the last character with its high bit set.
 .macro MSG s
         .repeat .strlen(s) - 1, i
                 .byte   .strat(s, i)
@@ -298,19 +430,18 @@ MSGBANNER = ERRDUP + 2
                 .byte   .strat(s, .strlen(s) - 1) | $80
 .endmacro
 
-MSGS:           MSG     "syntax"
-                MSG     "type"
-                MSG     "overflow"
-                MSG     "division by zero"
-                MSG     "illegal quantity"
-                MSG     "out of memory"
-                MSG     "too complex"
-                MSG     "string too long"
-                MSG     "bad index"
-                MSG     "unknown method"
-                MSG     "argument count"
-                MSG     "undeclared name"
-                MSG     "duplicate name"
+MSGS:           MSG     "syntax"                ; ERRSYN, 0
+                MSG     "type"                  ; ERRTYPE
+                MSG     "overflow"              ; ERROV
+                MSG     "division by zero"      ; ERRDV0
+                MSG     "illegal quantity"      ; ERRFC
+                MSG     "out of memory"         ; ERRMEM
+                MSG     "too complex"           ; ERRCPX
+                MSG     "string too long"       ; ERRLONG
+                MSG     "bad index"             ; ERRRANGE
+                MSG     "unknown method"        ; ERRMETH
+                MSG     "argument count"        ; ERRARGS
+                MSG     "undeclared name"       ; ERRUNDEF
+                MSG     "duplicate name"        ; ERRDUP, 12
                 .byte   " error", $0D | $80  ; (and a Return)
-                MSG     "EDEN"
-
+                MSG     "EDEN"                  ; MSGBANNER

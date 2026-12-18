@@ -31,9 +31,18 @@
 ;   $FED0-$FED6  the rest of WRITE (cassette)
 ;   $FF00-$FF09  the rest of READ (cassette)
 ;   $FF13-$FF1A  NNBL (the mini-assembler's)
+;
+; Each block above is a memory area in lang.cfg, filled by the language's
+; segments (lang.s and the files that switch segments for room).  The
+; patches below are the other way round: each is a segment of its own,
+; in a lang.cfg memory area exactly as big as the bytes it replaces, so
+; ld65 complains if a patch grows.  Nothing else in the stock ROM
+; changes; tools/overlay.py refuses parts that overlap or fall outside
+; $C000-$FFFF.
 
 PRERR   = $FF2D                         ; the Monitor's "ERR" and bell
 A1PCRTS = $FE7F                         ; an RTS in the Monitor's A1PC
+                                        ; (a command that does nothing)
 
 ; The video firmware's reset handler (B_RESETX) runs the self-test when
 ; both Apple keys are down: "lda BUTN1; bpl NODIAGS; jmp DIAGS".  The
@@ -55,7 +64,9 @@ A1PCRTS = $FE7F                         ; an RTS in the Monitor's A1PC
         .byte   $69, $69, $69, $69      ; were $4A, $50, $56, $5C
 
 ; The Monitor's BRK handler prints the PC with the disassembler's INSDS1,
-; which src/lang/edit.s now provides.
+; which src/lang/edit.s now provides.  These are the two bytes of the
+; address it calls: the stock INSDS1 at $F882 is now the language's
+; (lang.cfg, LANGD1).
         .segment "PATCH_FA5A"
         .word   INSDS1                  ; was $F882
 
@@ -69,6 +80,11 @@ A1PCRTS = $FE7F                         ; an RTS in the Monitor's A1PC
 ; The Monitor's command table (SUBTBL, $FFE3): "!" (the mini-assembler,
 ; MINI at $FEF1) goes to WRITE, so is an error too, and L (LIST) does
 ; nothing.
+;
+; Each SUBTBL entry is only the low byte of a handler's address less one:
+; the Monitor pushes the page, $FE, and then the entry, and RTS goes to
+; the handler.  So the new targets must be in page $FE too: $FECD (WRITE,
+; now a JMP PRERR) and $FE7F (an RTS), as the stock ones were.
         .segment "PATCH_FFE6"
         .byte   <($FECD - 1)            ; was <(MINI - 1), $F0
         .segment "PATCH_FFF2"
