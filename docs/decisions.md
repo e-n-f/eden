@@ -175,9 +175,13 @@ hook, `H2HI` and a second hook for printing are in the ROM: 8 bytes.
 argument than it needs as its fallback. `os.bload`'s second argument,
 where to load, can be left out (the file's own address), so its
 fallback is always the third, with `true` standing for the file's
-address when a fallback is given. A string (`null` for where) is the
-way to load data that can go anywhere, such as a shape table; it can't
-be called as machine code, since it moves.
+address when a fallback is given. For data that can go anywhere, such
+as a shape table, `os.read` gives any file as a string; it can't be
+called as machine code, since it moves. (`os.bload(name, null)` used to
+give the string too, but a function whose result was a string or a
+block depending on its argument was one too many ways to say it: now
+`os.bload` always gives a block, and `os.read` always a string, and
+each reads a file of any type.)
 
 ## Running code from copies
 

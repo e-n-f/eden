@@ -394,13 +394,12 @@ of the wrong type (type error).
 
 | Function | Gives | Fallback |
 |---|---|---|
-| `os.read(name)` | the file's contents, as a string (less than 64K) | `os.read(name, f)` |
+| `os.read(name)` | the file's contents, as a string (less than 64K), whatever the file's type | `os.read(name, f)` |
 | `os.write(name, s)` | writes the string as the file's contents (a new file is a text file); true | `os.write(name, s, f)` |
 | `os.save(name, x)` | writes `x` as `to.str` would, with no limit on length, a row broken after a `, `, `; ` or `{ ` once it is 200 characters long, and a Return at the end; true | `os.save(name, x, f)` |
 | `os.load(name)` | `to.val` of the file: what `os.save` wrote | `os.load(name, f)` |
-| `os.bload(name)` | a memory block holding the file, at the address it was saved from (a binary file's aux type, as `os.bsave` and BSAVE write it); a file that isn't binary is a wrong file type error | `os.bload(name, true, f)` |
-| `os.bload(name, a)` | the same, at address `a` | `os.bload(name, a, f)` |
-| `os.bload(name, null)` | the file's contents as a string, which can be anywhere in the heap (as `os.read`) | `os.bload(name, null, f)` |
+| `os.bload(name)` | a memory block holding the file, at the address it was saved from (a binary file's aux type, as `os.bsave` and BSAVE write it); a file that isn't binary has no such address: a wrong file type error | `os.bload(name, true, f)` |
+| `os.bload(name, a)` | the same, at address `a`, for a file of any type | `os.bload(name, a, f)` |
 | `os.bload_into(b, name)` | reads the file into block `b`, from its start; a file longer than the block is a file too big error. True | `os.bload_into(b, name, f)` |
 | `os.bsave(b, name)` | writes block `b` as a binary file whose aux type is its address, replacing any file of that name; true | `os.bsave(b, name, f)` |
 | `os.addr(b)`, `os.length(b)` | block `b`'s address, and its length in bytes | |
@@ -412,14 +411,15 @@ of the wrong type (type error).
 
 `os.bload`'s fallback is always its third argument, as its second can be left out;
 to give one for a file's own address, pass `true` as the second. Machine code loaded
-with `os.bload` runs where it was saved for: `hw.call(os.addr(code))`. Code in a
-string, which can move, can't be called.
+with `os.bload` runs where it was saved for: `hw.call(os.addr(code))`. For data
+that can go anywhere, such as a shape table, `os.read` gives the file as a string;
+code in a string, which can move, can't be called.
 
 ```
 let g = gr.page(1)
 os.bload_into(g.mem, "MY.PIC")       → a picture on page 1
 os.bsave(g.mem, "COPY.PIC")
-let shapes = os.bload("SHAPES", null)  → a shape table, anywhere
+let shapes = os.read("SHAPES")       → a shape table, anywhere
 let code = os.bload("SOUND")         → at the address it was saved from
 ```
 
@@ -470,7 +470,7 @@ Each function but `page`, `scrn` and the shapes gives null.
 | `gr.clear(g)`, `gr.clear(g, c)` | `g`'s page to black, or to colour `c` |
 | `gr.hplot(g, x, y, x2, y2, …)` | a dot at (x, y), 0–279 and 0–191, then lines to each point after it (HPLOT x,y TO x2,y2 …); the last becomes `g.x`, `g.y` |
 | `gr.hto(g, x, y, …)` | lines from `g`'s last point to each point (HPLOT TO x,y …) |
-| `gr.draw(g, table, n)`, `gr.draw(g, table, n, x, y)`, `gr.draw(g, table, n, x, y, rot, scale)` | DRAW: shape `n` of a shape table at (x, y), or at `g`'s last point if they are left out (DRAW n, DRAW n AT x,y). The point where the shape ends, after its last move, becomes `g`'s last point, so shapes drawn one after another follow on. The table is Applesoft's (the number of shapes, a byte that isn't used, then each shape's offset from the table's start, 2 bytes, low first; each shape ends with a 0), as a string (`os.bload(name, null)`, or built with `\x` escapes) or a memory block. `n` must be 1 to the number of shapes. `rot` 0–63 turns it (16 is a quarter turn clockwise; 0 if none), `scale` 1–255 (0 is 256; 1 if none); to give them, give x and y too (`g.x`, `g.y` for the last point). Gives Applesoft's collision count: the dots that were already that colour |
+| `gr.draw(g, table, n)`, `gr.draw(g, table, n, x, y)`, `gr.draw(g, table, n, x, y, rot, scale)` | DRAW: shape `n` of a shape table at (x, y), or at `g`'s last point if they are left out (DRAW n, DRAW n AT x,y). The point where the shape ends, after its last move, becomes `g`'s last point, so shapes drawn one after another follow on. The table is Applesoft's (the number of shapes, a byte that isn't used, then each shape's offset from the table's start, 2 bytes, low first; each shape ends with a 0), as a string (`os.read(name)`, or built with `\x` escapes) or a memory block. `n` must be 1 to the number of shapes. `rot` 0–63 turns it (16 is a quarter turn clockwise; 0 if none), `scale` 1–255 (0 is 256; 1 if none); to give them, give x and y too (`g.x`, `g.y` for the last point). Gives Applesoft's collision count: the dots that were already that colour |
 | `gr.xdraw(…)` | XDRAW: the same, but each dot inverts the screen's, so drawing it twice at the same point removes it. Its collision count (Applesoft's) is the dots it turned on |
 | `gr.lores()` | lo-res with four rows of text below, the graphics cleared to black (Applesoft's GR: `gr` itself is the package's name) |
 | `gr.color(c)` | the lo-res colour, 0–15 (COLOR=) |
@@ -486,7 +486,7 @@ gr.clear(g)
 gr.show(g)
 gr.hplot(g, 0, 0, 279, 191)
 g.hcolor = 1
-let shapes = os.bload("SHAPES", null)
+let shapes = os.read("SHAPES")
 gr.xdraw(g, shapes, 3, 50, 50)       → shape 3 of the table at (50, 50)
 gr.xdraw(g, shapes, 3)               → and again, where that one ended
 gr.text()

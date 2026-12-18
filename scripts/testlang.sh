@@ -1678,8 +1678,8 @@ gr.hplot(g,0,0)
 # Memory blocks: a page is the heap's until gr.page takes it, and again
 # once it isn't kept; os.bsave writes a block as a binary file, which
 # os.bload reads back to the same address (if it is free), to another,
-# or into a string, and os.bload_into into a block there is.  A block in
-# page 3 too.
+# and os.read reads it as a string; os.bload_into reads into a block
+# there is.  A block in page 3 too, from a text file.
 check "memory blocks" 'let g=gr.page(2)
 gr.clear(g)
 gr.hplot(g,0,0)
@@ -1691,7 +1691,7 @@ os.bload_into(g.mem, "pic")
 {WAIT9}hw.peek(16384)
 os.bload("pic")
 {WAIT9}os.bload("pic", 8192)
-{WAIT9}os.bload("pic", null).length()
+{WAIT9}os.read("pic").length()
 ' \
 '>let g=gr.page(2)
 >gr.clear(g)
@@ -1711,7 +1711,7 @@ true
 ?memory in use error
 >os.bload("pic", 8192)
 <8192 bytes at 8192>
->os.bload("pic", null).length()
+>os.read("pic").length()
 8192' 6
 
 check "memory blocks in page 3" 'os.write("T", "abc")
@@ -1724,6 +1724,7 @@ os.bload("T")
 {WAIT9}os.bload("T", 830)
 {WAIT9}os.bload_into(c, "T")
 os.bload("qsort")
+os.bload("T", null)
 ' \
 '>os.write("T", "abc")
 true
@@ -1742,7 +1743,9 @@ true
 >os.bload_into(c, "T")
 ?type error
 >os.bload("qsort")
-?wrong file type error' 6
+?wrong file type error
+>os.bload("T", null)
+?type error' 6
 
 # Each context has its own last point, as g.x and g.y, where gr.hto
 # starts; os.addr and os.length.
