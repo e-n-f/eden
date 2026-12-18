@@ -154,7 +154,8 @@ CAPT:           phx
                 pla
                 plx
                 rts
-@long:          jmp     LONGERR
+@long:
+LONGERR2:       jmp     LONGERR
 
 ; Put output back where it was, if to.str was capturing it (and an error
 ; may have stopped it).
@@ -180,7 +181,7 @@ NEXTLS:         ldy     #0
                 sta     IN,y
                 iny
                 bne     @c
-                jmp     LONGERR
+                bra     LONGERR2
 @end:           cpy     #1              ; (C clear if nothing is left)
 @row:           lda     #0
                 sta     IN,y
@@ -253,8 +254,7 @@ MCALL:          lda     MH + 1
 TCODE:          jsr     STRARG0
                 jsr     GETCH0
                 bcs     FCERR1
-                ldx     #0
-                jmp     SETINT
+                bra     BYTER0
 
 ; ---------------------------------------------------------------------------
 ; hw
@@ -262,7 +262,7 @@ TCODE:          jsr     STRARG0
 ; hw.peek(address): the byte there.
 HPEEK:          jsr     ARGINT0
                 lda     (R1 + 1)
-                ldx     #0
+BYTER0:         ldx     #0              ; R0 = the byte A
                 jmp     SETINT
 
 ; hw.poke(address, byte).  Gives null.
@@ -290,9 +290,8 @@ HCALL:          jsr     ARGINT0
 ; starting from x with its exponent halved.
 MSQRT:          jsr     NUMARG
                 lda     M1
-                bpl     @pos
-                jmp     FCERR
-@pos:           lda     X1
+                bmi     FCERR1
+                lda     X1
                 beq     @rts            ; (0)
                 ldx     #TMPF           ; x
                 jsr     MOVMFZ

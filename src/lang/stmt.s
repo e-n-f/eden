@@ -92,8 +92,7 @@ STMT:           jsr     STKCHK          ; leave room on the 6502 stack
                 bne     SYN
                 jsr     DECLARE
                 jsr     NAMER0
-                jsr     PUSHV
-                jsr     NEXT
+                jsr     PUSHNX
                 cmp     #T_IN
                 bne     @init
                 jsr     PUSHV           ; the name again, for FORIN
@@ -223,21 +222,9 @@ SKIPBODY:       inc     SKIPN
                 dec     SKIPN
                 rts
 
-; Run a loop body.  Z set if break ended it.  break and continue are
-; then done with, so stop skipping.
-RUNBODY:        jsr     LBLOCK
-                stz     SKIPN
-                lda     LOOPF
-                stz     LOOPF
-                cmp     #T_BREAK
-                rts
-
 ; if (cond) block, perhaps followed by else and a block or another if.
-IF:             jsr     NEXT
-                lda     #T_LP
-                jsr     EXPECT
-                jsr     EXPR1
-                jsr     TRUTH
+IF:             jsr     NEXTLP
+                jsr     EXPRTR
                 pha
                 jsr     EXPRP
                 pla
@@ -266,32 +253,38 @@ MAYBE:          stx     T0
 ; The body of an if, an else or a loop: a block, or an if.  In a for in
 ; a list literal ([for (x in l) if (x > 0) x * 2], from LFOR) it may also
 ; be an element, which goes on the list at LISTV.
-BODY:           lda     TOK
+BODY:           jsr     FIXBLK          ; (a { is a block's)
                 cmp     #T_IF
                 beq     IF
-                cmp     #T_LBRACE
-                beq     @blk
                 cmp     #T_BLOCK
-                beq     @blk
+                beq     BLOCK
                 ldx     LISTV + 1       ; (not in a list: it needs a
-                beq     @syn            ; block)
+                beq     SYN2            ; block)
                 jsr     EXPR1
                 jsr     IFRUN
                 jsr     R0TOR2
                 lda     LISTV           ; R0 = the list
                 sec
                 sbc     VSP
-                clc
-                adc     #2
                 tay
+                iny
+                iny
                 jsr     PEEKY
-                jsr     LISTINFO
-                jsr     R2TOR0
-                jmp     APPEND
-@blk:           jmp     BLOCK
-@syn:           jmp     SYNERR
+                jmp     ADDLIST
+SYN2:           jmp     SYNERR
 
-; A, Y = where the current token starts in the code.
+; Run a loop body.  Z set if break ended it.  break and continue are
+; then done with, so stop skipping.
+RUNBODY:        jsr     LBLOCK
+                stz     SKIPN
+                lda     LOOPF
+                stz     LOOPF
+                cmp     #T_BREAK
+                rts
+
+; A, Y = where the current token starts in the code (SEMIHERE: after
+; a ;, EXPSEMI).
+SEMIHERE:       jsr     EXPSEMI
 HERE:           ldy     TOKP + 1
                 lda     TOKP
                 bne     @1
@@ -312,25 +305,20 @@ GOTO:           sta     CODEP
 ; The 6502 stack has where the condition starts, then a flag that is
 ; nonzero if the body isn't run, then where the step starts.  The step is
 ; checked when it is reached, and run by going back to it after the body.
-FOR:            jsr     NEXT
-                lda     #T_LP
-                jsr     EXPECT
+FOR:            jsr     NEXTLP
                 stz     STMTOK          ; set if init is "name" before in
                 lda     TOK
                 cmp     #T_SEMI
                 beq     @semi
                 jsr     STMT
-                bcs     @syn
+                bcs     SYN2
                 lda     TOK
                 cmp     #T_IN
                 bne     @semi
                 lda     STMTOK
-                beq     @syn
-                jmp     FORIN
-@syn:           jmp     SYNERR
-@semi:          lda     #T_SEMI
-                jsr     EXPECT
-                jsr     HERE            ; the condition
+                beq     SYN2
+                bra     FORIN
+@semi:          jsr     SEMIHERE        ; the condition
                 pha
                 phy
 @iter:          lda     SKIPN
@@ -338,16 +326,13 @@ FOR:            jsr     NEXT
                 lda     TOK
                 cmp     #T_SEMI
                 beq     @cond
-                jsr     EXPR1
-                jsr     TRUTH
+                jsr     EXPRTR
                 cmp     #C_TRUE
                 beq     @cond
                 pla                     ; false: don't run the body
                 inc     a
                 pha
-@cond:          lda     #T_SEMI
-                jsr     EXPECT
-                jsr     HERE            ; the step
+@cond:          jsr     SEMIHERE        ; the step
                 pha
                 phy
                 inc     SKIPN

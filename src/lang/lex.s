@@ -5,6 +5,10 @@
 ; from the code at CODEP.  Comments are skipped either way.  Returns TOK
 ; in A.
 
+; Push R0 if evaluating (PUSHV), then NEXT.
+PUSHNX:         ldx     SKIPN
+                bne     NEXT
+                jsr     PUSH
 NEXT:           lda     PARSING
                 bne     @lex
 @read:          jsr     RDTOK
@@ -35,16 +39,16 @@ NEXT:           lda     PARSING
                 cmp     #T_NAME
                 bcs     @text           ; T_NAME, T_COMMENT
 @none:          rts
-@int:           lda     TOKV
-                jsr     EMIT
-                lda     TOKV + 1
-                jmp     EMIT
-@float:         ldx     #0
-@fl:            lda     TOKF,x
-                jsr     EMIT
+@int:           ldx     #TOKV           ; 2 bytes from TOKV
+                ldy     #2
+                bra     @em
+@float:         ldx     #TOKF           ; or 4 from TOKF
+                ldy     #4
+@em:            lda     0,x
+                jsr     EMIT            ; (keeps X and Y)
                 inx
-                cpx     #4
-                bne     @fl
+                dey
+                bne     @em
                 rts
 @str:           jmp     EMITSTR
 @text:          lda     LEXP            ; the length, then the characters
@@ -469,15 +473,15 @@ EMITSTR:        lda     CODEW           ; where the length goes
 @end:           lda     T1
                 sta     (PTR1)
                 rts
-@syn:           jmp     SYNERR
+@syn:
+ESSYN:          jmp     SYNERR
 
 ; The hex digit at IN,Y, as a number in A.  Advances Y.
 HEXDIG:         lda     IN,y
                 iny
                 jsr     HEXVAL
-                bcs     @syn
+                bcs     ESSYN
                 rts
-@syn:           jmp     SYNERR
 
 ; The value of hex digit A, with C clear; C set if it isn't one.
 HEXVAL:         eor     #'0'

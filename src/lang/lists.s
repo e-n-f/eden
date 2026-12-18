@@ -130,7 +130,7 @@ NEWBLK:         lda     #TG_BLK
 IDXOF:          lda     0,x
                 beq     @pos
                 cmp     #$FF
-                bne     @type
+                bne     NOTSTR
                 lda     1,x
                 clc
                 adc     LEN
@@ -145,7 +145,6 @@ IDXOF:          lda     0,x
                 sta     IDX + 1
                 sec
                 rts
-@type:          jmp     TYPERR
 
 ; The same, but it must be an element: an error if not.  (LIDXR1: R0 is
 ; a list, and the index is R1; NORMR1: the index is R1.)
@@ -192,13 +191,7 @@ DOINDEX:        lda     R0
                 bcs     NOTSTR
                 jsr     NORMR1
 ; R0 = character IDX of the string at SA.  C clear.
-STRCHAR:        lda     SA
-                clc
-                adc     IDX
-                sta     SA
-                lda     SA + 1
-                adc     IDX + 1
-                sta     SA + 1
+STRCHAR:        jsr     SAIDX
                 lda     (SA)
 ; R0 = the 1-character string with code A.
 CHR1:           sta     R0 + 1
@@ -207,6 +200,16 @@ CHR1:           sta     R0 + 1
                 stz     R0 + 2
                 rts
 NOTSTR:         jmp     TYPERR
+
+; Move SA on by IDX.  C clear.
+SAIDX:          lda     SA
+                clc
+                adc     IDX
+                sta     SA
+                lda     SA + 1
+                adc     IDX + 1
+                sta     SA + 1
+                rts
 
 ; Point SA, SAL at the string in R0, and LEN = SAL.  C set if it isn't
 ; a string.
@@ -229,17 +232,13 @@ DMCALL:         lda     MNAME           ; R1 = the name (NAMER0)
                 lda     #TG_NAME
                 sta     R1
                 jsr     GETC
-                lda     NARGS           ; it takes the dict's place
-                asl     a
-                adc     NARGS
-                tay
-                ldx     #0
+                jsr     NARGY           ; it takes the dict's place
+                ldx     #2
 @fn:            lda     R0,x
                 sta     (VSP),y
-                iny
-                inx
-                cpx     #3
-                bne     @fn
+                dey
+                dex
+                bpl     @fn
                 lda     NARGS
                 inc     a
                 jmp     CALL
@@ -322,12 +321,10 @@ DOMCALL:        jsr     IFRUN
                 lda     (PTR1),y        ; and at most the maximum
                 cmp     NARGS
                 bcc     @args
-                jsr     @call
-                lda     NARGS           ; drop the object and arguments
-                inc     a
-                sta     T0
-                asl     a
-                adc     T0
+                jsr     MCALL
+                jsr     NARGY           ; drop the object and arguments
+                iny
+                tya
                 jmp     DROP
 @next:          lda     (PTR1)          ; length + MSTEP
                 clc
@@ -337,10 +334,10 @@ DOMCALL:        jsr     IFRUN
                 bcc     @entry
                 inc     PTR1 + 1
                 bra     @entry
-@call:          jmp     MCALL
 @nometh:        ldx     #ERRMETH
                 .byte   $2C             ; (skip the LDX)
-@args:          ldx     #ERRARGS
+@args:
+ARGSERR:        ldx     #ERRARGS
                 jmp     ERROR
 
 ; R1 = argument A (from 0) of a method call (GETARG0: the first).
@@ -456,13 +453,10 @@ GROW:           jsr     TIMES3V         ; (IDX = LEN) bytes to copy
                 cmp     #TG_BLK
                 bne     @alloc
                 jsr     BLKPTR
-                lda     PTR1            ; copy from its values
-                clc
-                adc     #HDRLEN
+                ldx     #PTR1 - 1       ; copy from its values
+                jsr     PAYLD
                 sta     SA
-                lda     PTR1 + 1
-                adc     #0
-                sta     SA + 1
+                sty     SA + 1
                 ldy     #1              ; size * 2 - 3
                 lda     (PTR1),y
                 asl     a
@@ -482,8 +476,8 @@ GROW:           jsr     TIMES3V         ; (IDX = LEN) bytes to copy
 @mem:           jmp     MEMERR
 
 
-; slice(start, end): START and CNT, as in JavaScript.  Both are optional,
-; and negative ones count from the end.
+; slice(start, end): START (and IDX) and CNT, as in JavaScript.  Both
+; are optional, and negative ones count from the end.
 SLICEARGS:      stz     IDX
                 stz     IDX + 1
                 lda     NARGS
@@ -511,14 +505,14 @@ SLICEARGS:      stz     IDX
                 bcs     @ok
                 stz     CNT
                 stz     CNT + 1
-@ok:            rts
-
-; a.slice(start, end): a new list.
-LSLICE:         jsr     SLICEARGS
-                lda     START
+@ok:            lda     START
                 sta     IDX
                 lda     START + 1
                 sta     IDX + 1
+                rts
+
+; a.slice(start, end): a new list.
+LSLICE:         jsr     SLICEARGS
                 jsr     ELEMAT          ; copy from here
                 lda     PTR2
                 sta     SA
@@ -534,13 +528,7 @@ LSLICE:         jsr     SLICEARGS
 
 ; s.slice(start, end)
 SSLICE:         jsr     SLICEARGS
-                lda     SA
-                clc
-                adc     START
-                sta     SA
-                lda     SA + 1
-                adc     START + 1
-                sta     SA + 1
+                jsr     SAIDX
                 lda     CNT
                 sta     SAL
                 lda     CNT + 1

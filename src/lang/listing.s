@@ -51,7 +51,7 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 jsr     PRCH
                 jsr     PRTEXT
                 jsr     LBREAK          ; (a comment ends a row)
-                jmp     @loop
+                bra     @loop
 @op:            cmp     #T_OPEQ + N_ADD
                 bcs     @opeq
                 cmp     #N_SUB
@@ -82,7 +82,7 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 beq     @rbrace
                 cmp     #T_LET
                 bcc     @plain
-                jmp     @kws
+                bra     @kws
 @lbrace:        asl     T2
 @plain:         jsr     PROP            ; ( [ . ; and unary operators
                 stz     T3
@@ -134,11 +134,11 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 beq     @endblk
                 cmp     #T_ARROW
                 bne     @notarr
-                jmp     @spaced
+                bra     @spaced
 @notarr:        cmp     #T_FUNC
                 bne     @kw
                 lda     #T_LP
-                jmp     @plain
+                bra     @plain
 @kw:            pha
                 jsr     @sp
                 pla
@@ -148,7 +148,7 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 lda     #'{'
                 jsr     PRCH
                 lda     #' '
-                jmp     @last
+                bra     @last
 @endblk:        jsr     @sp
                 lda     #'}'
                 jsr     PRCH
@@ -221,31 +221,24 @@ PROP:           ldx     #0
 @found:         lda     LEXOPS,x
                 jsr     PRCH
                 lda     LEXOPS + 1,x
-                beq     @done
+                beq     ATRTS
                 jmp     PRCH
-@done:          rts
 
 ; Print the text at TOKP: a length, then the characters.
 PRTEXT:         lda     (TOKP)
                 sta     T0
                 ldy     #0
 @loop:          cpy     T0
-                beq     @done
+                beq     ATRTS
                 iny
                 lda     (TOKP),y
                 jsr     PRCH
                 bra     @loop
-@done:          rts
 
 LLITTAB:        .word   LINT, LINT, LFLOAT, LSTR ; (N_HEX is unused)
 
-LINT:           stz     IV
-                lda     (TOKP)
-                sta     IV + 1
-                ldy     #1
-                lda     (TOKP),y
-                sta     IV + 2
-                ldx     #IV
+LINT:           jsr     EINT            ; (R0 is free: the lister's
+                ldx     #R0             ; callers are done with it)
                 jsr     INT2FAC
                 bra     LFOUT
 
