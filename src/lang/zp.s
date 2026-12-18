@@ -219,7 +219,8 @@ NEWA    = $4C                           ; where the object at GV goes
 ;   $1100-$110F  FBASE: while parsing, where each function's names start
 ;   $1180-$119E  the collector's variables (DSLOT to R1END)
 ;   $1200-$1FFF  MSTK: the collector's mark stack
-;   $2000-$5FFF  HIRES: the heap's second region (from H2LO's page)
+;   $2000-$5FFF  HIRES: the heap's second region (H2LO's page up to
+;                H2HI's)
 ;   $6000-...    HEAPLO: the heap's main region, growing up, and
 ;   ...-$BFFF    the value stack, growing down from VSTOPH's page
 ;

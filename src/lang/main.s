@@ -35,16 +35,18 @@
 ; ---------------------------------------------------------------------------
 ; Cold start: set up zero page and the Reset vector, then the prompt.
 ; The .system file (src/system) starts at COLDOS, having put its own
-; tables' addresses in PKGRAM, and H2LO and VSTOPH below and above its memory.
+; tables' addresses in PKGRAM, H2LO and VSTOPH below and above its memory,
+; and its H2HI and hooks.
 ;
 ; COLD copies the ROM's PKGTABS (pkgs.s: the six package tables' addresses,
-; then H2LO and VSTOPH) to PKGRAM in page 3, so that EDEN.SYSTEM can put
+; then H2LO, VSTOPH, H2HI and the hooks) to PKGRAM in page 3, so that EDEN.SYSTEM can put
 ; its own there instead.  Then both: reset the 6502 stack, point Reset at
 ; WARM, make an empty heap and value stack, and a new, empty global
 ; environment (ENV), print the banner, and fall into WARM.  Variables made
 ; before a cold start are lost; WARM keeps them.
 COLD:           ldx     #PKGEND - PKGTABS - 1
-@pkg:           lda     PKGTABS,x       ; the ROM's tables, H2LO and VSTOPH
+@pkg:           lda     PKGTABS,x       ; the ROM's tables, H2LO, VSTOPH,
+                                        ; H2HI and the hooks
                 sta     PKGRAM,x
                 dex
                 bpl     @pkg

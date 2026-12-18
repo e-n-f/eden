@@ -91,11 +91,11 @@ From the linker's map (`build/eden.map`):
 
 | Where | Used | Free |
 |---|---|---|
-| $D000–$F7FF (with the entry points at $E000) | 10,018 | 222 |
+| $D000–$F7FF (with the entry points at $E000) | 10,026 | 214 |
 | The internal $Cxxx ROM: the collector, most of `math`, `length`, `pop` | 1,277 | 27 (6 of them at $C84A) |
 | The disassembler's space: the editor | 402 | 0 |
 | The Monitor's free blocks and `L` | 98 | 2 |
-| **All** | **11,794** | **252** |
+| **All** | **11,802** | **244** |
 
 The floating point is about 2,400 bytes of it. `docs/reference.md`
 ("What each feature costs") estimates what each feature costs, and
@@ -112,7 +112,7 @@ not. `src/lang/zp.s` has every address, with comments.
 | $02–$14 | The interpreter: the value registers `R0`–`R2`, `SKIPN`, `TOKP`, `IV`; the collector's `GCPIN` and `GV` |
 | $15–$1F | EDEN.SYSTEM's `gr` |
 | $20–$4F | The Monitor. ProDOS uses $3A–$4F as scratch, so nothing kept between calls may be there. The collector borrows A1–A4 ($3C–$43) and $4C–$4D, and `gr` uses $26–$27 as Applesoft does |
-| $50–$87 | The interpreter (Applesoft's old zero page): `ENV`, `FENV`, the method and loop state, `HEAPNX2` ($85–$86), `LISTV` and `LISTK`; the collector's `GTAG` and `GQ` at $67–$69 and `fp.s`'s `INDEX` at $5E. A few bytes are free ($54, $59, $60–$66, $88–$8F) |
+| $50–$87 | The interpreter (Applesoft's old zero page): `ENV`, `FENV`, the method and loop state, `HEAPNX2` ($85–$86), `LISTV` and `LISTK`; the collector's `GTAG` and `GQ` at $67–$69 and `fp.s`'s `INDEX` at $5E. EDEN.SYSTEM's `MP` (a memory block, or its heap walk) at $88–$89. A few bytes are free ($54, $59, $60–$66, $8A–$8F) |
 | $90–$B0 | The floating point (`fp.s`) |
 | $B1–$C6 | The parser's brackets, the editor, the lister and `to.val` |
 | $C7–$CF | EDEN.SYSTEM: `os.cat`'s entry, `gr`'s point, colour and shape state |
@@ -120,16 +120,17 @@ not. `src/lang/zp.s` has every address, with comments.
 | $0100–$01FF | The 6502 stack. `FOUT` builds a number's text at its bottom. Nesting stops with `too complex` well before it fills |
 | $0200–$02FF | `IN`: the row being lexed, or a line `con.input` reads, or what `to.str` captures |
 | $0340–$034E | `indexOf`'s saved views, `to.str`'s capture state, `math.rnd`'s state, the parser's `BBASE` and `SDEPTH` |
-| $0350–$035D | `PKGRAM`: the six packages' tables, then `H2LO` and `VSTOPH` (copied from the ROM by `COLD`, or put there by EDEN.SYSTEM) |
+| $0350–$0362 | `PKGRAM`: the six packages' tables, then `H2LO`, `VSTOPH`, `H2HI` and the two hooks, `GCHOOK` and `PRHOOK` (copied from the ROM by `COLD`, or put there by EDEN.SYSTEM) |
 | $0400–$07FF | Text page 1: the screen, which is also the editor's text |
 | $0800–$0FFF | `CODEBUF`: the tokens of the entry being parsed and run (the limit on one entry) |
 | $1000–$117F | The parser's tables: where each local's name is in the code (`SCOPES`) and where each nested function's names start (`FBASE`) |
 | $1180–$11FF | The collector's variables |
 | $1200–$1FFF | The collector's mark stack: 1,792 object addresses |
-| $2000–$5FFF | The heap's second region (the hi-res pages), used when the first is full; with EDEN.SYSTEM only page 2, $4000–$5FFF, since `gr` draws on page 1 |
-| $6000–$BFFF | The heap, growing up from $6000 (`HEAPLO`), and the value stack, growing down from `VSTOPH` × 256: $C000, or $A900 with EDEN.SYSTEM, whose memory is $A900–$BEFF |
+| $2000–$5FFF | The heap's second region (the hi-res pages), used when the first is full: pages `H2LO` up to `H2HI`, which with EDEN.SYSTEM leave out its memory blocks (a page `gr` draws on, or a file `os.bload` loaded) |
+| $6000–$BFFF | The heap, growing up from $6000 (`HEAPLO`), and the value stack, growing down from `VSTOPH` × 256: $C000, or $A300 with EDEN.SYSTEM, whose memory is $A300–$BEFF |
 
-So the heap is about 40K in Eden and about 26K in Extended Eden. Aux
+So the heap is about 40K in Eden and about 33K in Extended Eden, less
+8K for each hi-res page `gr` has. Aux
 memory (another 46K or so) would need the bank switched around the
 roughly 130 places that read or write heap objects, which there has
 not been room for.
@@ -453,14 +454,38 @@ turns ld65's label file into equates), and `tools/prodos.py` makes a
 and the Eden code in `disk/`. ProDOS loads EDEN.SYSTEM at $2000 and runs
 it. It checks that the ROM's $E000 jumps to the `COLD` it was built with
 (otherwise it says so and quits), copies its resident part to
-$AF00–$BEFF, puts its own package tables in `PKGRAM` with `H2LO` $40
-(the heap leaves hi-res page 1 to `gr`) and `VSTOPH` $A9 (the value
-stack starts below its memory), and starts the language at `COLDOS`.
-Its memory, from $A900: a block for `os.cat`'s directory, `os.save`'s
-output or `gr.draw`'s shape ($A900–$AAFF), ProDOS's buffer for the open
-file ($AB00–$AEFF), and its code ($AF00–$BEFF). These pages aren't
-marked in ProDOS's memory map, since ProDOS refuses buffers in marked
-pages.
+$A900–$BEFF, puts its own package tables in `PKGRAM` with `VSTOPH` $A3
+(the value stack starts below its memory) and its two hooks (below),
+and starts the language at `COLDOS`. Its memory, from $A300: a block
+for `os.cat`'s directory or `os.save`'s output ($A300–$A4FF), ProDOS's
+buffer for the open file ($A500–$A8FF), and its code ($A900–$BEFF;
+`RUN`, the lowest page it fits below, sets the rest). These pages
+aren't marked in ProDOS's memory map, since ProDOS refuses buffers in
+marked pages.
+
+**Memory blocks.** A block (`gr.page`, `os.bload`) is fixed memory that
+a heap object of type `TG_MEM` ($D2) stands for: the header, then the
+memory's start and length. The collector moves the object but not the
+memory, and finds no values in it (bit 1 of its tag is set, as a
+string's is). Blocks are in page 3's free bytes ($0300–$033F) or the
+hi-res pages, which are the heap's second region from page `H2LO` up to
+page `H2HI` (`PKGRAM`; the ROM's are $20 and $60, and its allocator
+and `INHEAP` go by them). EDEN.SYSTEM keeps the region a single run of
+whole pages that holds no block, and marks each page a block has
+(`USED`). Making a block makes its object first (in `R2`, a root),
+collects, and then checks that no block has its pages and that the
+region's objects (`H2LO` up to `HEAPNX2`) aren't there: they are never
+moved out of a block's way. Then the pages are marked and the region
+shrinks to leave them out. The ROM calls EDEN.SYSTEM back at the end of
+each collection (`COLLECT` ends with `JMP (GCHOOK)`, an `RTS` in the
+ROM's own table): after a collection every object in the heap is live,
+so `MEMHOOK` walks the heap for `TG_MEM` objects, marks their pages
+again, and lets the region grow back over the rest: if it holds
+objects, up to the next block (it doesn't move); if it holds none, to
+the longest run of free pages. A flag skips the walk when no block can
+be live. `PRVAL` sends any value it doesn't know to `PRHOOK` (the ROM's
+is `PRFN`, which prints a function), where EDEN.SYSTEM prints a block as
+`<length bytes at start>`. The ROM's part of this is 8 bytes.
 
 `MCALL` switches the internal $Cxxx ROM in only for a handler in
 $C000–$CFFF, not for one in RAM, since ProDOS's drivers may need a
@@ -472,7 +497,11 @@ uses and closes its file within the call. A ProDOS failure is an error,
 with a message from EDEN.SYSTEM's own table (`OSMSGS`), unless the call
 was given one more argument than it needs, its fallback, which it then
 gives instead (`FAIL`); either way `os.error()` gives the ProDOS error
-number. `os.save` points `CSW` at its own routine, as `to.str` does, and
+number. A block that can't be had (224, memory in use) or a file too
+long for one (225, file too big) is reported the same way. `os.bload`
+reads the file's type and aux type (`GET_FILE_INFO`) and length, makes
+the block and reads the file into it; `os.bsave` destroys any old file
+and creates a binary one with the block's address as its aux type. `os.save` points `CSW` at its own routine, as `to.str` does, and
 writes 256 bytes at a time; it tracks strings and escapes so
 that it breaks a row only after a `, `, `; ` or `{ ` in code, none of
 which can end a statement. `os.load` reads the file, puts the string in
@@ -493,12 +522,18 @@ can be.
 Aid #1 manual, with centred lines, a faster clear, and `DRAW` and
 `XDRAW` sharing their start; lo-res is the Monitor's `PLOT`, `HLINE`,
 `VLINE` and `SCRN`. Its zero page is $15–$1F and $C9–$CF; the last
-point, the colour and the shape's scale stay there between calls. Its
-`HMASK` is not at $30, so lo-res `COLOR` survives hi-res drawing.
-`gr.hgr()`, `gr.lores()` and `gr.text()` set the text window as
-Applesoft does and put the cursor on the bottom row, so the editor
-works in the four rows of text. A shape is a string, copied to the
-directory block with a 0 after it.
+point stays there between calls. Its `HMASK` is not at $30, so lo-res
+`COLOR` survives hi-res drawing. Each hi-res function starts by reading
+its graphics context (`GCTX`): the dict's `"mem"`, which must be a
+block of exactly page 1 or 2, sets the page the routines draw on
+(`HPAGV`, a constant in Woz's), and its `"hcolor"` the colour. The keys
+are looked up with `GETC`, the names being kept in EDEN.SYSTEM as the
+code keeps them, as `TG_NAME` values. `gr.show()` for page 1,
+`gr.lores()` and `gr.text()` set the text window as Applesoft does and
+put the cursor on the bottom row, so the editor works in the four rows
+of text. A shape is found in its table in place, a string or a block,
+after the arguments that could allocate (and so move a string) are
+read.
 
 ## The build
 
@@ -589,8 +624,9 @@ Planned, but not built for want of room or time (`docs/history.md` has
 the plans):
 
 * **Aux memory** as more heap (see "Memory").
-* **Reserving a hi-res page** when a program uses it: EDEN.SYSTEM keeps
-  the heap off page 1 instead.
+* **Moving objects out of a block's way:** the collector only slides
+  objects down within their region, so a block over the hi-res
+  region's live objects is refused rather than made room for.
 * **Dict indexes:** dicts are searched in order.
 * **Slots as `os` handles**, to write to a printer or read from a modem.
 * **Continuing after Ctrl-C**, as Applesoft's `CONT` does.

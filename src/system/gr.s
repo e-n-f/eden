@@ -4,8 +4,11 @@
 ; as listed in the Programmer's Aid #1 manual (Appendix I, pages 66-75),
 ; with these changes: lines are centred (HLHALF); clearing works out the
 ; odd bytes' colour once (BKGND); DRAW and XDRAW share their start
-; (ROTSET); and the zero page and page number differ (below).  Only page 1
-; ($2000-$3FFF) is used: the heap keeps page 2 (H2LO, set by the loader).
+; (ROTSET); the zero page differs (below); and the page is a variable,
+; HPAGV, as in Applesoft.  The page is a graphics context's (gr.page):
+; each hi-res function takes one first, and draws on its page in its
+; colour.  A page is a fixed memory block (system.s, MKBLOCK), which the
+; heap gives up for as long as the block is kept.
 ; Lo-res is the Monitor's PLOT, HLINE, VLINE and SCRN.
 ;
 ; The routines' zero page moves off the interpreter's: $15-$1F and $C9-$CF
@@ -15,13 +18,14 @@
 ; This file is included in system.s's resident part.  Each gr function is
 ; a package handler (system.s: arguments on the value stack, NARGS of
 ; them, fetched with GETARG; the result in R0).  All give null (ENULL)
-; but gr.draw, gr.xdraw and gr.scrn, which give an integer.
+; but gr.page, which gives a context, and gr.draw, gr.xdraw and gr.scrn,
+; which give an integer.
 ;
 ; The hi-res screen.  280 x 192 dots; each row is 40 bytes, 7 dots to a
 ; byte (bit 0 the leftmost), and bit 7 of each byte shifts its 7 dots half
 ; a dot right, which picks the second pair of colours (orange and blue in
 ; place of green and violet).  Row y starts at
-;   $2000 + (y & 7) * $400 + ((y >> 3) & 7) * $80 + (y >> 6) * 40,
+;   page + (y & 7) * $400 + ((y >> 3) & 7) * $80 + (y >> 6) * 40,
 ; so HBASH holds the page, y & 7 (in bits 2-4) and bits 4-5 of y (in bits
 ; 0-1), and HBASL bit 3 of y (in bit 7) and the third of the screen (0,
 ; 40 or 80).  A colour is a byte pattern: black and white are all 0s or 1s,
@@ -33,7 +37,7 @@
 ;   HMASK        the current dot in that byte: its bit, and bit 7
 ;   HCOLOR1      the colour pattern for the current byte
 ;   X0L/X0H, Y0  the current point (the last one plotted)
-;   HCOLOR       gr.hcolor's colour pattern, for even bytes
+;   HCOLOR       the context's colour pattern, for even bytes (GCTX)
 
 HMASK   = $15
 DXL     = $16                           ; delta x for a line, and a shape's
@@ -52,7 +56,7 @@ HBASH   = $27
 X0L     = $C9                           ; the last point
 X0H     = $CA
 Y0      = $CB
-HCOLOR  = $CC                           ; gr.hcolor's colour
+HCOLOR  = $CC                           ; the context's colour
 HNDX    = $CD                           ; the byte in the row
 HSCALE   = $CE
 COLLSN  = $CF                           ; dots a shape drew over
@@ -62,13 +66,13 @@ COLLSN  = $CF                           ; dots a shape drew over
 ; step accumulators.  COUNTH is the high byte of a line's dot count.
 ; HSCALE is a shape's scale.)
 
-HPAG    = $20                           ; hi-res page 1
 
 TXTCLR  = $C050                         ; graphics
 TXTSET  = $C051                         ; text
 FULSET  = $C052                         ; the whole screen
 MIXSET  = $C053                         ; four rows of text at the bottom
 LOPAGE  = $C054                         ; page 1
+HIPAGE  = $C055                         ; page 2
 LORES   = $C056
 HIRESSW = $C057
 
@@ -87,19 +91,19 @@ SETWND  = $FB4B                         ; top row A; the cursor to the bottom
 
 ; gr's table, as the ROM's are (pkgs.s): name length, name, fewest and
 ; most arguments, handler.
-GRTAB:          .byte   3, "hgr", 0, 0
-                .word   GHGR
-                .byte   6, "hcolor", 1, 1
-                .word   GHCOLOR
-                .byte   5, "hplot", 2, 254
+GRTAB:          .byte   4, "page", 1, 2
+                .word   GNEWPG
+                .byte   4, "show", 1, 1
+                .word   GSHOW
+                .byte   5, "clear", 1, 2
+                .word   GCLEAR
+                .byte   5, "hplot", 3, 255
                 .word   GHPLOT
-                .byte   3, "hto", 2, 254
+                .byte   3, "hto", 3, 255
                 .word   GHTO
-                .byte   6, "hclear", 0, 1
-                .word   GHCLEAR
-                .byte   4, "draw", 3, 5
+                .byte   4, "draw", 5, 7
                 .word   GDRAW
-                .byte   5, "xdraw", 3, 5
+                .byte   5, "xdraw", 5, 7
                 .word   GXDRAW
                 .byte   5, "lores", 0, 0
                 .word   GLORES
@@ -123,13 +127,16 @@ GRTAB:          .byte   3, "hgr", 0, 0
 ; Arguments.
 
 ; A = argument A as an integer 0-255 below X (any byte if X is 0; a float
-; is floored), or a range error.
+; is floored), or a range error.  (GBYTER0: R0 rather than an argument.)
 ; (The range error is "illegal quantity", FCERR: a negative number is
 ; 65536 more, so it is out of range too.  A value that isn't a number, or
 ; a float too big to be an integer, is a type error, from GINT.)
 GBYTE:          stx     GLIM
                 jsr     GINT
-                bne     GFCERR          ; (256 or more)
+                bra     GBYTE1
+GBYTER0:        stx     GLIM
+                jsr     GINTR0
+GBYTE1:         bne     GFCERR          ; (256 or more)
                 ldx     GLIM
                 beq     @rts            ; (no limit)
                 cmp     GLIM
@@ -138,10 +145,11 @@ GBYTE:          stx     GLIM
 
 ; A (low), X (high) = argument A as an unsigned integer (a float is
 ; floored, a negative number is 65536 more).  Z set if X is 0.
-; Leaves R0 the integer.  FLOOR is in the internal $Cxxx ROM, which MCALL
-; doesn't switch in for a handler in RAM, so it is switched in around it.
+; Leaves R0 the integer.  (GINTR0: R0 rather than an argument.)  FLOOR
+; is in the internal $Cxxx ROM, which MCALL doesn't switch in for a
+; handler in RAM, so it is switched in around it.
 GINT:           jsr     ARGR0
-                sta     SETCXROM        ; (FLOOR is in the $Cxxx ROM)
+GINTR0:         sta     SETCXROM        ; (FLOOR is in the $Cxxx ROM)
                 jsr     FLOOR
                 sta     CLRCXROM
                 ldx     #R0
@@ -188,78 +196,186 @@ GLXY:           sta     GARG
                 pla
                 rts
 
-; Nonzero arguments come in pairs.
-; (An odd number of them is an argument count error, as the table can
-; only give the fewest and the most.)
+; After the context, the arguments come in pairs (an odd number of
+; arguments in all).
+; (An even number is an argument count error, as the table can only give
+; the fewest and the most.)
 GPAIRS:         lda     NARGS
                 lsr     a               ; (C: the count's low bit)
-                bcs     @err
+                bcc     @err
                 rts
 @err:           ldx     #ERRARGS
                 jmp     ERROR
 
-; ---------------------------------------------------------------------------
-; Hi-res.
-
-; gr.hgr(): hi-res page 1 with four rows of text, cleared to black.
-; The text window becomes those four rows (20-23), with the cursor on
-; the bottom one, as Applesoft's HGR does.
-GHGR:           bit     LOPAGE          ; (reading a soft switch sets
-                bit     MIXSET          ; it)
-                bit     HIRESSW
-                bit     TXTCLR
-                lda     #20             ; text below the graphics
-                jsr     SETWND
-                lda     #0              ; (black)
-                bra     GCLR
-
-; gr.hcolor(c): the colour, 0-7, for hplot, hto and draw.
-GHCOLOR:        lda     #0
+; Argument 0, a graphics context (gr.page): HPAGV = its page, and
+; (GCTX) HCOLOR = the pattern of its colour, g.hcolor.
+; A context is a dict whose "mem" is a block of exactly hi-res page 1 or
+; 2 ($2000 or $4000, 8192 bytes long); anything else is a type error.
+; g.hcolor must be 0-7.  (The dict's own keys are looked up each time,
+; with names kept here as the code keeps them: TG_NAME values, which
+; match the string keys with the same characters.)
+GCTX:           jsr     GCTXP
+                jsr     ARG0R0          ; g again (GETC replaced R0)
+                lda     #<(NHCOLOR - HDRLEN)
+                ldy     #>(NHCOLOR - HDRLEN)
+                jsr     GFIELD          ; R0 = g.hcolor
                 ldx     #8
-                jsr     GBYTE           ; c, 0-7
+                jsr     GBYTER0         ; 0-7
                 tax
                 lda     COLRTAB,x       ; its pattern
                 sta     HCOLOR
+                rts
+GCTXP:          jsr     ARG0R0          ; g
+                lda     #<(NMEM - HDRLEN)
+                ldy     #>(NMEM - HDRLEN)
+                jsr     GFIELD          ; R0 = g.mem
+                jsr     MEMR0           ; RS, RL: its start and length
+                bcs     @type
+                lda     RS              ; a page: $xx00, $2000 long,
+                ora     RL
+                bne     @type
+                lda     RL + 1
+                cmp     #$20
+                bne     @type
+                lda     RS + 1          ; at $2000 or $4000
+                cmp     #$20
+                beq     @ok
+                cmp     #$40
+                bne     @type
+@ok:            sta     HPAGV
+                rts
+@type:
+GTYPE0:         jmp     TYPERR
+; R0 = the dict R0's value for the name at A (low), Y (high) (a TG_NAME
+; value's address: HDRLEN before the name's length), or null.  A type
+; error if R0 isn't a dict.
+GFIELD:         sta     R1 + 1
+                sty     R1 + 2
+                lda     #TG_NAME
+                sta     R1
+                lda     R0
+                cmp     #TG_DICT
+                bne     GTYPE0
+                jmp     GETC            ; R0 = R0[R1]
+
+; The keys gr.page gives a context, and GCTX reads: a length, then the
+; characters, as a name is in the code.
+NMEM:           .byte   3, "mem"
+NHCOLOR:        .byte   6, "hcolor"
+
+; ---------------------------------------------------------------------------
+; Hi-res.
+
+; gr.page(n): a graphics context for hi-res page n (1 or 2): a dict,
+; {"mem": the page's block, "hcolor": 3}.  The block is the page's 8192
+; bytes, $2000 or $4000 (MKBLOCK, system.s), which the heap gives up
+; while the block is kept; if they can't be had (the page is another
+; block's, or the heap's hi-res region has objects there), it is a
+; "memory in use" error.
+; gr.page(n, f): the same, or f if the page can't be had.
+; The page isn't cleared or shown: gr.clear and gr.show do that.
+GNEWPG:         lda     #1              ; (where the fallback would be)
+                sta     OBASE
+                lda     #0
+                ldx     #3
+                jsr     GBYTE           ; n, 0-2
+                cmp     #0              ; (GBYTE's flags aren't A's)
+                JEQ     FCERR           ; (0)
+                lsr     a               ; n * $2000: the start
+                ror     a
+                ror     a
+                ror     a               ; ($20 or $40, as the high byte)
+                sta     RS + 1
+                stz     RS
+                stz     RL              ; 8192 bytes
+                lda     #$20
+                sta     RL + 1
+                jsr     MKBLOCK         ; R0 = the block
+                JCS     FAIL
+                ldx     #R0             ; (in R2, a root, while the dict
+                ldy     #R2             ; is made)
+                jsr     MOVR
+                jsr     NEWDICT         ; R0 = {}
+                jsr     PUSH            ; (kept on the value stack)
+                lda     #<(NMEM - HDRLEN)
+                ldy     #>(NMEM - HDRLEN)
+                jsr     GSET            ; "mem": the block
+                jsr     PEEK            ; R0 = the dict again
+                lda     #3              ; "hcolor": 3 (white)
+                sta     R2 + 1
+                stz     R2
+                stz     R2 + 2
+                lda     #<(NHCOLOR - HDRLEN)
+                ldy     #>(NHCOLOR - HDRLEN)
+                jsr     GSET
+                jmp     POP             ; R0 = the dict
+; Set the name at A, Y (as for GFIELD) to R2 in the dict R0.
+GSET:           sta     R1 + 1
+                sty     R1 + 2
+                lda     #TG_NAME
+                sta     R1
+                jmp     RDSET
+
+; gr.show(g): show g's page: page 1 with four rows of text below it (the
+; text window becomes those rows, 20-23, with the cursor on the bottom
+; one, as Applesoft's HGR does), or page 2 on the whole screen (as HGR2).
+GSHOW:          jsr     GCTXP
+                bit     HIRESSW         ; (reading a soft switch sets
+                bit     TXTCLR          ; it)
+                lda     HPAGV
+                cmp     #$40
+                beq     @two
+                bit     LOPAGE
+                bit     MIXSET
+                lda     #20             ; text below the graphics
+                jmp     GWND
+@two:           bit     HIPAGE
+                bit     FULSET
                 jmp     ENULL
 
-; gr.hclear(c): the screen to colour c (black if none), as HGR clears.
-; (gr.hcolor's colour stays as it was: BKGND changes only HCOLOR1, which
-; the next HPOSN sets from HCOLOR again.)
-GHCLEAR:        lda     NARGS
-                beq     GCLR            ; (none: A = 0, black)
-                lda     #0
+; gr.clear(g, c): g's page to colour c (black if none), as HGR clears.
+GCLEAR:         jsr     GCTXP
+                lda     #0              ; (black)
+                ldx     NARGS
+                cpx     #2
+                bcc     @clr
+                lda     #1
                 ldx     #8
                 jsr     GBYTE           ; c, 0-7
                 tax
                 lda     COLRTAB,x
-; Clear page 1 to the colour pattern A, and give null.
-GCLR:           sta     HCOLOR1
+@clr:           sta     HCOLOR1
                 jsr     BKGND
                 jmp     ENULL
 
-; gr.hplot(x, y, x2, y2, …): a dot at (x, y), then lines to each point
-; after it, as HPLOT x,y TO x2,y2 TO …
+; gr.hplot(g, x, y, x2, y2, …): a dot at (x, y) on g's page in g.hcolor,
+; then lines to each point after it, as HPLOT x,y TO x2,y2 TO …
 GHPLOT:         jsr     GPAIRS
-                lda     #0
+                jsr     GCTX
+                lda     #1
                 jsr     GXY             ; (x, y)
                 jsr     HPLOT           ; the dot, and the current point
-                lda     #2              ; lines from argument 2 on
+                lda     #3              ; lines from argument 3 on
                 bra     GLINES
 
-; gr.hto(x, y, …): lines from the last point, as HPLOT TO x,y TO …
+; gr.hto(g, x, y, …): lines from the last point, as HPLOT TO x,y TO …
+; (The last point is gr's, not the context's: the last one plotted on
+; either page.)
 GHTO:           jsr     GPAIRS
+                jsr     GCTX
                 lda     Y0              ; (the screen's row address may
-                ldx     X0L             ; have been used for lo-res)
-                ldy     X0H             ; (HBASL/HBASH are the Monitor's
-                jsr     HPOSN           ; GBASL/GBASH: find them again)
-                lda     #0              ; lines from argument 0 on
+                ldx     X0L             ; have been used for lo-res, or
+                ldy     X0H             ; been on the other page)
+                jsr     HPOSN           ; (HBASL/HBASH are the Monitor's
+                                        ; GBASL/GBASH: find them again)
+                lda     #1              ; lines from argument 1 on
 ; Lines from the current point to each point from argument A on, each
 ; becoming the current point; then null.
 GLINES:         sta     GNEXT
                 cmp     NARGS
                 beq     @done           ; (no more points)
                 jsr     GXY
-                sty     GTMP              ; HILIN: A = x low, X = x high,
+                sty     GTMP            ; HILIN: A = x low, X = x high,
                 tay                     ; Y = y
                 txa
                 ldx     GTMP
@@ -270,23 +386,30 @@ GLINES:         sta     GNEXT
                 bra     GLINES
 @done:          jmp     ENULL
 
-; gr.draw(shape, x, y, rot, scale): a shape at (x, y) in the colour, as
-; DRAW does: the shape is a string of the bytes of one shape table entry
-; (up to 255).  rot is 0-63 (0 if none, 16 a quarter turn clockwise) and
-; scale 1-255 (1 if none; 0 is 256).  Gives the number of dots that were
-; already on (Applesoft's collision count).
-; (More exactly: the dots it plotted that were already the colour.  rot
-; may be any byte, but only its low 6 bits count.  A 0 byte in the string
-; ends the shape there, as the 0 after it does.)
+; gr.draw(g, x, y, table, n, rot, scale): shape n of the shape table at
+; (x, y) on g's page in g.hcolor, as DRAW n AT x,y does.  The table is
+; Applesoft's: the number of shapes, a byte that isn't used, then each
+; shape's offset from the table's start (2 bytes, low first), shape 1
+; first; each shape's bytes end with a 0.  It may be a string (as
+; os.read or os.bload(path, null) give) or a block (os.bload).  rot is
+; 0-63 (0 if none, 16 a quarter turn clockwise) and scale 1-255 (1 if
+; none; 0 is 256).  Gives the number of dots that were already on
+; (Applesoft's collision count).
+; n must be 1 to the number of shapes, and its offset within the table,
+; or it is an illegal quantity error.  (The shape's bytes themselves
+; are not checked: a shape without its 0 runs on past the table.)
+; (More exactly: the count is the dots it plotted that were already the
+; colour.  rot may be any byte, but only its low 6 bits count.)
 GDRAW:          clc
                 .byte   $24             ; (bit: skip the sec)
-; gr.xdraw(shape, x, y, rot, scale): as draw, but each dot inverts the
-; screen's.
+; gr.xdraw(g, x, y, table, n, rot, scale): as draw, but each dot inverts
+; the screen's.
 ; (Its count is the dots that it turned on: those that were off.)
 GXDRAW:         sec
                 ror     GXOR            ; (bit 7 = C: which)
+                jsr     GCTX
                 lda     #0              ; rot
-                ldx     #3              ; (argument 3, if NARGS > 3)
+                ldx     #5              ; (argument 5, if NARGS > 5)
                 cpx     NARGS
                 bcs     @rot
                 txa
@@ -294,43 +417,94 @@ GXDRAW:         sec
                 jsr     GBYTE
 @rot:           sta     GROT
                 lda     #1              ; scale
-                ldx     #4              ; (argument 4, if NARGS > 4)
+                ldx     #6              ; (argument 6, if NARGS > 6)
                 cpx     NARGS
                 bcs     @scale
                 txa
                 ldx     #0
                 jsr     GBYTE
 @scale:         sta     HSCALE
+                lda     #4              ; n
+                ldx     #0
+                jsr     GBYTE
+                cmp     #0
+                JEQ     FCERR           ; (0)
+                sta     GSHAPE
                 lda     #1              ; (x, y)
                 jsr     GXY
                 sta     GPT             ; (y, x low, x high)
                 stx     GPT + 1
                 sty     GPT + 2
-                jsr     STRARG0         ; the shape, to DBUF with a 0 after
-                lda     SAL + 1         ; (last: a float x or y could have
-                bne     GFCERR2         ; moved the string)
-                                        ; (FLOOR may make a new float,
-                                        ; and the collector move the
-                                        ; string; 256 bytes or more is
-                                        ; an illegal quantity)
-                ldy     SAL
-@copy:          dey                     ; (from the last byte down)
-                cpy     #$FF
-                beq     @copied
-                lda     (SA),y
-                sta     DBUF,y
-                bra     @copy
-@copied:        ldy     SAL
+; The table last: anything before it could allocate (FLOOR makes a
+; float), and the collector move a string.  SHAPEL/SHAPEH = the table,
+; GTLEN its length.
+                lda     #3
+                jsr     ARGR0           ; R0 = the table
+                jsr     MEMR0           ; a block: RS, RL
+                bcs     @str
+                lda     RS
+                sta     SHAPEL
+                lda     RS + 1
+                sta     SHAPEH
+                lda     RL
+                sta     GTLEN
+                lda     RL + 1
+                bra     @len
+@str:           jsr     VIEWR0          ; a string: SA, SAL
+                JCS     TYPERR
+                lda     SA
+                sta     SHAPEL
+                lda     SA + 1
+                sta     SHAPEH
+                lda     SAL
+                sta     GTLEN
+                lda     SAL + 1
+@len:           sta     GTLEN + 1
+; Shape n: n must be at most the count, and its offset, at 2n, within
+; the table (2n + 1 below the length), and the offset below the length.
+; EL/EH (DRAW's, free until it starts) point at the offset.
+                lda     GTLEN           ; (a table of no bytes has no
+                ora     GTLEN + 1       ; count)
+                beq     GFCERR2
+                lda     (SHAPEL)        ; the count
+                cmp     GSHAPE
+                bcc     GFCERR2         ; (fewer than n)
+                lda     GSHAPE          ; EL/EH = 2n
+                asl     a
+                sta     EL
                 lda     #0
-                sta     DBUF,y
+                rol     a
+                sta     EH
+                lda     EL              ; 2n + 1 (2n is even) below the
+                ora     #1              ; length?
+                cmp     GTLEN
+                lda     EH
+                sbc     GTLEN + 1
+                bcs     GFCERR2
+                lda     EL              ; EL/EH = the table + 2n
+                clc
+                adc     SHAPEL
+                sta     EL
+                lda     EH
+                adc     SHAPEH
+                sta     EH
+                ldy     #1
+                lda     (EL)            ; the offset < the length?
+                cmp     GTLEN
+                lda     (EL),y
+                sbc     GTLEN + 1
+                bcs     GFCERR2
+                lda     (EL)            ; SHAPEL/SHAPEH = the shape
+                clc
+                adc     SHAPEL
+                sta     SHAPEL
+                lda     (EL),y
+                adc     SHAPEH
+                sta     SHAPEH
                 lda     GPT
                 ldx     GPT + 1
                 ldy     GPT + 2
                 jsr     HPOSN           ; the shape's start
-                lda     #<DBUF
-                sta     SHAPEL
-                lda     #>DBUF
-                sta     SHAPEH
                 lda     GROT
                 bit     GXOR
                 bmi     @xor
@@ -441,16 +615,17 @@ GSCRN:          lda     #0
                 jmp     SETINT          ; R0 = it, 0-15
 
 ; ---------------------------------------------------------------------------
-; Woz's hi-res routines (Programmer's Aid #1), with HPAG a constant.
+; Woz's hi-res routines (Programmer's Aid #1), with the page in HPAGV
+; (set from the context by GCTXP).
 
 ; Clear the page to HCOLOR1 (and its odd bytes' colour).
-; Writes $2000-$3FFF two bytes at a time, the even byte's pattern (X)
+; Writes the page ($2000-$3FFF or $4000-$5FFF) two bytes at a time, the even byte's pattern (X)
 ; and the odd byte's (HCOLOR1, after CSHIFT); Woz's worked out the
 ; pattern again for every byte.  HCOLOR1 ends as it began.  Uses
 ; SHAPEL/SHAPEH as the pointer.
 BKGND:          ldy     #0
                 sty     SHAPEL
-                lda     #HPAG
+                lda     HPAGV
                 sta     SHAPEH
                 ldx     HCOLOR1         ; even bytes
                 jsr     CSHIFT          ; HCOLOR1: odd bytes
@@ -461,7 +636,8 @@ BKGND:          ldy     #0
                 sta     (SHAPEL),y
                 iny
                 bne     @loop
-                inc     SHAPEH          ; the next page, until $4000
+                inc     SHAPEH          ; the next page, until $4000 or
+                                        ; $6000
                 lda     SHAPEH
                 and     #$1F
                 bne     @loop
@@ -493,7 +669,7 @@ HPOSN:          sta     Y0
                 ror     HBASL
                 lda     HBASH
                 and     #$1F
-                ora     #HPAG           ; (on page 1)
+                ora     HPAGV           ; (on the context's page)
                 sta     HBASH
 ; The byte and the dot: x / 7 and x mod 7, by subtracting 7s.
                 txa                     ; (x low)
@@ -652,7 +828,7 @@ EQ4             = * - 1                 ; (the operand: a 4, for BIT)
                 beq     @down3
                 eor     #$F0
 @down3:         sta     HBASL
-                lda     #HPAG
+                lda     HPAGV
                 bcc     @down2          ; (always)
 @down1:         adc     #$E0            ; (bit 3 to 1)
 @down2:         ror     HBASL
@@ -849,14 +1025,17 @@ ROTSET:         tax
                 lda     (SHAPEL,x)
                 rts
 
-; gr.hcolor's colours, 0-7, as byte patterns: black, green, violet,
+; A context's hcolor colours, 0-7, as byte patterns: black, green, violet,
 ; white, then the same with bit 7 set: black, orange, blue, white.
 COLRTAB:        .byte   0, $2A, $55, $7F, $80, $AA, $D5, $FF
 
 GLIM:           .byte   0               ; GBYTE's limit
 GARG:           .byte   0               ; GXY's argument
-GTMP:             .byte   0               ; scratch
+GTMP:           .byte   0               ; scratch
 GNEXT:          .byte   0               ; hplot and hto: the next point
 GXOR:           .byte   0               ; bit 7: xdraw
-GROT:           .byte   0               ; draw's rotation
-GPT:            .byte   0, 0, 0         ; and position
+GROT:           .byte   0               ; draw's rotation,
+GPT:            .byte   0, 0, 0         ; position,
+GSHAPE:         .byte   0               ; shape,
+GTLEN:          .word   0               ; and table's length
+HPAGV:          .byte   $20             ; the page: $20 or $40 (GCTXP)

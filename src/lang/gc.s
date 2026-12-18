@@ -32,8 +32,10 @@
 ; and its payload is an address in one of the heap's two regions:
 ;
 ;       main:    HEAPLO ($6000) up to HEAPNX (and the value stack above)
-;       hi-res:  H2LO * 256 ($2000, or $4000 with EDEN.SYSTEM's gr) up
-;                to HEAPNX2, used only once the main region is full
+;       hi-res:  H2LO * 256 ($2000, or higher past EDEN.SYSTEM's memory
+;                blocks) up to HEAPNX2, used only once the main region
+;                is full; it ends at page H2HI ($60, or lower before a
+;                block), which only the allocator needs to know
 ;
 ; Each region is compacted on its own: objects never move from one to the
 ; other.  Between objects there may be filler bytes ($01, not a header:
@@ -774,8 +776,9 @@ ATEND2:         lda     GV              ; GV below GEND: C clear
         .segment "LANGCE"
 
 ; C set if GR is in the heap: in the main region below HEAPNX, or in the
-; hi-res one below HEAPNX2.  (Page H2LO up to HEAPLO is the hi-res
-; region, and HEAPLO up the main one.)  Clobbers A, X.
+; hi-res one below HEAPNX2.  (Page H2LO up to HEAPLO holds the hi-res
+; region, and HEAPLO up the main one; HEAPNX2 is at most page H2HI, so
+; the blocks past it are not in the heap.)  Clobbers A, X.
 INHEAP:         lda     GR + 1
                 cmp     H2LO
                 bcc     @no             ; below the heap

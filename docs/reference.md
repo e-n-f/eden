@@ -11,15 +11,15 @@ Eden comes in two forms:
   (with Extended Eden's smaller heap under "Memory").
 - **Extended Eden** is Eden with EDEN.SYSTEM loaded from its ProDOS disk (`make
   disk`), which adds the packages `os` (files) and `gr` (graphics), and the rest of
-  `math`. It takes about 14K of the heap for itself, ProDOS and the hi-res page `gr`
-  draws on. See "Extended Eden" below.
+  `math`. It takes about 7K of the heap for itself and ProDOS, and a hi-res page that
+  `gr` draws on takes 8K more while it is in use. See "Extended Eden" below.
 
 A program that uses only the first works in both. In plain Eden, a function of `os` or
 `gr`, or of `math` beyond the ROM's, is an unknown method error.
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
 what to cut. The ROM language is about 11,900 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 252 bytes are free, in pieces (222 of them in
+ROM and the Monitor's free blocks; about 244 bytes are free, in pieces (214 of them in
 $D000–$F7FF). EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
@@ -326,11 +326,26 @@ both, with a pause of about 2 seconds:
 
 - **Eden:** 40K: $6000 up to the value stack, which grows down from $C000, then the
   hi-res pages $2000–$5FFF.
-- **Extended Eden:** about 26K: $6000 up to the value stack, which grows down from
-  $A900, then hi-res page 2 ($4000–$5FFF) only. EDEN.SYSTEM takes $A900–$BEFF (its
-  code, a file buffer and a directory block) and ProDOS $BF00 up. Hi-res page 1 is
-  `gr`'s from the start, not only once `gr.hgr()` runs: EDEN.SYSTEM starts the heap's
-  second region at page 2, so nothing ever has to be moved off page 1.
+- **Extended Eden:** about 33K: $6000 up to the value stack, which grows down from
+  $A300, then the hi-res pages, less any memory blocks there (below). EDEN.SYSTEM
+  takes $A300–$BEFF (its code, a file buffer and a directory block) and ProDOS $BF00
+  up.
+
+**Memory blocks** (Extended Eden). A memory block is memory at a fixed address that a
+value stands for: a hi-res page from `gr.page`, or a file loaded by `os.bload`. It
+prints as `<8192 bytes at 8192>` (its length and address). While the block is kept,
+its memory is its own: the heap leaves it alone, and no other block can have it. Once
+nothing refers to the block any more, the next garbage collection gives its memory
+back to the heap. A block can be in the hi-res pages, $2000–$5FFF, which are otherwise
+the heap's second region, or in page 3's free bytes, $0300–$033F. In the hi-res pages
+it takes whole 256-byte pages: two blocks can't share one.
+
+Making a block collects garbage first (the pause), so that memory only garbage holds
+is free. It is a `?memory in use error` if the memory is still another block's, or if
+the heap has values there that are still in use: objects in the second region are never
+moved out of a block's way. As the second region is used only once the first is full,
+this happens only when the heap is nearly full, or while an earlier block is still
+kept.
 
 Out of memory means the live data really doesn't fit; the entry is abandoned and its
 data freed.
@@ -345,9 +360,9 @@ is smaller (see "Memory").
 
 | Package | Adds |
 |---|---|
-| `os` | files: read, write, save and load values, delete, list a directory, the prefix, quit to ProDOS |
+| `os` | files: read, write, save and load values, load and save memory blocks, delete, list a directory, the prefix, quit to ProDOS |
 | `math` | `sin`, `cos`, `tan`, `atn`, `log`, `exp`, `pow`, `mod`, `abs` and `pi`, next to the ROM's `floor`, `ceil`, `rnd` and `sqrt` |
-| `gr` | Applesoft's graphics: hi-res and lo-res plotting and lines, shapes, colours, text and mixed screens |
+| `gr` | Applesoft's graphics: hi-res pages as graphics contexts, hi-res and lo-res plotting and lines, shape tables, colours, text and mixed screens |
 
 The disk also holds Eden code, as text files that `os.load` reads: each is one value,
 usually a function. They come from `disk/*.eden` in the source (`disk/qsort.eden` is
@@ -375,10 +390,11 @@ os.delete("TEMP", false)             → delete it if it is there
 if (os.read("NOTES", null) == null && os.error() == 70) { … }
 ```
 
-The fallback is only for ProDOS's failures. These are errors even with one: a file that
-`os.load` can't read as a value (a syntax error in it), a file too long for a string
-(`os.read` of 64K or more: string too long), and a name or contents that isn't a string
-(type error).
+The fallback is for ProDOS's failures, and for a memory block's (`?memory in use
+error`, 224 from `os.error()`, and `?file too big error`, 225). These are errors even
+with one: a file that `os.load` can't read as a value (a syntax error in it), a file too
+long for a string (`os.read` of 64K or more: string too long), and a name or contents
+of the wrong type (type error).
 
 | Function | Gives | Fallback |
 |---|---|---|
@@ -386,11 +402,29 @@ The fallback is only for ProDOS's failures. These are errors even with one: a fi
 | `os.write(name, s)` | writes the string as the file's contents (a new file is a text file); true | `os.write(name, s, f)` |
 | `os.save(name, x)` | writes `x` as `to.str` would, with no limit on length, a row broken after a `, `, `; ` or `{ ` once it is 200 characters long, and a Return at the end; true | `os.save(name, x, f)` |
 | `os.load(name)` | `to.val` of the file: what `os.save` wrote | `os.load(name, f)` |
+| `os.bload(name)` | a memory block holding the file, at the address it was saved from (a binary file's aux type, as `os.bsave` and BSAVE write it); a file that isn't binary is a wrong file type error | `os.bload(name, true, f)` |
+| `os.bload(name, a)` | the same, at address `a` | `os.bload(name, a, f)` |
+| `os.bload(name, null)` | the file's contents as a string, which can be anywhere in the heap (as `os.read`) | `os.bload(name, null, f)` |
+| `os.bload_into(b, name)` | reads the file into block `b`, from its start; a file longer than the block is a file too big error. True | `os.bload_into(b, name, f)` |
+| `os.bsave(b, name)` | writes block `b` as a binary file whose aux type is its address, replacing any file of that name; true | `os.bsave(b, name, f)` |
 | `os.delete(name)` | removes the file; true | `os.delete(name, f)` |
 | `os.cat()` | a list of the names of the files (and subdirectories) in the prefix's directory | `os.cat(f)` |
 | `os.prefix()`, `os.prefix(name)` | the prefix, as `"/EDEN/"` (`""` if none is set); or sets it (true) | `os.prefix(name, f)` (getting it has none) |
-| `os.error()` | the last `os` function's ProDOS error, or 0 if it worked (70 is "file not found") | |
+| `os.error()` | the last `os` function's ProDOS error, or 0 if it worked (70 is "file not found"); 224 or 225 for a memory block's failure | |
 | `os.quit()` | leaves the language, for ProDOS's launcher | |
+
+`os.bload`'s fallback is always its third argument, as its second can be left out;
+to give one for a file's own address, pass `true` as the second. A block's address
+can be given to `hw.call` (machine code loaded with `os.bload` runs where it was saved
+for); code in a string, which can move, can't be called.
+
+```
+let g = gr.page(1)
+os.bload_into(g.mem, "MY.PIC")       → a picture on page 1
+os.bsave(g.mem, "COPY.PIC")
+let shapes = os.bload("SHAPES", null)  → a shape table, anywhere
+let code = os.bload("SOUND")         → at the address it was saved from
+```
 
 ### More of math
 
@@ -414,19 +448,30 @@ precise.
 
 Hi-res is Wozniak's routines from the Programmer's Aid #1 manual (the ones Applesoft
 uses), with some changes: a line is centred (every dot within 0.71 pixels of the true line, and
-mostly the same dots drawn either way round) and clearing is 3.5 times faster. Only page
-1 ($2000–$3FFF) is used: the heap keeps page 2. Coordinates may be floats (they are
-floored); one off the screen is an illegal quantity error. Each function but `scrn` and
-the shapes gives null.
+mostly the same dots drawn either way round) and clearing is 3.5 times faster.
+
+Hi-res drawing goes through a **graphics context**, `gr.page(n)`: a dict whose `"mem"`
+is the memory block of hi-res page `n` (1, $2000–$3FFF, or 2, $4000–$5FFF) and whose
+`"hcolor"` is the colour to draw in, 0–7: black, green, violet, white, black, orange,
+blue, white (3, white, at first). Each hi-res function takes the context first, and
+draws on its page in its `hcolor`, read each time, so `g.hcolor = 1` changes the colour.
+The page is the context's while it is kept (see "Memory blocks"): asking for a page
+that is in use is a `?memory in use error`, unless a fallback is given. The last point
+(for `gr.hto`) is `gr`'s, not the context's.
+
+Coordinates may be floats (they are floored); one off the screen is an illegal quantity
+error. A context that isn't a dict with a page's block as its `"mem"` is a type error.
+Each function but `page`, `scrn` and the shapes gives null.
 
 | Function | Does |
 |---|---|
-| `gr.hgr()` | hi-res page 1 with four rows of text below, cleared to black (HGR). The text is those four rows, and the cursor goes to the bottom |
-| `gr.hcolor(c)` | the hi-res colour, 0–7 (HCOLOR=): black, green, violet, white, black, orange, blue, white. White at first |
-| `gr.hplot(x, y, x2, y2, …)` | a dot at (x, y), 0–279 and 0–191, then lines to each point after it (HPLOT x,y TO x2,y2 …) |
-| `gr.hto(x, y, …)` | lines from the last point to each point (HPLOT TO x,y …) |
-| `gr.hclear()`, `gr.hclear(c)` | the hi-res page to black, or to colour `c` |
-| `gr.draw(shape, x, y)`, `gr.draw(shape, x, y, rot, scale)` | DRAW: a shape at (x, y) in the colour. `shape` is a string of one shape's bytes (at most 255), from its first vector byte up to but not including the 0 that ends it, so `to.chr` and `\x` escapes build it. `rot` 0–63 turns it (16 is a quarter turn clockwise; 0 if none), `scale` 1–255 (0 is 256; 1 if none). Gives Applesoft's collision count: the dots that were already that colour |
+| `gr.page(n)` | a graphics context for hi-res page `n`, 1 or 2. Neither shows nor clears it |
+| `gr.page(n, f)` | the same, or `f` if the page can't be had |
+| `gr.show(g)` | shows `g`'s page: page 1 with four rows of text below (HGR: the text is those four rows, and the cursor goes to the bottom), page 2 on the whole screen (HGR2) |
+| `gr.clear(g)`, `gr.clear(g, c)` | `g`'s page to black, or to colour `c` |
+| `gr.hplot(g, x, y, x2, y2, …)` | a dot at (x, y), 0–279 and 0–191, then lines to each point after it (HPLOT x,y TO x2,y2 …) |
+| `gr.hto(g, x, y, …)` | lines from the last point to each point (HPLOT TO x,y …) |
+| `gr.draw(g, x, y, table, n)`, `gr.draw(g, x, y, table, n, rot, scale)` | DRAW: shape `n` of a shape table at (x, y). The table is Applesoft's (the number of shapes, a byte that isn't used, then each shape's offset from the table's start, 2 bytes, low first; each shape ends with a 0), as a string (`os.bload(name, null)`, or built with `\x` escapes) or a memory block. `n` must be 1 to the number of shapes. `rot` 0–63 turns it (16 is a quarter turn clockwise; 0 if none), `scale` 1–255 (0 is 256; 1 if none). Gives Applesoft's collision count: the dots that were already that colour |
 | `gr.xdraw(…)` | XDRAW: the same, but each dot inverts the screen's, so drawing it twice removes it. Its collision count (Applesoft's) is the dots it turned on |
 | `gr.lores()` | lo-res with four rows of text below, the graphics cleared to black (Applesoft's GR: `gr` itself is the package's name) |
 | `gr.color(c)` | the lo-res colour, 0–15 (COLOR=) |
@@ -435,6 +480,17 @@ the shapes gives null.
 | `gr.scrn(x, y)` | the lo-res colour there (SCRN) |
 | `gr.text()` | text, the whole screen; the cursor goes to the bottom (TEXT) |
 | `gr.mix(b)` | four rows of text below the graphics if `b` is true, else graphics on the whole screen |
+
+```
+let g = gr.page(1)
+gr.clear(g)
+gr.show(g)
+gr.hplot(g, 0, 0, 279, 191)
+g.hcolor = 1
+let shapes = os.bload("SHAPES", null)
+gr.xdraw(g, 50, 50, shapes, 3)       → shape 3 of the table at (50, 50)
+gr.text()
+```
 
 Lo-res and text share memory: text typed or printed on the top 20 rows (after
 `gr.text()`) draws over the lo-res picture, and plotting rows 40–47 over the text.

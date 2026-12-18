@@ -152,18 +152,22 @@ PRRAW:          jsr     R0STR           ; a string: SA, SAL its view
         .segment "LANG2"
 
 ; The packages' tables, copied to PKGRAM by COLD, with the heap's hi-res
-; region's first page (H2LO) and the value stack's top (VSTOPH).  gr and os
+; region's first page (H2LO), the value stack's top (VSTOPH), the hi-res
+; region's end (H2HI) and two hooks (defs.s).  gr and os
 ; are empty here: the .system file has them.
 ; One word for each package, gr ($0A, C_GR) to con ($0F, C_CON), as
 ; DOMCALL indexes them: (constant - C_GR) * 2.  NOTAB (lex.s) is an empty
 ; table, so gr.f and os.f are unknown methods without EDEN.SYSTEM.  Then
 ; H2LO's and VSTOPH's starting values: $20 (the hi-res pages are heap)
-; and $C0 (the value stack ends at $C000).
+; and $C0 (the value stack ends at $C000); H2HI's, $60 (the hi-res region
+; ends at the main one); and the two hooks' (defs.s): COLLECT ends in an
+; RTS, and PRVAL prints anything else as a function.
 PKGTABS:        .word   NOTAB, NOTAB, MATHTAB, TOTAB, HWTAB, CONTAB ; C_GR …
-                .byte   >HIRES, >VSTOP
+                .byte   >HIRES, >VSTOP, >HEAPLO
+                .word   ISRTS, PRFN
 PKGEND:
                 .assert C_OS = C_GR + 1 && C_CON = C_GR + 5, error, "PKGTABS order"
-                .assert PKGEND - PKGTABS = VSTOPH + 1 - PKGRAM, error, "PKGRAM"
+                .assert PKGEND - PKGTABS = PKGRAMEND - PKGRAM, error, "PKGRAM"
 
 ; ---------------------------------------------------------------------------
 ; to

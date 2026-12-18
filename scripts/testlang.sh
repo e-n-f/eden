@@ -1310,11 +1310,11 @@ os.read("x")
 ?unknown method error'
 
 check "gr without a disk" '[gr, os]
-gr.hgr()
+gr.page(1)
 ' \
 '>[gr, os]
 [gr, os]
->gr.hgr()
+>gr.page(1)
 ?unknown method error'
 
 if [ -f "$DISK" ]; then
@@ -1541,19 +1541,21 @@ m.pow(-2,0.5)
 ?illegal quantity error' 3
 
 # gr: a centred line, the same drawn back; clearing to a colour; xdraw's
-# collision counts (as Applesoft's); lo-res lines and scrn; range and
-# argument errors.
-checktail "gr" 'gr.hgr()
-gr.hcolor(3)
-gr.hplot(0,0,10,1)
+# collision counts (as Applesoft's) for a shape from a table; lo-res
+# lines and scrn; range, type and argument errors.
+checktail "gr" 'let g=gr.page(1)
+gr.show(g)
+gr.clear(g)
+gr.hplot(g,0,0,10,1)
 let p=[hw.peek(8192),hw.peek(9216)]
-gr.hto(0,0)
+gr.hto(g,0,0)
 p.push(hw.peek(8192))
-gr.hclear(1)
+gr.clear(g,1)
 p.push(hw.peek(8193))
-let s=to.chr(18)+to.chr(63)+to.chr(7)
-p.push(gr.xdraw(s,100,50))
-p.push(gr.xdraw(s,100,50))
+let s="\x01\x00\x04\x00"
+s+="\x12\x3F\x07\x00"
+p.push(gr.xdraw(g,100,50,s,1))
+p.push(gr.xdraw(g,100,50,s,1))
 gr.lores()
 gr.color(9)
 gr.hlin(30,5,37)
@@ -1564,19 +1566,118 @@ p.push(gr.scrn(4,37))
 gr.text()
 p
 gr.plot(40,0)
-gr.hplot(0,0,1)
-gr.hcolor(8)
-gr.hplot(279.9,191)
+gr.hplot(g,0,0,1)
+gr.xdraw(g,0,0,s,2)
+gr.hplot(5,0,0)
+gr.hplot(g,279.9,191)
+g.hcolor=8
+gr.hplot(g,0,0)
 ' \
 '>p
 [63, 96, 63, 85, 2, 1, 9, 9, 0]
 >gr.plot(40,0)
 ?illegal quantity error
->gr.hplot(0,0,1)
+>gr.hplot(g,0,0,1)
 ?argument count error
->gr.hcolor(8)
+>gr.xdraw(g,0,0,s,2)
 ?illegal quantity error
->gr.hplot(279.9,191)' 3
+>gr.hplot(5,0,0)
+?type error
+>gr.hplot(g,279.9,191)
+>g.hcolor=8
+>gr.hplot(g,0,0)
+?illegal quantity error' 3
+
+# Memory blocks: a page is the heap's until gr.page takes it, and again
+# once it isn't kept; os.bsave writes a block as a binary file, which
+# os.bload reads back to the same address (if it is free), to another,
+# or into a string, and os.bload_into into a block there is.  A block in
+# page 3 too.
+check "memory blocks" 'let g=gr.page(2)
+gr.clear(g)
+gr.hplot(g,0,0)
+hw.peek(16384)
+gr.page(2, 0)
+os.bsave(g.mem, "PIC")
+{WAIT9}gr.clear(g)
+os.bload_into(g.mem, "pic")
+{WAIT9}hw.peek(16384)
+os.bload("pic")
+{WAIT9}os.bload("pic", 8192)
+{WAIT9}os.bload("pic", null).length()
+' \
+'>let g=gr.page(2)
+>gr.clear(g)
+>gr.hplot(g,0,0)
+>hw.peek(16384)
+1
+>gr.page(2, 0)
+0
+>os.bsave(g.mem, "PIC")
+true
+>gr.clear(g)
+>os.bload_into(g.mem, "pic")
+true
+>hw.peek(16384)
+1
+>os.bload("pic")
+?memory in use error
+>os.bload("pic", 8192)
+<8192 bytes at 8192>
+>os.bload("pic", null).length()
+8192' 6
+
+check "memory blocks in page 3" 'os.write("T", "abc")
+{WAIT9}let c = os.bload("T", 768)
+{WAIT9}hw.peek(770)
+os.bsave(c, "T")
+{WAIT9}os.bload("T", true, 1)
+{WAIT9}c = null
+os.bload("T")
+{WAIT9}os.bload("T", 830)
+{WAIT9}os.bload_into(c, "T")
+os.bload("qsort")
+' \
+'>os.write("T", "abc")
+true
+>let c = os.bload("T", 768)
+>hw.peek(770)
+99
+>os.bsave(c, "T")
+true
+>os.bload("T", true, 1)
+1
+>c = null
+>os.bload("T")
+<3 bytes at 768>
+>os.bload("T", 830)
+?memory in use error
+>os.bload_into(c, "T")
+?type error
+>os.bload("qsort")
+?wrong file type error' 6
+
+# Two blocks can't share a page.
+check "memory blocks share no page" 'os.write("T", "abc")
+{WAIT9}let h=gr.page(1)
+{WAIT6}os.bload("T", 8300)
+{WAIT9}h = null
+let d = os.bload("T", 8300)
+{WAIT9}gr.page(1)
+{WAIT6}[d, gr.page(2).mem]
+' \
+'>os.write("T", "abc")
+true
+>let h=gr.page(1)
+>os.bload("T", 8300)
+?memory in use error
+>h = null
+>let d = os.bload("T", 8300)
+>gr.page(1)
+?memory in use error
+>[d, gr.page(2).mem]
+[<3 bytes at 8300>, <8192 bytes at 16384
+>]' 6
 SCREEN=screen
 else
     echo "SKIP: os on a disk ($DISK not built: make disk)"

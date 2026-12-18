@@ -49,6 +49,7 @@ FF LL HH   integer -65536 .. -1         ┘ the tag is the top byte
 A0 LL HH   list                         │ object's header at HHLL
 B0 LL HH   dict                         │
 C0 LL HH   function (a closure)         │
+D2 LL HH   memory block (EDEN.SYSTEM)   │
 F0 LL HH   internal: block of values    │
 F2 LL HH   internal: block of bytes     ┘ (code)
 ```
@@ -232,16 +233,32 @@ allocation.
 Tag `$F2` is code: the tokens of a line that makes a function, copied
 to the heap so that closures can point into it. It holds no values.
 
+### Memory blocks
+
+Tag `$D2` is EDEN.SYSTEM's memory block (`gr.page`, `os.bload`): fixed
+memory outside the heap, in the hi-res pages or page 3, that the value
+stands for. The object is 7 bytes, and holds no values (bit 1 of the
+tag is set, which the collector reads as "bytes"):
+
+```
+  +0 D2, size (7)   +3 start (2 bytes)   +5 length (2 bytes)
+```
+
+The object moves; the memory doesn't. While the object is live, the
+heap's hi-res region leaves the memory's pages out (`H2LO`, `H2HI`), and
+EDEN.SYSTEM finds the live blocks again after each collection
+(`docs/implementation.md`, "ProDOS").
+
 ## The heap
 
 The heap is two regions in main memory, and no object crosses from one
 to the other:
 
 * **Main:** $6000 up, with the value stack growing down from the top of
-  memory ($C000, or $A900 under EDEN.SYSTEM) towards it.
-* **Hi-res:** the hi-res pages, $2000–$5FFF (only page 2, $4000–$5FFF,
-  under EDEN.SYSTEM, whose `gr` draws on page 1), used only once the
-  main region is full.
+  memory ($C000, or $A300 under EDEN.SYSTEM) towards it.
+* **Hi-res:** the hi-res pages, from page `H2LO` up to page `H2HI`
+  ($2000–$5FFF, less any of EDEN.SYSTEM's memory blocks there), used
+  only once the main region is full.
 
 Allocation is a bump pointer: `HEAPNX` in the main region, `HEAPNX2` in
 the hi-res one. A new object is zeroed. Allocating keeps 256 bytes free
@@ -255,8 +272,8 @@ always a direct pointer.
 
 Not built: aux memory as more heap regions (with a bank bit in the
 tags: `$81`, `$91` and so on), $0800–$1FFF as heap (it holds the code
-buffer, the parser's tables and the mark stack), and reserving a hi-res
-page by moving what is in it.
+buffer, the parser's tables and the mark stack), and making room for a
+memory block by moving the hi-res region's objects out of its way.
 
 ## Garbage collection
 
