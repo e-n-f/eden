@@ -10,7 +10,7 @@ Eden comes in two forms:
   `hw`, `to` and a small `math`. The sections before "Extended Eden" describe this
   (with Extended Eden's smaller heap under "Memory").
 - **Extended Eden** is Eden with EDEN.SYSTEM loaded from its ProDOS disk (`make
-  langdisk`), which adds the packages `os` (files) and `gr` (graphics), and the rest of
+  disk`), which adds the packages `os` (files) and `gr` (graphics), and the rest of
   `math`. It takes 13K of the heap for itself, ProDOS and the hi-res page `gr` draws
   on. See "Extended Eden" below.
 
@@ -317,8 +317,8 @@ data freed.
 
 ## Extended Eden
 
-Booting Eden's ProDOS disk (`make langdisk` builds it as `build/lang/eden.po`; `make
-runlangdisk` boots it in MAME) runs EDEN.SYSTEM, which installs the packages below and
+Booting Eden's ProDOS disk (`make disk` builds it as `build/eden.po`; `make
+rundisk` boots it in MAME) runs EDEN.SYSTEM, which installs the packages below and
 starts Eden, with the same banner and prompt. It works only with this ROM, as it
 starts the language in it and calls its routines. Everything above works the same, except that the heap
 is smaller (see "Memory").

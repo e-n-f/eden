@@ -1,8 +1,8 @@
 ; EDEN.SYSTEM's gr package: Applesoft's graphics (docs/reference.md, "gr").
 ;
-; Hi-res is Woz's routines from Applesoft (src/applesoft/romsoftj.s), with
-; the changes of the Applesoft side of this ROM: lines are centred (HLHALF)
-; and clearing works out the odd bytes' colour once (BKSET).  Only page 1
+; Hi-res is Woz's routines as Applesoft has them, with two changes: lines
+; are centred (HLHALF) and clearing works out the odd bytes' colour once
+; (BKSET).  Only page 1
 ; ($2000-$3FFF) is used: the heap keeps page 2 (H2LO, set by the loader).
 ; Lo-res is the Monitor's PLOT, HLINE, VLINE and SCRN.
 ;
@@ -379,7 +379,7 @@ GSCRN:          lda     #0
                 jmp     SETINT
 
 ; ---------------------------------------------------------------------------
-; Woz's hi-res routines, from Applesoft (src/applesoft/romsoftj.s), with
+; Woz's hi-res routines, as Applesoft has them, with
 ; HPAG a constant.
 
 ; Clear the page to HCOLOR1 (and its odd bytes' colour).

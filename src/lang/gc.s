@@ -445,20 +445,22 @@ THREAD:         jsr     HEAPV
 
 ; Values (in DSLOT) and offsets for the raw pointers.  (PTR2 is never
 ; kept across an allocation, except into a code block, which stays.)
+        .segment "LANGC8A"
 DTAB:           .byte   OBJ, SA, SB
+        .segment "LANGC8"
 
 ; The roots in memory: value registers and environments, then DSLOT.
 ROOTLO:         .byte   R0, R1, R2, ENV, FENV
                 .byte   <DSLOT, <(DSLOT + 3), <(DSLOT + 6)
+NROOTS          = 8
+        .segment "LANGCF"
 ROOTHI:         .byte   0, 0, 0, 0, 0
                 .byte   >DSLOT, >(DSLOT + 3), >(DSLOT + 6)
-NROOTS          = ROOTHI - ROOTLO
+        .segment "LANGC8"
 
 ; ---------------------------------------------------------------------------
 ; In the internal $C800 ROM, which the internal $Cxxx switch also shows.
 ; (Nothing here may touch $CFFF, which would switch that space off.)
-
-        .segment "LANGC8"
 
 ; C set if GR points into a heap object, then at GV.
 FINDOBJ:        jsr     INHEAP
@@ -554,6 +556,8 @@ ROOTS:          sta     RVEC
 @rts:           rts
 
 
+        .segment "LANGCF"
+
 ; Fill GF up to GV, where a code block stays, with a dead string or with
 ; filler bytes.
 FILLGAP:        lda     GV
@@ -582,6 +586,8 @@ FILLGAP:        lda     GV
                 rts
 
 
+        .segment "LANGCX"
+
 ; GV and GF to the start of the heap: the main region, then the hi-res
 ; one (each object stays in its region).
 START2:         lda     #<HEAPLO
@@ -596,6 +602,8 @@ START2:         lda     #<HEAPLO
                 sta     GEND + 1
                 stz     GREG
                 rts
+
+        .segment "LANGCF"
 
 ; C set if GV is at the end of the heap.  At the end of the main region,
 ; R1END = GF, and GV and GF go to the start of the hi-res one.
@@ -622,6 +630,8 @@ ATEND2:         lda     GV
                 sta     GEND + 1
                 bra     ATEND2
 @rts:           rts
+
+        .segment "LANGCE"
 
 ; C set if GR is in the heap: in the main region below HEAPNX, or in the
 ; hi-res one below HEAPNX2.

@@ -334,7 +334,7 @@ TCHR:           jsr     ARGINT0
 
 
 
-        .segment "LANGC8"
+        .segment "LANGCF"
 
 ; math.ceil(x): -floor(-x).
 MCEIL:          jsr     NUMARG

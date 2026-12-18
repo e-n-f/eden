@@ -1,5 +1,5 @@
 #!/bin/sh
-# Headless tests of the new language's ROM ("make testlang") in MAME.
+# Headless tests of Eden's ROM ("make test") in MAME.
 #
 # Each test boots the ROM with no disk, types some lines at the prompt and
 # compares the screen below the banner with what is expected.  Last, it
@@ -12,19 +12,19 @@ set -e
 cd "$(dirname "$0")/.."
 
 screen() {
-    ALTROM_MAMEDIR=build/lang/mame ALTROM_WAIT=3 ALTROM_AFTER=${2:-2} \
-    ALTROM_TYPE="$1" scripts/mame.sh -sl6 "" -video none -sound none \
+    EDEN_MAMEDIR=build/mame EDEN_WAIT=3 EDEN_AFTER=${2:-2} \
+    EDEN_TYPE="$1" scripts/mame.sh -sl6 "" -video none -sound none \
         -nothrottle -autoboot_script scripts/screen.lua 2>/dev/null
 }
 
 fail=0
 
-# The same, booting a copy of the language's ProDOS disk (make langdisk).
-DISK=build/lang/eden.po
+# The same, booting a copy of the language's ProDOS disk (make disk).
+DISK=build/eden.po
 diskscreen() {
-    cp "$DISK" build/lang/test.po
-    ALTROM_MAMEDIR=build/lang/mame ALTROM_WAIT=10 ALTROM_AFTER=${2:-2} \
-    ALTROM_TYPE="$1" scripts/mame.sh -flop1 build/lang/test.po -video none \
+    cp "$DISK" build/test.po
+    EDEN_MAMEDIR=build/mame EDEN_WAIT=10 EDEN_AFTER=${2:-2} \
+    EDEN_TYPE="$1" scripts/mame.sh -flop1 build/test.po -video none \
         -sound none -nothrottle -autoboot_script scripts/screen.lua 2>/dev/null
 }
 
@@ -1348,10 +1348,10 @@ gr.hplot(279.9,191)
 >gr.hplot(279.9,191)' 3
 SCREEN=screen
 else
-    echo "SKIP: os on a disk ($DISK not built: make langdisk)"
+    echo "SKIP: os on a disk ($DISK not built: make disk)"
 fi
 
-if python3 tools/romsum.py --check build/lang/lang.rom; then
+if python3 tools/romsum.py --check build/eden.rom; then
     echo "PASS: checksums"
 else
     echo "FAIL: checksums"; fail=1

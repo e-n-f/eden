@@ -378,12 +378,14 @@ METHTAB:        .byte   6, "length", 0, 0
 ; ---------------------------------------------------------------------------
 ; The methods.
 
-        .segment "LANGC3"               ; (for room: DOMCALL switches in
+        .segment "LANGCE1"              ; (for room: DOMCALL switches in
                                         ; the $Cxxx ROM for these)
 ; a.length(), s.length()
 MLENGTH:        lda     LEN
                 ldx     LEN + 1
                 jmp     SETINT
+
+        .segment "LANGC3"
 
 ; a.pop(): the last element, removed; null if there are none.
 LPOP:           lda     LEN

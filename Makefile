@@ -1,0 +1,95 @@
+# Eden: a language for the Apple //e, in place of Applesoft.
+#
+# The ROM is the stock Enhanced //e ROM with Eden laid over it: ld65 makes
+# Eden's parts (lang.cfg, src/lang/patches.s) and tools/overlay.py puts
+# them into a copy of the stock image, which scripts/fetch-support-roms.sh
+# downloads into roms/ (not committed).  Nothing of Apple's is built here.
+
+CA65   ?= ca65
+LD65   ?= ld65
+PYTHON ?= python3
+CAFLAGS := --ignore-case -g
+
+BUILD := build
+STOCK := roms/stock/apple2e-enhanced.rom
+ROM   := $(BUILD)/eden.rom
+CD    := $(BUILD)/mame/apple2ee/342-0304-a.e10
+EF    := $(BUILD)/mame/apple2ee/342-0303-a.e8
+
+.PHONY: all rom disk clean run run-nodisk rundisk test
+
+all: rom disk
+
+rom: $(ROM) $(CD) $(EF)
+
+$(STOCK):
+	@echo "$(STOCK) is missing: run scripts/fetch-support-roms.sh" >&2; exit 1
+
+$(BUILD)/eden.o: src/lang/*.s src/include/*.inc
+	@mkdir -p $(BUILD)
+	$(CA65) $(CAFLAGS) -I src/include -I src/lang -l $(BUILD)/eden.lst -o $@ src/lang/lang.s
+
+# ld65 writes each part as $(BUILD)/part.XXXX (lang.cfg).
+$(BUILD)/nosum.rom: $(BUILD)/eden.o lang.cfg tools/overlay.py $(STOCK)
+	rm -f $(BUILD)/part.*
+	$(LD65) -C lang.cfg -o $(BUILD)/part -m $(BUILD)/eden.map -Ln $(BUILD)/eden.lbl $(BUILD)/eden.o
+	$(PYTHON) tools/overlay.py $(STOCK) $@ $(BUILD)/part.*
+
+$(ROM): $(BUILD)/nosum.rom tools/romsum.py
+	$(PYTHON) tools/romsum.py $< $@
+
+# MAME wants the image as the two 8K chips.
+$(CD): $(ROM)
+	@mkdir -p $(dir $@)
+	head -c 8192 $< > $@
+
+$(EF): $(ROM)
+	@mkdir -p $(dir $@)
+	tail -c 8192 $< > $@
+
+# EDEN.SYSTEM (src/system: Extended Eden's os, gr and more of math), built
+# for this ROM, and a ProDOS disk that boots it.  ProDOS itself comes from
+# the ProDOS 2.4.3 disk that scripts/fetch-support-roms.sh downloads.
+SYS    := $(BUILD)/eden.system
+DISK   := $(BUILD)/eden.po
+PRODOS := roms/disks/ProDOS_2_4_3.po
+
+$(BUILD)/rom.inc: $(BUILD)/nosum.rom tools/romsyms.py src/lang/zp.s src/lang/defs.s
+	$(PYTHON) tools/romsyms.py $(BUILD)/eden.lbl $@ src/lang/zp.s src/lang/defs.s
+
+$(BUILD)/system.o: src/system/*.s src/lang/zp.s src/lang/defs.s $(BUILD)/rom.inc
+	$(CA65) $(CAFLAGS) -I src/include -I src/lang -I $(BUILD) -l $(BUILD)/system.lst -o $@ src/system/system.s
+
+$(SYS): $(BUILD)/system.o system.cfg
+	$(LD65) -C system.cfg -o $@ $<
+
+# Eden code for the disk: disk/NAME.eden becomes the text file NAME, with
+# a Return ending each line, which os.load reads (let qsort =
+# os.load("QSORT")).
+DISKSRC := $(wildcard disk/*.eden)
+DISKTXT := $(patsubst disk/%.eden,$(BUILD)/disk/%,$(DISKSRC))
+
+$(BUILD)/disk/%: disk/%.eden
+	@mkdir -p $(dir $@)
+	tr '\n' '\r' < $< > $@
+
+$(DISK): $(SYS) tools/prodos.py $(DISKTXT) $(PRODOS)
+	$(PYTHON) tools/prodos.py new $@ EDEN --boot $(PRODOS) --copy PRODOS --add EDEN.SYSTEM=$(SYS),FF,2000 \
+	    $(foreach f,$(DISKTXT),--add $(shell echo $(notdir $(f)) | tr a-z A-Z)=$(f),04)
+
+disk: $(DISK)
+
+run: rom
+	scripts/mame.sh
+
+run-nodisk: rom
+	scripts/mame.sh -sl6 ""
+
+rundisk: rom disk
+	scripts/mame.sh -flop1 $(DISK)
+
+test: rom disk
+	scripts/testlang.sh
+
+clean:
+	rm -rf $(BUILD)

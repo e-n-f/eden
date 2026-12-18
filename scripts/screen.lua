@@ -2,8 +2,8 @@
 -- keys, then print the text screen (40 or 80 columns) to stdout and exit.
 --
 -- Environment variables:
---   ALTROM_WAIT   seconds of emulated time before typing (default 3)
---   ALTROM_TYPE   keys to type; optional.  Plain text is typed as is
+--   EDEN_WAIT   seconds of emulated time before typing (default 3)
+--   EDEN_TYPE   keys to type; optional.  Plain text is typed as is
 --                 (\n for Return), with Caps Lock off.  Special keys go
 --                 in braces:
 --                   {LEFT} {RIGHT} {UP} {DOWN} {ESC} {DEL} {TAB} {RET}
@@ -12,14 +12,14 @@
 --                   {OA-LEFT}  Open-Apple + key, {SA-...} Solid-Apple + key
 --                   {WAIT}     pause half a second; {WAIT9}, 9 seconds
 --                   {LBRACE} {RBRACE}  the characters { and }
---   ALTROM_AFTER  seconds to run after typing finishes (default 2)
---   ALTROM_PEEK   optional hex range (e.g. 6000-603F) to dump after the
+--   EDEN_AFTER  seconds to run after typing finishes (default 2)
+--   EDEN_PEEK   optional hex range (e.g. 6000-603F) to dump after the
 --                 screen
 
-local wait  = tonumber(os.getenv("ALTROM_WAIT") or "3")
-local text  = os.getenv("ALTROM_TYPE") or ""
-local after = tonumber(os.getenv("ALTROM_AFTER") or "2")
-local peek  = os.getenv("ALTROM_PEEK")
+local wait  = tonumber(os.getenv("EDEN_WAIT") or "3")
+local text  = os.getenv("EDEN_TYPE") or ""
+local after = tonumber(os.getenv("EDEN_AFTER") or "2")
+local peek  = os.getenv("EDEN_PEEK")
 
 local machine = manager.machine
 local mem = machine.devices[":maincpu"].spaces["program"]
@@ -42,7 +42,7 @@ local function keyfield(k)
     error("unknown key {" .. k .. "}")
 end
 
--- Parse ALTROM_TYPE into a list of actions.  MAME remembers Caps Lock
+-- Parse EDEN_TYPE into a list of actions.  MAME remembers Caps Lock
 -- between runs, so start by turning it off if it is on.
 local actions = {}
 local caps = fields["Caps Lock"]

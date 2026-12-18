@@ -42,3 +42,5 @@
         .include "gc.s"
 
         .include "edit.s"
+
+        .include "patches.s"

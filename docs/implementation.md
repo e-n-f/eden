@@ -5,8 +5,16 @@ Working notes on how to start building the language described in
 
 ## Status
 
-Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
-`make testlang`).
+Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make`,
+`make test`).
+
+These notes began in the apple2-altrom project, which built the whole
+//e ROM from Apple's source; Eden came out of it with its history. This
+tree builds only Eden and lays it over the stock ROM image (see "The
+build"), so where the notes below talk of segments of the Monitor or
+the firmware being split, or of addresses such as $C4C7 and $CE3E, that
+was the layout there; the addresses now are in `lang.cfg` and
+`src/lang/patches.s`.
 
 * **Step 1:** the prompt checks an expression as it tokenizes it into
   the code form, lists it back, evaluates it and prints the result. Integers, floats, strings,
@@ -199,7 +207,7 @@ Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
   Choices made along the way:
 
   * **The collector is in the internal $Cxxx ROM**, in the space freed
-    by removing the self-test ($C4C7–$C7FF), with the internal ROM
+    by removing the self-test ($C4C8–$C7FF), with the internal ROM
     switched in while it runs; about 250 bytes of it that didn't fit are
     in the main ROM. Its scratch memory is $1180–$1FFF, and $00–$01
     in zero page (which the Monitor uses only while it boots).
@@ -478,7 +486,7 @@ Steps 1 to 6 are done, and the first parts of steps 7 and 8 (`make lang`,
   the ROM may grow stdin/stdout pseudo-files for `con`, so that
   programs can be written the same way for the console and for files.
 
-  As built: `make langdisk` assembles it against the ROM's labels
+  As built: `make disk` assembles it against the ROM's labels
   (`tools/romsyms.py` turns ld65's label file into equates), and
   `tools/prodos.py` makes a 140K ProDOS disk with PRODOS (from the
   ProDOS 2.4.3 disk) and EDEN.SYSTEM. ProDOS loads EDEN.SYSTEM at $2000
@@ -652,8 +660,8 @@ What is different from the plan, for now:
 | `%` out | −44 |
 | `for` in a list literal (`LFOR`, `BODY`, the lister's space after `)`) | 92 |
 | **Free** in $D000–$F7FF | **4** |
-| The collector, most of `math`, `length` and `pop` in the internal $Cxxx ROM ($C3D3–$C3F3, $C4C7–$C7FF, $CE3E–$CFFE) | about 1,280 |
-| **Free** there | **10** |
+| The collector, most of `math`, `length` and `pop` in the internal $Cxxx ROM ($C34A–$C368, $C4C8–$C7FF, $C800–$C802, $C9A8–$CA70, $CE1F–$CE25, $CED4–$CEF3, $CF37–$CFFE) | about 1,280 |
+| **Free** there, in pieces (and $C84A–$C84F, 6 bytes) | **15** |
 | Language code in the Monitor's free blocks | 62 |
 | The editor, where the disassembler and `L` were | 424 |
 | **Free** in the Monitor | **7** |
@@ -722,18 +730,24 @@ changing nothing the language does:
 
 **Decided:**
 
-* The language is a separate build that replaces Applesoft
-  (`make lang`). The Applesoft build is still there (`make`).
-* It starts from the stock ROM with Microsoft's comments merged into
-  Applesoft (`main` as of a6bfd04), plus the floating-point fixes from
-  the `lined` branch (f77e741 and 2018d8e) and the removal of cassette
-  support, the mini-assembler (3eda87f) and the self-test (from
-  9da82bd, without its line-editor changes). None of the line editor or
-  the other Applesoft changes are included.
+* The ROM is the stock Enhanced //e ROM (342-0304-A and 342-0303-A)
+  with Eden laid over it. `scripts/fetch-support-roms.sh` downloads the
+  stock image into `roms/`; ld65 links `src/lang` into one file for
+  each block of the stock ROM that Eden replaces (`lang.cfg`), and
+  `tools/overlay.py` lays those over a copy of the image, after
+  checking its SHA-256. `tools/romsum.py` then puts the two checksums
+  right. Nothing of Apple's is assembled.
+* Eden replaces Applesoft ($D000–$F7FF), the 80-column firmware's
+  Pascal 1.1 protocol and Pascal 1.0 hooks, the cassette routines, the
+  mini-assembler, the self-test and most of the Monitor's disassembler.
+  `src/lang/patches.s` lists each block, and patches the few bytes of
+  the firmware that stays that would reach them: the reset handler's
+  test for the self-test, the Pascal entry table, the mini-assembler's
+  firmware function, the `BRK` handler's call of `INSDS1`, the
+  cassette's `READ` and `WRITE`, and the Monitor's `!` and `L`.
 * The Monitor and the internal $Cxxx firmware are otherwise stock,
   including the stock `GETLN`.
-* Applesoft's floating-point routines were kept at first. They have
-  since been replaced by Steve Wozniak's (see below), which are smaller.
+* The floating point is Steve Wozniak's (see below).
 
 ### ROM space
 
@@ -744,9 +758,8 @@ $E7A0–$F10B: `FADD`, `FSUB`, `FMULT`, `FDIV`, `FCOMP`, `INT`,
 numbers between memory and the FAC. That is about 2.5K. The rest of
 Applesoft (about 7.5K) is replaced by the new interpreter. Removing
 cassette support, the mini-assembler and the self-test freed about 1.3K,
-mostly in the internal $Cxxx ROM ($C4C7–$C7FF and $CF37–$CFFE, which are
-only visible while the internal $Cxxx ROM is switched in); `make freespace`
-lists it for the Applesoft build.
+mostly in the internal $Cxxx ROM ($C4C8–$C7FF and $CF37–$CFFE, which are
+only visible while the internal $Cxxx ROM is switched in).
 
 **Open question: fitting the rest.** After step 3 about 2K is free in
 $D000–$F7FF, and steps 4–7 need more than that. Ways to make room, from
@@ -764,7 +777,7 @@ cheapest:
   tighter code or the $Cxxx space makes room for them.
 * **The $Cxxx space** freed above (about 1K) for self-contained pieces
   that can run with the internal $Cxxx ROM switched in, such as the
-  collector. Done for step 6: the collector is at $C4C7.
+  collector. Done for step 6: the collector is at $C4C8.
 * **Cut features**, such as `?:` and `??`.
 * **`BRK` for errors**, with the error number in the byte after it: about
   30 bytes, but it goes through the //e's interrupt handling.
