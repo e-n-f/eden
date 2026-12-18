@@ -504,13 +504,53 @@ appears on the screen, in plain Eden and booted from the disk.
 
 ## Speed
 
-Rough figures, measured in MAME while Eden was built (`docs/history.md`
-has more): `for (let i = 0; i < 1000; i += 1) {}` takes about 7 seconds,
-against under 1 in Applesoft; a call costs about 10 ms, so `fib(15)`
-(1,973 calls) takes 15–20 seconds; 1000 float additions take about 12
-seconds, as in Applesoft. The biggest costs are calls (copying the
-stack and making the environment), reading tokens, and finding globals
-the first time. Integer arithmetic and comparison don't allocate.
+Times on `main` as built, in seconds of emulated time from the Return to
+the result, measured in MAME:
+
+| | Seconds |
+|---|---|
+| `for (let i = 0; i < 1000; i += 1) {}` (`i++` is the same) | 5.5 |
+| The same loop on a global (`for (; i < 1000; i += 1) {}`) | 5.7 |
+| Summing 0 to 999 in a function (`n += i` in that loop) | 9.4 |
+| 1000 float additions (`x += 1.5`) | 12.7 |
+| `fib(15)`: 1,973 calls | 19.3 |
+| `qsort` of 100 numbers (`disk/qsort.eden`) | 17.6 |
+
+Applesoft runs the empty loop in under a second (`docs/history.md`). The
+biggest costs are calls (copying the stack and making the environment),
+reading tokens, and finding variables: each use of a name reads its
+characters and looks them up. Integer arithmetic and comparison don't
+allocate.
+
+> **Faster locals, not merged yet.** Recent work makes a function's
+> locals cheaper to reach. It was measured on `qsort`, and it helps simple
+> counting too, because a `for`'s `let` is a local, even at the top level.
+> It is kept off `main` while it is decided how much ROM speed is worth:
+>
+> | | Counting | Summing | `qsort` | `fib(15)` | Bytes |
+> |---|---|---|---|---|---|
+> | `main` | 5.47 | 9.39 | 17.59 | 19.25 | |
+> | Reading a local straight from its slot (`FASTVAR`, e-n-f/eden#2) | −2% | −3% | −9% | −4% | 59 |
+> | And assigning to it by slot (`TG_SLOT`, the rest of e-n-f/eden#2) | −5% | −6% | −10% | −4% | 40 more |
+> | Marking each local, as a read or an assignment, when the line is entered (branch `classify-locals`, in place of #2) | −16% | −19% | −15% | −5% | about 200 |
+>
+> * **Why counting gains less than `qsort` with #2.** Most of `qsort`'s
+>   uses of locals are reads. A counting loop also assigns, with
+>   `i += 1`, and #2's assignments still go through `STORE`, `POPREF`,
+>   `SETVAR` and `SETP2`; only finding the slot got cheaper.
+> * **Why `classify-locals` gains most on counting.** It stores straight
+>   into the slot.
+> * **Space.** `classify-locals` doesn't fit yet: it needs about 58 bytes
+>   more than are free in $D000–$F7FF, so it links only with a temporary
+>   commit that writes over the Monitor's lo-res routines.
+> * **Where nothing changes.** A loop on a global is about 2% slower,
+>   paying for the test that sends locals the fast way. `fib` gains
+>   little, because its time goes into calls.
+> * **How these were measured.** The times use a `qsort` with a fixed
+>   middle pivot (`a[math.floor((lo + hi) / 2)]`). `math.rnd` is seeded
+>   from time spent waiting for keys, which differs between builds. The
+>   instruction counts in #2 (60 values, random pivots) agree: −8.9%,
+>   −9.4%, and −14.4% for `classify-locals`.
 
 ## Known problems
 
