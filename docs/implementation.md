@@ -91,11 +91,11 @@ From the linker's map (`build/eden.map`):
 
 | Where | Used | Free |
 |---|---|---|
-| $D000–$F7FF (with the entry points at $E000) | 10,038 | 202 |
+| $D000–$F7FF (with the entry points at $E000) | 10,018 | 222 |
 | The internal $Cxxx ROM: the collector, most of `math`, `length`, `pop` | 1,277 | 27 (6 of them at $C84A) |
 | The disassembler's space: the editor | 402 | 0 |
 | The Monitor's free blocks and `L` | 98 | 2 |
-| **All** | **11,814** | **232** |
+| **All** | **11,794** | **252** |
 
 The floating point is about 2,400 bytes of it. `docs/reference.md`
 ("What each feature costs") estimates what each feature costs, and
@@ -200,8 +200,7 @@ with two more bytes for the variable's slot. It looks up keywords and
 operators in tables (`KWTAB`, `LEXOPS`), turns a `(` that starts a
 function into `T_FUNC` (it looks ahead in the text for names, commas,
 `)` and `=>`, so a function's parameters and its `=>` must be on one
-row), and reads `++` and `--` as `+= 1` and `-= 1`, writing the `1` over
-the second character in `IN`.
+row).
 
 It also applies Go's rule for the end of a row: in a block, or at the
 top level of an entry (which counts as an open block), a row that ends
@@ -524,7 +523,7 @@ the result, measured in MAME:
 
 | | Seconds |
 |---|---|
-| `for (let i = 0; i < 1000; i += 1) {}` (`i++` is the same) | 5.5 |
+| `for (let i = 0; i < 1000; i += 1) {}` | 5.5 |
 | The same loop on a global (`for (; i < 1000; i += 1) {}`) | 5.7 |
 | Summing 0 to 999 in a function (`n += i` in that loop) | 9.4 |
 | 1000 float additions (`x += 1.5`) | 12.7 |

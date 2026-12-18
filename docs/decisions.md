@@ -3,7 +3,8 @@
 Changes that were weighed, with what each would gain and cost and
 what was decided, so the question can be picked up again without
 working it all out afresh. Features that were built and then taken out
-for room (`%`, `<<` and `>>`, `??`, hex literals, `to.num`) are in
+for room or other reasons (`%`, `<<` and `>>`, `??`, hex literals,
+`to.num`, `++` and `--`) are in
 `docs/syntax.md`, next to what replaced them.
 
 Byte counts are for the ROM unless they say otherwise, and free space

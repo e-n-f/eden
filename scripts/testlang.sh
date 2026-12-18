@@ -274,7 +274,7 @@ let p = hw.peek(243) * 256
 return p + hw.peek(242) {RBRACE}
 let f = (n) => {LBRACE}
 "counts to n"
-for (let i = 0; i < n; i++) {LBRACE}
+for (let i = 0; i < n; i += 1) {LBRACE}
 "a comment in a loop body" {RBRACE}
 {RBRACE}
 {WAIT}let a = h(); f(50); h() - a < 100
@@ -287,7 +287,7 @@ for (let i = 0; i < n; i++) {LBRACE}
 +  return p + hw.peek(242) }
 >let f = (n) => {
 +  "counts to n"
-+  for (let i = 0; i < n; i++) {
++  for (let i = 0; i < n; i += 1) {
 +    "a comment in a loop body" }
 +  }
 >let a = h(); f(50); h() - a < 100
@@ -449,19 +449,23 @@ k()
 z
 ?undeclared name error'
 
-check "++ and --, and keys and lets" 'let i = 5; i++; i++; i
-let l = [1]; l[0]--; l
-let f = () => {LBRACE} i-- {RBRACE}; f
+# There are no ++ and -- (they were read as += 1 and -= 1, and so
+# listed differently from how they were typed): i++ is a syntax error,
+# and i--1 is i - -1.
+check "no ++ or --, and keys and lets" 'let i = 5; i += 1; i
+i++
+{WAIT}{^X}i--1
 let k = "z"; ({LBRACE}"a": 1, k: 2{RBRACE})
 ({LBRACE}a: 1{RBRACE})
 let x
 {^X}' \
-'>let i = 5; i++; i++; i
+'>let i = 5; i += 1; i
+6
+>i++
+   ^
+?syntax error
+>i--1
 7
->let l = [1]; l[0]--; l
-[0]
->let f = () => { i-- }; f
-() => { i -= 1 }
 >let k = "z"; ({"a": 1, k: 2})
 {"a": 1, "z": 2}
 >({a: 1})
@@ -1040,19 +1044,21 @@ check "-1.0 and exponents" '[0.5 - 1.5 == -1, 1/3 - 4/3]
 # collection's bounds, and freed what they led to).
 W9='{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}'
 check "the mark stack overflows" "let l = []
-for (let i = 0; i < 1850; i++) {LBRACE}
+for (let i = 0; i < 1850; i += 1) {LBRACE}
 l.push([i].slice())
 {RBRACE}
-$W9$W9${W9}for (let j = 0; j < 3000; j++) {LBRACE} [j] {RBRACE}
+$W9$W9${W9}for (let j = 0; j < 3000; j += 1) {LBRACE}
+[j] {RBRACE}
 $W9$W9${W9}let s = 0
 for (let x in l) {LBRACE} s += x[0] {RBRACE}
 $W9${W9}[s, l[1849], l[5]]
 " \
 '>let l = []
->for (let i = 0; i < 1850; i++) {
+>for (let i = 0; i < 1850; i += 1) {
 +  l.push([i].slice())
 +  }
->for (let j = 0; j < 3000; j++) { [j] }
+>for (let j = 0; j < 3000; j += 1) {
++  [j] }
 >let s = 0
 >for (let x in l) { s += x[0] }
 >[s, l[1849], l[5]]
