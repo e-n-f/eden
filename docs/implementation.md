@@ -359,11 +359,11 @@ closure calling the function it was made in make no new copy. A new
 copy may collect first, and is an out of memory error if there is still
 no room.
 
-The cost, on a test build, against running from the heap: `fib(15)`
-5.6% slower (each call that makes a copy copies the body; fib's
-recursion reuses its copy, but the frame is 5 bytes bigger), `qsort`
-0.7%, and a loop calling a small function from another line 9.4%,
-which copies it on every call. Recursion goes about 7% less deep. In
+The cost, against running from the heap (MAME, the times in "Speed"):
+`fib(15)` 4.7% slower (its recursion reuses its copy, but each frame
+is 5 bytes bigger), `qsort` 0.8%, a loop calling a small function
+from another line 9.9% (it copies the function on every call), and
+loops with no calls 0.2%. Recursion goes about 7% less deep. In
 return, code blocks are ordinary heap objects that any collection may
 move.
 

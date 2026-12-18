@@ -193,8 +193,8 @@ collected again after the line.
 **Copying on every call** was measured first: `fib(15)` 16% slower,
 `qsort` 12%, and recursion only about half as deep. **Reusing a running
 copy** that holds the function brings that down to what is built:
-`fib(15)` 5.6% slower, `qsort` 0.7%, a loop calling a small function
-from another line 9.4% (it copies the function on every call), and
+`fib(15)` 4.7% slower, `qsort` 0.8%, a loop calling a small function
+from another line 9.9% (it copies the function on every call), and
 recursion about 7% less deep than before (the frame holds 5 more
 bytes: the copy's size, its header pointer and the code block as a
 value). The search walks up to 16 frames, so mutual recursion reuses
