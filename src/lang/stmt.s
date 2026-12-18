@@ -168,12 +168,16 @@ BLOCK:          jsr     SKIPQ           ; (skipping it while running: past
 ; still use.  (At run time there are none, and SDEPTH may drift, as a
 ; return leaves blocks: LOOP clears it.)
         .segment "LANG"                 ; (for room)
-; for in a list literal ([for (x in l) x * 2], from PRIMARY): the list is
-; on top of the value stack, and LISTV says where, for EBODY.
-LFOR:           lda     LISTV
-                pha
-                lda     LISTV + 1
-                pha
+; for in a list or dict literal ([for (x in l) x * 2], from PRIMARY): A
+; is its closing token.  The list or dict is on top of the value stack,
+; and LISTV says where, for BODY.
+LFOR:           ldx     LISTK
+                phx
+                ldx     LISTV
+                phx
+                ldx     LISTV + 1
+                phx
+                sta     LISTK
                 lda     VSP
                 sta     LISTV
                 lda     VSP + 1
@@ -184,6 +188,8 @@ LFOR:           lda     LISTV
                 sta     LISTV + 1
                 pla
                 sta     LISTV
+                pla
+                sta     LISTK
                 rts
 
 ; BLOCK, at a block's {: if it is being skipped while code runs (not
@@ -275,7 +281,8 @@ MAYBE:          stx     T0
 
 ; The body of an if, an else or a loop: a block, or an if.  In a for in
 ; a list literal ([for (x in l) if (x > 0) x * 2], from LFOR) it may also
-; be an element, which goes on the list at LISTV.
+; be an element, which goes on the list at LISTV, or in a dict literal
+; ({for (k in l) k: 0}) a key and value, which go in the dict there.
 BODY:           jsr     FIXBLK          ; (a block, not a dict)
                 cmp     #T_IF
                 beq     IF
@@ -283,17 +290,33 @@ BODY:           jsr     FIXBLK          ; (a block, not a dict)
                 beq     BODYBLK
                 ldx     LISTV + 1       ; (not in a list: it needs a
                 beq     SYN2            ; block)
-                jsr     EXPR1
+                lda     LISTK
+                cmp     #T_RB
+                beq     @value
+                lda     #2              ; a dict's key (above ?:)
+                jsr     EXPR
+                jsr     PUSHV
+                jsr     EXPCOL
+@value:         jsr     EXPR1
                 jsr     IFRUN
-                jsr     R0TOR2
-                lda     LISTV           ; R0 = the list
+                jsr     R0TOR2          ; R2 = the value
+                lda     LISTK
+                cmp     #T_RB
+                beq     @at
+                jsr     POP             ; R1 = the key
+                jsr     R0TOR1
+@at:            lda     LISTV           ; R0 = the list or dict
                 sec
                 sbc     VSP
                 tay
                 iny
                 iny
                 jsr     PEEKY
+                lda     LISTK
+                cmp     #T_RB
+                bne     @dict
                 jmp     ADDLIST
+@dict:          jmp     RDSET
 SYN2:           jmp     SYNERR
 BODYBLK:        jmp     BLOCK
 

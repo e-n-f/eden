@@ -101,6 +101,8 @@ LOOPF   = $7D                           ; T_BREAK or T_CONTINUE: on the way out
 LETBASE = $7E                           ; ENV's count when the line started
 LISTV   = $83                           ; for in a list literal: where the
                                         ; list is on the value stack (2)
+LISTK   = $87                           ; and its closing token: T_RB for a
+                                        ; list, T_RBRACE for a dict
 FENV    = $80                           ; the running function's environment
                                         ; (a value: null at the prompt)
 TOKF    = $50                           ; a float literal from the lexer

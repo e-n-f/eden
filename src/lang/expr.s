@@ -409,14 +409,14 @@ PRIMARY:        lda     TOK
                 lda     TOK
                 cmp     $0101,x
                 beq     @end
+                cmp     #T_FOR          ; a for
+                bne     @nofor
                 lda     $0101,x
-                cmp     #T_RB
-                bne     @key
-                lda     TOK             ; a list's for
-                cmp     #T_FOR
-                bne     @value
                 jsr     LFOR
                 bra     @more
+@nofor:         lda     $0101,x
+                cmp     #T_RB
+                beq     @value
 @key:           lda     #2              ; a dict's key (above ?:)
                 jsr     EXPR
                 jsr     PUSHV

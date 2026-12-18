@@ -491,6 +491,41 @@ check "for in a list, if and errors" 'let m = [[1, 2], [3]]
                   ^
 ?syntax error'
 
+# for in a dict literal: the body is a key and value.
+check "for in a dict" 'let d = {LBRACE}for (let k in "ab") k: k{RBRACE}
+d
+{WAIT}let e = {LBRACE}"z": 0,\nfor (let i = 0; i < 4; i += 1)\nif ((i & 1) == 0) i: [i, -i]{RBRACE}
+e
+{WAIT}[for (let x in [1, 2])\n({LBRACE}for (let y in [x]) y: x{RBRACE})]
+' \
+'>let d = {for (let k in "ab") k: k}
+>d
+{"a": "a", "b": "b"}
+>let e = {"z": 0,
++  for (let i = 0; i < 4; i += 1)
++  if ((i & 1) == 0) i: [i, -i]}
+>e
+{"z": 0, 0: [0, 0], 2: [2, -2]}
+>[for (let x in [1, 2])
++  ({for (let y in [x]) y: x})]
+[{1: 1}, {2: 2}]'
+
+check "for in a dict, in a function and errors" 'let g = (l) => {LBRACE}\nreturn {LBRACE}for (let x in l) x: 1{RBRACE} {RBRACE}
+g
+g(["p"])
+{WAIT}let h = {LBRACE}"a": 1, for (let x in [1]) x{RBRACE}
+{^X}' \
+'>let g = (l) => {
++  return {for (let x in l) x: 1} }
+>g
+(l) => { return {for (let x in l) x:
+1} }
+>g(["p"])
+{"p": 1}
+>let h = {"a": 1, for (let x in [1]) x}
+                                      ^
+?syntax error'
+
 check "for in" 'let l = []\nfor (let x in [1, 2, 3]) {LBRACE}\nl.push(x * x) {RBRACE}\nl
 {WAIT}let d = {LBRACE}"a": 1, "b": 2{RBRACE}\nfor (let k in d) {LBRACE} l.push(k) {RBRACE}\nl
 {WAIT}let x = 0\nfor (x in "hi") {LBRACE} l.push(x) {RBRACE}\nl.length()

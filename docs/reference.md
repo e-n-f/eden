@@ -127,7 +127,7 @@ package (below); `sin`, `log`, `exp` and the rest come with Extended Eden.
 
 **Lists and dicts** may have a trailing comma. A list holds up to about 8,000 values.
 
-**`for` in a list literal** builds a list from a loop, as in Dart: an element may be a
+**`for` in a list or dict literal** builds a list or dict from a loop, as in Dart: an element may be a
 `for`, with either kind of header, whose body is an element in place of a block. Each
 pass adds that element; an `if` (with an optional `else`) before it chooses whether to
 add it, or what:
@@ -139,9 +139,18 @@ add it, or what:
 [for (let r in m) [for (let x in r) -x]]
 ```
 
+A dict literal may have a `for` too, whose body is a key and value:
+
+```
+let squares = {for (let x in l) x: x * x}
+let pos = {"zero": 0, for (let k in d) if (d[k] > 0) k: d[k]}
+```
+
 As in a `for` statement, the variable needs `let` (or must exist), and is known only in
 the loop. A `{` after the header starts a block, so a dict element needs parentheses:
-`[for (let k in ks) ({"key": k})]`. A `for` statement still needs a block for its body.
+`[for (let k in ks) ({"key": k})]`. A `for` statement still needs a block for its body,
+and a statement that starts with `{` is a block, so a dict literal can't start a
+statement: `let d = {for …}` works, a bare `{for …}` at the prompt doesn't.
 Dict keys may be any value, and a key is an expression like any other, so a string
 key needs its quotes: `{"a": 1}`, while `{k: 1}` uses the value of `k`. Dicts keep
 their keys in the order added, except that removing a key moves the last key into its
@@ -195,7 +204,7 @@ string gives a one-character string.
 | `return expr` | in a function; `return` alone returns null |
 | `{ … }` | a block |
 
-Bodies of `if`, `else` and `for` must be blocks in braces (except in a list literal: see "`for` in a list literal"). Assignment is a statement,
+Bodies of `if`, `else` and `for` must be blocks in braces (except in a list or dict literal: see "`for` in a list or dict literal"). Assignment is a statement,
 not an expression: `a = b = 1` is a syntax error, and so is `let a, b`.
 
 ## Variables
@@ -440,6 +449,7 @@ parts that could go, with the ROM they would free and what would be lost.
 | `slice` | ~175 | |
 | `for (x in c)` | ~165 | only the counting `for` |
 | `for` in a list literal | ~90 | `push` in a loop (`%` went for it) |
+| `for` in a dict literal | 47 | setting keys in a loop |
 | Error message text | 152 | numbered errors |
 | Bitwise `& \| ^ ~` | ~90 | (`<<` and `>>` went, for block scope; multiply or divide by a power of 2) |
 | `indexOf` | ~130 | |

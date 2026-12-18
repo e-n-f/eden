@@ -41,8 +41,8 @@ was the layout there; the addresses now are in `lang.cfg` and
 * **Step 3:** variables in the global environment (`let x = 1;`,
   `x = 2;`), dict literals (`{name: "x", "two words": 2, 7: true}`, with
   an optional trailing comma; a bare name as a key was later removed, so
-  a key is an expression like any other, which a dict comprehension
-  would need), fields (`d.name`, the same as
+  a key is an expression like any other, which `for` in a dict
+  literal needs), fields (`d.name`, the same as
   `d["name"]`), assignment to variables, fields and list elements, and
   the compound assignments `+=`, `-=`, `*=`, `/=`, `%=`, `<<=`, `>>=`,
   `&=`, `|=` and `^=` (`<<`, `>>` and their assignments went later, to
@@ -672,7 +672,8 @@ What is different from the plan, for now:
 | `??` out | −22 |
 | `DDEL` moves the last entry, not those after it | −22 |
 | A size pass (e-n-f/eden#1: shared helpers and exits, `OPBIT`, `DOFTAB`, one M1 rounding) | about −190 |
-| **Free** in $D000–$F7FF | **192** |
+| `for` in a dict literal (`LISTK`, `BODY`'s key) | 47 |
+| **Free** in $D000–$F7FF | **145** |
 | The collector, most of `math`, `length` and `pop` in the internal $Cxxx ROM ($C34A–$C368, $C4C8–$C7FF, $C800–$C802, $C9A8–$CA70, $CE1F–$CE25, $CED4–$CEF3, $CF37–$CFFE) | about 1,280 |
 | **Free** there, in pieces (and $C84A–$C84F, 6 bytes) | **15** |
 | Language code in the Monitor's free blocks | 62 |

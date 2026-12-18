@@ -10,7 +10,7 @@ The prompt is a small editor on the screen, which runs what is typed and
 prints the result; a line that leaves brackets open goes on in a new row,
 and Ctrl-E brings a function's code back to edit. Numbers, strings, lists,
 dicts, indexing, variables, blocks, `if`/`else`, both kinds of `for`,
-list comprehensions, functions and closures work, and a compacting garbage
+list and dict comprehensions, functions and closures work, and a compacting garbage
 collector reclaims memory. The packages `con`, `hw`, `to` and a small `math`
 print, read lines, reach the hardware and convert values.
 
