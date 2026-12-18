@@ -117,9 +117,8 @@ EXPR:           pha                     ; the minimum precedence
 ; Otherwise a must be a boolean (BOOLR0), and T0 is what a must be for b
 ; to be needed: 255 - op + N_OR + 2 is $02 = C_TRUE for N_AND and
 ; $01 = C_FALSE for N_OR.
-; (The CLC matters: C is whatever the NEXT at @short left, and at run
-; time that ends with CMP #T_COMMENT, so C is set when b starts with a
-; dict literal's { or a function.)
+; (The CLC matters: C is whatever the NEXT at @short left, which at run
+; time is from RDTOK's compares, and depends on the token b starts with.)
 NEEDB:          ldy     SKIPN
                 bne     @yes
                 eor     #$FF            ; && needs true,

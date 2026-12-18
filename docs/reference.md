@@ -19,7 +19,7 @@ A program that uses only the first works in both. In plain Eden, a function of `
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
 what to cut. The ROM language is about 11,900 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 126 bytes are free, in pieces (97 of them in
+ROM and the Monitor's free blocks; about 194 bytes are free, in pieces (164 of them in
 $D000–$F7FF). EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
@@ -51,7 +51,7 @@ In the editor:
   empty entry only gives a new prompt.
 - Return anywhere else splits the row at the cursor: what is after the cursor goes on a
   new row below, indented two spaces for each bracket open before it (not counting
-  brackets in strings and comments), and one level less if it starts with a closing
+  brackets in strings), and one level less if it starts with a closing
   bracket. With nothing after the cursor, that is a new empty row.
 - A syntax error shows its message and puts the cursor where the error was found, to
   fix it and press Return at the end of the last row again.
@@ -95,7 +95,10 @@ At the prompt:
 - Statements are separated by `;`.
 - If the last statement is an expression (not an assignment), its value is printed,
   unless it is `null`. Values of earlier statements are not printed.
-- Comments start with `//` and run to the end of the line.
+- There are no comments: write a string on its own instead (`"why this works"`). When a
+  function or a loop runs it again, a string statement on its own is passed over, so it
+  makes nothing on the heap. At the prompt, a string that is the last statement is
+  printed, as any value is. `//` is a syntax error.
 - An error prints `?` and its message and abandons the entry. A syntax error also
   prints a `^` under the place it was found, and goes back to the editor (above).
 - Ctrl-C stops a running program with a break error. Variables keep the values it
@@ -138,7 +141,7 @@ add it, or what:
 ```
 [for (let x in l) x * x]
 [for (let x in l) if (x > 0) x]
-[0, for (let i = 1; i < 4; i += 1) i, 9]      // [0, 1, 2, 3, 9]
+[0, for (let i = 1; i < 4; i += 1) i, 9]      → [0, 1, 2, 3, 9]
 [for (let r in m) [for (let x in r) -x]]
 ```
 
@@ -237,8 +240,7 @@ are closures: they keep the variables of the functions they were made in. They m
 recursive. Calling with the wrong number of arguments is an argument count error.
 `d.f(x)` calls the function in field `f` of `d`.
 
-A function prints as its code, with its own spacing and its comments. A comment ends its
-row; otherwise each row is filled as far as it goes, up to 39 columns, and broken only
+A function prints as its code, with its own spacing. Each row is filled as far as it goes, up to 39 columns, and broken only
 after something that can't end a statement (an operator, `,`, `;`, `=>`, `else`, an
 opening bracket), so that the rows read back as the same code. A part with no such place
 in it that is longer than a row (a long string, say) is wrapped by the screen.
@@ -368,9 +370,9 @@ one without a message. To handle a failure instead, give one more argument, the
 fallback: the function then gives it in place of the error, and `os.error()` says why.
 
 ```
-let qsort = os.load("QSORT")         // missing: ?file not found error
-let cfg = os.load("CONFIG", null)    // missing: null
-os.delete("TEMP", false)             // delete it if it is there
+let qsort = os.load("QSORT")         → missing: ?file not found error
+let cfg = os.load("CONFIG", null)    → missing: null
+os.delete("TEMP", false)             → delete it if it is there
 if (os.read("NOTES", null) == null && os.error() == 70) { … }
 ```
 
@@ -464,6 +466,7 @@ parts that could go, with the ROM they would free and what would be lost.
 | `for` in a dict literal | 47 | setting keys in a loop |
 | Error message text | 157 | numbered errors |
 | Ctrl-C (`CHKBRK`, and the checks in loops and calls) | 24 | only Ctrl-Reset to stop a program |
+| Passing over a string statement (`STMTS`) | 31 | a string used as a comment is made on the heap each time it runs |
 | Bitwise `& \| ^ ~` | ~90 | (`<<` and `>>` went, for block scope; multiply or divide by a power of 2) |
 | `indexOf` | ~130 | |
 | Hex literals (`$C000`) | ~120 | taken out to scope blocks at the prompt: decimal only (`\xHH` escapes stay) |

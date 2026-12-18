@@ -376,7 +376,7 @@ OWRITE:         lda     #2
 
 ; os.save(path, x): the file is x as to.str would write it (to.val, or
 ; os.load, reads it back), with a row broken after a ", ", "; " or "{ "
-; (outside strings and comments) once it is 200 characters long, and a
+; (outside strings) once it is 200 characters long, and a
 ; Return at the end.  None of those can end a statement, so a Return
 ; after one adds no ; when it is read back.
 ; os.save(path, x, f): the same, or f if ProDOS fails.  Gives true.
@@ -686,9 +686,8 @@ CLOSEALL:       MLICALL M_CLOSE, CLOSEP
 ; full.  Keeps A, X and Y.
 ; It follows what it prints, to know where a row may be broken: STATE is
 ; 0 in code, 1 in a string, 2 just after a \ in a string (the next
-; character is escaped, so a " there doesn't end the string), and 3 in a
-; // comment (which ends at the row's end).  OCOL counts the row's
-; characters (up to 255), and PREV is the last character.  In code, a
+; character is escaped, so a " there doesn't end the string).  OCOL
+; counts the row's characters (up to 255), and PREV is the last character.  In code, a
 ; space after a ",", ";" or "{" becomes a Return once the row is 200
 ; characters long: none of those can end a statement, so the parser
 ; reads the rows back as one (and to.val can't read a row of 256
@@ -700,21 +699,14 @@ SAVOUT:         pha
                 cmp     #$0D
                 bne     @notcr
                 stz     OCOL            ; a Return: a new row
-                ldx     STATE           ; (a comment ends here)
-                cpx     #3
-                bne     @put
-                stz     STATE
                 bra     @put
 @notcr:         inc     OCOL
                 bne     @1
                 dec     OCOL             ; (stays at 255)
-@1:             ldx     STATE           ; 0, 1, 2 or 3: @code, @str,
-                beq     @code           ; @esc or the comment
+@1:             ldx     STATE           ; 0, 1 or 2: @code, @str or
+                beq     @code           ; @esc
                 dex
                 beq     @str
-                dex
-                beq     @esc
-                bra     @put            ; (in a comment)
 @esc:           dec     STATE           ; back in the string
                 bra     @put
 @str:           cmp     #'\'
@@ -726,15 +718,8 @@ SAVOUT:         pha
                 stz     STATE           ; the string ends
                 bra     @put
 @code:          cmp     #'"'
-                bne     @slash
-                inc     STATE           ; a string starts
-                bra     @put
-@slash:         cmp     #'/'
                 bne     @space
-                cmp     PREV            ; (a second /)
-                bne     @put
-                ldx     #3              ; a comment, to the end of the row
-                stx     STATE
+                inc     STATE           ; a string starts
                 bra     @put
 @space:         cmp     #' '            ; ", " in a long row: ",", Return
                 bne     @put            ; (and "; " and "{ ", as a
@@ -791,7 +776,6 @@ OBASE:          .byte   0               ; the fallback's argument (FAIL)
 WPOS:           .byte   0               ; os.save: bytes in DBUF,
 OCOL:           .byte   0               ; the row's length so far,
 STATE:          .byte   0               ; 0 code, 1 string, 2 escape,
-                                        ; 3 comment,
 PREV:           .byte   0               ; and the last character
 ELEN:           .byte   0               ; os.cat: a directory's entry
 EPB:            .byte   0               ; length and entries per block,

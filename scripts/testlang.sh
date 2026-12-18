@@ -238,7 +238,7 @@ check "method errors" '[1,2].foo()\n[1].push()\n(5).length()\n"ab".push(1)\n"x".
   ^
 ?syntax error'
 
-check "variables" 'let x = 5\nx = x + 1; x\nx += 10\nlet x = 1\nx\ny\nlet s = "ab"; s += "cd"; s // ok\n' \
+check "variables" 'let x = 5\nx = x + 1; x\nx += 10\nlet x = 1\nx\ny\nlet s = "ab"; s += "cd"; s\n' \
 '>let x = 5
 >x = x + 1; x
 6
@@ -250,8 +250,44 @@ check "variables" 'let x = 5\nx = x + 1; x\nx += 10\nlet x = 1\nx\ny\nlet s = "a
 >y
 y
 ?undeclared name error
->let s = "ab"; s += "cd"; s // ok
+>let s = "ab"; s += "cd"; s
 "abcd"'
+
+# There are no comments: a string on its own does their work.  Running
+# from the code (in a function, or a loop's later passes) it isn't even
+# made: f(50) uses only the call's environment on the heap, where the
+# same loop making the string each pass would use about 1,400 bytes.  At
+# the prompt, a string that is the last statement is printed.
+check "strings as comments" 'let h = () => {LBRACE}
+let p = hw.peek(243) * 256
+return p + hw.peek(242) {RBRACE}
+let f = (n) => {LBRACE}
+"counts to n"
+for (let i = 0; i < n; i++) {LBRACE}
+"a comment in a loop body" {RBRACE}
+{RBRACE}
+{WAIT}let a = h(); f(50); h() - a < 100
+{WAIT}"a note"; 1
+"at the prompt it prints"
+1 // no
+{WAIT}{^X}' \
+'>let h = () => {
++  let p = hw.peek(243) * 256
++  return p + hw.peek(242) }
+>let f = (n) => {
++  "counts to n"
++  for (let i = 0; i < n; i++) {
++    "a comment in a loop body" }
++  }
+>let a = h(); f(50); h() - a < 100
+true
+>"a note"; 1
+1
+>"at the prompt it prints"
+"at the prompt it prints"
+>1 // no
+    ^
+?syntax error' 4
 
 check "assignment errors" 'y = 2\n-x = 1\n{^X}x = y = 1\n{^X}let true = 1\n{^X}(x) = 1\n{^X}"ab"[0] = "c"\n' \
 '>y = 2
@@ -1007,7 +1043,8 @@ $W9${W9}[s, l[1849], l[5]]
 [1710325, [1849], [5]]'
 
 check "multi-line" 'let sum = (l) => {LBRACE}
-let s = 0 // total
+"adds up l"
+let s = 0
 for (let x in l) {LBRACE} s += x {RBRACE}
 return s
 {DEL}{DEL}{RBRACE}
@@ -1021,7 +1058,8 @@ let d = {LBRACE}
 d
 ' \
 '>let sum = (l) => {
-+  let s = 0 // total
++  "adds up l"
++  let s = 0
 +  for (let x in l) { s += x }
 +  return s
 +}
@@ -1029,9 +1067,8 @@ d
 +    3])
 6
 >sum
-(l) => { let s = 0; // total
-for (let x in l) { s += x }; return s;
-}
+(l) => { "adds up l"; let s = 0; for (
+let x in l) { s += x }; return s; }
 >let d = {
 +  "a": [1,
 +    2]
@@ -1117,12 +1154,12 @@ check "editor, split and join" 'let g = (a) => {LBRACE} if (a) {LBRACE} return 1
 >[10, 20, 30]
 [10, 20, 30]'
 
-# At most 38 characters in a row; brackets in strings and comments
-# don't count for the indent; a join that doesn't fit beeps.
-check "editor, limits" '"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx{DEL}"\n[1, "(", // [\n2]{UP}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}\n5,{DOWN}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}\n["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",\n"bbbbbb"{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{DEL}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}]\n' \
+# At most 38 characters in a row; brackets in strings don't count for
+# the indent; a join that doesn't fit beeps.
+check "editor, limits" '"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx{DEL}"\n[1, "(",\n2]{UP}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}\n5,{DOWN}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}\n["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",\n"bbbbbb"{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{DEL}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}]\n' \
 '>"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
 "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
->[1, "(", // [
+>[1, "(",
 +  5,
 +  2]
 [1, "(", 5, 2]
@@ -1148,7 +1185,7 @@ check "editor, recall" '[1,\n2]\n{UP}\n[1, 2][5]\n{UP}{LEFT}{DEL}1{RIGHT}\n7\nx{
 >8
 8'
 
-check "editor, ctrl-e" 'let g = (x) => {LBRACE} // a note
+check "editor, ctrl-e" 'let g = (x) => {LBRACE}
 if (x > 255) {LBRACE}
 return {LBRACE}"a": x > 9 ? 1 : -2{RBRACE}
 {RBRACE} else {LBRACE}
@@ -1158,15 +1195,14 @@ let l = [1, "two", 3]
 l{^E}{WAIT1}{LEFT}, 4{RIGHT}{RET}{WAIT1}l
 let m = [1111111, 2222222, 3333333,\n4444444, 5555555, 6666666]
 m{^E}{WAIT1}' \
-'>let g = (x) => { // a note
+'>let g = (x) => {
 +  if (x > 255) {
 +    return {"a": x > 9 ? 1 : -2}
 +    } else {
 +    return [x, -1, "a long string"] }}
->g = (x) => {  // a note
-+if (x > 255) { return {"a": x > 9 ?
-+1 : -2}; } else { return [x, -1,
-+"a long string", 0] } }
+>g = (x) => { if (x > 255) { return {
++"a": x > 9 ? 1 : -2}; } else {
++return [x, -1, "a long string", 0] } }
 >[g(1), g(256)]
 [[1, -1, "a long string", 0], {"a": 1}]
 >let l = [1, "two", 3]

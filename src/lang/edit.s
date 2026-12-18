@@ -462,12 +462,12 @@ EPRE:           dec     CV              ; (it printed nothing: ERUNIT)
                 jmp     ENOMSG
 
 ; A = the brackets open before the cursor, from the entry's first row,
-; outside strings and comments (0 if more have closed).  BASL is the
+; outside strings (0 if more have closed).  BASL is the
 ; cursor's row after.
 ; ETMP counts: +1 for each of ( [ {, -1 for each of ) ] }.  ER is the
 ; row being read and EQ bit 7 is set inside a string.  A string ends at
 ; a closing quote or the end of its row; a backslash in one skips the
-; next character; "//" outside one skips the rest of the row.  For EINDENT
+; next character.  For EINDENT
 ; (a split row's indent).
 EDEPTH:         stz     ETMP
                 lda     ETOPR
@@ -499,13 +499,7 @@ EDEPTH:         stz     ETMP
                 bra     @ch
 @code:          cmp     #'"'
                 beq     @tog
-                cmp     #'/'
-                bne     @br
-                lda     (BASL),y        ; (the character after it)
-                cmp     #'/' | $80
-                beq     @next           ; a comment: the rest of the row
-                bra     @ch
-@br:            ldx     #5              ; a bracket?
+                ldx     #5              ; a bracket?
 @t:             cmp     EBRACK,x
                 beq     @hit
                 dex

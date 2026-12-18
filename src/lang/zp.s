@@ -96,7 +96,7 @@ CNT     = $E6                           ; a count of elements or bytes
 START   = $E8                           ; start of a slice
 TOKV    = $EC                           ; the token's value: an integer
                                         ; literal, or where a name's or
-                                        ; comment's text starts in IN
+                                        ; string's text starts in IN
 
 VSP     = $F0                           ; value stack pointer (grows down
                                         ; from VSTOPH's page; points at the
@@ -113,7 +113,7 @@ T0      = $F8                           ; scratch bytes (T0 and T1 are
 T1      = $F9                           ; also an allocation's size, low
 T2      = $FA                           ; and high, for ALLOCH)
 T3      = $FB
-LASTT   = $B1                           ; parsing: the last token but comments
+LASTT   = $B1                           ; parsing: the last token
                                         ; (whether a { starts a block)
 NESTN   = $B2                           ; parsing: brackets open, and a bit
 NEST    = $B3                           ; for each (1: a block's {), 2 bytes

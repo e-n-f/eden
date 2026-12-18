@@ -1,13 +1,13 @@
 # Decisions considered
 
-Changes that were weighed but not made, or not made yet, with what each
-would gain and cost, so the question can be picked up again without
+Changes that were weighed, with what each would gain and cost and
+what was decided, so the question can be picked up again without
 working it all out afresh. Features that were built and then taken out
 for room (`%`, `<<` and `>>`, `??`, hex literals, `to.num`) are in
 `docs/syntax.md`, next to what replaced them.
 
-Byte counts are for the ROM unless they say otherwise. When this was
-written, 97 bytes were free in $D000–$F7FF.
+Byte counts are for the ROM unless they say otherwise, and free space
+is as it was when each entry was written.
 
 ## `if` as an expression, in place of `?:`
 
@@ -61,6 +61,48 @@ not taken. What `?:` and `IF` each have of their own is mostly glue.
 `=> { …; x }` returns `x` without `return`), this becomes part of that
 larger change rather than a special case. Or if about 40 bytes are
 needed and nothing cheaper can be found.
+
+## `//` comments
+
+*Taken out, in favour of a string on its own.*
+
+**What comments cost:**
+- **Bytes:** about 99.
+  - About 35 in the lexer: finding `//`, putting the automatic `;`
+    before it, and reading to the end of the row.
+  - About 25 in the lister: ` //` and the text, then a new row.
+  - The rest in small pieces:
+    - passing over comments when running;
+    - keeping them out of `LASTT`;
+    - their operands, written and read;
+    - a test in the editor's bracket count.
+- **Speed:** every token read while running tested for one, about 4
+  cycles a token.
+- **EDEN.SYSTEM:** 31 bytes, for a comment state in `os.save`.
+- **Complexity:** a comment had to end its row. That was a special case
+  for the lister and Ctrl-E, and again for each attempt at formatting
+  code.
+
+**A string on its own** does nearly all of it. On its own it would
+cost one thing: a string of more than 2 characters is made on the heap
+each time it runs, so one in a loop made garbage every pass (1,448 bytes
+for 50 passes).
+- `STMTS` now passes over a string statement followed by `;` or `}` when
+  it runs from the code, for 31 bytes. The same 50 passes make nothing.
+- Net, the change saved 68 bytes of ROM. It left 164 free in
+  $D000–$F7FF.
+
+**What is lost:**
+- **Placement.** A string can only go where a statement can: not inside
+  a list, a dict, an argument list or a condition, and not at the end of
+  a row of code without a `;` (`x = 1; "why"`).
+- **Files.** A file `os.load` reads must be one expression, so its
+  description goes inside the function, as its first statement.
+- **Commenting out code** with `"` in it means escaping the quotes.
+- **Familiarity.** People who know JavaScript will expect `//`.
+
+None of these mattered much in practice: no comment had been written in
+real use, and `disk/qsort.eden` had none.
 
 ## Faster local variables
 

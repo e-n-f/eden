@@ -53,9 +53,31 @@ LINE:           lda     #T_EOF
 ; statement has nothing to print.  Keeps A (the closing token).
 ; The closing token is kept on the 6502 stack, where @atend finds it.
 STMTS:          pha
-@loop:          jsr     @atend
+@loop:          jsr     @atend          ; (A = TOK)
                 beq     @end            ; Z: at the closing token
-                jsr     STMT
+; A string on its own, the language's comment, is passed over when the
+; code runs, so that it makes nothing on the heap: a statement that is
+; only N_STR, as the ; or } after it shows (in the code, at CODEP, once
+; RDTOK has read the string).  While parsing, the next token isn't there
+; yet, so then it is evaluated, once, as any expression is.  (An entry
+; at the prompt is checked as it is parsed, then run from the code.)
+                cmp     #N_STR
+                bne     @stmt
+                ldx     PARSING
+                bne     @stmt
+                lda     (CODEP)         ; the token after the string
+                cmp     #T_ENDBLK
+                beq     @alone
+                cmp     #T_SEMI
+                bne     @stmt
+                ldy     #1              ; a ; that ends the entry (T_EOF
+                lda     (CODEP),y       ; is 0) makes it the last
+                beq     @stmt           ; statement, which the prompt
+                                        ; prints
+@alone:         inc     QUIET           ; (nothing to print)
+                jsr     NEXT            ; A = the ; or }
+                bra     @opt
+@stmt:          jsr     STMT
                 lda     TOK
                 bcs     @opt            ; it ended with a block
                 cmp     #T_SEMI         ; otherwise it needs a ';', unless

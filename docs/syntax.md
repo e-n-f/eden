@@ -21,7 +21,9 @@ The syntax is broadly JavaScript's:
 * `.` reads and writes dict fields: `d.name` is the same as `d["name"]`.
 * Assignment is a statement, not an expression, so `if (x = 1)` is a
   syntax error rather than a bug.
-* `//` comments to the end of the row. There is no `/* */`.
+* No comments: a string on its own does their work
+  (`"why this works"`), and costs nothing at run time. `//` comments
+  were built and then taken out (`docs/decisions.md`).
 
 Not wanted: `switch`, classes, `this`, `new`, getters and setters,
 `===`, `undefined`, `do`, `while`, and implicit type conversion.

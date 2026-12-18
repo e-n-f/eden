@@ -4,10 +4,9 @@
 ; have a space on each side; a - after something that isn't an operand is
 ; unary, and has none.
 ; (So do => and the op= operators; a : in a dict has a space only after
-; it.  A , or ; has a space after it, unless what follows is ) ] } ; the
-; end or a comment.  Keywords have a space after them, and a space before
-; them after an operand; a comment always has one before its "//".  The
-; lister doesn't indent.)
+; it.  A , or ; has a space after it, unless what follows is ) ] } ; or
+; the end.  Keywords have a space after them, and a space before them
+; after an operand.  The lister doesn't indent.)
 ;
 ; A row is broken only after a token that can't end a statement, so that
 ; the lexer puts no ; there when the text is read back (edit.s), and only
@@ -63,20 +62,10 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 tax
                 jmp     (LLITTAB - 2,x)
 @notlit:        cmp     #T_NAME
-                bne     @notname
+                bne     @op
                 jsr     @sp             ; a name: its text
                 jsr     PRTEXT
                 bra     @operand
-@notname:       cmp     #T_COMMENT
-                bne     @op
-                jsr     PRSP            ; " //" and the text
-                lda     #'/'
-                jsr     PRCH
-                lda     #'/'
-                jsr     PRCH
-                jsr     PRTEXT
-                jsr     LBREAK          ; (a comment ends a row)
-                bra     @loop
 ; Operators, punctuation and keywords.
 @op:            cmp     #T_OPEQ + N_ADD
                 bcs     @opeq           ; += to ^= ($50 up)
@@ -141,7 +130,7 @@ LISTFROM:       stz     T3              ; nonzero after an operand
 @sep:           jsr     ATEND           ; before ] ) } ; or the end
                 bcs     @nosp
                 lda     (CODEP)         ; (the next token, not read yet)
-                ldx     #5              ; (NOSPTOKS: 6 tokens, lex.s)
+                ldx     #4              ; (NOSPTOKS: 5 tokens, lex.s)
 @ns:            cmp     NOSPTOKS,x
                 beq     @nosp
                 dex
@@ -261,7 +250,7 @@ PROP:           ldx     #0
                 jmp     PRCH
 
 ; Print the text at TOKP: a length, then the characters.
-; (A name's or a comment's, in the code.)  Clobbers T0, Y.
+; (A name's, in the code.)  Clobbers T0, Y.
 PRTEXT:         lda     (TOKP)
                 sta     T0
                 ldy     #0
