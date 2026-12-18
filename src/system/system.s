@@ -4,19 +4,21 @@
 ; ProDOS loads this at $2000 and runs it.  It copies its resident part to
 ; RUN, below the ProDOS global page, and starts the language (COLDOS) with
 ; its own package tables (PKGRAM, page 3): os, gr and math here, the rest
-; the ROM's.  It lowers the value stack below its memory (VSTOPH), and keeps
-; the heap off hi-res page 1, for gr (H2LO).  Its pages aren't marked in
-; ProDOS's memory map: ProDOS refuses buffers in marked pages.
+; the ROM's.  It lowers the value stack below its memory (VSTOPH), and
+; hooks the collector and the printer for its memory blocks (GCHOOK,
+; PRHOOK; "Memory blocks", below).  Its pages aren't marked in ProDOS's
+; memory map: ProDOS refuses buffers in marked pages.
 ;
 ; Memory, from the top of the heap's main region:
-;   DBUF  $A900-$AAFF  a directory block (os.cat), os.save's output, or
-;                      a shape (gr.draw)
-;   FBUF  $AB00-$AEFF  ProDOS's buffer for the open file
-;   RUN   $AF00-$BEFF  the resident code
+;   DBUF  RUN - $600   a directory block (os.cat) or os.save's output
+;   FBUF  RUN - $400   ProDOS's buffer for the open file (1K)
+;   RUN   up to $BEFF  the resident code (RUN is the lowest page it fits
+;                      below ProDOS's global page)
 ; Below DBUF, the heap grows up from $6000 and the value stack down from
-; $A900 (VSTOPH = $A9); hi-res page 2 ($4000-$5FFF) is the heap's second
-; region (H2LO = $40), and page 1 ($2000-$3FFF), where this loader runs,
-; is gr's once the language has started.
+; DBUF (VSTOPH).  The hi-res pages ($2000-$5FFF), where this loader runs,
+; are the heap's second region, less any memory blocks there: a block
+; (gr.page's, os.bload's) is fixed memory the heap gives up while the
+; block is kept (H2LO, H2HI).
 ;
 ; How it fits with the ROM.  The file is assembled against the ROM's
 ; labels (rom.inc, made by tools/romsyms.py from the ROM's ld65 label
@@ -53,16 +55,18 @@
 
 MLI     = $BF00                         ; ProDOS's entry point
 EP      = $C7                           ; os.cat: an entry in DBUF
+MP      = $88                           ; a memory block, or the heap walk
 
-DBUF    = $A900
-FBUF    = $AB00
-RUN     = $AF00
+RUN     = $A800
+DBUF    = RUN - $600
+FBUF    = RUN - $400
 RUNEND  = $BF00                         ; (ProDOS's global page)
 
 ; MLI call numbers
 M_QUIT     = $65
 M_CREATE   = $C0
 M_DESTROY  = $C1
+M_GETINFO  = $C4
 M_SETPFX   = $C6
 M_GETPFX   = $C7
 M_OPEN     = $C8
@@ -74,6 +78,12 @@ M_GETEOF   = $D1
 
 E_DUP      = $47                        ; duplicate filename
 E_BADPATH  = $40                        ; invalid pathname
+E_NOFILE   = $46                        ; file not found
+E_TYPE     = $4B                        ; wrong file type
+; Two errors that are this file's, not ProDOS's, reported the same way
+; (FAIL: with a fallback, the fallback; os.error() gives them):
+E_INUSE    = $E0                        ; a block's memory isn't free
+E_TOOBIG   = $E1                        ; a file too long for its block
 
 ; JCS, JNE, JEQ: a branch that may be further than 127 bytes, as the
 ; opposite short branch over a JMP.
@@ -110,9 +120,9 @@ E_BADPATH  = $40                        ; invalid pathname
 ; is not kept.
 
 ; Check the ROM, copy the resident part (RESSRC, assembled for RUN) up to
-; RUN with the Monitor's MOVE, put this file's package tables, H2LO and
-; VSTOPH in PKGRAM, make the hi-res colour white, and start the language
-; at COLDOS, COLD after the point where COLD copies the ROM's tables.
+; RUN with the Monitor's MOVE, put this file's package tables, H2LO,
+; VSTOPH, H2HI and hooks in PKGRAM, and start the language at COLDOS,
+; COLD after the point where COLD copies the ROM's tables.
 LOADER:          bit     $C082           ; (the ROM)
                                         ; (read the ROM, not the language
                                         ; card's RAM, which holds ProDOS)
@@ -138,13 +148,11 @@ LOADER:          bit     $C082           ; (the ROM)
                 sta     A4L + 1
                 ldy     #0
                 jsr     MOVE
-                ldx     #PKGLEN - 1     ; the package tables, H2LO and
-@tab:           lda     PKGINIT,x       ; VSTOPH
+                ldx     #PKGLEN - 1     ; the package tables, H2LO,
+@tab:           lda     PKGINIT,x       ; VSTOPH, H2HI and the hooks
                 sta     PKGRAM,x
                 dex
                 bpl     @tab
-                lda     #$7F            ; gr.hcolor(3)
-                sta     z:HCOLOR        ; (white: COLRTAB's entry 3)
                 jmp     COLDOS
 
 ; Not the ROM this file was assembled against: say so, and quit to
@@ -163,15 +171,18 @@ QUITP0:         .byte   4, 0, 0, 0, 0, 0, 0
 
 WRONGMSG:       .byte   $0D, "EDEN.SYSTEM WAS BUILT FOR ANOTHER ROM", $0D, 0
 
-; For PKGRAM (defs.s): the tables, gr to con, then the first page of the
-; heap's hi-res region (page 2: gr has page 1) and the value stack's top.
+; For PKGRAM (defs.s): the tables, gr to con, then the heap's hi-res
+; region's first page (all four hi-res pages, to start with: no block
+; has any), the value stack's top, the hi-res region's end, and the
+; collector's and printer's hooks.
 ; (The order is that of the packages' constants, C_GR to C_CON; to, hw
 ; and con are the ROM's own tables.  The value stack's top is DBUF's
-; page, $A9: everything from DBUF up is this file's or ProDOS's.)
+; page: everything from DBUF up is this file's or ProDOS's.)
 PKGINIT:        .word   GRTAB, OSTAB, MATHTAB2, TOTAB, HWTAB, CONTAB
-                .byte   $40, >DBUF
+                .byte   $20, >DBUF, $60
+                .word   MEMHOOK, PRMEM
 PKGLEN          = * - PKGINIT
-                .assert PKGLEN = VSTOPH + 1 - PKGRAM, error, "PKGRAM"
+                .assert PKGLEN = PKGRAMEND - PKGRAM, error, "PKGRAM"
 
 ; The resident part's bytes, as loaded; the loader copies RESLEN of them
 ; from here to RUN.
@@ -187,6 +198,8 @@ RESSRC:
 ; Each function that can fail takes one more argument, the fallback, to
 ; give in place of an error (FAIL).  So the most is one more than the
 ; function needs; os.error and os.quit can't fail and have none.
+; (os.bload's second argument may be left out too, but the fallback is
+; always the third.)
 OSTAB:          .byte   4, "read", 1, 2
                 .word   OREAD
                 .byte   5, "write", 2, 3
@@ -195,6 +208,16 @@ OSTAB:          .byte   4, "read", 1, 2
                 .word   OSAVE
                 .byte   4, "load", 1, 2
                 .word   OLOAD
+                .byte   5, "bload", 1, 3
+                .word   OBLOAD
+                .byte   10, "bload_into", 2, 3
+                .word   OBINTO
+                .byte   5, "bsave", 2, 3
+                .word   OBSAVE
+                .byte   4, "addr", 1, 1
+                .word   OADDR
+                .byte   6, "length", 1, 1
+                .word   OLENGTH
                 .byte   6, "delete", 1, 2
                 .word   ODELETE
                 .byte   3, "cat", 0, 1
@@ -259,20 +282,12 @@ FAIL:           sta     OSERR
                 jsr     PRCH
                 inx
                 bra     @msg
-@num:           ldx     #0              ; none: "ProDOS 82"
-@pro:           lda     PROMSG,x
-                beq     @n
-                jsr     PRCH
-                inx
-                bra     @pro
-@n:             stz     IV              ; IV = the error as an integer
-                lda     OSERR           ; value (tag 0, low, high), then
-                sta     IV + 1          ; as decimal text (FOUT) printed
-                stz     IV + 2
-                ldx     #IV
-                jsr     INT2FAC
-                jsr     FOUT            ; (A, Y: the text)
+@num:           lda     #<PROMSG        ; none: "ProDOS 82"
+                ldy     #>PROMSG
                 jsr     STROUT
+                lda     OSERR
+                ldx     #0
+                jsr     PRNUM
 @end:           ldx     #MSGERROR       ; " error" and a Return (defs.s),
                 jsr     PRMSG           ; and on as ERROR does
                 jmp     EDERR
@@ -295,6 +310,8 @@ OSMSGS:         .byte   $27, "I/O", 0
                 .byte   $4E, "file locked", 0
                 .byte   $50, "file open", 0
                 .byte   $52, "not a ProDOS disk", 0
+                .byte   E_INUSE, "memory in use", 0
+                .byte   E_TOOBIG, "file too big", 0
                 .byte   0
 PROMSG:         .byte   "ProDOS ", 0
 
@@ -337,6 +354,177 @@ OLOAD:          lda     #1
                 dex
                 bpl     @arg
                 jmp     TVAL            ; to.val: R0 = the value
+
+; os.bload(path): a block (below) of the file's contents, at the address
+; it was saved from (a binary file's aux type, as os.bsave and BSAVE
+; write it).  A file that isn't binary (type $06) is a "wrong file type"
+; error.
+; os.bload(path, a): the same, at address a.
+; os.bload(path, null): the contents as a string, which may go anywhere
+; in the heap (as os.read gives).
+; os.bload(path, where, f): any of these, or f if it fails.
+; The block's memory must be free ($0300-$033F, or the hi-res pages
+; $2000-$5FFF, not in another block or under the heap's objects), or it
+; is a "memory in use" error.  (So where is true, or left out, for the
+; file's own address.)  A file of 64K or more is "file too big".
+OBLOAD:         lda     #2              ; (the fallback is always third)
+                sta     OBASE
+                lda     NARGS           ; where:
+                cmp     #2
+                bcc     @file           ; left out
+                lda     #1
+                jsr     GETARG          ; R1 = where
+                lda     R1
+                cmp     #TG_CONST
+                bne     @addr
+                lda     R1 + 1
+                beq     @string         ; null (C_NULL is 0)
+                cmp     #C_TRUE
+                beq     @file           ; true
+                jmp     TYPERR
+@string:        jsr     READF           ; a string, as os.read
+                JCS     FAIL
+                stz     OSERR
+                rts
+@addr:          ldx     #R1             ; an address: an integer
+                jsr     INTX
+                lda     R1 + 1
+                sta     RS
+                lda     R1 + 2
+                sta     RS + 1
+                jsr     CLOSEALL
+                jsr     GETPATH
+                JCS     FAIL
+                bra     @open
+@file:          jsr     CLOSEALL        ; the file's own address
+                jsr     GETPATH
+                JCS     FAIL
+                MLICALL M_GETINFO, INFOP
+                JCS     FAIL
+                lda     INFOTYPE        ; (binary only)
+                cmp     #$06
+                beq     @bin
+                lda     #E_TYPE
+                jmp     FAIL
+@bin:           lda     INFOAUX
+                sta     RS
+                lda     INFOAUX + 1
+                sta     RS + 1
+@open:          jsr     OPENF
+                JCS     FAIL
+                MLICALL M_GETEOF, EOFP  ; RL = the length
+                JCS     FAIL
+                lda     EOF + 2
+                bne     TOOBIG          ; (64K or more)
+                lda     EOF
+                sta     RL
+                lda     EOF + 1
+                sta     RL + 1
+                jsr     MKBLOCK         ; R0 = the block
+                JCS     FAIL
+                jsr     RDBLK           ; the file into it
+                JCS     FAIL
+                jsr     CLOSEALL
+                stz     OSERR
+                rts
+TOOBIG:         lda     #E_TOOBIG
+                jmp     FAIL
+
+; os.bload_into(b, path): read the file into block b, from its start.  A
+; file longer than the block is "file too big"; a shorter one leaves the
+; rest of the block as it was.  Gives true.
+; os.bload_into(b, path, f): the same, or f if it fails.
+; b that isn't a block is a type error, even with a fallback.
+OBINTO:         lda     #2
+                sta     OBASE
+                lda     #0
+                jsr     MEMARG          ; RS, RL = b
+                jsr     CLOSEALL
+                lda     #1
+                jsr     GETPATHA
+                JCS     FAIL
+                jsr     OPENF
+                JCS     FAIL
+                MLICALL M_GETEOF, EOFP
+                JCS     FAIL
+                lda     EOF + 2         ; longer than the block?
+                bne     TOOBIG
+                lda     RL
+                cmp     EOF
+                lda     RL + 1
+                sbc     EOF + 1
+                bcc     TOOBIG
+                lda     EOF             ; read the whole file
+                sta     RL
+                lda     EOF + 1
+                sta     RL + 1
+                jsr     RDBLK
+                JCS     FAIL
+                jmp     OTRUE
+
+; os.bsave(b, path): the file is block b's bytes, a binary file (type
+; $06) whose aux type is the block's address, as BSAVE writes (so
+; os.bload reads it back to the same place).  A file that is there is
+; replaced.  Gives true.
+; os.bsave(b, path, f): the same, or f if ProDOS fails.
+; b that isn't a block is a type error, even with a fallback.
+OBSAVE:         lda     #2
+                sta     OBASE
+                lda     #0
+                jsr     MEMARG          ; RS, RL = b
+                jsr     CLOSEALL
+                lda     #1
+                jsr     GETPATHA
+                JCS     FAIL
+                MLICALL M_DESTROY, PATHP ; (the old file, if there is one)
+                bcc     @new
+                cmp     #E_NOFILE
+                JNE     FAIL
+@new:           lda     RS              ; a binary file, aux type the
+                sta     BINAUX          ; address
+                lda     RS + 1
+                sta     BINAUX + 1
+                MLICALL M_CREATE, BINP
+                JCS     FAIL
+                jsr     OPENF
+                JCS     FAIL
+                jsr     RWBLK           ; RWBUF, RWCNT = the block
+                JEQ     OTRUE           ; (no bytes: the file stays empty)
+                jsr     WRITEBUF
+                JCS     FAIL
+                jmp     OTRUE
+
+; os.addr(b): block b's address.  os.length(b): its length in bytes.
+; b that isn't a block is a type error.
+OADDR:          lda     #0
+                jsr     MEMARG          ; RS, RL = b
+                lda     RS
+                ldx     RS + 1
+                jmp     SETINT
+OLENGTH:        lda     #0
+                jsr     MEMARG
+                lda     RL
+                ldx     RL + 1
+                jmp     SETINT
+
+; Read RL bytes of the open file to RS.  C set, with ProDOS error A, if
+; it can't.  (None: nothing to read, and C clear.)
+RDBLK:          jsr     RWBLK
+                beq     @rts            ; (C clear from RWBLK)
+                jmp     READBUF
+@rts:           rts
+; RWBUF = RS, RWCNT = RL.  Z set if RL is 0.  C clear.
+RWBLK:          lda     RS
+                sta     RWBUF
+                lda     RS + 1
+                sta     RWBUF + 1
+                lda     RL
+                sta     RWCNT
+                lda     RL + 1
+                sta     RWCNT + 1
+                ora     RWCNT
+                clc
+                rts
 
 ; os.write(path, s): the file is s (a text file, if it is new).
 ; os.write(path, s, f): the same, or f if ProDOS fails.  Gives true.
@@ -546,6 +734,325 @@ OCAT:           stz     OBASE
                 jmp     POP             ; R0 = the list, off the stack
 
 ; ---------------------------------------------------------------------------
+; Memory blocks.
+;
+; A block is fixed memory outside the heap that a value stands for: a
+; heap object of type TG_MEM (defs.s), 7 bytes, the header and then the
+; memory's start and length (2 bytes each).  The object moves, as any
+; does, but the memory doesn't; while the object is live, the memory is
+; the block's, and no other block or heap object may be there.  gr.page
+; and os.bload make blocks.
+;
+; A block may be in $0300-$033F (page 3's free bytes), or in the hi-res
+; pages $2000-$5FFF, which are otherwise the heap's second region.  The
+; region is one run of whole pages, H2LO up to H2HI, holding no block;
+; a block takes whole pages from it (two blocks can't share a page).
+; USED marks each page a block has.  After each collection (MEMHOOK, the
+; collector's hook) the live blocks are found again, by walking the
+; heap, and the region grows back over pages they gave up: up to the
+; next block, or, if the region holds no objects, to the longest run of
+; free pages (RECALC).  The region's objects stay where they are
+; otherwise: they are never moved out of a block's way, so a block over
+; them can't be had.
+;
+; The heap's objects are all live after a collection (the collector
+; keeps none that aren't, but for the code blocks it leaves in place and
+; the dead strings and filler bytes before them, which are walked over
+; like any other).
+
+; Make a block at RS for RL bytes: R0 = it, with C clear; or C set, with
+; A = E_INUSE, if that memory can't be had.
+; The object is made first, in R2 (a root) while the collector runs, so
+; that its memory is free if any is: a block that is no longer kept goes
+; at a collection.  Then the pages must be free, and the region must hold
+; no objects in them (its objects are H2LO up to HEAPNX2).  Uses MP.
+MKFAIL:         lda     #E_INUSE        ; (for branches)
+                sec
+                rts
+MKBLOCK:        ldx     #0
+                jsr     PAGES           ; RSP, REP: its pages
+                bcs     MKFAIL           ; (past $FFFF)
+                lda     RSP
+                cmp     #3
+                bne     @hires
+                lda     RL + 1          ; in page 3: RS + RL <= $0340
+                bne     MKFAIL
+                lda     RS
+                clc
+                adc     RL
+                bcs     MKFAIL
+                cmp     #$41
+                bcs     MKFAIL
+                bra     @make
+@hires:         cmp     #$20            ; or in $2000-$5FFF
+                bcc     MKFAIL
+                lda     REP
+                cmp     #$61
+                bcs     MKFAIL
+@make:          lda     #7              ; the object: start and length 0
+                sta     T0              ; until it has its memory (a block
+                stz     T1              ; of no pages)
+                lda     #TG_MEM
+                jsr     ALLOCR0
+                ldx     #R0
+                ldy     #R2
+                jsr     MOVR            ; R2 = it
+                lda     #1              ; collect, code blocks staying
+                jsr     COLLECT         ; (MEMHOOK: USED and the region)
+                ldx     RSP
+@used:          cpx     REP             ; the pages: no block's
+                bcs     @objs
+                lda     USED,x
+                bne     @fail
+                inx
+                bra     @used
+@objs:          lda     HEAPNX2         ; nor the region's objects': their
+                cmp     #1              ; pages, H2LO up to HEAPNX2
+                lda     HEAPNX2 + 1     ; rounded up (CMP #1: C set if
+                adc     #0              ; the low byte isn't 0)
+                cmp     H2LO
+                beq     @take           ; (none)
+                cmp     RSP             ; below the block's pages?
+                beq     @take
+                bcc     @take
+                lda     H2LO            ; or above them?
+                cmp     REP
+                bcc     @fail
+@take:          ldx     RSP             ; the pages are the block's
+@mark:          cpx     REP
+                bcs     @marked
+                lda     #1
+                sta     USED,x
+                inx
+                bra     @mark
+@marked:        lda     #1
+                sta     MANY
+                jsr     RECALC          ; (the region gives them up)
+                lda     R2 + 1          ; the start and length into the
+                sta     MP              ; object
+                lda     R2 + 2
+                sta     MP + 1
+                ldy     #HDRLEN
+                ldx     #0
+@fill:          lda     RS,x
+                sta     (MP),y
+                iny
+                inx
+                cpx     #4
+                bne     @fill
+                jsr     R2TOR0          ; R0 = it
+                clc
+                rts
+@fail:          lda     #E_INUSE
+                sec
+                rts
+
+; The pages of the memory at RS + X for RL + X bytes: RSP + X the first,
+; REP + X the one after the last (the end rounded up).  C set if the end
+; is past $FFFF.  (X is 0 for MKBLOCK's, 6 for MEMHOOK's.)
+PAGES:          lda     RS + 1,x
+                sta     RSP,x
+                lda     RS,x
+                clc
+                adc     RL,x
+                tay                     ; (the end's low byte)
+                lda     RS + 1,x
+                adc     RL + 1,x
+                bcs     @rts
+                cpy     #1              ; C set if the low byte isn't 0
+                adc     #0
+                sta     REP,x
+@rts:           rts
+
+; The collector's hook (GCHOOK, defs.s): after a collection, mark the
+; pages of the blocks that are live (if any may be), then let the hi-res
+; region grow over the rest (RECALC).  Keeps T0-T3, as COLLECT must.
+; Uses MP.  MANY is 0 once a walk has found no block, until one is
+; made: the heap isn't walked when there can't be any.
+MEMHOOK:        lda     MANY
+                beq     RECALC
+                stz     MANY
+                ldx     #NPAGES - 1     ; no page is a block's
+                lda     #0
+@clear:         sta     USED,x
+                dex
+                bpl     @clear
+                lda     #<HEAPLO        ; walk the main region,
+                sta     MP
+                lda     #>HEAPLO
+                sta     MP + 1
+                ldx     #HEAPNX
+                jsr     WALKR
+                stz     MP              ; then the hi-res one
+                lda     H2LO
+                sta     MP + 1
+                ldx     #HEAPNX2
+                jsr     WALKR
+; The hi-res region: if it holds objects, it stays where it is and ends
+; at the next block's page, or at $6000; if it holds none, it becomes the
+; longest run of pages that no block has (none at all: it is empty, at
+; $6000).
+RECALC:         lda     HEAPNX2         ; objects in it?
+                bne     @objs
+                lda     HEAPNX2 + 1
+                cmp     H2LO
+                bne     @objs
+                stz     GLEN            ; none: GBEST, GLEN = the longest
+                lda     #$60            ; run so far
+                sta     GBEST
+                ldx     #$20
+@scan:          cpx     #$60
+                bcs     @set
+                lda     USED,x
+                beq     @run
+                inx
+                bra     @scan
+@run:           stx     GRUN            ; a run starts at X
+@runx:          inx
+                cpx     #$60
+                bcs     @end
+                lda     USED,x
+                beq     @runx
+@end:           txa                     ; its length
+                sec
+                sbc     GRUN
+                cmp     GLEN
+                bcc     @scan           ; (no longer)
+                beq     @scan
+                sta     GLEN
+                lda     GRUN
+                sta     GBEST
+                bra     @scan
+@set:           lda     GBEST           ; the region: empty, there
+                sta     H2LO
+                sta     HEAPNX2 + 1     ; (HEAPNX2's low byte is 0)
+                clc
+                adc     GLEN
+                sta     H2HI
+                rts
+@objs:          ldx     H2LO            ; objects: up to the next block
+@up:            cpx     #$60
+                bcs     @hi
+                lda     USED,x
+                bne     @hi
+                inx
+                bra     @up
+@hi:            stx     H2HI
+                rts
+
+; Walk the heap from MP up to the end pointer at zero-page X (HEAPNX or
+; HEAPNX2), marking each block's pages (MARKMP).
+WALKR:
+@loop:          lda     MP              ; at the end?
+                cmp     0,x
+                lda     MP + 1
+                sbc     1,x
+                bcs     @rts
+                lda     (MP)
+                cmp     #1
+                bne     @obj
+                inc     MP              ; a filler byte
+                bne     @loop
+                inc     MP + 1
+                bra     @loop
+@obj:           cmp     #TG_MEM
+                bne     @next
+                phx
+                jsr     MARKMP
+                plx
+@next:          ldy     #1              ; MP += the object's size
+                lda     (MP),y
+                clc
+                adc     MP
+                pha
+                iny
+                lda     (MP),y
+                adc     MP + 1
+                sta     MP + 1
+                pla
+                sta     MP
+                bra     @loop
+@rts:           rts
+
+; Mark the pages of the block object at MP as used, and MANY.
+MARKMP:         ldx     #6              ; (MEMHOOK's RS, RL)
+                jsr     MEMCP
+                ldx     #6
+                jsr     PAGES
+                ldx     RSP + 6
+@mark:          cpx     REP + 6
+                bcs     @done
+                lda     #1
+                sta     USED,x
+                inx
+                bra     @mark
+@done:          lda     #1
+                sta     MANY
+                rts
+
+; RS + X, RL + X = the start and length in the block object at MP.
+MEMCP:          ldy     #HDRLEN
+@copy:          lda     (MP),y
+                sta     RS,x
+                inx
+                iny
+                cpy     #HDRLEN + 4
+                bne     @copy
+                rts
+
+; R0, a block: RS, RL = its start and length, and C clear (MP the
+; object).  C set if R0 isn't a block.
+MEMR0:          lda     R0
+                cmp     #TG_MEM
+                bne     @no
+                lda     R0 + 1
+                sta     MP
+                lda     R0 + 2
+                sta     MP + 1
+                ldx     #0
+                jsr     MEMCP
+                clc
+                rts
+@no:            sec
+                rts
+
+; Argument A, a block: R0 = it, and RS, RL its start and length.  A type
+; error if it isn't one.
+MEMARG:         jsr     ARGR0
+                jsr     MEMR0
+                bcs     @type
+                rts
+@type:          jmp     TYPERR
+
+; The printer's hook (PRHOOK, defs.s): print the block in R0 as
+; <length bytes at start>, in decimal; anything else is a function.
+PRMEM:          jsr     MEMR0
+                bcc     @mem
+                jmp     PRFN
+@mem:           lda     #'<'
+                jsr     PRCH
+                lda     RL
+                ldx     RL + 1
+                jsr     PRNUM
+                lda     #<BYTESAT
+                ldy     #>BYTESAT
+                jsr     STROUT
+                lda     RS
+                ldx     RS + 1
+                jsr     PRNUM
+                lda     #'>'
+                jmp     PRCH
+BYTESAT:        .byte   " bytes at ", 0
+
+; Print A (low), X (high), 0-65535, in decimal.
+PRNUM:          stz     IV              ; IV = it as an integer value (tag
+                sta     IV + 1          ; 0, low, high), then as decimal
+                stx     IV + 2          ; text (FOUT), printed
+                ldx     #IV
+                jsr     INT2FAC
+                jmp     LFOUT
+
+; ---------------------------------------------------------------------------
 ; Helpers.  Those that call ProDOS return C set, with the ProDOS error in
 ; A, if it failed, for the handler to pass to FAIL.
 
@@ -606,13 +1113,18 @@ READF:          jsr     CLOSEALL
 
 ; Argument 0, a string, as a ProDOS pathname in PATH (in capitals).  C
 ; set, with ProDOS error A, if it is too long.
-; A path that isn't a string is a type error (STRARG0).  PATH is a length,
-; then up to 64 characters (ProDOS's limit), with the high bit clear and
+; (GETPATHA: argument A.)
+; A path that isn't a string is a type error.  PATH is a length, then
+; up to 64 characters (ProDOS's limit), with the high bit clear and
 ; small letters made capitals, since ProDOS wants capitals.  Anything
 ; else ProDOS doesn't accept it reports itself (bad path name).
-; Leaves R0 and SA the path (STRARG0), and R1 too (GETARG).
-GETPATH:        jsr     STRARG0         ; R0, SA = argument 0
-                lda     SAL + 1
+; Leaves R0 and SA the path, and R1 too (GETARG).
+GETPATH:        lda     #0
+GETPATHA:       jsr     ARGR0           ; R0, SA = the argument
+                jsr     R0STR
+                bcc     @str
+                jmp     TYPERR
+@str:           lda     SAL + 1
                 bne     @bad            ; (256 or more)
                 lda     SAL
                 cmp     #65
@@ -780,6 +1292,19 @@ PREV:           .byte   0               ; and the last character
 ELEN:           .byte   0               ; os.cat: a directory's entry
 EPB:            .byte   0               ; length and entries per block,
 ECNT:           .byte   0               ; and entries left in the block
+; A block's start (2 bytes), length (2), first page and the page after its
+; last: MKBLOCK's at RS, MEMHOOK's at RS + 6 (PAGES).
+RS:             .word   0
+RL:             .word   0
+RSP:            .byte   0
+REP:            .byte   0
+                .res    6
+MANY:           .byte   0               ; there may be blocks (MEMHOOK)
+GBEST:          .byte   0               ; RECALC: the longest run of free
+GLEN:           .byte   0               ; pages so far, its length,
+GRUN:           .byte   0               ; and the run being looked at
+NPAGES          = $60
+USED:           .res    NPAGES          ; nonzero: page X is a block's
 
 ; The MLI calls' parameter lists, each starting with its number of
 ; parameters.
@@ -804,6 +1329,20 @@ CREATEP:        .byte   7
                 .byte   1               ; storage type
                                         ; (1: a standard file)
                 .word   0, 0            ; date and time (ProDOS's clock)
+BINP:           .byte   7               ; CREATE, for os.bsave
+                .word   PATH
+                .byte   $C3, $06        ; access, type (binary)
+BINAUX:         .word   0               ; aux type: the address
+                .byte   1               ; storage type
+                .word   0, 0            ; date and time
+INFOP:          .byte   10              ; GET_FILE_INFO, for os.bload
+                .word   PATH
+                .byte   0               ; access,
+INFOTYPE:       .byte   0               ; type,
+INFOAUX:        .word   0               ; aux type,
+                .byte   0               ; storage type,
+                .word   0               ; blocks used,
+                .word   0, 0, 0, 0      ; and dates and times
 PATHP:          .byte   1               ; DESTROY, SET_ and GET_PREFIX
                 .word   PATH
 QUITP:          .byte   4, 0            ; QUIT: the standard quit,

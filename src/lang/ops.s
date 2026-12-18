@@ -277,7 +277,8 @@ PRVAL:          tsx                     ; lists in lists
                 beq     PRLIST
                 cmp     #TG_DICT
                 beq     PRLIST
-                jmp     PRFN            ; a function
+                jmp     (PRHOOK)        ; a function (PRFN), or EDEN.SYSTEM's
+                                        ; memory block (PRMEM)
 
 ; Print the list or dict in R0: [a, b, …] or {k: v, …}.
 ; A dict's entries block is a list of values too, key then value, so the

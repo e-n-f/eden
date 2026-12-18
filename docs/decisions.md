@@ -131,3 +131,47 @@ Two other places were weighed:
 - **Each token read (`NEXT`).** That is far more often again.
 
 Neither stops a single long built-in, such as `join` of a big list.
+
+## Fixed memory blocks
+
+*Done (EDEN.SYSTEM): `gr.page`, `os.bload`, `os.bload_into` and
+`os.bsave`.*
+
+The goal was a safe `bload` and graphics contexts in place of a hi-res
+page kept from the heap for good. A block is fixed memory that a small
+heap object stands for; the heap gives the memory up while the object
+is live.
+
+**Where blocks can be.** The collector slides objects down within
+their region and never moves one up, and the value stack shares the
+main region. So a block anywhere in the main region would split it in
+a way the allocator and collector don't handle. Blocks can only be
+where nothing else is fixed: the hi-res pages, which are the heap's
+second region, and page 3's free bytes ($0300–$033F). The second
+region is kept a single run of whole pages that holds no block, so
+the ROM only needed its upper end (`H2HI`) to be a variable. Two
+blocks can't share a page; that keeps the bookkeeping to one byte per
+page.
+
+**Not moving objects out of the way.** If the second region's live
+objects are where a block is wanted, the block is refused (`?memory in
+use error`) rather than made room for. The region is used only once
+the main one is full, so this happens only in a nearly full heap.
+Making room would mean the collector sliding the region's objects to
+the end of the main region, or past the block, which it can't do as it
+is. The collector is in the internal $Cxxx ROM, which has about 27
+bytes free.
+
+**Finding blocks that are no longer kept.** The collector doesn't say
+which objects died, but after a collection every object in the heap is
+live. So EDEN.SYSTEM walks the heap after each collection, through a
+hook at the end of `COLLECT`, for the blocks that are left. Only the
+hook, `H2HI` and a second hook for printing are in the ROM: 8 bytes.
+
+**`os.bload`'s arguments.** Every other `os` function takes one more
+argument than it needs as its fallback. `os.bload`'s second argument,
+where to load, can be left out (the file's own address), so its
+fallback is always the third, with `true` standing for the file's
+address when a fallback is given. A string (`null` for where) is the
+way to load data that can go anywhere, such as a shape table; it can't
+be called as machine code, since it moves.

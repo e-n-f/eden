@@ -35,6 +35,12 @@ TG_BLK   = $F0                          ; block of values (internal: a
 TG_BYTES = $F2                          ; block of bytes (internal: a copy
                                         ; of a line's code that has a
                                         ; function in it)
+TG_MEM   = $D2                          ; EDEN.SYSTEM's memory block (a
+                                        ; heap object holding the start
+                                        ; and length of fixed memory
+                                        ; outside the heap; bit 1 set, so
+                                        ; the collector finds no values
+                                        ; in it)
 
 ; The constants: the first payload byte of a TG_CONST value.
 C_NULL   = 0                            ; constants (payload of TG_CONST)
@@ -215,3 +221,15 @@ H2LO     = PKGRAM + 12                  ; the page the heap's hi-res region
                                         ; pages the .system file's gr uses)
 VSTOPH   = PKGRAM + 13                  ; the value stack's top page ($C0,
                                         ; or below the .system file's code)
+H2HI     = PKGRAM + 14                  ; the page the hi-res region ends
+                                        ; at ($60, or lower below a fixed
+                                        ; block: the .system file's
+                                        ; os.bload and gr.page)
+GCHOOK   = PKGRAM + 15                  ; where COLLECT goes when it is
+                                        ; done (2 bytes: an RTS, or the
+                                        ; .system file's MEMHOOK)
+PRHOOK   = PKGRAM + 17                  ; where PRVAL goes for a value that
+                                        ; isn't a number, string, constant,
+                                        ; list or dict (2 bytes: PRFN, or
+                                        ; the .system file's PRMEM)
+PKGRAMEND = PKGRAM + 19

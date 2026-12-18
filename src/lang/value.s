@@ -28,8 +28,9 @@
 ; the next free byte; the value stack grows down from the top of memory
 ; (VSTOP, $C000, or lower under EDEN.SYSTEM) towards it, with VSP the
 ; address of the value on top.  When that region is full, the hi-res
-; pages ($2000 up to $6000, from H2LO) are a second heap region, with
-; HEAPNX2 its next free byte.
+; pages (page H2LO up to page H2HI: $2000 up to $6000, less EDEN.SYSTEM's
+; memory blocks) are a second heap region, with HEAPNX2 its next free
+; byte.
 
 ; ---------------------------------------------------------------------------
 ; The value stack.  VSP points at the first byte of the value on top; the
@@ -196,18 +197,19 @@ ALLOCH:         pha                     ; save the type
                 bcs     @hires          ; region's next free byte
                 ldx     #HEAPNX
                 rts
-@hires:         lda     HEAPNX2         ; (it must end by HEAPLO)
+@hires:         lda     HEAPNX2         ; (it must end by page H2HI)
                 clc
                 adc     T0              ; X, A = HEAPNX2 + size: the end
                 tax
                 lda     HEAPNX2 + 1
                 adc     T1
                 bcs     @rts            ; past $FFFF: doesn't fit
-; Compare the end with HEAPLO, a page boundary: it fits if end - 1 is
-; below it.  CPX #1 sets C unless the low byte is 0, so the SBC takes
-; one more off the high byte exactly when end - 1 is in the page below.
+; Compare the end with page H2HI ($60, HEAPLO, unless EDEN.SYSTEM has
+; lowered it): it fits if end - 1 is below it.  CPX #1 sets C unless the
+; low byte is 0, so the SBC takes one more off the high byte exactly when
+; end - 1 is in the page below.
                 cpx     #1
-                sbc     #>HEAPLO        ; C clear: it fits
+                sbc     H2HI            ; C clear: it fits
                 ldx     #HEAPNX2
 @rts:           rts
 ; C clear if T0, T1 more bytes fit in the heap, leaving RESERVE for the
@@ -251,7 +253,8 @@ COLLECT:        sta     GCPIN
                 inx
                 cpx     #4
                 bne     @rest
-                rts
+                jmp     (GCHOOK)        ; (an RTS, or EDEN.SYSTEM's
+                                        ; MEMHOOK: it must keep T0-T3)
 ; Write a heap header at PTR1: type A, size T0 (low), T1 (high).  Keeps A.
 SETHDR:         sta     (PTR1)
                 pha
