@@ -1433,39 +1433,39 @@ gr.hplot(279.9,191)
 ?illegal quantity error
 >gr.hplot(279.9,191)' 3
 
-# os.bsave and os.bload: hi-res page 1 to a file and back, all $2000
+# os.bsave_hgr and os.bload_hgr: hi-res page 1 to a file and back, all $2000
 # bytes; a shorter file loads only its bytes; failures and fallbacks.
-checktail "os bsave and bload" 'gr.hgr()
+checktail "os bsave_hgr and bload_hgr" 'gr.hgr()
 gr.hplot(0,0,279,191)
 let p=[hw.peek(8192),hw.peek(16375)]
-{WAIT}os.bsave("PIC")
+{WAIT}os.bsave_hgr("PIC")
 {WAIT9}gr.hclear()
 p.push(hw.peek(8192))
-os.bload("pic")
+os.bload_hgr("pic")
 {WAIT9}p.push(hw.peek(8192))
 p.push(hw.peek(16375))
 p.push(os.read("PIC").length())
 {WAIT9}os.write("T", "U")
-{WAIT9}os.bload("T")
+{WAIT9}os.bload_hgr("T")
 {WAIT9}p.push(hw.peek(8192))
 p.push(hw.peek(8193))
 os.delete("PIC"); os.delete("T")
 {WAIT9}gr.text()
 p
-os.bload("NOPE", 0)
+os.bload_hgr("NOPE", 0)
 {WAIT6}os.error()
-os.bload("NOPE")
-{WAIT6}os.bsave()
+os.bload_hgr("NOPE")
+{WAIT6}os.bsave_hgr()
 ' \
 '>p
 [3, 96, 0, 3, 96, 8192, 85, 0]
->os.bload("NOPE", 0)
+>os.bload_hgr("NOPE", 0)
 0
 >os.error()
 70
->os.bload("NOPE")
+>os.bload_hgr("NOPE")
 ?file not found error
->os.bsave()
+>os.bsave_hgr()
 ?argument count error' 6
 SCREEN=screen
 else

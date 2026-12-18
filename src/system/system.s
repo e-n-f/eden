@@ -15,7 +15,8 @@
 ;   RUN   $AF00-$BEFF  the resident code
 ;
 ; and below the heap, HGR1 ($2000-$3FFF), hi-res page 1, for gr and for
-; os.bsave and os.bload: the heap's hi-res region starts above it (H2LO).
+; os.bsave_hgr and os.bload_hgr: the heap's hi-res region starts above
+; it (H2LO).
 ;
 ; Each os function closes any file left open (by an error) first, and
 ; opens, uses and closes its file within the call.  A failure gives null,
@@ -146,9 +147,9 @@ OSTAB:          .byte   4, "read", 1, 2
                 .word   OSAVE
                 .byte   4, "load", 1, 2
                 .word   OLOAD
-                .byte   5, "bsave", 1, 2
+                .byte   9, "bsave_hgr", 1, 2
                 .word   OBSAVE
-                .byte   5, "bload", 1, 2
+                .byte   9, "bload_hgr", 1, 2
                 .word   OBLOAD
                 .byte   6, "delete", 1, 2
                 .word   ODELETE
@@ -162,7 +163,7 @@ OSTAB:          .byte   4, "read", 1, 2
                 .word   OQUIT
                 .byte   0
 
-; os.bsave(path): the file is hi-res page 1, as BSAVE path,A$2000,L$2000
+; os.bsave_hgr(path): the file is hi-res page 1, as BSAVE path,A$2000,L$2000
 ; (a BIN file, with $2000 as its address).
 OBSAVE:         jsr     BPRE
                 ldx     #$06            ; BIN
@@ -172,7 +173,7 @@ OBSAVE:         jsr     BPRE
                 jsr     WRITEBUF
                 bra     BEND
 
-; os.bload(path): the file into hi-res page 1 (at most $2000 bytes), as
+; os.bload_hgr(path): the file into hi-res page 1 (at most $2000 bytes), as
 ; BLOAD path,A$2000, but only if the heap is off that page: if it isn't
 ; gr's, a failure, "bad buffer address".
 OBLOAD:         jsr     BPRE
@@ -561,8 +562,8 @@ READBUF:        MLICALL M_READ, RWP
 WRITEBUF:       MLICALL M_WRITE, RWP
                 rts
 
-; os.bsave and os.bload: the fallback is argument 1, and the transfer is
-; hi-res page 1.
+; os.bsave_hgr and os.bload_hgr: the fallback is argument 1, and the
+; transfer is hi-res page 1.
 BPRE:           lda     #1
                 sta     OBASE
                 stz     RWBUF

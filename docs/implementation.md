@@ -578,21 +578,21 @@ was the layout there; the addresses now are in `lang.cfg` and
   `os.load` reads the file, puts the string in place of its argument
   and goes on into `TVAL`.
 
-  `os.bsave` and `os.bload` move hi-res page 1 ($2000–$3FFF) to and
-  from a file in one 8K `WRITE` or `READ`, straight from or into the
-  page. `os.bsave` creates a BIN file with $2000 as its aux type, as
+  `os.bsave_hgr` and `os.bload_hgr` move hi-res page 1 ($2000–$3FFF)
+  to and from a file in one 8K `WRITE` or `READ`, straight from or into
+  the page; the `_hgr` says that they are for that page only, not a
+  general `BSAVE`/`BLOAD` of any memory. `os.bsave_hgr` creates a BIN file with $2000 as its aux type, as
   `BSAVE` does (`CREATEX`: `CREATEF` with another type and aux type; an
-  existing file keeps its own). `os.bload` asks for 8K, so a shorter
+  existing file keeps its own). `os.bload_hgr` asks for 8K, so a shorter
   file reads what it has and a longer one stops at $3FFF. It first
   checks that `H2LO` is above page 1, i.e. that the heap's hi-res region
   doesn't reach it, and fails with ProDOS's "bad buffer address" if it
   does: EDEN.SYSTEM always sets `H2LO` to $40 (from `HGR1` and `HGRLEN`),
   so page 1 is `gr`'s from the start, not from `gr.hgr()`, but the check
   keeps a load from ever writing over live heap objects. They cost the
-  resident part 52 bytes, leaving 21 (14 after the os.write fix below:
-  it ends at $BEF2). To fit,
-  `GETPATH` closes files itself (every caller but `os.prefix(name)` did
-  that first), `READF` and `os.bload` share `OPENARG`, the error
+  resident part 60 bytes, leaving 13 (6 after the `os.write` fix below:
+  it ends at $BEFA). To fit, `GETPATH` closes files itself (every caller but `os.prefix(name)` did
+  that first), `READF` and `os.bload_hgr` share `OPENARG`, the error
   messages moved to the data at the end so that `FAIL` is near enough
   for short branches, and `FAILJ` (a `jmp FAIL`) lets the other
   functions branch short too.
