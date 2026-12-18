@@ -344,17 +344,24 @@ OLOAD:          lda     #1
 ; os.write(path, s, f): the same, or f if ProDOS fails.  Gives true.
 ; s that isn't a string is a type error, even with a fallback (checked
 ; first, so that the file is left alone).
-; The view of s is made again after CREATEF, whose GETPATH fetches the
-; path with GETARG, into R1: a string of 1 or 2 characters is kept
-; inside the value itself, so its view points into R1 (VIEW, value.s).
+; s is viewed in a copy in R2: CREATEF's GETPATH fetches the path with
+; GETARG into R1, and a string of 1 or 2 characters is kept inside the
+; value itself, so a view of it in R1 would then see the path (VIEW,
+; value.s).  CREATEF leaves R2 alone.  (The fix is PR #3's.)
 OWRITE:         lda     #2
                 sta     OBASE
-                jsr     @view           ; a string?
+                lda     #1
+                jsr     GETARG          ; R1 = s
+                ldx     #R1
+                ldy     #R2
+                jsr     MOVR            ; R2 = s
+                ldx     #R2
+                ldy     #SB - SA
+                jsr     VIEW            ; SB, SBL = a view of s
                 bcc     @str
                 jmp     TYPERR          ; (not a string)
 @str:           jsr     CREATEF         ; open the file, emptied
                 JCS     FAIL
-                jsr     @view           ; (R1 is the path now: again)
                 lda     SB              ; write SBL bytes from SB
                 sta     RWBUF
                 lda     SB + 1
@@ -368,13 +375,6 @@ OWRITE:         lda     #2
                 jsr     WRITEBUF
                 JCS     FAIL
                 jmp     OTRUE
-; SB, SBL = a view of s, from R1 (SA is for the path, GETPATH).  C set
-; if s isn't a string.
-@view:          lda     #1
-                jsr     GETARG          ; R1 = s
-                ldx     #R1
-                ldy     #SB - SA
-                jmp     VIEW
 
 ; os.save(path, x): the file is x as to.str would write it (to.val, or
 ; os.load, reads it back), with a row broken after a ", ", "; " or "{ "
