@@ -79,32 +79,34 @@ NEG24:          sec
                 rts
 
 ; ---------------------------------------------------------------------------
-; Bitwise operators: on the low 16 bits of integers, giving 0-65535.
+; Bitwise operators: on integers, as the 24-bit two's complement they
+; are kept in, so signed, as in JavaScript: ~5 is -6, -1 & 255 is 255.
 
-; & | ^: X is the operator's OPTAB offset (APPLY), 8, 10 or 12.
-; INTR0 and INTX make both operands unsigned 16-bit integers (a type
-; error for anything else), so the result's tag is already 0.  The loop
-; does the high byte (X = 1), then the low one (X = 0).
-; (Each $2C reads $06xx, the screen: it skips the next AND, ORA or EOR.
+; & | ^: X is the operator's OPTAB offset (APPLY), 8, 10 or 12.  Both
+; operands must be integers (a type error for anything else).  An
+; integer's tag is its top byte, 0 or $FF (value.s), and & | ^ of two
+; such bytes is 0 or $FF again, so the loop does all three bytes alike
+; and the result is an integer in range (-65536 to 65535) with no more
+; work.  It does the high byte first (X = 2), the tag last (X = 0).
+; (Each $2C reads $05xx, the screen: it skips the next AND, ORA or EOR.
 ; Those are 2-byte zero-page,X instructions, whose operand byte is
-; R1 + 1 = $06, so the BIT absolute swallows the opcode and that byte.)
-                .assert R1 + 1 = 6, error, "OPBIT's BITs"
+; R1 = $05, so the BIT absolute swallows the opcode and that byte.)
+                .assert R1 >= 4 && R1 < 8, error, "OPBIT's BITs"
 OPBIT:          phx
-                jsr     INTR0
-                ldx     #R1
-                jsr     INTX
+                jsr     BOTHINT
+                bcs     TYPERR3         ; (not two integers)
                 ply                     ; Y = the operator
-                ldx     #1
-@loop:          lda     R0 + 1,x
+                ldx     #2
+@loop:          lda     R0,x
                 cpy     #(N_BOR - N_ADD) * 2
                 beq     @or             ; Y = 10: |
                 bcs     @xor            ; Y = 12: ^
-                and     R1 + 1,x        ; Y = 8: &
+                and     R1,x            ; Y = 8: &
                 .byte   $2C
-@or:            ora     R1 + 1,x
+@or:            ora     R1,x
                 .byte   $2C
-@xor:           eor     R1 + 1,x
-                sta     R0 + 1,x
+@xor:           eor     R1,x
+                sta     R0,x
                 dex
                 bpl     @loop
                 rts

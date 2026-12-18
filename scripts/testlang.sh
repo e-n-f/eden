@@ -83,17 +83,28 @@ check "integer range" '65535+1\n65535 + 1 - 1\n-65536\n-65536 - 1\n-(-65536)\n6/
 >1e38*10
 ?overflow error'
 
-check "bitwise" '255 & 15\n~0\n32768 | 3\n-1 & 255\n6 ^ 3\n' \
+# Bitwise operators are signed, on the 24-bit two's complement integers
+# are kept in (as JavaScript's are on 32 bits): ~5 is -6.  Anything but
+# an integer is a type error.
+check "bitwise" '255 & 15\n~0\n32768 | 3\n-1 & 255\n6 ^ 3\n[~5, ~-1, -1 | 0, 40000 ^ -1]\n[~65535, 65535 & -1, 2.0 & 3]\n1.5 & 1\n~"a"\n' \
 '>255 & 15
 15
 >~0
-65535
+-1
 >32768 | 3
 32771
 >-1 & 255
 255
 >6 ^ 3
-5'
+5
+>[~5, ~-1, -1 | 0, 40000 ^ -1]
+[-6, 0, -1, -40001]
+>[~65535, 65535 & -1, 2.0 & 3]
+[-65536, 65535, 2]
+>1.5 & 1
+?type error
+>~"a"
+?type error'
 
 check "comparison and logic" '1<2 && 2<3\n1==1.0\n"a"<"b"\n"ab"=="ab"\n1=="1"\n3>2 ? "yes" : "no"\n!(1>2)\n' \
 '>1<2 && 2<3

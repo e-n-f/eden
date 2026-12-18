@@ -19,7 +19,7 @@ A program that uses only the first works in both. In plain Eden, a function of `
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
 what to cut. The ROM language is about 11,900 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 224 bytes are free, in pieces (194 of them in
+ROM and the Monitor's free blocks; about 232 bytes are free, in pieces (202 of them in
 $D000–$F7FF). EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
@@ -169,12 +169,12 @@ From tightest to loosest:
 
 | Precedence | Operators | Notes |
 |---|---|---|
-| unary | `-x` `!x` `~x` | `!` needs a boolean; `~0` is 65535 |
+| unary | `-x` `!x` `~x` | `!` needs a boolean; `~x` is `-x - 1`, so `~5` is -6 |
 | 12 | `*` `/` | there is no `%`: write `a - b * math.floor(a / b)`, or `math.mod(a, b)` in Extended Eden |
 | 11 | `+` `-` | `+` also joins two strings |
 | 9 | `<` `>` `<=` `>=` | numbers, or strings (by character code) |
 | 8 | `==` `!=` | |
-| 7 | `&` | bitwise, on integers, taking their low 16 bits: `-1 & 255` is 255 |
+| 7 | `&` | bitwise, on integers, which are signed (17-bit two's complement), as in JavaScript: `-1 & 255` is 255, `-1 \| 0` is -1. Anything else, a float included, is a type error |
 | 6 | `^` | bitwise exclusive or |
 | 5 | `\|` | bitwise or |
 | 4 | `&&` | booleans only; right side only if needed |
@@ -263,7 +263,7 @@ unknown method or type error.
 | Type | Works with | Type error |
 |---|---|---|
 | integer, float | arithmetic `+ - * /`, unary `-`, comparison `< > <= >=`, `==`; as an index (if whole) | `.length()` and other methods |
-| integer | bitwise `& \| ^ ~` (on the low 16 bits) | bitwise on a float (a whole float in the integer range is already an integer) |
+| integer | bitwise `& \| ^ ~` (signed) | bitwise on a float (a whole float in the integer range is already an integer) |
 | string | `+` joins two strings; `+=`; `< > <= >=` by character code; `==`; `s[i]` (a one-character string); `length()`, `slice()`, `indexOf()` (finds a substring); `for (c in s)` gives each character as a one-character string | `-`, `*` (no repeating), assigning `s[i] = …` (strings can't be changed) |
 | list | `l[i]` and `l[i] = …`; `length()`, `push()`, `pop()`, `slice()`, `indexOf()`; `for (x in l)` gives each value; `==` (same list only) | `+` (no joining), `<` and the other comparisons |
 | dict | `d[k]`, `d.k`, and assigning to either; `for (k in d)` gives each key, in the order added (removing one moves the last into its place); assigning null removes a key; `==` (same dict only); `d.f(x)` calls the function in field `f` | methods such as `length()` |
@@ -467,7 +467,7 @@ parts that could go, with the ROM they would free and what would be lost.
 | Error message text | 157 | numbered errors |
 | Ctrl-C (`CHKBRK`, and the checks in loops and calls) | 24 | only Ctrl-Reset to stop a program |
 | Passing over a string statement (`STMTS`) | 31 | a string used as a comment is made on the heap each time it runs |
-| Bitwise `& \| ^ ~` | ~90 | (`<<` and `>>` went, for block scope; multiply or divide by a power of 2) |
+| Bitwise `& \| ^ ~` | ~82 | (`<<` and `>>` went, for block scope; multiply or divide by a power of 2) |
 | `indexOf` | ~130 | |
 | Hex literals (`$C000`) | ~120 | taken out to scope blocks at the prompt: decimal only (`\xHH` escapes stay) |
 | Quoted strings in printing (`PRQSTR`) | 79 | strings print raw, ambiguous in lists |

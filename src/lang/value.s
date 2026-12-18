@@ -280,10 +280,9 @@ BOOLR0:         lda     R0
                 inc     a
                 rts
 
-; R0 must be an integer; make it the unsigned 16-bit integer with the
-; same low 16 bits (so -1 becomes 65535).  A float is a type error.
-INTR0:          ldx     #R0
-; The same for the register at X.
+; The register at X must be an integer; make it the unsigned 16-bit
+; integer with the same low 16 bits (so -1 becomes 65535), for an address
+; or a count (ARGINT, pkgs.s; gr.s).  A float is a type error.
 INTX:           lda     0,x             ; the tag: 0 is already unsigned
                 beq     @ok
                 cmp     #$FF            ; negative: drop the top byte

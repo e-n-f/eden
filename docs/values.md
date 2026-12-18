@@ -74,7 +74,9 @@ Inline integers are 24-bit two's complement numbers: `HH LL` are bits
   `$FF`; otherwise it is converted to a float.
 * The whole 0–65535 range fits, so `hw.peek`, `hw.poke` and `hw.call`
   take addresses as written.
-* The bitwise operators take the low 16 bits, so `-1` is 65535 to them.
+* The bitwise operators work on all 3 bytes alike. The top byte of two
+  integers is `$00` or `$FF`, and so is the result's, so it is always
+  an integer: they are signed, as in JavaScript.
 * There are no heap integers.
 
 ## Floats
