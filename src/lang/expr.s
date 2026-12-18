@@ -206,12 +206,14 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
                 cmp     #T_NAME
                 bne     @prim
                 jsr     RESOLVE         ; a variable
+                jsr     FASTVAR         ; read straight into R0?
+                bcc     @prim2
                 jsr     NAMER0
                 jsr     NEXT
                 lda     #1
                 bra     @kind
 @prim:          jsr     PRIMARY
-                lda     #0
+@prim2:         lda     #0
 @kind:          pha                     ; what R0 is (FETCH)
 @loop:          lda     TOK
                 cmp     #T_LB

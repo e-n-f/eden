@@ -503,6 +503,43 @@ LOCAL:          jsr     NAMEPOS
                 clc
                 rts
 
+; From POSTFIX, at a name being read while running (not one that a
+; statement starts with, which may be assigned to): if it is a local of
+; the running function, R0 = its value, past the name, with C clear.
+; Otherwise C set, for the general way (NAMER0, FETCH, LOCAL).
+FASTVAR:        tsx
+                lda     $0103,x         ; POSTFIX's STMTOK
+                ora     SKIPN
+                bne     @no
+                lda     (TOKP)          ; the slot
+                tay
+                iny
+                lda     (TOKP),y
+                sta     T0
+                iny
+                lda     (TOKP),y        ; this function's?
+                bne     @no
+                lda     T0
+                cmp     #$FF            ; (not known)
+                beq     @no
+                asl     a               ; (C clear)
+                adc     T0
+                adc     #E_SLOTS
+                tay
+                lda     (FENV + 1),y
+                sta     R0
+                iny
+                lda     (FENV + 1),y
+                sta     R0 + 1
+                iny
+                lda     (FENV + 1),y
+                sta     R0 + 2
+                jsr     NEXT
+                clc
+                rts
+@no:            sec
+                rts
+
 ; A = where slot A of an environment is, 3 * A + E_SLOTS, and T0 = A.
 SLOTOF:         sta     T0
                 asl     a

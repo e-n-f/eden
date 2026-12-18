@@ -144,7 +144,13 @@ was the layout there; the addresses now are in `lang.cfg` and
     So finding a local takes no search, and closures work as in
     JavaScript: `mk = () => { let n = 0; return () => { n += 1; return n } }`
     gives a counter. Globals are found by name in the global dict, so a
-    function can use a global declared after it.
+    function can use a global declared after it. A local of the running
+    function that is only read (`FASTVAR`: not one a statement starts
+    with, which may be assigned to) is copied straight from its slot to
+    R0, without the name reference the general way makes: 59 bytes, and
+    the qsort benchmark runs about 9% fewer instructions. Taking names
+    at the start of a statement that aren't assigned to as well cost 17
+    bytes more and made it slower.
   * **Blocks scope their names while parsing only** (added later, paid
     for by `<<` and `>>`). A block, or a `for` with its header, notes
     where its names start in the parser's table (`BBASE`), and at its end
@@ -673,7 +679,8 @@ What is different from the plan, for now:
 | `DDEL` moves the last entry, not those after it | −22 |
 | A size pass (e-n-f/eden#1: shared helpers and exits, `OPBIT`, `DOFTAB`, one M1 rounding) | about −190 |
 | `for` in a dict literal (`LISTK`, `BODY`'s key) | 47 |
-| **Free** in $D000–$F7FF | **145** |
+| Reading a local straight from its slot (`FASTVAR`) | 59 |
+| **Free** in $D000–$F7FF | **86** |
 | The collector, most of `math`, `length` and `pop` in the internal $Cxxx ROM ($C34A–$C368, $C4C8–$C7FF, $C800–$C802, $C9A8–$CA70, $CE1F–$CE25, $CED4–$CEF3, $CF37–$CFFE) | about 1,280 |
 | **Free** there, in pieces (and $C84A–$C84F, 6 bytes) | **15** |
 | Language code in the Monitor's free blocks | 62 |
