@@ -2,10 +2,13 @@
 ; them while a line is parsed, making closures and calling them while it
 ; runs, return, and finding local and global variables.
 ;
-; A function's code stays where it was typed, in the line's tokens: a line
+; A function's code is the tokens of the line it was typed in: a line
 ; that makes a function (HASFN) is copied to the heap, as a TG_BYTES
-; block, before it runs (CODERUN, main.s), and a closure points at its
-; T_FUNC token there.  The parser turns the function's ( into T_FUNC,
+; block, before it runs (CODERUN, main.s), and a closure holds that block
+; and the offset of its T_FUNC token there.  Code never runs from the
+; block, which the collector may move at any time: the line runs from
+; CODEBUF, and a call from a copy of the function on the value stack
+; (or one that is running already: FNCOPY).  The parser turns the function's ( into T_FUNC,
 ; followed by 4 bytes of operands:
 ;
 ;   T_FUNC  locals  parameters  length (low, high)  ...params...  =>  body
@@ -27,7 +30,7 @@
 ; T_NAME has two more bytes after its characters, the variable's slot and
 ; how many functions out it is, or $FF, 0 for a global (or a key), which
 ; becomes the global's entry in the global dict the first time it is
-; found (LOCAL, GLOBAL).  A call makes an environment, a TG_BLK block of
+; found, in the copy that is running (LOCAL, GLOBAL).  A call makes an environment, a TG_BLK block of
 ; values: the parent environment (the closure's) at F_ENV, as in a
 ; closure, then the slots from E_SLOTS on, 3 bytes each.  Parameters are
 ; the first slots.  An entry at the prompt with lets in blocks gets an
@@ -268,6 +271,9 @@ SETWHERE:       pha
                 sta     (TOKP),y
 WHERERTS:       rts
 
+        .pushseg
+        .segment "LANG"                 ; (FINDIN to DOFTAB, for room)
+
 ; FINDIN: look for the name at TOKP among SCOPES from entry A up, latest
 ; first.  C set if it is there, with X its entry; C clear if not.  The
 ; names are compared as a length byte and characters, from the last
@@ -301,24 +307,25 @@ FINDIN:         sta     T2
 ; DOFUNC: T_FUNC at TOKP, when running (from PRIMARY): R0 = a new
 ; closure (unless skipping), and go on after the function: the length
 ; operand (at TOKP + 2) is added to TOKP, the first operand's address.
-; The code block is pinned while a line runs, so TOKP stays valid
-; across the allocation.
+; The code runs from a copy (COPYP), so the closure's offset is the
+; token's place in the copy less the copy's base (CH_BASE).  Nothing
+; points into the copy afterwards; the block (CODEBV) is a root, which
+; the collector moves.
 DOFUNC:         ldx     SKIPN
                 bne     @skip
-                jsr     HERE            ; the offset of T_FUNC
-                sec                     ; (T2, T3 = HERE - CODEBLK)
-                sbc     CODEBLK
+                jsr     HERE            ; the T_FUNC token: T2, T3 =
+                sec                     ; its offset in the block, HERE
+                sbc     (COPYP)         ; less the copy's base (CH_BASE)
                 sta     T2
                 tya
-                sbc     CODEBLK + 1
+                ldy     #CH_BASE + 1
+                sbc     (COPYP),y
                 sta     T3
                 lda     #FUNCSIZE
                 sta     T0
                 stz     T1
                 lda     #TG_FUNC
                 jsr     ALLOCR0         ; (keeps T1, 0)
-                lda     #TG_BYTES
-                sta     T0
                 ldy     #F_ENV          ; its values, from DOFTAB
 @val:           ldx     DOFTAB - F_ENV,y
                 lda     0,x
@@ -340,11 +347,13 @@ DOFUNC:         ldx     SKIPN
 
 ; DOFTAB: where a closure's values come from, the zero-page address of
 ; each byte from F_ENV to the end: the environment (FENV), the code block
-; (T0 is its tag, TG_BYTES) and the offset (an integer: T1 is 0, its
-; tag; T2, T3 the offset).
-DOFTAB:         .byte   FENV, FENV + 1, FENV + 2, T0, CODEBLK, CODEBLK + 1
+; (CODEBV, TG_BYTES, and CODEBLK) and the offset (an integer: T1 is 0,
+; its tag; T2, T3 the offset).
+DOFTAB:         .byte   FENV, FENV + 1, FENV + 2, CODEBV, CODEBLK, CODEBLK + 1
                 .byte   T1, T2, T3
                 .assert * - DOFTAB = FUNCSIZE - F_ENV, error, "DOFTAB"
+
+        .popseg
 
 ; CALL: call the function under A - 1 arguments on the value stack (A
 ; counts the function too, as ARGS returns it), from POSTFIX or
@@ -357,14 +366,30 @@ DOFTAB:         .byte   FENV, FENV + 1, FENV + 2, T0, CODEBLK, CODEBLK + 1
 ; How a call works:
 ; 1. Make the environment (a TG_BLK): the closure's environment as its
 ;    parent, the arguments in the first slots, null in the others.
-; 2. Push the caller's state (SAVETAB) on the 6502 stack, and set up
-;    the function's: FENV, CODEBLK, CODEP at its T_FUNC, LOOPD 0.
-; 3. Copy the 6502 stack in use to the value stack (the frame), point
+; 2. Find the function's code to run (FNCOPY): in a copy that is running
+;    already, or else a new copy on the value stack.  This may collect,
+;    so the environment is in R0, a root, meanwhile.
+; 3. Push the caller's state (SAVETAB) on the 6502 stack, and set up
+;    the function's: FENV, the code block, COPYP, CODEP at its T_FUNC,
+;    LOOPD 0.
+; 4. Copy the 6502 stack in use to the value stack (the frame), point
 ;    FRAMEV at it, and run the function (RUNFN) with S = $FF.
-; 4. When it returns (falling off its end, or RETURN putting S back to
+; 5. When it returns (falling off its end, or RETURN putting S back to
 ;    $FD and doing an RTS), drop anything it left on the value stack,
-;    copy the frame back to the 6502 stack, and restore the caller's
-;    state from it.
+;    copy the frame back to the 6502 stack, drop the function's copy if
+;    it made one (it is just above the frame), and restore the caller's
+;    state from the frame.
+;
+; So the value stack holds, for each call, its copy (if it made one),
+; then its frame, then what it pushes:
+;
+;       VSP ->  ...the function's values...
+;       FRAMEV: the frame: a length byte, then the 6502 stack as it was
+;               at the call (FR_CODEP... in defs.s: the caller's state)
+;               its copy: the header (CPYHDR bytes) and the code
+;               ...the caller's values...
+;
+; and the collector (ROOTS, gc.s) walks it that way.
 CALL:           jsr     IFRUN
                 dec     a
                 sta     NARGS
@@ -387,15 +412,13 @@ CALL:           jsr     IFRUN
                 sta     T0
                 stz     T1
 ; (OBJ, which the collector moves with the closure, is used for it from
-; here on.  PTR2 points into the code block, which doesn't move while a
-; line runs.)
+; here on.  PTR2 points into its code block, which may move.)
                 lda     VSP             ; under 2 pages left for the value
                 cmp     HEAPNX          ; stack (which the 6502 stack is
                 lda     VSP + 1         ; about to be moved to): collect
                 sbc     HEAPNX + 1      ; first, as ALLOCH only keeps
                 cmp     #2              ; RESERVE free
                 bcs     @room
-                lda     #1              ; (code blocks stay put)
                 jsr     COLLECT
 @room:          lda     #TG_BLK
                 jsr     ALLOCH          ; PTR1 = the environment
@@ -433,31 +456,48 @@ CALL:           jsr     IFRUN
                 bra     @arg
 @argend:        lda     #3              ; and the function
                 jsr     DROP
+                lda     #TG_BLK         ; R0 = the environment, which the
+                jsr     SETR0           ; collector sees there
                 jsr     HERE            ; come back to this token
                 sta     CODEP           ; (CODEP is saved below, and
                 sty     CODEP + 1       ; NEXT reads it again at the end)
-; Push SAVETAB's bytes, last first, so that CODEP ends on top: the
-; frame's layout, which the collector relies on, is then its length
-; byte, CODEP (+1), CODEBLK (+3), FENV (+5), FRAMEV (+8), LOOPD,
-; QUIET, and below them whatever the caller had on the 6502 stack.
+                jsr     FNCOPY          ; PTR1 = its copy, PTR2 = T_FUNC,
+                                        ; T0, T1 = the size of one made
+; Push SAVETAB's bytes, last first, so that CODEP ends on top, and then
+; the size of the copy: the frame's layout, which the collector and
+; FNCOPY rely on, is then its length byte, the copy's size, the caller's
+; CODEP, LOOPD, code block, COPYP, FRAMEV, FENV and QUIET (FR_COPYN...
+; in defs.s), and below them whatever the caller had on the 6502 stack.  Nothing may collect from here until
+; the frame is on the value stack: the collector doesn't see the 6502
+; stack.
                 ldx     #SAVEEND - SAVETAB - 1
 @save:          ldy     SAVETAB,x       ; save the caller's state
                 lda     a:0,y
                 pha
                 dex
                 bpl     @save
-                lda     #TG_BLK         ; the new state
-                jsr     SETFENV         ; FENV = the environment
+                lda     T1              ; and the size of the copy made
+                pha                     ; (T0, T1 from FNCOPY), on top
+                lda     T0
+                pha
+                ldx     #R0             ; the new state: FENV = the
+                ldy     #FENV           ; environment
+                jsr     MOVR
+                lda     #TG_BYTES       ; the code block: the closure's
+                sta     CODEBV
                 ldy     #F_CODE + 1
-                lda     (OBJ),y         ; CODEBLK = the closure's code
-                sta     CODEBLK         ; block
+                lda     (OBJ),y
+                sta     CODEBLK
                 iny
                 lda     (OBJ),y
                 sta     CODEBLK + 1
-                lda     PTR2            ; CODEP = its T_FUNC token
-                sta     CODEP
-                lda     PTR2 + 1
-                sta     CODEP + 1
+                ldx     #1
+@ptrs:          lda     PTR1,x          ; COPYP = the copy, CODEP = its
+                sta     COPYP,x         ; T_FUNC token
+                lda     PTR2,x
+                sta     CODEP,x
+                dex
+                bpl     @ptrs
                 stz     LOOPD
 ; The frame: $FF - S bytes are in use on the 6502 stack ($0100,S+1 to
 ; $01FF).  VALLOC makes room for them and a length byte before them.
@@ -506,6 +546,13 @@ CALL:           jsr     IFRUN
                 tya                     ; and drop the frame
                 inc     a
                 jsr     DROP
+                pla                     ; and the function's copy, if it
+                clc                     ; made one (its size: 0 if not)
+                adc     VSP
+                sta     VSP
+                pla
+                adc     VSP + 1
+                sta     VSP + 1
                 ldx     #0
 @restore:       ldy     SAVETAB,x
                 pla
@@ -518,15 +565,21 @@ CALL:           jsr     IFRUN
 ; VALTAB: what to.val saves (TVAL, pkgs.s), VALTAB to VALEND; then
 ; SAVETAB: what a call saves of the caller's state, SAVETAB to SAVEEND.
 ; The two overlap.  Each entry is a zero-page address.  The collector
-; (ROOTS, gc.s) finds FENV and FRAMEV in a call's frame by their places
-; here, 5 and 8 bytes after the frame's length byte, so SAVETAB's order
-; matters.
+; (ROOTS, gc.s) and FNCOPY find the caller's COPYP, code block, FENV and
+; FRAMEV in a call's frame by their places here (FR_CODEB... in defs.s),
+; so SAVETAB's order matters.
 VALTAB:         .byte   CODEW, CODEW + 1, TOK, TOKP, TOKP + 1, NARGS
-SAVETAB:        .byte   CODEP, CODEP + 1, CODEBLK, CODEBLK + 1
+SAVETAB:        .byte   CODEP, CODEP + 1, LOOPD, CODEBV, CODEBLK
+                .byte   CODEBLK + 1, COPYP, COPYP + 1
 VALEND:
-                .byte   FENV, FENV + 1, FENV + 2, FRAMEV, FRAMEV + 1
-                .byte   LOOPD, QUIET
+                .byte   FRAMEV, FRAMEV + 1, FENV, FENV + 1, FENV + 2
+                .byte   QUIET
 SAVEEND:
+                .assert FR_CODEP = 3 && FR_LOOPD = 5 && FR_CODEB = 6, error, "SAVETAB"
+                .assert FR_COPYP = 9 && FR_FRAMEV = 11 && FR_FENV = 13, error, "SAVETAB"
+                .assert FR_CODEB = F_CODE, error, "FR_CODEB"
+                .assert COPYP - CODEBV = FR_COPYP - FR_CODEB, error, "COPYP"
+                .assert FRAMEV - CODEBV = FR_FRAMEV - FR_CODEB, error, "FRAMEV"
 
 ; RUNFN: run the function whose T_FUNC token is at CODEP, with the 6502
 ; stack empty, so return can go back to CALL from anywhere in it (RETURN
@@ -633,14 +686,211 @@ NAMEPOS:        ldy     #HDRLEN         ; the length
                 tay
                 rts
 
+; FNCOPY: for CALL, where to run the function whose closure is at OBJ
+; from: PTR1 = the header of a copy of its code, PTR2 = its T_FUNC token
+; there.  The code block may move at any collection, so a function never
+; runs from it, but from a copy that doesn't (on the value stack, or the
+; entry in CODEBUF), which the collector doesn't look into.
+;
+; The copy may be one that is running already: the caller's, or that of
+; a call before it, up to MAXWALK of them, found through the frames (the
+; caller's own state is in zero page, laid out as a frame's is, from
+; CODEBV - FR_CODEB).  One holds the function if it is of the same code
+; block, and the function's T_FUNC (F_OFS) is from its CH_OFS up to its
+; CH_END: so a function calling itself, or a function it was made in,
+; uses the copy already there.  (A copy stays as long as the call that
+; made it, which outlasts the calls made while it runs.)
+;
+; Otherwise it is copied to the value stack: the header, then its code
+; from its T_FUNC to the token after it (which ends it as it does in the
+; block).  That may collect, if under 2 pages would be left between the
+; value stack and the heap (CALL's frame goes there too), and is out of
+; memory if there is still no room.  T0, T1 = the size of the copy made,
+; or 0.  Keeps OBJ (which the collector moves) and R0.  Uses T2, T3, A4.
+MAXWALK         = 16
+FNCOPY:         ldy     #F_OFS          ; T2, T3 = the offset of its
+                lda     (OBJ),y         ; T_FUNC in its block
+                sta     T2
+                iny
+                lda     (OBJ),y
+                sta     T3
+                lda     #CODEBV - FR_CODEB ; first the code running now
+                sta     PTR1
+                stz     PTR1 + 1
+                ldx     #MAXWALK
+@try:           ldy     #F_CODE + 1     ; the same block?  (FR_CODEB
+                lda     (OBJ),y         ; is F_CODE)
+                cmp     (PTR1),y
+                bne     @next
+                iny
+                lda     (OBJ),y
+                cmp     (PTR1),y
+                bne     @next
+                iny                     ; PTR2 = its copy (FR_COPYP)
+                lda     (PTR1),y
+                sta     PTR2
+                iny
+                lda     (PTR1),y
+                sta     PTR2 + 1
+                ldy     #CH_OFS         ; CH_OFS <= T2, T3 < CH_END?
+                lda     T2
+                cmp     (PTR2),y
+                iny
+                lda     T3
+                sbc     (PTR2),y
+                bcc     @next
+                iny
+                lda     T2
+                cmp     (PTR2),y
+                iny
+                lda     T3
+                sbc     (PTR2),y
+                bcc     @found
+@next:          dex                     ; no: the call before, if there
+                beq     @copy           ; is one (none at the prompt,
+                ldy     #FR_FRAMEV      ; where FRAMEV is VSTOP)
+                lda     (PTR1),y
+                pha
+                iny
+                lda     (PTR1),y
+                sta     PTR1 + 1
+                pla
+                sta     PTR1
+                lda     PTR1 + 1
+                cmp     VSTOPH
+                bcc     @try
+                bra     @copy
+@found:         stz     T0              ; (no copy made: size 0)
+                stz     T1
+                lda     PTR2            ; PTR1 = that copy, and PTR2 =
+                sta     PTR1            ; its base + the offset
+                lda     PTR2 + 1
+                sta     PTR1 + 1
+@base:          lda     (PTR1)          ; (CH_BASE)
+                clc
+                adc     T2
+                sta     PTR2
+                ldy     #CH_BASE + 1
+                lda     (PTR1),y
+                adc     T3
+                sta     PTR2 + 1
+                rts
+; A copy of its own: T0, T1 = the size, which is CPYHDR + 2 + its length
+; operand (the T_FUNC, the length from its first operand to the token
+; after, and that token).
+@copy:          jsr     FNSRC           ; PTR2 = the T_FUNC in the block
+                ldy     #3
+                lda     (PTR2),y
+                clc
+                adc     #CPYHDR + 2
+                sta     T0
+                iny
+                lda     (PTR2),y
+                adc     #0
+                sta     T1
+                jsr     @fit            ; room for it, with 2 pages more?
+                bcs     @fits
+                jsr     COLLECT         ; (keeps T0-T3)
+                jsr     @fit
+                bcs     @fits
+                jmp     MEMERR
+@fits:          lda     PTR1            ; VSP = PTR1, the copy
+                sta     VSP
+                sta     A4L             ; A4 = where it goes
+                lda     PTR1 + 1
+                sta     VSP + 1
+                sta     A4L + 1
+                jsr     FNSRC           ; (the block may have moved)
+                lda     PTR2            ; from CPYHDR bytes before the
+                sec                     ; T_FUNC, all T0, T1 bytes (those
+                sbc     #CPYHDR         ; CPYHDR become the header)
+                sta     PTR2
+                bcs     @src
+                dec     PTR2 + 1
+@src:           ldy     #0
+                ldx     T1
+                beq     @last
+@page:          lda     (PTR2),y        ; whole pages,
+                sta     (A4L),y
+                iny
+                bne     @page
+                inc     PTR2 + 1
+                inc     A4L + 1
+                dex
+                bne     @page
+@last:          ldx     T0              ; then the rest
+                beq     @hdr
+@byte:          lda     (PTR2),y
+                sta     (A4L),y
+                iny
+                dex
+                bne     @byte
+@hdr:           ldy     #CH_OFS         ; the header: the offset,
+                lda     T2
+                sta     (PTR1),y
+                iny
+                lda     T3
+                sta     (PTR1),y
+                lda     T0              ; the end (the offset + the size
+                clc                     ; - CPYHDR - 1: the offset of the
+                adc     T2              ; token after it)
+                tax
+                lda     T1
+                adc     T3
+                pha
+                txa
+                sec
+                sbc     #CPYHDR + 1
+                iny
+                sta     (PTR1),y
+                pla
+                sbc     #0
+                iny
+                sta     (PTR1),y
+                lda     PTR1            ; and the base: PTR1 + CPYHDR -
+                clc                     ; the offset
+                adc     #CPYHDR
+                tax
+                lda     PTR1 + 1
+                adc     #0
+                tay
+                txa
+                sec
+                sbc     T2
+                sta     (PTR1)
+                tya
+                sbc     T3
+                ldy     #CH_BASE + 1
+                sta     (PTR1),y
+@copied:        jmp     @base           ; PTR2 = the T_FUNC there
+; C set if T0, T1 bytes fit on the value stack with 2 pages left over
+; above HEAPNX; PTR1 = VSP less them.
+@fit:           lda     VSP
+                sec
+                sbc     T0
+                sta     PTR1
+                lda     VSP + 1
+                sbc     T1
+                sta     PTR1 + 1
+                bcc     @rts            ; (below 0)
+                lda     PTR1
+                cmp     HEAPNX
+                lda     PTR1 + 1
+                sbc     HEAPNX + 1
+                bcc     @rts
+                cmp     #2
+@rts:           rts
+
+        .pushseg
+        .segment "LANG"                 ; (for room)
 ; GLOBAL: find the global named R1, as LOOKUP (dicts.s) does (OBJ = the
 ; dict it is in, IDX = its key's entry; undeclared name if there is
 ; none), and if it is in the global dict itself, remember the entry in
 ; the code (LOCAL).  Its entry never changes, since nothing is ever
 ; removed from the global dict (assigning null to a global sets it to
-; null).  Only code kept in the heap (a function's line) keeps this
-; for long: a line without a function runs from CODEBUF, which the next
-; line replaces.
+; null).  The code is a copy (COPYP): only it remembers, not the code
+; block, so each new copy of a function finds its globals by name again
+; (the first time each is used); a copy that is reused keeps them.
 GLOBAL:         jsr     LOOKUP
                 lda     OBJ
                 cmp     ENV + 1
@@ -656,6 +906,24 @@ GLOBAL:         jsr     LOOKUP
                 ora     #$80
                 sta     (R1 + 1),y
 @done:          rts
+
+; FNSRC: PTR2 = the T_FUNC token of the function whose closure is at OBJ,
+; in its code block: the block's address (F_CODE + 1, + 2) plus the
+; offset (F_OFS).
+FNSRC:          ldy     #F_CODE + 1
+                lda     (OBJ),y
+                ldy     #F_OFS
+                clc
+                adc     (OBJ),y
+                sta     PTR2
+                ldy     #F_CODE + 2
+                lda     (OBJ),y
+                ldy     #F_OFS + 1
+                adc     (OBJ),y
+                sta     PTR2 + 1
+                rts
+
+        .popseg
 
 ; FNCODE: PTR2 = the T_FUNC token of the function in R0: the address in
 ; its code block value (F_CODE + 1, + 2) plus its offset (F_OFS).

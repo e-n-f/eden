@@ -160,11 +160,11 @@ ENEWR2:         jsr     ENEWROW
                 bra     EBEEP
 
 ; Up and down arrows.
-; Up stops at the entry's first row (there it is ERECALL); down on the
-; last row moves to the end of its text (EKEND).  The column stays.
+; Up beeps on the entry's first row; down on the last row moves to the
+; end of its text (EKEND).  The column stays.
 EKUP:           lda     CV
                 cmp     ETOPR
-                beq     EKREC           ; on the first row
+                beq     EBEEP           ; on the first row
                 dec     CV
                 bra     EDLOOPB
 EKDOWN:         lda     CV
@@ -201,7 +201,6 @@ EKLEFT:         ldy     CH
 EBEEP:          jsr     BELL
                 bra     EDLOOPB
 EKJOIN:         jmp     EJOIN           ; (trampolines, for reach)
-EKREC:          jmp     ERECALL
 
         .segment "LANGM5"
 
@@ -428,7 +427,7 @@ ECTRLX:         lda     EEND
 ; ECTRLE set it to $85, and LOOP halved it.  Incremented here to $43, it
 ; tells LBREAK to start each row with '+'; LOOP halves it again after.)
 ; The new entry is found by going up from the last row the value took:
-; every row must start with '+' until the '>' (EPROMPT's test); a row the
+; every row must start with '+' until the '>'; a row the
 ; screen wrapped by itself has neither, and the check fails.  The cursor
 ; is left at the end of the value, with no error message below.
 EPRE:           dec     CV              ; (it printed nothing: ERUNIT)
@@ -662,57 +661,6 @@ EJOIN:          cmp     #$FF
                 dec     ELAST
                 dec     CV
                 jmp     ERCH
-
-; Up arrow on the first row (EKUP): in a new entry with nothing typed,
-; the entry above it on the screen again (the nearest '>' row, and the
-; '+' rows under it), with the cursor at its end.
-; (Otherwise beep.)  Each row is copied in turn to the cursor's row, and
-; ENEWROW opens the next; ER is how far above the old entry is, which a
-; scroll doesn't change.  It stops at a row that doesn't start with '+',
-; at the new entry, or when there is no room.
-ERECALL:        lda     ELAST
-                cmp     ETOPR
-                bne     EBEEPX          ; more than one row
-                jsr     ELASTNS         ; (BASL: the cursor's row)
-                bne     EBEEPX          ; something typed
-                ldx     CV
-                jsr     EPROMPT
-                bmi     EBEEPX          ; no entry above
-                txa                     ; ER = how far above it is (the
-                eor     #$FF            ; same after a scroll)
-                sec
-                adc     CV              ; (CV - X)
-                sta     ER
-@copy:          lda     CV
-                sec
-                sbc     ER
-                ldx     CV
-                jsr     ECPROW          ; its row over the cursor's
-                jsr     ECEND           ; the cursor at its end
-                lda     CV              ; another row of it?
-                sec
-                sbc     ER
-                inc     a
-                cmp     ETOPR
-                bcs     @end            ; (the new entry itself)
-                jsr     BASCALC
-                lda     (BASL)
-                cmp     #'+' | $80
-                bne     @end
-                jsr     ENEWROW
-                bcc     @copy
-@end:           jmp     EDLOOP
-
-; X = the nearest row above row X with '>' in column 0 (N set if none).
-; (Z set if found.)
-EPROMPT:        dex
-                bmi     @rts            ; above row 0: none
-                txa
-                jsr     BASCALC
-                lda     (BASL)
-                cmp     #'>' | $80
-                bne     EPROMPT
-@rts:           rts
 
 ; ---------------------------------------------------------------------------
 ; Row helpers.  BASL is the row they work on.

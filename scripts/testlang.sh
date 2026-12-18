@@ -158,7 +158,7 @@ check "errors" '1 && 2\n"a" - 1\n1/0\n(1+2]\n{^X}1 2\n{^X}"abc\n{^X}5 % 2\n{^X}'
 >"a" - 1
 ?type error
 >1/0
-?division by zero error
+?div by zero error
 >(1+2]
      ^
 ?syntax error
@@ -218,7 +218,8 @@ check "list methods" '[1,2,3].length()\n[1,2].push(3)\n[].push(1)\n[1,2,3].pop()
 >[1,"a",2.5].indexOf(2.5)
 2'
 
-check "string methods" '"hello".length()\n"hello".slice(1,3)\n"hello".slice(-3)\n"hi".slice(5)\n"banana".indexOf("nan")\n"ab".indexOf("x")\n[1,2,3].slice(1).indexOf(3)\n' \
+# (A string's indexOf is EDEN.SYSTEM's: without it, no method.)
+check "string methods" '"hello".length()\n"hello".slice(1,3)\n"hello".slice(-3)\n"hi".slice(5)\n"banana".indexOf("nan")\n[1,2,3].slice(1).indexOf(3)\n' \
 '>"hello".length()
 5
 >"hello".slice(1,3)
@@ -228,21 +229,19 @@ check "string methods" '"hello".length()\n"hello".slice(1,3)\n"hello".slice(-3)\
 >"hi".slice(5)
 ""
 >"banana".indexOf("nan")
-2
->"ab".indexOf("x")
--1
+?no method error
 >[1,2,3].slice(1).indexOf(3)
 1'
 
 check "method errors" '[1,2].foo()\n[1].push()\n(5).length()\n"ab".push(1)\n"x".y\n[,]\n{^X}' \
 '>[1,2].foo()
-?unknown method error
+?no method error
 >[1].push()
-?argument count error
+?arg count error
 >(5).length()
-?unknown method error
+?no method error
 >"ab".push(1)
-?unknown method error
+?no method error
 >"x".y
 ?type error
 >[,]
@@ -255,12 +254,12 @@ check "variables" 'let x = 5\nx = x + 1; x\nx += 10\nlet x = 1\nx\ny\nlet s = "a
 6
 >x += 10
 >let x = 1
-?duplicate name error
+?dup name error
 >x
 16
 >y
 y
-?undeclared name error
+?unknown name error
 >let s = "ab"; s += "cd"; s
 "abcd"'
 
@@ -303,7 +302,7 @@ true
 check "assignment errors" 'y = 2\n-x = 1\n{^X}x = y = 1\n{^X}let true = 1\n{^X}(x) = 1\n{^X}"ab"[0] = "c"\n' \
 '>y = 2
 y
-?undeclared name error
+?unknown name error
 >-x = 1
     ^
 ?syntax error
@@ -388,7 +387,7 @@ let f = null
 12
 >i
 i
-?undeclared name error
+?unknown name error
 >{ let s = 5; con.print(s) }
 5
 >s
@@ -447,7 +446,7 @@ k()
 +  return z }
 >k()
 z
-?undeclared name error'
+?unknown name error'
 
 # There are no ++ and -- (they were read as += 1 and -= 1, and so
 # listed differently from how they were typed): i++ is a syntax error,
@@ -470,7 +469,7 @@ let x
 {"a": 1, "z": 2}
 >({a: 1})
 a
-?undeclared name error
+?unknown name error
 >let x
       ^
 ?syntax error'
@@ -613,7 +612,7 @@ for (let i = 0; i < 1; i += 1) {LBRACE}{RBRACE}
 [3, 5]
 >t
 t
-?undeclared name error
+?unknown name error
 >let i = 0
 >for (let i = 0; i < 1; i += 1) {}'
 
@@ -682,6 +681,21 @@ f(10)
 >let f = (n) => n < 2 ? 1 : n * f(n-1)
 >f(10)
 3628800'
+
+# A call runs from a copy of the function's code on the value stack, or
+# from one that is running already (FNCOPY): so e and o, which call each
+# other, make a copy each, not one a call (which would run out of memory
+# long before 600 deep).
+check "mutual recursion" 'let o = 0
+let e = (n) => n == 0 ? 1 : o(n - 1)
+o = (n) => n == 0 ? 0 : e(n - 1)
+{WAIT9}[e(10), o(7), e(600)]
+' \
+'>let o = 0
+>let e = (n) => n == 0 ? 1 : o(n - 1)
+>o = (n) => n == 0 ? 0 : e(n - 1)
+>[e(10), o(7), e(600)]
+[1, 1, 1]' 15
 
 # A full heap: a call collects first if the value stack, which it moves
 # the 6502 stack to, has little room left (ALLOCH only keeps RESERVE).
@@ -805,12 +819,12 @@ let d = (a, a) => a
  ^
 ?syntax error
 >let h = (a) => a; h(1, 2)
-?argument count error
+?arg count error
 >5(1)
 ?type error
 >let d = (a, a) => a
              ^
-?duplicate name error
+?dup name error
 >for (;;) { let q = () => { break } }
                             ^
 ?syntax error
@@ -952,7 +966,7 @@ for (let k in ks) {LBRACE} e[k] = null {RBRACE}
 >for (let k in ks) { e[k] = null }
 >[e, dict]
 dict
-?undeclared name error'
+?unknown name error'
 
 # Blocks that are skipped while code runs are passed over at once, by the
 # length after their T_BLOCK (BLOCK, SKIPQ); and removing a dict key moves
@@ -1007,7 +1021,7 @@ math.sqrt(-1)
 +  math.rnd(-1)]
 [true, 0, -1]
 >math.sqrt(-1)
-?illegal quantity error'
+?bad quantity error'
 
 # && and || with a dict literal on the right: NEEDB once took the carry
 # NEXT left, and skipped the right side.
@@ -1190,18 +1204,11 @@ check "editor, limits" '"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx{DEL}"\n[1, "("
 ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbb
 bb"]'
 
-# Up arrow in an empty new entry brings back the one before.
-check "editor, recall" '[1,\n2]\n{UP}\n[1, 2][5]\n{UP}{LEFT}{DEL}1{RIGHT}\n7\nx{UP}{DEL}8\n' \
+# Up arrow on an entry's first row beeps and stays (there is no recall).
+check "editor, up arrow" '[1,\n2]\n{UP}7\nx{UP}{DEL}8\n' \
 '>[1,
 +  2]
 [1, 2]
->[1,
-+  2]
-[1, 2]
->[1, 2][5]
-?bad index error
->[1, 2][1]
-2
 >7
 7
 >8
@@ -1265,17 +1272,17 @@ con.input(1)
      ^
 ?syntax error
 >to.foo(1)
-?unknown method error
+?no method error
 >to.int(1)
-?unknown method error
+?no method error
 >math.floor("a")
 ?type error
 >to.chr(256)
-?illegal quantity error
+?bad quantity error
 >to.code("")
-?illegal quantity error
+?bad quantity error
 >con.input(1)
-?argument count error'
+?arg count error'
 
 # Ctrl-C stops a running program: a loop (checked on each pass) and a
 # recursion (checked on each call).  What the program did stays done.
@@ -1307,7 +1314,7 @@ os.read("x")
 '>[os, con]
 [os, con]
 >os.read("x")
-?unknown method error'
+?no method error'
 
 check "gr without a disk" '[gr, os]
 gr.page(1)
@@ -1315,10 +1322,48 @@ gr.page(1)
 '>[gr, os]
 [gr, os]
 >gr.page(1)
-?unknown method error'
+?no method error'
 
 if [ -f "$DISK" ]; then
 SCREEN=diskscreen
+# Code blocks move at any collection, even one while their code runs (it
+# runs from a copy): gr.page collects, and g's list was before f's code.
+check "code blocks move" 'let g = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+let f = (n) => {LBRACE}
+gr.page(1)
+return () => n * 2 {RBRACE}
+g = null
+{WAIT6}let h = f(4)
+{WAIT6}[h(), f(5)(), f(6)()]
+{WAIT9}let t = () => to.val("(x) => x * 3")
+[t()(5), t()(f(7)())]
+' \
+'>let g = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+>let f = (n) => {
++  gr.page(1)
++  return () => n * 2 }
+>g = null
+>let h = f(4)
+>[h(), f(5)(), f(6)()]
+[8, 10, 12]
+>let t = () => to.val("(x) => x * 3")
+>[t()(5), t()(f(7)())]
+[15, 42]' 6
+
+check "string indexOf" '"banana".indexOf("nan")
+"ab".indexOf("x")
+"ab".indexOf("")
+"ab".indexOf(1)
+' \
+'>"banana".indexOf("nan")
+2
+>"ab".indexOf("x")
+-1
+>"ab".indexOf("")
+0
+>"ab".indexOf(1)
+?type error'
+
 check "os files" 'os.prefix()
 {WAIT6}os.cat()
 {WAIT6}os.write("HI", "hello" + to.chr(13))
@@ -1367,7 +1412,7 @@ false
 "-"
 >con.write("ab"); os.cat(1, 2)
 ab
-?argument count error' 6
+?arg count error' 6
 
 check "os save and load" 'let x = {LBRACE}"a": [1, "x,y"]}
 x.f = (n) => n * 2
@@ -1473,7 +1518,7 @@ m.mod(5, 0)
 >[m.mod(-7.5, 2), m.mod(1e6, 7)]
 [0.5, 1]
 >m.mod(5, 0)
-?division by zero error' 6
+?div by zero error' 6
 
 # A whole y of -65536 (|y| was once worked out in 16 bits, as 0).
 check "math.pow of -65536" 'let m = math
@@ -1534,11 +1579,11 @@ m.pow(-2,0.5)
 >[m.sqrt(2),m.floor(-2.5),m.abs(-3)]
 [1.41421, -3, 3]
 >m.log(0)
-?illegal quantity error
+?bad quantity error
 >m.exp(89)
 ?overflow error
 >m.pow(-2,0.5)
-?illegal quantity error' 3
+?bad quantity error' 3
 
 # gr: a centred line, the same drawn back; clearing to a colour; xdraw's
 # collision counts (as Applesoft's) for a shape from a table; lo-res
@@ -1576,17 +1621,17 @@ gr.hplot(g,0,0)
 '>p
 [63, 96, 63, 85, 2, 1, 9, 9, 0]
 >gr.plot(40,0)
-?illegal quantity error
+?bad quantity error
 >gr.hplot(g,0,0,1)
-?argument count error
+?arg count error
 >gr.xdraw(g,s,2,0,0)
-?illegal quantity error
+?bad quantity error
 >gr.hplot(5,0,0)
 ?type error
 >gr.hplot(g,279.9,191)
 >g.hcolor=8
 >gr.hplot(g,0,0)
-?illegal quantity error' 3
+?bad quantity error' 3
 
 # Memory blocks: a page is the heap's until gr.page takes it, and again
 # once it isn't kept; os.bsave writes a block as a binary file, which
@@ -1690,7 +1735,7 @@ gr.hto(h,0,0)
 ?type error
 >h.x=300
 >gr.hto(h,0,0)
-?illegal quantity error' 6
+?bad quantity error' 6
 
 # A shape ends where its last vector leaves the pen, which becomes the
 # context's last point; with no x and y, it is drawn there (moves of 2
@@ -1725,7 +1770,7 @@ gr.draw(g,d,1,5)
 >[g.x,g.y]
 [22, 32]
 >gr.draw(g,d,1,5)
-?argument count error' 6
+?arg count error' 6
 
 # Two blocks can't share a page.
 check "memory blocks share no page" 'os.write("T", "abc")

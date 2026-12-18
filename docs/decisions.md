@@ -175,3 +175,45 @@ fallback is always the third, with `true` standing for the file's
 address when a fallback is given. A string (`null` for where) is the
 way to load data that can go anywhere, such as a shape table; it can't
 be called as machine code, since it moves.
+
+## Running code from copies
+
+*Done: an entry runs from `CODEBUF`, and a call from a copy of the
+function's code on the value stack, or from a copy that is running
+already and holds it.*
+
+The goal was a heap whose objects can all move whenever it collects,
+so that later work can move them out of a block's way. Code blocks
+couldn't: the interpreter holds raw addresses into the running code
+(`CODEP`, loop positions on the 6502 stack and in frames), so a
+collection while a line ran kept every code block where it was, and
+filled the space before one with a dead string, and the prompt
+collected again after the line.
+
+**Copying on every call** was measured first: `fib(15)` 16% slower,
+`qsort` 12%, and recursion only about half as deep. **Reusing a running
+copy** that holds the function brings that down to what is built:
+`fib(15)` 5.6% slower, `qsort` 0.7%, a loop calling a small function
+from another line 9.4% (it copies the function on every call), and
+recursion about 7% less deep than before (the frame holds 5 more
+bytes: the copy's size, its header pointer and the code block as a
+value). The search walks up to 16 frames, so mutual recursion reuses
+its copies too.
+
+**What went for room.** The search and copying cost about 300 bytes
+of the $D000 ROM, which had little free. To make room:
+- **Up-arrow recall** at a new prompt (about 80 bytes), which could
+  only bring back the entry just above.
+- **Shorter error messages** (35 bytes): `div by zero`, `bad quantity`,
+  `too long`, `no method`, `arg count`, `unknown name`, `dup name`.
+- **A string's `indexOf`** moved to EDEN.SYSTEM (about 75 bytes), through
+  a jump in page 3 (`SIDXHK`); without the disk it is a no method
+  error. A list's `indexOf` stays.
+- **Globals found once per copy.** A global's dict entry is written
+  into the code the first time it is found; that is now the running
+  copy, not the code block, so each new copy finds its globals by name
+  again. Writing it back to the block too would cost more room.
+- Code moved into the $Cxxx ROM's free blocks (`FINDOBJ`, `slice`).
+
+The collector also lost its code for pinned blocks, dead strings and
+filler bytes, which nothing makes any more.

@@ -160,11 +160,13 @@ PRRAW:          jsr     R0STR           ; a string: SA, SAL its view
 ; table, so gr.f and os.f are unknown methods without EDEN.SYSTEM.  Then
 ; H2LO's and VSTOPH's starting values: $20 (the hi-res pages are heap)
 ; and $C0 (the value stack ends at $C000); H2HI's, $60 (the hi-res region
-; ends at the main one); and the two hooks' (defs.s): COLLECT ends in an
-; RTS, and PRVAL prints anything else as a function.
+; ends at the main one); and the hooks' (defs.s): COLLECT ends in an
+; RTS, PRVAL prints anything else as a function, and s.indexOf is an
+; unknown method.
 PKGTABS:        .word   NOTAB, NOTAB, MATHTAB, TOTAB, HWTAB, CONTAB ; C_GR …
                 .byte   >HIRES, >VSTOP, >HEAPLO
                 .word   ISRTS, PRFN
+                jmp     NOMETH          ; (SIDXHK)
 PKGEND:
                 .assert C_OS = C_GR + 1 && C_CON = C_GR + 5, error, "PKGTABS order"
                 .assert PKGEND - PKGTABS = PKGRAMEND - PKGRAM, error, "PKGRAM"
@@ -263,8 +265,10 @@ NEXTLS:         ldy     #0
 ;
 ; It runs in the middle of the expression that called it, so it saves
 ; what that still needs on the 6502 stack (VALTAB, funcs.s: CODEW, TOK,
-; TOKP, NARGS, CODEP and CODEBLK) and puts it back after; the code it
-; parsed at CODEW is then forgotten.  The expression is gone through
+; TOKP, NARGS, CODEP, COPYP and the code block) and puts it back after;
+; the code it parsed at CODEW is then forgotten.  The code block is also
+; pushed on the value stack, and taken back from there, since a
+; collection while to.val's code runs may move it.  The expression is gone through
 ; twice, as an entry is: parsed (and checked) with PSTART ... PEND, then
 ; run from the tokens.  Each time it must be one expression and then the
 ; end (T_EOF): anything more is a syntax error.  The value is left in R0.
@@ -280,12 +284,27 @@ TVAL:           jsr     STRARG0
                 pha
                 dex
                 bpl     @save
+                lda     #3              ; the code block again, as a value
+                jsr     VALLOC          ; on the value stack, where the
+                ldy     #2              ; collector moves it (a raw copy
+@blk:           lda     CODEBV,y        ; on the 6502 stack wouldn't be;
+                sta     (VSP),y         ; and not through R0, which SA
+                dey                     ; may point into: a short string
+                bpl     @blk            ; is in the value itself)
                 stz     HASFN           ; (set if it makes a function:
                                         ; then PEND copies the code to the
                                         ; heap, for the closure)
+                lda     CODEW           ; room for a copy's header before
+                clc                     ; its code (CODERUN)
+                adc     #CPYHDR
+                sta     CODEW
+                bcc     @hdr
+                inc     CODEW + 1
+@hdr:
                 jsr     NEXTLS          ; its first row
-                lda     #$40            ; (X is no token: a { is a dict's)
-                jsr     PSTART          ; (X is $FF, from the loop above)
+                ldx     #$FF            ; (X is no token: a { is a dict's)
+                lda     #$40
+                jsr     PSTART
                 jsr     @expr
                 jsr     PEND
                 jsr     @expr
@@ -296,7 +315,13 @@ TVAL:           jsr     STRARG0
                 inx
                 cpx     #VALEND - VALTAB
                 bne     @rest
-                rts
+                ldy     #2              ; the code block, as it is now
+@back:          lda     (VSP),y
+                sta     CODEBV,y
+                dey
+                bpl     @back
+                lda     #3
+                jmp     DROP
 @expr:          jsr     EXPR1           ; one expression, then the end
                 lda     #T_EOF
                 jmp     EXPECT

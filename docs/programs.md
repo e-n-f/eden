@@ -162,9 +162,10 @@ tested for one. `docs/decisions.md` has why they went.)
 
 The interpreter reads the tokens one at a time with `NEXT`, as the
 parser did when the code was typed. Its position (`CODEP`) is a raw
-address into the code; while a line runs, the collector keeps every
-code block where it is, so the address stays good (`docs/values.md`,
-"Code doesn't move while a line runs").
+address into the code, which is never the code block in the heap but a
+copy that stays put while it runs: `CODEBUF` for the entry, or a
+function's copy on the value stack (`docs/values.md`, "Code runs from
+copies, so code blocks move").
 
 A syntax error puts a `^` under its place in the row. Errors while
 running don't say where they happened.

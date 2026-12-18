@@ -109,10 +109,10 @@ not. `src/lang/zp.s` has every address, with comments.
 | Range | What |
 |---|---|
 | $00–$01 | The collector's mark stack pointer (`GSP`): the Monitor uses these only while it boots |
-| $02–$14 | The interpreter: the value registers `R0`–`R2`, `SKIPN`, `TOKP`, `IV`; the collector's `GCPIN` and `GV` |
+| $02–$14 | The interpreter: the value registers `R0`–`R2`, `SKIPN`, `TOKP`, `IV`; the collector's `GV` |
 | $15–$1F | EDEN.SYSTEM's `gr` |
 | $20–$4F | The Monitor. ProDOS uses $3A–$4F as scratch, so nothing kept between calls may be there. The collector borrows A1–A4 ($3C–$43) and $4C–$4D, and `gr` uses $26–$27 as Applesoft does |
-| $50–$87 | The interpreter (Applesoft's old zero page): `ENV`, `FENV`, the method and loop state, `HEAPNX2` ($85–$86), `LISTV` and `LISTK`; the collector's `GTAG` and `GQ` at $67–$69 and `fp.s`'s `INDEX` at $5E. EDEN.SYSTEM's `MP` (a memory block, or its heap walk) at $88–$89. A few bytes are free ($54, $59, $60–$66, $8A–$8F) |
+| $50–$87 | The interpreter (Applesoft's old zero page): `ENV`, `FENV`, the method and loop state, `HEAPNX2` ($85–$86), `LISTV` and `LISTK`; the running code (`CODEBV`, `CODEBLK`, `COPYP`, `FRAMEV`) at $60–$66, laid out as in a call's frame; the collector's `GTAG` and `GQ` at $67–$69 and `fp.s`'s `INDEX` at $5E. EDEN.SYSTEM's `MP` (a memory block, or its heap walk) at $88–$89. A few bytes are free ($54, $59–$5B, $8A–$8F, and $0C–$0D and $EA–$EB elsewhere) |
 | $90–$B0 | The floating point (`fp.s`) |
 | $B1–$C6 | The parser's brackets, the editor, the lister and `to.val` |
 | $C7–$CF | EDEN.SYSTEM: `os.cat`'s entry, `gr`'s point, colour and shape state |
@@ -120,7 +120,7 @@ not. `src/lang/zp.s` has every address, with comments.
 | $0100–$01FF | The 6502 stack. `FOUT` builds a number's text at its bottom. Nesting stops with `too complex` well before it fills |
 | $0200–$02FF | `IN`: the row being lexed, or a line `con.input` reads, or what `to.str` captures |
 | $0340–$034E | `indexOf`'s saved views, `to.str`'s capture state, `math.rnd`'s state, the parser's `BBASE` and `SDEPTH` |
-| $0350–$0362 | `PKGRAM`: the six packages' tables, then `H2LO`, `VSTOPH`, `H2HI` and the two hooks, `GCHOOK` and `PRHOOK` (copied from the ROM by `COLD`, or put there by EDEN.SYSTEM) |
+| $0350–$0365 | `PKGRAM`: the six packages' tables, then `H2LO`, `VSTOPH`, `H2HI` and the three hooks, `GCHOOK`, `PRHOOK` and `SIDXHK` (a string's `indexOf`) (copied from the ROM by `COLD`, or put there by EDEN.SYSTEM) |
 | $0400–$07FF | Text page 1: the screen, which is also the editor's text |
 | $0800–$0FFF | `CODEBUF`: the tokens of the entry being parsed and run (the limit on one entry) |
 | $1000–$117F | The parser's tables: where each local's name is in the code (`SCOPES`) and where each nested function's names start (`FBASE`) |
@@ -180,8 +180,8 @@ Ctrl-Reset comes back to. An entry goes through it like this:
    `ERROR` puts the editor's cursor where it was found (`EDERR`).
 3. **Running.** `PEND` clears `PARSING` and `SKIPN` and points `CODEP`
    at the start of the tokens. If the entry makes a function, `CODERUN`
-   first copies the tokens to the heap, as a block of bytes, since
-   closures will point into them. `PENV` makes an environment for the
+   first copies the tokens to the heap, as a block of bytes, for the
+   closures to hold; the entry itself still runs from `CODEBUF`. `PENV` makes an environment for the
    entry's block-local variables, if it has any. Then `LINE` runs again,
    and `NEXT` now reads the tokens back from the code.
 4. **Printing.** The last statement's value, in `R0`, is printed unless
@@ -275,11 +275,13 @@ it is.
 
 ### Variables and functions
 
-A function's code stays in the tokens of the line it was typed in. Its
+A function's code is the tokens of the line it was typed in. Its
 `(` becomes `T_FUNC`, followed by the number of locals, the number of
 parameters and the function's length, so that making a closure skips
 the body. A closure is the environment it was made in, the code block
-and the offset of its `T_FUNC` there.
+and the offset of its `T_FUNC` there. Code never runs from the block
+itself, which may move at any collection, but from a copy
+("Running from copies", below).
 
 **Locals** are found when the line is parsed. While parsing, `SCOPES`
 lists where in the code each name that can be a local is declared, and
@@ -307,8 +309,12 @@ it there, the entry's number is written into the name's two bytes (with
 $80 added to the high byte, so it can't be taken for a local), and
 later runs of that code use the entry directly (`LOOKUP`, `GLOBAL`).
 That is safe because entries are never removed from the global dict.
+The bytes written are in the copy that is running, not in the code
+block, so each new copy of a function looks up its globals by name
+again, the first time each is used; a copy that is reused (a loop, or
+recursion) keeps them.
 A `let` of a name that already existed when the entry started is a
-`duplicate name` error (`LETBASE`); one that the same entry runs again,
+`dup name` error (`LETBASE`); one that the same entry runs again,
 in a loop, just sets it.
 
 ### The evaluator and the 6502 stack
@@ -318,14 +324,48 @@ of an expression, with the evaluation of the caller's expression
 still on it. So a call (`CALL`, `funcs.s`) copies the part of the 6502
 stack in use to the value stack, as a frame (a length byte, then the
 bytes), and starts the function with the 6502 stack empty. The bytes
-include the caller's place in the code (`CODEP`, `CODEBLK`), its
-environment (`FENV`), the previous frame (`FRAMEV`), `LOOPD` and
-`QUIET` (`SAVETAB`). `return` (or the end of the body) puts the stack
+include the size of the copy of the function's code the call made
+(0 if none), the caller's place in the code (`CODEP`), its code block
+(`CODEBV`, a value) and copy (`COPYP`), its environment (`FENV`), the
+previous frame (`FRAMEV`), `LOOPD` and `QUIET` (`SAVETAB`; `defs.s` has
+the offsets, `FR_COPYN` and on). `return` (or the end of the body) puts the stack
 back from the frame. So the 6502 stack only ever holds one function's
 nesting, and recursion is limited by memory, not by the 6502 stack:
 `r(300)` with `r = (n) => n == 0 ? 0 : 1 + r(n - 1)` works, and deeper
 recursion runs out of memory cleanly. A call collects first if less
 than 512 bytes are left between the heap and the value stack.
+
+### Running from copies
+
+The interpreter holds raw addresses into the code it is running:
+`CODEP`, the operands of names, loop positions on the 6502 stack and in
+saved frames. So code never runs from the heap, where the collector
+would move it. An entry runs from `CODEBUF`. A call (`FNCOPY`,
+`funcs.s`) runs the function from a copy on the value stack, just
+below its frame, which stays where it is until the call returns: a
+header of 6 bytes (where offset 0 of the block would be, `CH_BASE`, and
+the range of offsets the copy holds, `CH_OFS` to `CH_END`), then the
+code from the function's `T_FUNC` to the token after its body. `COPYP`
+points at the running copy's header, so making a closure works out its
+offset in the block as its address less `CH_BASE`.
+
+Before copying, `FNCOPY` looks for a copy that is running already and
+holds the function: the caller's (zero page is laid out like a frame,
+from `CODEBV - FR_CODEB`, for this), then the frames' (through
+`FR_FRAMEV`), up to 16 of them. A copy holds it if it is of the same
+code block and the function's offset is within its range. So recursion,
+mutual recursion, a loop calling a function from the same line, and a
+closure calling the function it was made in make no new copy. A new
+copy may collect first, and is an out of memory error if there is still
+no room.
+
+The cost, on a test build, against running from the heap: `fib(15)`
+5.6% slower (each call that makes a copy copies the body; fib's
+recursion reuses its copy, but the frame is 5 bytes bigger), `qsort`
+0.7%, and a loop calling a small function from another line 9.4%,
+which copies it on every call. Recursion goes about 7% less deep. In
+return, code blocks are ordinary heap objects that any collection may
+move.
 
 Nesting within one function is limited by the 6502 stack: the parser
 and the evaluator check the stack pointer as they go in (`STKCHK`) and
@@ -367,11 +407,13 @@ built for a package. `con.print(x)` is a method call on the constant
 `con`: `DOMCALL` finds the package's table through `PKGRAM` in page 3,
 which `COLD` copies from the ROM's `PKGTABS` and EDEN.SYSTEM replaces
 with its own. The ROM's entries for `os` and `gr` point at an empty
-table, so without the disk their functions are unknown methods. A
+table, so without the disk their functions are no method errors. A
 handler (`MCALL`) gets the number of arguments (already checked against
 the table) and the arguments on the value stack, and leaves its result
 in `R0`. A package function isn't a value: `con.print` without a call
-is a type error.
+is a type error. A string's `indexOf` is EDEN.SYSTEM's too, for room:
+`METHTAB` names `SIDXHK`, 3 bytes in `PKGRAM` that are a jump to the no
+method error until EDEN.SYSTEM puts a jump to its `SINDEXOF` there.
 
 `to.str` points the Monitor's output hook (`CSW`) at a routine that
 stores into `IN`, and prints the value the usual way, so its result is
@@ -399,14 +441,12 @@ the pointers to each object by Jonkers' threading, so objects need no
 extra field. It lives in the internal $Cxxx ROM. `docs/values.md`
 ("Garbage collection") describes it.
 
-While a line runs, the interpreter holds raw addresses into the code it
-is running: `CODEP`, names in values, loop positions on the 6502 stack
-and in saved frames. So a collection while a line runs (`GCPIN` set)
-keeps every code block alive and where it is, filling the space before
-one that can't be filled with a dead string. After a line that
-collected (`GCFLAG`), `LOOP` collects again before the next one, when
-only closures point into code, and then code blocks move like
-everything else.
+Code blocks move like everything else, whenever a collection comes:
+code runs only from copies outside the heap ("Running from copies").
+The block of each running copy is a root (`CODEBV`, and `FR_CODEB` in
+each frame), and the collector steps over a copy on the value stack by
+its size in the frame above it. So after a collection every object is
+live, and they lie end to end.
 
 `OBJ`, `SA` and `SB`, pointers that the list and string code holds
 across an allocation (the list being grown, the strings being joined),
@@ -610,7 +650,7 @@ allocate.
 
 * `math.pow` with a large negative whole `y` works out `x` to the `|y|`
   first, then divides 1 by it, so `math.pow(2, -200)` is an overflow
-  error rather than 0, and `math.pow(0.5, -200)` a division by zero
+  error rather than 0, and `math.pow(0.5, -200)` a div by zero error
   rather than an overflow.
 
 Fixed after they were found while commenting the code (`make test` has

@@ -146,12 +146,11 @@ RESERVE         = $100                  ; kept free for the value stack
 ; Returns the type in A.  Keeps T0-T3 and PTR2 (which mustn't point into
 ; anything that can move: see gc.s).  Uses X and Y.
 ; It tries the main region, then the hi-res one; if neither has room it
-; collects (with code blocks pinned, since a line is running) and tries
-; again, and if there is still no room it is an out of memory error.
+; collects and tries again, and if there is still no room it is an out
+; of memory error.
 ALLOCH:         pha                     ; save the type
                 jsr     @try
                 bcc     @fits
-                lda     #1              ; collect, with code blocks staying
                 jsr     COLLECT
                 jsr     @try
                 bcs     MEMERR
@@ -227,15 +226,12 @@ FITS:           lda     HEAPNX
                 sbc     VSP + 1
 @rts:           rts
 
-; Collect garbage, with the internal $Cxxx ROM switched in.  A nonzero:
-; code blocks stay where they are (while a line runs), and the prompt
-; collects again before the next line.  Keeps T0-T3.
+; Collect garbage, with the internal $Cxxx ROM switched in.  Everything
+; may move, code blocks too: no code runs from the heap.  Keeps T0-T3.
 ; GC itself is in the internal $Cxxx ROM (segment LANGCX), which is only
 ; visible while SETCXROM is on; the switch is put back as it was, since a
 ; caller (a math handler, through MCALL) may already be running there.
-COLLECT:        sta     GCPIN
-                sta     GCFLAG          ; (the prompt's collection clears it)
-                ldx     #3              ; save T0-T3 on the 6502 stack
+COLLECT:        ldx     #3              ; save T0-T3 on the 6502 stack
 @save:          lda     T0,x
                 pha
                 dex

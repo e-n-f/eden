@@ -61,13 +61,11 @@ COLDOS:         cld
                 sta     PWREDUP         ; for a warm Reset)
                 stz     SAVCSW + 1      ; (to.str isn't capturing output)
                 stz     ERUN            ; (nor is the editor running)
-                                        ; (EDITF and GCFLAG may hold
-                                        ; anything at power-on: harmless.
-                                        ; LOOP halves EDITF twice before
-                                        ; the first entry runs, so it is
-                                        ; $3F or less, never $42 or $43,
-                                        ; and GCFLAG only collects the
-                                        ; empty heap once)
+                                        ; (EDITF may hold anything at
+                                        ; power-on: harmless.  LOOP
+                                        ; halves it twice before the
+                                        ; first entry runs, so it is $3F
+                                        ; or less, never $42 or $43)
                 jsr     EMPTY           ; an empty heap
                 lda     #<HEAPLO        ; both regions start empty: the main
                 sta     HEAPNX          ; one at HEAPLO, the hi-res one at
@@ -120,22 +118,18 @@ LOOP:           ldx     #$FF            ; drop whatever was on the 6502
                 stz     R0              ; nothing is kept from the last
                 stz     R1              ; line but variables
                 stz     R2              ; (tag 0: each is an integer, which
-                                        ; the collector doesn't follow)
+                stz     CODEBV          ; the collector doesn't follow;
+                                        ; nor the last entry's code block)
                 jsr     FORGET          ; (nor OBJ, SA and SB: pkgs.s)
-                lda     GCFLAG          ; collected while running the last
-                beq     @prompt         ; line: again, moving code blocks
-                lda     #0              ; too, which can only stay where
-                jsr     COLLECT         ; they are while code runs
-                                        ; (A = 0 also clears GCFLAG)
-@prompt:        jsr     EGETLN          ; edit an entry (edit.s), then
+                jsr     EGETLN          ; edit an entry (edit.s), then
 ; check it as it is tokenized into CODEBUF, then evaluate it from the
 ; tokens.  PARSING is $81 for an entry from the editor.  (EGETLN only
 ; returns once the entry is to run: while it is being edited, Return
 ; goes through ERUNIT, edit.s, back to LOOP, and the next EGETLN returns
 ; with the entry's first row in IN.)
-                ldx     #<CODEBUF       ; the code goes at the start of
-                stx     CODEW           ; CODEBUF
-                ldx     #>CODEBUF
+                ldx     #<(CODEBUF + CPYHDR) ; the code goes at the start of
+                stx     CODEW           ; CODEBUF, after room for a
+                ldx     #>(CODEBUF + CPYHDR) ; copy's header (CODERUN)
                 stx     CODEW + 1
                 ldx     #T_SEMI         ; (as at the start of a statement)
                 jsr     PSTART
@@ -194,7 +188,7 @@ PSTART:         sta     PARSING
 ; 3 bytes a local: SLOTOF (funcs.s) gives that size for NNAMES locals.
 ; ALLOCH zeroes it, so its parent and slots read as the integer 0 (a
 ; let sets its slot when it runs).  With no locals FENV stays null.
-; ALLOCH may collect (with code blocks pinned) or fail with out of memory.
+; ALLOCH may collect or fail with out of memory.
 PENV:           lda     NNAMES
                 beq     PENVRTS         ; no locals: FENV stays null
                 jsr     SLOTOF          ; A = the block's size,
@@ -210,26 +204,35 @@ SETFENV:        jsr     SETR0           ; R0 = the value: tag A, PTR1
                 jmp     MOVR
 PENVRTS:        rts
 
-; Run the code just parsed, from CODEP to CODEW: where it is, or, if it
-; makes a function, from a copy in the heap, which a closure can point
-; into.  Read the first token.
+; Run the code just parsed, from CODEP to CODEW, where it is: CODEBUF
+; isn't in the heap, so it stays put while the code runs (a function is
+; run from a copy too: CALL, funcs.s).  Read the first token.
 ;
 ; PEND clears PARSING and SKIPN (now evaluate, and read the tokens from
-; the code), then falls into CODERUN.  CODERUN sets CODEBLK, the code
-; block that closures made while running record (with an offset into
-; it): the start of the code in CODEBUF, or, if HASFN says the code has
-; a function in it, a TG_BYTES heap object holding a copy of it.  CODEBUF
-; is reused by the next entry, but the heap copy lives as long as a
-; closure points into it.  Callers: LOOP, and TVAL (pkgs.s).
+; the code), then falls into CODERUN.  CODERUN sets COPYP to the CPYHDR
+; bytes left before the code for a copy's header (defs.s), and the code
+; block (CODEBV, CODEBLK) that closures made while it runs point into:
+; none (0, 0), or, if HASFN says the code makes a function, a TG_BYTES
+; heap object holding a copy of the code, which lives as long as a
+; closure points into it.  CODEBUF is reused by the next entry.  The
+; header says that the code here is that block's, from its start, so
+; that a call of a function in it runs it from here (FNCOPY).
+; Callers: LOOP, and TVAL (pkgs.s).
 ; Out: as NEXT, the first token in A and TOK.
 PEND:           stz     PARSING
                 stz     SKIPN
-CODERUN:        lda     CODEP           ; CODEBLK = the code's start
-                sta     CODEBLK
+CODERUN:        lda     CODEP           ; COPYP = the header before it
+                sec
+                sbc     #CPYHDR
+                sta     COPYP
                 lda     CODEP + 1
-                sta     CODEBLK + 1
+                sbc     #0
+                sta     COPYP + 1
+                stz     CODEBV          ; no code block yet
+                stz     CODEBLK
+                stz     CODEBLK + 1
                 lda     HASFN
-                beq     @rts            ; no function: run it where it is
+                beq     @rts            ; no function: none is needed
                 lda     CODEW           ; its length + HDRLEN + 1 (MOVE
                 sec                     ; copies one byte more)
                 sbc     CODEP
@@ -243,6 +246,7 @@ CODERUN:        lda     CODEP           ; CODEBLK = the code's start
                 bcc     @1
                 inc     T1
 @1:             lda     #TG_BYTES       ; (the collector uses A1)
+                sta     CODEBV
                 jsr     ALLOCH          ; PTR1 = the new block
 ; MOVE's pointers are set only now, after ALLOCH, since a collection
 ; there would use A1-A4 itself.  CODEP and CODEW are not in the heap, so
@@ -252,19 +256,35 @@ CODERUN:        lda     CODEP           ; CODEBLK = the code's start
                 sta     A1L,x           ; (relies on CODEW = CODEP + 2,
                 dex                     ; and A2L = A1L + 2)
                 bpl     @a
-                lda     PTR1            ; CODEBLK = the block, and A4 and
-                sta     CODEBLK         ; CODEP = its first byte after the
-                clc                     ; header, where the code goes
+                lda     PTR1            ; CODEBLK = the block, and A4 =
+                sta     CODEBLK         ; its first byte after the header,
+                clc                     ; where the code goes
                 adc     #HDRLEN
                 sta     A4L
-                sta     CODEP
                 lda     PTR1 + 1
                 sta     CODEBLK + 1
                 adc     #0
                 sta     A4L + 1
-                sta     CODEP + 1
                 ldy     #0              ; (MOVE wants Y = 0)
                 jsr     MOVE            ; copy CODEP..CODEW, inclusive
+                lda     CODEP           ; the header: the base is CODEP -
+                sec                     ; HDRLEN, where the block's start
+                sbc     #HDRLEN         ; would be; all of it counts
+                sta     (COPYP)         ; (from 0 to $FFFF)
+                lda     CODEP + 1
+                sbc     #0
+                ldy     #CH_BASE + 1
+                sta     (COPYP),y
+                lda     #0
+                iny
+                sta     (COPYP),y
+                iny
+                sta     (COPYP),y
+                lda     #$FF
+                iny
+                sta     (COPYP),y
+                iny
+                sta     (COPYP),y
 @rts:           jmp     NEXT
 
 ; End the line GETLN read (X long) with a zero, and clear the high bits.
@@ -441,16 +461,16 @@ PRMSG:          ldy     #0
 MSGS:           MSG     "syntax"                ; ERRSYN, 0
                 MSG     "type"                  ; ERRTYPE
                 MSG     "overflow"              ; ERROV
-                MSG     "division by zero"      ; ERRDV0
-                MSG     "illegal quantity"      ; ERRFC
+                MSG     "div by zero"           ; ERRDV0
+                MSG     "bad quantity"          ; ERRFC
                 MSG     "out of memory"         ; ERRMEM
                 MSG     "too complex"           ; ERRCPX
-                MSG     "string too long"       ; ERRLONG
+                MSG     "too long"              ; ERRLONG
                 MSG     "bad index"             ; ERRRANGE
-                MSG     "unknown method"        ; ERRMETH
-                MSG     "argument count"        ; ERRARGS
-                MSG     "undeclared name"       ; ERRUNDEF
-                MSG     "duplicate name"        ; ERRDUP, 12
+                MSG     "no method"             ; ERRMETH
+                MSG     "arg count"             ; ERRARGS
+                MSG     "unknown name"          ; ERRUNDEF
+                MSG     "dup name"              ; ERRDUP, 12
                 MSG     "break"                 ; ERRBRK, 13
                 .byte   " error", $0D | $80  ; (and a Return)
                 MSG     "EDEN"                  ; MSGBANNER

@@ -15,7 +15,7 @@ Eden comes in two forms:
   `gr` draws on takes 8K more while it is in use. See "Extended Eden" below.
 
 A program that uses only the first works in both. In plain Eden, a function of `os` or
-`gr`, or of `math` beyond the ROM's, is an unknown method error.
+`gr`, or of `math` beyond the ROM's, is a no method error.
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
 what to cut. The ROM language is about 11,900 bytes, in $D000–$F7FF, the internal $Cxxx
@@ -55,9 +55,8 @@ In the editor:
   bracket. With nothing after the cursor, that is a new empty row.
 - A syntax error shows its message and puts the cursor where the error was found, to
   fix it and press Return at the end of the last row again.
-- Up arrow at a new prompt, before anything is typed, brings back the entry above it on
-  the screen (the nearest row starting with `>`, and the `+` rows under it), with the
-  cursor at its end: to run it again, or to fix it after an error.
+- Up arrow on an entry's first row only beeps: there is no recall of earlier entries
+  (Ctrl-E, below, brings back a function to edit).
 - Ctrl-E, when the entry is one row holding only a name or names joined by `.` (`f`,
   `d.f`), runs it, then puts ` = ` and its value after it, to edit and run again: type a
   function's name and press Ctrl-E, and the entry becomes `f = (x) => …`, with
@@ -218,16 +217,16 @@ not an expression: `a = b = 1` is a syntax error, and so is `let a, b`.
 
 Variables declared at the prompt are global. They survive errors and Ctrl-Reset;
 only a cold start clears them.
-Declaring one twice is a duplicate name error. Only a `let` at the top level of an
+Declaring one twice is a dup name error. Only a `let` at the top level of an
 entry, outside any block, makes a global. Inside a function, `let` and parameters are
 local, and a local must be declared before it is used. A `let` in a block, or in a
 `for`'s header, at the prompt or in a function, is only known until the block or loop
 ends, and may hide a variable of the same name outside it; twice in one block is a
-duplicate name error. So `for (let i = 0; …)` at the prompt leaves no `i` behind, and
+dup name error. So `for (let i = 0; …)` at the prompt leaves no `i` behind, and
 can be typed again; to create a global inside a block, declare it first, outside the
 block (`let g = null`), and assign it there. A closure made in the block keeps it. A
 loop's passes share the one variable (in JavaScript each pass has its own), so closures
-made in a loop all see its last value. Using a name that exists nowhere is an undeclared
+made in a loop all see its last value. Using a name that exists nowhere is an unknown
 name error. A `let` run again by a loop sets the variable again.
 
 ## Functions
@@ -236,7 +235,7 @@ name error. A `let` run again by a loop sets the variable again.
 returns what `return` gives, or null. A one-parameter function still needs the
 parentheses: `x => x` is a syntax error. Functions are values: store them in variables, lists or dict fields. They
 are closures: they keep the variables of the functions they were made in. They may be
-recursive. Calling with the wrong number of arguments is an argument count error.
+recursive. Calling with the wrong number of arguments is an arg count error.
 `d.f(x)` calls the function in field `f` of `d`.
 
 A function prints as its code, with its own spacing. Each row is filled as far as it goes, up to 39 columns, and broken only
@@ -252,10 +251,10 @@ in it that is longer than a row (a long string, say) is wrapped by the screen.
 | `push(v)` | list | adds `v` at the end; gives the new length |
 | `pop()` | list | removes and gives the last value; null if the list is empty |
 | `slice(start, end)` | list, string | a copy of that part; `end` optional, negatives count from the end |
-| `indexOf(v)` | list, string | the first position of `v`, or -1 |
+| `indexOf(v)` | list, string | the first position of `v`, or -1 (on a string, Extended Eden only) |
 
-Anything else, or a method on another type (`(5).length()`, a dict's `length()`), is an
-unknown method or type error.
+Anything else, or a method on another type (`(5).length()`, a dict's `length()`), is a
+no method or type error.
 
 ## What works on which type
 
@@ -263,7 +262,7 @@ unknown method or type error.
 |---|---|---|
 | integer, float | arithmetic `+ - * /`, unary `-`, comparison `< > <= >=`, `==`; as an index (if whole) | `.length()` and other methods |
 | integer | bitwise `& \| ^ ~` (signed) | bitwise on a float (a whole float in the integer range is already an integer) |
-| string | `+` joins two strings; `+=`; `< > <= >=` by character code; `==`; `s[i]` (a one-character string); `length()`, `slice()`, `indexOf()` (finds a substring); `for (c in s)` gives each character as a one-character string | `-`, `*` (no repeating), assigning `s[i] = …` (strings can't be changed) |
+| string | `+` joins two strings; `+=`; `< > <= >=` by character code; `==`; `s[i]` (a one-character string); `length()`, `slice()`, `indexOf()` (finds a substring; Extended Eden only); `for (c in s)` gives each character as a one-character string | `-`, `*` (no repeating), assigning `s[i] = …` (strings can't be changed) |
 | list | `l[i]` and `l[i] = …`; `length()`, `push()`, `pop()`, `slice()`, `indexOf()`; `for (x in l)` gives each value; `==` (same list only) | `+` (no joining), `<` and the other comparisons |
 | dict | `d[k]`, `d.k`, and assigning to either; `for (k in d)` gives each key, in the order added (removing one moves the last into its place); assigning null removes a key; `==` (same dict only); `d.f(x)` calls the function in field `f` | methods such as `length()` |
 | boolean | `! && \|\|`, `c ? a : b`, conditions of `if` and `for`, `==` | arithmetic, comparison |
@@ -288,14 +287,14 @@ called: `con.print` without `(…)` is a type error.
 | `con.write(a, b, …)` | the same without the Return |
 | `con.input()` | reads a line from the keyboard and gives it as a string (print a prompt first with `con.write`) |
 | `hw.peek(address)` | the byte at that address |
-| `hw.poke(address, byte)` | stores the byte; a value over 255 is an illegal quantity error |
+| `hw.poke(address, byte)` | stores the byte; a value over 255 is an bad quantity error |
 | `hw.call(address)` | runs the machine code there (`JSR`); gives null |
 | `to.str(x)` | `x` as the prompt would print it, so a string is quoted; functions are printed as their code. At most 255 characters |
 | `to.val(s)` | the value of the expression written in `s`, as `to.str` writes it: `to.val(to.str(x))` is a copy of `x`. `s` may have several rows, each ending with a Return (`to.chr(13)`); names in it are globals. A statement, or anything after the expression, is a syntax error. A function's copy has lost what it captured (see below) |
 | `to.chr(code)` | the one-character string with that code (0–255) |
-| `to.code(s)` | the code of the first character of `s`; `""` is an illegal quantity error |
+| `to.code(s)` | the code of the first character of `s`; `""` is an bad quantity error |
 | `math.floor(x)`, `math.ceil(x)` | the whole number at or below `x`, or at or above it (there is no `to.int`: for rounding towards zero, `floor` a positive number and `ceil` a negative one) |
-| `math.sqrt(x)` | the square root; a negative `x` is an illegal quantity error. Exact for perfect squares |
+| `math.sqrt(x)` | the square root; a negative `x` is an bad quantity error. Exact for perfect squares |
 | `math.rnd()`, `math.rnd(n)` | a random float from 0 to 1, never exactly either, or `math.floor(math.rnd() * n)`. So a positive `n` gives a whole number from 0 to `n` - 1, a negative one a whole number from `n` to -1, and 0 gives 0; a float `n` works the same way. A 16-bit generator, seeded from the time spent waiting for keys |
 
 Addresses and bytes are integers; a negative address counts as its low 16 bits
@@ -309,11 +308,12 @@ digits past the sixth. A row is at most 255 characters.
 
 ## Errors
 
-syntax error, type error, overflow, division by zero, illegal quantity, out of memory,
-too complex (nesting too deep), string too long, bad index, unknown method, argument
-count, undeclared name, duplicate name, break (Ctrl-C).
+syntax, type, overflow, div by zero, bad quantity (a number out of range), out of
+memory, too complex (nesting too deep), too long (a string), bad index, no method,
+arg count, unknown name, dup name (declared twice), break (Ctrl-C); each prints as
+`?` and its name and ` error`.
 
-A syntax error in an entry puts a `^` under where it was found. An undeclared name error
+A syntax error in an entry puts a `^` under where it was found. An unknown name error
 prints the name on the row above the message (after anything the entry printed on its
 last row, if it didn't end the row).
 
@@ -395,7 +395,7 @@ if (os.read("NOTES", null) == null && os.error() == 70) { … }
 The fallback is for ProDOS's failures, and for a memory block's (`?memory in use
 error`, 224 from `os.error()`, and `?file too big error`, 225). These are errors even
 with one: a file that `os.load` can't read as a value (a syntax error in it), a file too
-long for a string (`os.read` of 64K or more: string too long), and a name or contents
+long for a string (`os.read` of 64K or more: too long), and a name or contents
 of the wrong type (type error).
 
 | Function | Gives | Fallback |
@@ -444,7 +444,7 @@ precise.
 | `math.log(x)` | the natural logarithm; `x` must be more than 0 |
 | `math.exp(x)` | e to the `x`; above about 88 it is an overflow, below about -88 it is 0 |
 | `math.pow(x, y)` | `x` to the `y`. A whole `y` multiplies (so `math.pow(2, 10)` is exactly 1024, and `x` may be negative); otherwise `x` must be at least 0 |
-| `math.mod(a, b)` | `a - b * math.floor(a / b)`: the remainder, with `b`'s sign (as Python's `%`), so `math.mod(-7, 3)` is 2. Works on floats; a `b` of 0 is a division by zero error |
+| `math.mod(a, b)` | `a - b * math.floor(a / b)`: the remainder, with `b`'s sign (as Python's `%`), so `math.mod(-7, 3)` is 2. Works on floats; a `b` of 0 is a div by zero error |
 | `math.pi()` | π |
 
 ### gr
@@ -464,7 +464,7 @@ changes the colour and setting `g.x` and `g.y` moves the pen. The page is the
 context's while it is kept (see "Memory blocks"): asking for a page that is in use is
 a `?memory in use error`, unless a fallback is given.
 
-Coordinates may be floats (they are floored); one off the screen is an illegal quantity
+Coordinates may be floats (they are floored); one off the screen is an bad quantity
 error. A context that isn't a dict with a page's block as its `"mem"` is a type error.
 Each function but `page`, `scrn` and the shapes gives null.
 
@@ -525,11 +525,11 @@ parts that could go, with the ROM they would free and what would be lost.
 | `for (x in c)` | ~165 | only the counting `for` |
 | `for` in a list literal | ~90 | `push` in a loop (`%` went for it) |
 | `for` in a dict literal | 47 | setting keys in a loop |
-| Error message text | 157 | numbered errors |
+| Error message text | 122 | numbered errors |
 | Ctrl-C (`CHKBRK`, and the checks in loops and calls) | 24 | only Ctrl-Reset to stop a program |
 | Passing over a string statement (`STMTS`) | 31 | a string used as a comment is made on the heap each time it runs |
 | Bitwise `& \| ^ ~` | ~82 | (`<<` and `>>` went, for block scope; multiply or divide by a power of 2) |
-| `indexOf` | ~130 | |
+| `indexOf` on lists | ~50 | (a string's `indexOf` is Extended Eden's, in RAM) |
 | Hex literals (`$C000`) | ~120 | taken out to scope blocks at the prompt: decimal only (`\xHH` escapes stay) |
 | Quoted strings in printing (`PRQSTR`) | 79 | strings print raw, ambiguous in lists |
 | `push` and `pop` | ~50 | lists only grow by literals |

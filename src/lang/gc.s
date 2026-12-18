@@ -8,11 +8,13 @@
 ; which may point into the middle of an object: those are turned
 ; into the object (as a value in DSLOT) and an offset, and back after.
 ;
-; Code blocks (TG_BYTES) are pointed into by raw addresses while a line
-; runs, from zero page and both stacks, so then (GCPIN) they are all live
-; and stay where they are, and the space before one that can't be filled is left
-; as a dead string, or as filler bytes ($01) if there are only 1 or 2.
-; At the prompt, after a line that collected, they move like the rest.
+; Code blocks (TG_BYTES) move like everything else: code never runs from
+; the heap, only from copies (CODEBUF, or a function's copy on the value
+; stack: CALL, funcs.s), so no raw address points into a block.  The
+; block of each running copy is a root (CODEBV, and FR_CODEB in each
+; frame), and a copy on the value stack is stepped over, by its size in
+; the frame (FR_COPYN).  So after a collection every object is live, and
+; the objects are end to end, with nothing between them.
 ;
 ; ---------------------------------------------------------------------------
 ; What it works on.
@@ -38,13 +40,12 @@
 ;                block), which only the allocator needs to know
 ;
 ; Each region is compacted on its own: objects never move from one to the
-; other.  Between objects there may be filler bytes ($01, not a header:
-; 1 byte each), which FILLGAP leaves; the heap walks step over them.
+; other.
 ;
 ; Threading.  While compacting, the header of an object O is swapped with
 ; a value V that points to O: O's header then holds a "thread", which is
-; V's tag without its top bit ($00-$7F, so never a header, and never
-; $01, a filler byte, as no tag is $81) and V's address, and V holds what
+; V's tag without its top bit ($00-$7F, so never a header) and V's
+; address, and V holds what
 ; O's header held.  Threading every value that points to O makes a chain
 ; from O's header through all of them, ending in O's real header.
 ; Unthreading O (UNTHR) follows the chain, writing O's new address into
@@ -69,19 +70,18 @@
 ;    are worked out again from the objects' new places.
 ;
 ; Its zero page (zp.s) is GV, GP (A1L), GE (A2L), GF (A4L), GR, GQ, GTAG,
-; NEWA, GSP and GOVF, which hold nothing from one collection to the next,
-; and GCPIN.  Its other variables (GS, GVEC, RVEC, WVEC, GT, GEND, GREG,
-; R1END, DSLOT, DOFLO, DOFHI) are at $1180-$11FF, next to the mark
-; stack; GCFLAG there is COLLECT's and the prompt's.
+; NEWA, GSP and GOVF, which hold nothing from one collection to the
+; next.  Its other variables (GS, GVEC, RVEC, WVEC, GT, GEND, GREG,
+; R1END, DSLOT, DOFLO, DOFHI) are at $1180-$119D, next to the mark
+; stack.
 ;
 ; The code is spread over the free blocks of the internal ROM (lang.cfg):
 ; LANGCX ($C4C8), LANGC8A ($C800), LANGC8 ($C9A8), LANGCF ($CF37) and
 ; LANGCE ($CED4).  The internal ROM must be switched in (SETCXROM) while
 ; any of it runs.
 
-; GC: collect garbage.  On entry GCPIN is nonzero if a line is running
-; (code blocks stay put); COLLECT sets it, and keeps T0-T3 for its
-; caller.  Everything else the collector uses is scratch.
+; GC: collect garbage.  COLLECT (value.s) keeps T0-T3 for its caller;
+; everything else the collector uses is scratch.
 ;
 ; First, the raw pointers: for each of OBJ, SA and SB (DTAB, X = 2 to 0),
 ; find the heap object it points into.  If there is one, DSLOT gets a
@@ -155,8 +155,7 @@ GC:             ldx     #2              ; the raw pointers as values
                 jsr     START2          ; GV = GF = the start of the heap
 @p1:            jsr     ATEND2
                 bcs     @pass2
-                jsr     UNTHR           ; (C clear: filler)
-                bcc     @next1
+                jsr     UNTHR
                 jsr     LIVE
                 bcc     @next1          ; (garbage: it isn't kept)
                 lda     NEWA            ; GF = where the next one goes
@@ -182,7 +181,6 @@ GC:             ldx     #2              ; the raw pointers as values
 @p2:            jsr     ATEND2
                 bcs     @done
                 jsr     UNTHR
-                bcc     @next2
                 jsr     LIVE
                 bcc     @next2
                 lda     (GV)            ; unmark it
@@ -190,22 +188,11 @@ GC:             ldx     #2              ; the raw pointers as values
                 sta     (GV)
                 lda     GF              ; where it is already?
                 cmp     GV
-                bne     @move
+                bne     @slide
                 lda     GF + 1
                 cmp     GV + 1
-                beq     @stay
-@move:          lda     NEWA            ; NEWA = GV (but GF isn't): a
-                cmp     GV              ; code block that stays
                 bne     @slide
-                lda     NEWA + 1
-                cmp     GV + 1
-                bne     @slide
-                jsr     FILLGAP         ; a code block that stays
-                lda     GV              ; (and the next goes after it)
-                sta     GF
-                lda     GV + 1
-                sta     GF + 1
-@stay:          lda     GF              ; GF past it
+                lda     GF              ; GF past it
                 clc
                 adc     GS
                 sta     GF
@@ -277,7 +264,7 @@ GC:             ldx     #2              ; the raw pointers as values
                 bpl     @rest
                 rts
 
-; GV += GS: on to the next object (or filler byte).
+; GV += GS: on to the next object.
 NEXTGV:         lda     GV
                 clc
                 adc     GS
@@ -287,34 +274,16 @@ NEXTGV:         lda     GV
                 sta     GV + 1
                 rts
 
-; For the object (or filler byte) at GV: NEWA = where it goes, point every
-; value threaded to it there, and GS = its size.  C clear if it is a
-; filler byte.
-;
-; NEWA is GF, the next free place, except that while a line runs (GCPIN)
-; a code block stays where it is.  Each link of the chain is a thread in
+; For the object at GV: NEWA = where it goes, GF (the next free place),
+; point every value threaded to it there, and GS = its size.  Each link of the chain is a thread in
 ; the header: the pointing value's tag less its top bit, and the value's
 ; address (in GQ).  The value holds the next link, or at the end the real
 ; header, which goes back into the object; the value gets its tag back
 ; and NEWA as its address.  The chain ends when the header's first byte
 ; has its top bit set: a type, not a thread.  Clobbers A, X, Y, GQ.
-UNTHR:          lda     (GV)
-                cmp     #1
-                beq     GSIZE           ; (a filler byte)
-                lda     GF              ; where it goes: the next free
-                sta     NEWA            ; place, or where it is if it is
-                lda     GF + 1          ; a code block that stays
-                sta     NEWA + 1
-                lda     GCPIN
-                beq     @loop
-                lda     (GV)            ; (a thread's tag is its value's,
-                ora     #$80            ; without the top bit)
-                and     #$FE            ; (and a header's mark bit off)
-                cmp     #TG_BYTES
-                bne     @loop
-                lda     GV
-                sta     NEWA
-                lda     GV + 1
+UNTHR:          lda     GF              ; where it goes: the next free
+                sta     NEWA            ; place
+                lda     GF + 1
                 sta     NEWA + 1
 @loop:          lda     (GV)            ; a header, or a thread?
                 bmi     GSIZE           ; (a header: done, GS its size)
@@ -341,26 +310,18 @@ UNTHR:          lda     (GV)
                 sta     (GQ),y
                 bra     @loop
 
-; GS = the size of the object (or filler byte) at GV.  C set unless it is
-; a filler byte.  The header must not be threaded.  Clobbers A, Y.
-GSIZE:          lda     (GV)
-                cmp     #1
-                bne     @obj
-                sta     GS              ; (1 byte)
-                stz     GS + 1
-                clc
-                rts
-@obj:           ldy     #1
+; GS = the size of the object at GV.  The header must not be threaded.
+; Clobbers A, Y.
+GSIZE:          ldy     #1
                 lda     (GV),y
                 sta     GS
                 iny
                 lda     (GV),y
                 sta     GS + 1
-                sec
                 rts
 
-; Call (WVEC), A (low) X (high), with GV at each object in the heap
-; (filler bytes are skipped).  The routine may clobber A, X, Y, GS and
+; Call (WVEC), A (low) X (high), with GV at each object in the heap.
+; The routine may clobber A, X, Y, GS and
 ; anything but GV.
 ;
 ; Only RESCAN uses this, in the mark phase.  START2 sets the bounds that
@@ -371,11 +332,9 @@ WALK:           sta     WVEC
                 jsr     START2          ; GV = the start of the heap
 @loop:          jsr     ATEND2
                 bcs     @rts
-                jsr     GSIZE
-                bcc     @next           ; (a filler byte)
                 jsr     @call
-                jsr     GSIZE           ; (GS again, after the call)
-@next:          jsr     NEXTGV
+                jsr     GSIZE           ; GS, after the call
+                jsr     NEXTGV
                 bra     @loop
 @call:          jmp     (WVEC)
 @rts:           rts
@@ -505,17 +464,11 @@ MARKO:          lda     (GR)            ; the mark bit (bit 0) into C
 @full:          sta     GOVF            ; (nonzero)
                 rts
 
-; C set if the object at GV is live: marked, or a code block that stays
-; (since raw addresses point into those, they are all kept).  Its header
-; must be unthreaded.
+; C set if the object at GV is live: marked.  Its header must be
+; unthreaded.
 LIVE:           lda     (GV)
                 lsr     a
-                bcs     @rts            ; (marked)
-                lda     GCPIN           ; (not running a line: C clear)
-                beq     @rts
-                lda     (GV)            ; (unmarked: TG_BYTES is the
-                cmp     #TG_BYTES       ; highest type)
-@rts:           rts
+                rts
 
 ; For WALK: mark what a marked object leads to.  (After the mark stack
 ; overflowed, a marked object may not have had its values looked at.)
@@ -553,7 +506,7 @@ THREAD:         jsr     HEAPV
 @rts:           rts
 
 ; Values (in DSLOT) and offsets for the raw pointers.  (PTR2 is never
-; kept across an allocation, except into a code block, which stays.)
+; kept across an allocation.)
 ; DTAB holds the zero-page addresses of the raw pointers, indexed by X
 ; = 0 to 2 as DOFLO and DOFHI are; their values are at DSLOT + 3 * X.
         .segment "LANGC8A"
@@ -565,22 +518,23 @@ DTAB:           .byte   OBJ, SA, SB
 ; R0, R1, R2 (the value registers), ENV (the global environment), FENV
 ; (the running function's environment, or null), and the three values in
 ; DSLOT.  (The two halves are in different blocks of the ROM, for room.)
-ROOTLO:         .byte   R0, R1, R2, ENV, FENV
+ROOTLO:         .byte   R0, R1, R2, ENV, FENV, CODEBV
                 .byte   <DSLOT, <(DSLOT + 3), <(DSLOT + 6)
-NROOTS          = 8
+NROOTS          = 9
         .segment "LANGCF"
-ROOTHI:         .byte   0, 0, 0, 0, 0
+ROOTHI:         .byte   0, 0, 0, 0, 0, 0
                 .byte   >DSLOT, >(DSLOT + 3), >(DSLOT + 6)
         .segment "LANGC8"
 
 ; ---------------------------------------------------------------------------
 ; In the internal $C800 ROM, which the internal $Cxxx switch also shows.
 ; (Nothing here may touch $CFFF, which would switch that space off.)
-; (This is FINDOBJ and ROOTS, at $C9A8; the blocks below are elsewhere in
-; the internal ROM, each in its own segment.)
+; (This is ROOTS, at $C9A8, and FINDOBJ, in the $C4C8 block; the blocks
+; below are elsewhere in the internal ROM, each in its own segment.)
 
-; C set if GR points into a heap object, then at GV.  (C clear if it
-; isn't in the heap, or is in a filler byte.)  This walks the region GR
+        .segment "LANGCX"               ; (for room)
+; C set if GR points into a heap object, then at GV; C clear if it isn't
+; in the heap.  This walks the region GR
 ; is in from its start, object by object, to the last one that starts at
 ; or below GR.  Clobbers A, X, Y, GS, GT.
 FINDOBJ:        jsr     INHEAP
@@ -607,28 +561,30 @@ FINDOBJ:        jsr     INHEAP
                 sta     GV
                 lda     GT + 1
                 sta     GV + 1
-                lda     (GV)            ; (not a filler byte)
-                eor     #1              ; (C clear only if the byte is 1)
-                cmp     #1
+                sec
 @rts:           rts
 
+        .segment "LANGC8"
 ; Call (RVEC), A (low) X (high), with GQ at each root.  The routine may
 ; clobber A, X, Y, GQ, GR and GTAG, but not GV or GT.
 ;
 ; First the roots in memory (ROOTLO, ROOTHI).  Then the value stack, from
 ; VSP up to the top (VSTOPH): mostly 3-byte values, but where a function
 ; was called (FRAMEV, and the FRAMEV each frame saved, going up), there
-; is a call's frame instead, as CALL (funcs.s) makes it:
+; is a call's frame instead, and above it the function's copy of its
+; code, if it made one, as CALL (funcs.s) makes them:
 ;
 ;       +0      n, the number of 6502 stack bytes saved
-;       +1..+n  the 6502 stack as it was: CODEP (+1), CODEBLK (+3), FENV
-;               (+5, the caller's environment, a value), FRAMEV (+8,
-;               the frame before), LOOPD, QUIET, and then the caller's
-;               own return addresses and loops
+;       +1..+n  the 6502 stack as it was: the size of the function's
+;               copy (0 if it made none), the caller's CODEP, COPYP,
+;               code block (a value), FENV (a value), FRAMEV (the frame
+;               before)... (FR_COPYN... in defs.s), and then the
+;               caller's own return addresses and loops
+;       then    the copy, that many bytes
 ;
-; In a frame, only the saved FENV is a value; the rest are raw addresses,
-; into code or the ROM.  At the prompt FRAMEV is VSTOP, which isn't
-; reached.
+; In a frame, only the code block and FENV are values; the rest are raw
+; addresses, into code, the value stack or the ROM, or sizes.  At the
+; prompt FRAMEV is VSTOP, which isn't reached.
 ROOTS:          sta     RVEC
                 stx     RVEC + 1
                 ldx     #NROOTS - 1
@@ -658,20 +614,32 @@ ROOTS:          sta     RVEC
                 lda     GV + 1
                 cmp     GT + 1
                 bne     @value
-                ldy     #8              ; a call's frame: the 6502 stack it
-                lda     (GV),y          ; saved, from CALL's pushes of
-                sta     GT              ; CODEP, CODEBLK, FENV, FRAMEV,...
-                iny                     ; (GT = the frame before, from the
-                lda     (GV),y          ; saved FRAMEV)
+                ldy     #FR_FRAMEV      ; a call's frame: the 6502 stack
+                lda     (GV),y          ; it saved, from CALL's pushes
+                sta     GT              ; (GT = the frame before, from the
+                iny                     ; saved FRAMEV)
+                lda     (GV),y
                 sta     GT + 1
-                lda     #5              ; the saved environment
+                lda     #FR_CODEB       ; the caller's code block
                 jsr     @at
-                lda     (GV)            ; past the frame
-                sec                     ; (GV += n + 1)
+                lda     #FR_FENV        ; and environment
+                jsr     @at
+                lda     (GV)            ; past the frame and the copy:
+                sec                     ; GV += n + 1 + its size
+                ldy     #FR_COPYN
+                adc     (GV),y
+                tax
+                iny
+                lda     (GV),y
+                adc     #0
+                tay
+                txa
+                clc
                 adc     GV
                 sta     GV
-                bcc     @stack
-                inc     GV + 1
+                tya
+                adc     GV + 1
+                sta     GV + 1
                 bra     @stack
 @value:         lda     #0              ; a value
                 jsr     @at
@@ -690,39 +658,6 @@ ROOTS:          sta     RVEC
                 sta     GQ + 1
 @call:          jmp     (RVEC)          ; (and call the routine)
 @rts:           rts
-
-
-        .segment "LANGCF"
-
-; Fill GF up to GV, where a code block stays, with a dead string or with
-; filler bytes.  A gap of 3 bytes or more becomes the header of a string
-; (TG_STR, unmarked, so the next collection takes it) the gap's size; a
-; gap of 1 or 2 bytes, too small for a header, becomes bytes of $01.  GF
-; must be below GV.  Clobbers A, X, Y.
-FILLGAP:        lda     GV              ; X, A = GV - GF
-                sec
-                sbc     GF
-                tax
-                lda     GV + 1
-                sbc     GF + 1
-                bne     @hdr
-                cpx     #3
-                bcs     @hdr
-                lda     #1              ; 1 or 2 bytes
-                sta     (GF)
-                dex
-                beq     @rts
-                ldy     #1
-                sta     (GF),y
-@rts:           rts
-@hdr:           ldy     #2              ; the size (A is still its high
-                sta     (GF),y          ; byte)
-                dey
-                txa
-                sta     (GF),y
-                lda     #TG_STR
-                sta     (GF)
-                rts
 
 
         .segment "LANGCX"
