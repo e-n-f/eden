@@ -11,7 +11,7 @@ interpreter reads them.
 * **Code can be printed back** in a form that resembles what was typed,
   so that the person can see and change it: a function prints as its
   own code. Spacing is normalized, as Applesoft's `LIST` does, but what
-  the person chose (parentheses, comments, a trailing comma) is kept.
+  the person chose (parentheses, a trailing comma) is kept.
 * **Code is compact.** Memory is small, and a heap object for each node
   of a parse tree costs about 10 bytes a node in headers and pointers.
 * **Code runs directly** from the stored form, with no separate compiled
@@ -45,7 +45,7 @@ The tokens:
 | `N_ADD` … `N_OR` | $10–$1E | | The binary operators, in precedence table order: `+ - * / & \| ^ == != < > <= >= && \|\|`. `-` is one token, unary or binary |
 | `T_QUEST` … `T_DOT` | $30–$39 | | `?`, `:`, `(`, `)`, `;`, `=`, `[`, `]`, `,`, `.` |
 | `T_NAME` | $3A | length, characters, 2 bytes | A name (below) |
-| `T_COMMENT` | $3B | length, text | `//` and the rest of the row |
+| (unused) | $3B | | Was `T_COMMENT`, `//` and the rest of the row |
 | `T_LBRACE`, `T_RBRACE` | $3C, $3D | | A dict's `{` and `}` |
 | `T_LET` … `T_CONTINUE` | $3E–$45 | | `let`, `if`, `else`, `for`, `in`, `break`, `continue` |
 | `T_BLOCK` | $46 | 2 bytes | A block's `{`, and how far it is to its `T_ENDBLK` |
@@ -84,8 +84,8 @@ than the size of programs while everything has to fit in the ROM:
   front of their left operands, or count list items.
 * **Skipping** an operand that isn't needed (the other side of `&&`,
   `||` and `?:`) is the same routine again, with the skip count raised.
-* **Everything the person typed is kept**: parentheses, comments, a
-  trailing comma.
+* **Everything the person typed is kept**: parentheses, a trailing
+  comma.
 
 The cost is speed: precedence is worked out again each time an
 expression runs.
@@ -149,9 +149,14 @@ heap string each time it is evaluated.
 
 ### Comments
 
-A comment is a token with its text, and always ends its row. The lister
-puts a space before it and starts a new row after it. When running,
-`NEXT` passes over it.
+There are none: a string on its own is the language's comment, and is
+an `N_STR` like any other. When it runs from the code, `STMTS` sees
+that the token after it is a `;` or a block's `}` and passes over it
+without making the string. The `;` must not be the last token of an
+entry typed at the prompt, whose last statement is printed. (There was
+a `T_COMMENT` token, for `//` comments. They cost about 99 bytes in the
+lexer, the lister and the editor, and every token read while running
+tested for one. `docs/decisions.md` has why they went.)
 
 ## Running the code
 

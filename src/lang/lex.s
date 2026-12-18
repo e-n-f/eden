@@ -15,7 +15,6 @@
 ;                      parsing; $FF, 0 for a global (or a key after "."),
 ;                      which GLOBAL (funcs.s) later replaces with the
 ;                      entry number in the global dict, plus $8000
-;   T_COMMENT          a length byte, then the text after the "//"
 ;   T_BLOCK            2 bytes: how far its T_ENDBLK is (BLOCK, stmt.s)
 ;   T_FUNC             4 bytes: locals, parameters, and a 2-byte length
 ;                      (FUNCDEF, funcs.s)
@@ -38,8 +37,8 @@
 ;   for running.
 ;
 ; Either way the current token is left in TOK (and A), and TOKP points at
-; its operands in the code.  Comments are never returned: they are kept
-; in the code (for the lister) but passed over.
+; its operands in the code.  (There are no comments: a string on its
+; own does their work, and STMT passes over one without making it.)
 ;
 ; The lexer's state, all in zero page (zp.s): IN is the row being lexed,
 ; ending with a zero byte; LEXP is where the next token starts in it;
@@ -64,18 +63,12 @@ PUSHNX:         ldx     SKIPN
 ; X and Y.
 NEXT:           lda     PARSING
                 bne     @lex
-; Running: read it from the code, passing over comments.
-@read:          jsr     RDTOK
-                cmp     #T_COMMENT
-                beq     @read
-                rts
+                jmp     RDTOK           ; running: read it from the code
 ; Parsing: lex it from IN, and write it to the code.
 @lex:           jsr     LEX
                 lda     TOK
-                cmp     #T_COMMENT
-                beq     @nc             ; (LASTT ignores comments, so that
-                sta     LASTT           ; SEMIQ sees what came before one)
-@nc:            jsr     EMIT            ; the token byte (keeps A)
+                sta     LASTT           ; (for SEMIQ)
+                jsr     EMIT            ; the token byte (keeps A)
                 ldx     CODEW           ; its operands start here
                 stx     TOKP
                 ldx     CODEW + 1
@@ -83,22 +76,16 @@ NEXT:           lda     PARSING
                 jsr     @opnds
                 lda     TOK
                 rts
-; Write the operands of token A, from what the lexer left.  (Called as a
-; subroutine; after a comment it jumps back to @lex for the token after
-; it, so its RTS then returns to the "lda TOK; rts" above, which is run a
-; second time, harmlessly: that leaves an extra return address, which the
-; second RTS uses.)
+; Write the operands of token A, from what the lexer left.
 @opnds:         cmp     #N_INT          ; its operands
                 beq     @int
                 cmp     #N_FLOAT
                 beq     @float
                 cmp     #N_STR
                 beq     @str
-                cmp     #T_COMMENT + 1
-                bcs     @none           ; above T_COMMENT: no operands
                 cmp     #T_NAME
-                bcs     @text           ; T_NAME, T_COMMENT
-@none:          rts
+                beq     @text
+                rts                     ; the rest: no operands
 @int:           ldx     #TOKV           ; 2 bytes from TOKV
                 ldy     #2
                 bra     @em
@@ -111,7 +98,7 @@ NEXT:           lda     PARSING
                 bne     @em
                 rts
 @str:           jmp     EMITSTR         ; (decodes the escapes)
-; A name or a comment: its text is IN from TOKV up to LEXP.
+; A name: its text is IN from TOKV up to LEXP.
 @text:          lda     LEXP            ; the length, then the characters
                 sec                     ; from TOKV to LEXP
                 sbc     TOKV
@@ -123,10 +110,7 @@ NEXT:           lda     PARSING
                 jsr     EMIT
                 iny
                 bra     @tc
-@tend:          lda     TOK
-                cmp     #T_COMMENT      ; a comment ends the line: lex the
-                beq     @lex            ; token after it at once (above)
-                lda     #$FF            ; a name: where its variable is,
+@tend:          lda     #$FF            ; where its variable is,
                 jsr     EMIT            ; filled in by RESOLVE ($FF: a
                 lda     #0              ; global)
                 jmp     EMIT
@@ -152,8 +136,6 @@ RDTOK:          lda     (CODEP)         ; (GETB, here for speed)
                 adc     #0              ; 4 bytes; T_EOF: none
                 bra     @skip           ; (C is set for 1 to 3: A + 1)
 @hi:            beq     @name
-                cmp     #T_COMMENT
-                beq     @len
                 cmp     #T_BLOCK        ; a block: its length (BLOCK)
                 beq     @block
                 cmp     #T_FUNC         ; a function: 4 bytes (FUNCDEF)
@@ -191,7 +173,7 @@ SKIPA:          clc
 ; The lexer: LEX reads the next token from the row in IN, starting at
 ; LEXP, and leaves it in TOK, with LEXP after it.  What else it leaves
 ; depends on the token: TOKV (an integer's value, or where the text of a
-; string, name or comment starts in IN), TOKF (a float).  TOKS is where
+; string or name starts in IN), TOKF (a float).  TOKS is where
 ; the token started, for error messages.  Bracket tokens also update NEST
 ; and NESTN (below).  Clobbers A, X and Y.
 ;
@@ -236,29 +218,8 @@ LEX:            ldy     LEXP
                 bne     @notstr
                 jmp     STRING
 @notstr:        jsr     ISALPHA         ; a letter or _: a name or keyword
-                bcs     @notalpha
+                bcs     @ops            ; (otherwise an operator)
                 jmp     IDENT
-@notalpha:      cmp     #'/'            ; "//": a comment, to the end
-                bne     @ops
-                lda     IN + 1,y
-                cmp     #'/'
-                bne     @ops0
-; A comment.  If the row ends a statement, the T_SEMI comes first: give
-; that now, with LEXP still at the "//", and the comment next time.
-                jsr     SEMIQ           ; (a ; goes before it)
-                bcs     @semi
-                iny
-                iny
-                sty     TOKV            ; the text after "//"
-@toend:         lda     IN,y            ; to the end of the row
-                beq     @cend
-                iny
-                bra     @toend
-@cend:          sty     LEXP
-                lda     #T_COMMENT
-                sta     TOK
-                rts
-@ops0:          lda     IN,y            ; (A was the character after '/')
 ; Operators: search LEXOPS for the character, and the one after it for the
 ; two-character operators (which come first in the table).  Each entry is
 ; 3 bytes: the first character, the second (0 for a one-character
@@ -371,13 +332,13 @@ ENDYES:         sec
 
         .segment "LANGM1"               ; (for room)
 ; Two overlapping token lists.  NOSPTOKS and the first three of ENDTOKS
-; (the first six bytes) are the tokens the lister puts no space before
+; (the first five bytes) are the tokens the lister puts no space before
 ; after a , or ; (listing.s, @sep).  ENDTOKS (8 bytes) are the tokens,
 ; other than literals, that can end a statement (ENDQ): T_RBRACE is a
 ; dict's }, as the lexer gives it; T_ENDBLK is a block's }, as it is in
 ; the code, for the lister.
-; (The lister puts no space before these, the first six.)
-NOSPTOKS:       .byte   T_EOF, T_SEMI, T_COMMENT
+; (The lister puts no space before these, the first five.)
+NOSPTOKS:       .byte   T_EOF, T_SEMI
 ENDTOKS:        .byte   T_RP, T_RB, T_RBRACE, T_NAME, T_RETURN, T_BREAK
                 .byte   T_CONTINUE, T_ENDBLK
 ; The opening brackets, for the lexer's count (LEX, above): ( [ {.

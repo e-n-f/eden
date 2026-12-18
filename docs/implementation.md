@@ -91,11 +91,11 @@ From the linker's map (`build/eden.map`):
 
 | Where | Used | Free |
 |---|---|---|
-| $D000–$F7FF (with the entry points at $E000) | 10,143 | 97 |
+| $D000–$F7FF (with the entry points at $E000) | 10,076 | 164 |
 | The internal $Cxxx ROM: the collector, most of `math`, `length`, `pop` | 1,277 | 27 (6 of them at $C84A) |
 | The disassembler's space: the editor | 402 | 0 |
 | The Monitor's free blocks and `L` | 98 | 2 |
-| **All** | **11,920** | **126** |
+| **All** | **11,852** | **194** |
 
 The floating point is about 2,400 bytes of it. `docs/reference.md`
 ("What each feature costs") estimates what each feature costs, and
@@ -223,6 +223,12 @@ token. An expression at the start of a statement may be assigned to
 variable's name, or a key or index with its list or dict on the value
 stack) until it knows whether `=` or `op=` follows, so the target is
 found once and `a[f()] += 1` calls `f` once.
+
+A string on its own is the language's comment. When `STMTS` runs one
+from the code, followed by a `;` or a block's `}`, it passes over it
+without making the string, so a comment in a loop makes no garbage. The
+exception is a `;` that ends an entry at the prompt, because the
+entry's last statement is printed.
 
 `EXPR` (`expr.s`) climbs precedence over the tokens: a unary operand,
 then while the next token is a binary operator at least as tight as the
@@ -384,7 +390,7 @@ between them. It breaks rows only after a token that can't end a
 statement (`ENDQ`, shared with the lexer), so that what it prints reads
 back as the same code: at each such place it measures what comes before
 the next one by listing it with `CSW` pointing at a counter (`LCOUNT`),
-and starts a new row if that doesn't fit. A comment always ends a row.
+and starts a new row if that doesn't fit.
 
 ### The collector
 
@@ -468,7 +474,7 @@ with a message from EDEN.SYSTEM's own table (`OSMSGS`), unless the call
 was given one more argument than it needs, its fallback, which it then
 gives instead (`FAIL`); either way `os.error()` gives the ProDOS error
 number. `os.save` points `CSW` at its own routine, as `to.str` does, and
-writes 256 bytes at a time; it tracks strings, escapes and comments so
+writes 256 bytes at a time; it tracks strings and escapes so
 that it breaks a row only after a `, `, `; ` or `{ ` in code, none of
 which can end a statement. `os.load` reads the file, puts the string in
 place of its argument and goes on into `to.val`.

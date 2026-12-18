@@ -151,7 +151,7 @@ T_NAME   = $3A                          ; len chars: a name, then 2 bytes:
                                         ; $FF, 0 for a global, which its
                                         ; first run replaces with its
                                         ; entry in ENV, high byte + $80
-T_COMMENT = $3B                         ; len chars: // and the text
+                                        ; ($3B was T_COMMENT: unused)
 T_LBRACE = $3C                          ; { of a dict
 T_RBRACE = $3D                          ; } of a dict
 T_LET    = $3E                          ; keywords, T_LET to T_CONTINUE

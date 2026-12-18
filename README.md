@@ -24,7 +24,7 @@ The documentation:
 |------|--------------|
 | `docs/reference.md` | The language as it is now, with what each feature costs in ROM |
 | `docs/syntax.md` | Why the language is the way it is |
-| `docs/decisions.md` | Changes weighed but not made (or not yet), with their costs: `if` as an expression, faster locals |
+| `docs/decisions.md` | Changes weighed, with their costs and what was decided: `if` as an expression, `//` comments, faster locals |
 | `docs/implementation.md` | How the interpreter works: the ROM and memory layout, an entry from the keyboard to its result, variables and calls, the collector, EDEN.SYSTEM, known problems |
 | `docs/values.md` | How values and heap objects are laid out, and how the garbage collector works |
 | `docs/programs.md` | The tokenized code the interpreter stores and runs |
