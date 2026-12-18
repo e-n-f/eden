@@ -1778,7 +1778,8 @@ gr.draw(g,d,1,5)
 # p(134) VSFLR (the page after the highest block), p(243) the heap's end
 # page.  The heap steps over the block at $5000 when it is full below it;
 # a block over objects moves them up past it (gr.page(2) after the
-# others are given up), but not past another block (the first gr.page(2)).
+# others are given up).  The first gr.page(2), $4000-$5FFF, overlaps the
+# block at $5000, which is memory in use.
 checktail "memory blocks in the heap" 'let p = (a) => hw.peek(a)
 let g = gr.page(1)
 {WAIT9}os.bsave(g.mem, "PIC")
