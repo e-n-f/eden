@@ -255,7 +255,7 @@ The heap is two regions in main memory, and no object crosses from one
 to the other:
 
 * **Main:** $6000 up, with the value stack growing down from the top of
-  memory ($C000, or $A300 under EDEN.SYSTEM) towards it.
+  memory ($C000, or $A200 under EDEN.SYSTEM) towards it.
 * **Hi-res:** the hi-res pages, from page `H2LO` up to page `H2HI`
   ($2000–$5FFF, less any of EDEN.SYSTEM's memory blocks there), used
   only once the main region is full.

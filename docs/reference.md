@@ -11,7 +11,7 @@ Eden comes in two forms:
   (with Extended Eden's smaller heap under "Memory").
 - **Extended Eden** is Eden with EDEN.SYSTEM loaded from its ProDOS disk (`make
   disk`), which adds the packages `os` (files) and `gr` (graphics), and the rest of
-  `math`. It takes about 7K of the heap for itself and ProDOS, and a hi-res page that
+  `math`. It takes about 8K of the heap for itself and ProDOS, and a hi-res page that
   `gr` draws on takes 8K more while it is in use. See "Extended Eden" below.
 
 A program that uses only the first works in both. In plain Eden, a function of `os` or
@@ -326,9 +326,9 @@ both, with a pause of about 2 seconds:
 
 - **Eden:** 40K: $6000 up to the value stack, which grows down from $C000, then the
   hi-res pages $2000–$5FFF.
-- **Extended Eden:** about 33K: $6000 up to the value stack, which grows down from
-  $A300, then the hi-res pages, less any memory blocks there (below). EDEN.SYSTEM
-  takes $A300–$BEFF (its code, a file buffer and a directory block) and ProDOS $BF00
+- **Extended Eden:** about 32K: $6000 up to the value stack, which grows down from
+  $A200, then the hi-res pages, less any memory blocks there (below). EDEN.SYSTEM
+  takes $A200–$BEFF (its code, a file buffer and a directory block) and ProDOS $BF00
   up.
 
 **Memory blocks** (Extended Eden). A memory block is memory at a fixed address that a
@@ -343,9 +343,11 @@ it takes whole 256-byte pages: two blocks can't share one.
 Making a block collects garbage first (the pause), so that memory only garbage holds
 is free. It is a `?memory in use error` if the memory is still another block's, or if
 the heap has values there that are still in use: objects in the second region are never
-moved out of a block's way. As the second region is used only once the first is full,
-this happens only when the heap is nearly full, or while an earlier block is still
-kept.
+moved out of a block's way. The second region is used only once the first is full, so
+there are values there only if the first region filled up at some point; those still
+in use stay where they are (they never move back to the first region), and the
+collection packs them at the region's bottom, from $2000. So with the heap less full
+than that, a block can always be had unless another block has the memory.
 
 Out of memory means the live data really doesn't fit; the entry is abandoned and its
 data freed.
@@ -407,6 +409,7 @@ of the wrong type (type error).
 | `os.bload(name, null)` | the file's contents as a string, which can be anywhere in the heap (as `os.read`) | `os.bload(name, null, f)` |
 | `os.bload_into(b, name)` | reads the file into block `b`, from its start; a file longer than the block is a file too big error. True | `os.bload_into(b, name, f)` |
 | `os.bsave(b, name)` | writes block `b` as a binary file whose aux type is its address, replacing any file of that name; true | `os.bsave(b, name, f)` |
+| `os.addr(b)`, `os.length(b)` | block `b`'s address, and its length in bytes | |
 | `os.delete(name)` | removes the file; true | `os.delete(name, f)` |
 | `os.cat()` | a list of the names of the files (and subdirectories) in the prefix's directory | `os.cat(f)` |
 | `os.prefix()`, `os.prefix(name)` | the prefix, as `"/EDEN/"` (`""` if none is set); or sets it (true) | `os.prefix(name, f)` (getting it has none) |
@@ -414,9 +417,9 @@ of the wrong type (type error).
 | `os.quit()` | leaves the language, for ProDOS's launcher | |
 
 `os.bload`'s fallback is always its third argument, as its second can be left out;
-to give one for a file's own address, pass `true` as the second. A block's address
-can be given to `hw.call` (machine code loaded with `os.bload` runs where it was saved
-for); code in a string, which can move, can't be called.
+to give one for a file's own address, pass `true` as the second. Machine code loaded
+with `os.bload` runs where it was saved for: `hw.call(os.addr(code))`. Code in a
+string, which can move, can't be called.
 
 ```
 let g = gr.page(1)
@@ -451,13 +454,14 @@ uses), with some changes: a line is centred (every dot within 0.71 pixels of the
 mostly the same dots drawn either way round) and clearing is 3.5 times faster.
 
 Hi-res drawing goes through a **graphics context**, `gr.page(n)`: a dict whose `"mem"`
-is the memory block of hi-res page `n` (1, $2000–$3FFF, or 2, $4000–$5FFF) and whose
+is the memory block of hi-res page `n` (1, $2000–$3FFF, or 2, $4000–$5FFF), whose
 `"hcolor"` is the colour to draw in, 0–7: black, green, violet, white, black, orange,
-blue, white (3, white, at first). Each hi-res function takes the context first, and
-draws on its page in its `hcolor`, read each time, so `g.hcolor = 1` changes the colour.
-The page is the context's while it is kept (see "Memory blocks"): asking for a page
-that is in use is a `?memory in use error`, unless a fallback is given. The last point
-(for `gr.hto`) is `gr`'s, not the context's.
+blue, white (3, white, at first), and whose `"x"` and `"y"` are the last point plotted
+(0, 0 at first), where `gr.hto` starts. Each hi-res function takes the context first,
+and draws on its page in its `hcolor`; the fields are read each time, so `g.hcolor = 1`
+changes the colour and setting `g.x` and `g.y` moves the pen. The page is the
+context's while it is kept (see "Memory blocks"): asking for a page that is in use is
+a `?memory in use error`, unless a fallback is given.
 
 Coordinates may be floats (they are floored); one off the screen is an illegal quantity
 error. A context that isn't a dict with a page's block as its `"mem"` is a type error.
@@ -469,8 +473,8 @@ Each function but `page`, `scrn` and the shapes gives null.
 | `gr.page(n, f)` | the same, or `f` if the page can't be had |
 | `gr.show(g)` | shows `g`'s page: page 1 with four rows of text below (HGR: the text is those four rows, and the cursor goes to the bottom), page 2 on the whole screen (HGR2) |
 | `gr.clear(g)`, `gr.clear(g, c)` | `g`'s page to black, or to colour `c` |
-| `gr.hplot(g, x, y, x2, y2, …)` | a dot at (x, y), 0–279 and 0–191, then lines to each point after it (HPLOT x,y TO x2,y2 …) |
-| `gr.hto(g, x, y, …)` | lines from the last point to each point (HPLOT TO x,y …) |
+| `gr.hplot(g, x, y, x2, y2, …)` | a dot at (x, y), 0–279 and 0–191, then lines to each point after it (HPLOT x,y TO x2,y2 …); the last becomes `g.x`, `g.y` |
+| `gr.hto(g, x, y, …)` | lines from `g`'s last point to each point (HPLOT TO x,y …) |
 | `gr.draw(g, x, y, table, n)`, `gr.draw(g, x, y, table, n, rot, scale)` | DRAW: shape `n` of a shape table at (x, y). The table is Applesoft's (the number of shapes, a byte that isn't used, then each shape's offset from the table's start, 2 bytes, low first; each shape ends with a 0), as a string (`os.bload(name, null)`, or built with `\x` escapes) or a memory block. `n` must be 1 to the number of shapes. `rot` 0–63 turns it (16 is a quarter turn clockwise; 0 if none), `scale` 1–255 (0 is 256; 1 if none). Gives Applesoft's collision count: the dots that were already that colour |
 | `gr.xdraw(…)` | XDRAW: the same, but each dot inverts the screen's, so drawing it twice removes it. Its collision count (Applesoft's) is the dots it turned on |
 | `gr.lores()` | lo-res with four rows of text below, the graphics cleared to black (Applesoft's GR: `gr` itself is the package's name) |

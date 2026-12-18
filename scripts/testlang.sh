@@ -1657,6 +1657,41 @@ true
 >os.bload("qsort")
 ?wrong file type error' 6
 
+# Each context has its own last point, as g.x and g.y, where gr.hto
+# starts; os.addr and os.length.
+check "graphics contexts" 'let g=gr.page(1)
+{WAIT6}let h=gr.page(2)
+{WAIT6}gr.clear(g)
+gr.hplot(g,10,20)
+gr.hplot(h,100,50)
+[g.x, g.y, h.x, h.y]
+gr.clear(g)
+gr.hto(g,10,21)
+[hw.peek(12545), g.x, g.y]
+[os.addr(h.mem), os.length(h.mem)]
+os.addr(5)
+h.x=300
+gr.hto(h,0,0)
+' \
+'>let g=gr.page(1)
+>let h=gr.page(2)
+>gr.clear(g)
+>gr.hplot(g,10,20)
+>gr.hplot(h,100,50)
+>[g.x, g.y, h.x, h.y]
+[10, 20, 100, 50]
+>gr.clear(g)
+>gr.hto(g,10,21)
+>[hw.peek(12545), g.x, g.y]
+[8, 10, 21]
+>[os.addr(h.mem), os.length(h.mem)]
+[16384, 8192]
+>os.addr(5)
+?type error
+>h.x=300
+>gr.hto(h,0,0)
+?illegal quantity error' 6
+
 # Two blocks can't share a page.
 check "memory blocks share no page" 'os.write("T", "abc")
 {WAIT9}let h=gr.page(1)

@@ -169,7 +169,8 @@ GXY:            sta     GARG
                 pha
                 lda     GARG
                 jsr     GINT            ; x
-                beq     @ok             ; x < 280
+; (GLAST: the same, from x in A, X, with y pushed.)
+GXCHK:          beq     @ok             ; x < 280
                 cpx     #1              ; (256-279: a high byte of 1 and
                 bne     GFCERR          ; a low byte below 24)
                 cmp     #280 - 256
@@ -262,12 +263,54 @@ GFIELD:         sta     R1 + 1
 ; characters, as a name is in the code.
 NMEM:           .byte   3, "mem"
 NHCOLOR:        .byte   6, "hcolor"
+NX:             .byte   1, "x"
+NY:             .byte   1, "y"
+
+; The context's last point, g.x and g.y, as GXY gives a point (A = y,
+; X = x low, Y = x high); an illegal quantity error if it is off the
+; screen.
+GLAST:          jsr     ARG0R0
+                lda     #<(NY - HDRLEN)
+                ldy     #>(NY - HDRLEN)
+                jsr     GFIELD          ; R0 = g.y
+                ldx     #192
+                jsr     GBYTER0         ; 0-191
+                pha
+                jsr     ARG0R0
+                lda     #<(NX - HDRLEN)
+                ldy     #>(NX - HDRLEN)
+                jsr     GFIELD          ; R0 = g.x
+                jsr     GINTR0
+                jmp     GXCHK           ; (0-279, then as GXY)
+
+; Keep the last point (X0L/X0H, Y0) in the context, as g.x and g.y; then
+; null.  (The keys are there, as gr.page made them, unless the program
+; took them out: then they are added again.)
+GSAVE:          jsr     ARG0R0
+                stz     R2
+                lda     X0L
+                sta     R2 + 1
+                lda     X0H
+                sta     R2 + 2
+                lda     #<(NX - HDRLEN)
+                ldy     #>(NX - HDRLEN)
+                jsr     GSET
+                jsr     ARG0R0
+                stz     R2
+                lda     Y0
+                sta     R2 + 1
+                stz     R2 + 2
+                lda     #<(NY - HDRLEN)
+                ldy     #>(NY - HDRLEN)
+                jsr     GSET
+                jmp     ENULL
 
 ; ---------------------------------------------------------------------------
 ; Hi-res.
 
 ; gr.page(n): a graphics context for hi-res page n (1 or 2): a dict,
-; {"mem": the page's block, "hcolor": 3}.  The block is the page's 8192
+; {"mem": the page's block, "hcolor": 3, "x": 0, "y": 0}: x and y are
+; the last point (GSAVE), where gr.hto starts.  The block is the page's 8192
 ; bytes, $2000 or $4000 (MKBLOCK, system.s), which the heap gives up
 ; while the block is kept; if they can't be had (the page is another
 ; block's, or the heap's hi-res region has objects there), it is a
@@ -307,6 +350,16 @@ GNEWPG:         lda     #1              ; (where the fallback would be)
                 stz     R2 + 2
                 lda     #<(NHCOLOR - HDRLEN)
                 ldy     #>(NHCOLOR - HDRLEN)
+                jsr     GSET
+                jsr     PEEK
+                stz     R2 + 1          ; "x": 0
+                lda     #<(NX - HDRLEN)
+                ldy     #>(NX - HDRLEN)
+                jsr     GSET
+                jsr     PEEK
+                stz     R2 + 1          ; "y": 0
+                lda     #<(NY - HDRLEN)
+                ldy     #>(NY - HDRLEN)
                 jsr     GSET
                 jmp     POP             ; R0 = the dict
 ; Set the name at A, Y (as for GFIELD) to R2 in the dict R0.
@@ -349,7 +402,8 @@ GCLEAR:         jsr     GCTXP
                 jmp     ENULL
 
 ; gr.hplot(g, x, y, x2, y2, …): a dot at (x, y) on g's page in g.hcolor,
-; then lines to each point after it, as HPLOT x,y TO x2,y2 TO …
+; then lines to each point after it, as HPLOT x,y TO x2,y2 TO …  The
+; last point becomes g.x and g.y.
 GHPLOT:         jsr     GPAIRS
                 jsr     GCTX
                 lda     #1
@@ -358,19 +412,15 @@ GHPLOT:         jsr     GPAIRS
                 lda     #3              ; lines from argument 3 on
                 bra     GLINES
 
-; gr.hto(g, x, y, …): lines from the last point, as HPLOT TO x,y TO …
-; (The last point is gr's, not the context's: the last one plotted on
-; either page.)
+; gr.hto(g, x, y, …): lines from g's last point (g.x, g.y), as HPLOT
+; TO x,y TO …
 GHTO:           jsr     GPAIRS
                 jsr     GCTX
-                lda     Y0              ; (the screen's row address may
-                ldx     X0L             ; have been used for lo-res, or
-                ldy     X0H             ; been on the other page)
-                jsr     HPOSN           ; (HBASL/HBASH are the Monitor's
-                                        ; GBASL/GBASH: find them again)
+                jsr     GLAST           ; (x, y)
+                jsr     HPOSN           ; the current point
                 lda     #1              ; lines from argument 1 on
 ; Lines from the current point to each point from argument A on, each
-; becoming the current point; then null.
+; becoming the current point; then the last is g's (GSAVE), and null.
 GLINES:         sta     GNEXT
                 cmp     NARGS
                 beq     @done           ; (no more points)
@@ -384,7 +434,7 @@ GLINES:         sta     GNEXT
                 inc     a
                 inc     a
                 bra     GLINES
-@done:          jmp     ENULL
+@done:          jmp     GSAVE
 
 ; gr.draw(g, x, y, table, n, rot, scale): shape n of the shape table at
 ; (x, y) on g's page in g.hcolor, as DRAW n AT x,y does.  The table is

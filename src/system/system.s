@@ -57,7 +57,7 @@ MLI     = $BF00                         ; ProDOS's entry point
 EP      = $C7                           ; os.cat: an entry in DBUF
 MP      = $88                           ; a memory block, or the heap walk
 
-RUN     = $A900
+RUN     = $A800
 DBUF    = RUN - $600
 FBUF    = RUN - $400
 RUNEND  = $BF00                         ; (ProDOS's global page)
@@ -214,6 +214,10 @@ OSTAB:          .byte   4, "read", 1, 2
                 .word   OBINTO
                 .byte   5, "bsave", 2, 3
                 .word   OBSAVE
+                .byte   4, "addr", 1, 1
+                .word   OADDR
+                .byte   6, "length", 1, 1
+                .word   OLENGTH
                 .byte   6, "delete", 1, 2
                 .word   ODELETE
                 .byte   3, "cat", 0, 1
@@ -489,6 +493,19 @@ OBSAVE:         lda     #2
                 jsr     WRITEBUF
                 JCS     FAIL
                 jmp     OTRUE
+
+; os.addr(b): block b's address.  os.length(b): its length in bytes.
+; b that isn't a block is a type error.
+OADDR:          lda     #0
+                jsr     MEMARG          ; RS, RL = b
+                lda     RS
+                ldx     RS + 1
+                jmp     SETINT
+OLENGTH:        lda     #0
+                jsr     MEMARG
+                lda     RL
+                ldx     RL + 1
+                jmp     SETINT
 
 ; Read RL bytes of the open file to RS.  C set, with ProDOS error A, if
 ; it can't.  (None: nothing to read, and C clear.)

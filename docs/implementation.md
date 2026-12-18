@@ -127,9 +127,9 @@ not. `src/lang/zp.s` has every address, with comments.
 | $1180–$11FF | The collector's variables |
 | $1200–$1FFF | The collector's mark stack: 1,792 object addresses |
 | $2000–$5FFF | The heap's second region (the hi-res pages), used when the first is full: pages `H2LO` up to `H2HI`, which with EDEN.SYSTEM leave out its memory blocks (a page `gr` draws on, or a file `os.bload` loaded) |
-| $6000–$BFFF | The heap, growing up from $6000 (`HEAPLO`), and the value stack, growing down from `VSTOPH` × 256: $C000, or $A300 with EDEN.SYSTEM, whose memory is $A300–$BEFF |
+| $6000–$BFFF | The heap, growing up from $6000 (`HEAPLO`), and the value stack, growing down from `VSTOPH` × 256: $C000, or $A200 with EDEN.SYSTEM, whose memory is $A200–$BEFF |
 
-So the heap is about 40K in Eden and about 33K in Extended Eden, less
+So the heap is about 40K in Eden and about 32K in Extended Eden, less
 8K for each hi-res page `gr` has. Aux
 memory (another 46K or so) would need the bank switched around the
 roughly 130 places that read or write heap objects, which there has
@@ -454,11 +454,11 @@ turns ld65's label file into equates), and `tools/prodos.py` makes a
 and the Eden code in `disk/`. ProDOS loads EDEN.SYSTEM at $2000 and runs
 it. It checks that the ROM's $E000 jumps to the `COLD` it was built with
 (otherwise it says so and quits), copies its resident part to
-$A900–$BEFF, puts its own package tables in `PKGRAM` with `VSTOPH` $A3
+$A800–$BEFF, puts its own package tables in `PKGRAM` with `VSTOPH` $A2
 (the value stack starts below its memory) and its two hooks (below),
-and starts the language at `COLDOS`. Its memory, from $A300: a block
-for `os.cat`'s directory or `os.save`'s output ($A300–$A4FF), ProDOS's
-buffer for the open file ($A500–$A8FF), and its code ($A900–$BEFF;
+and starts the language at `COLDOS`. Its memory, from $A200: a block
+for `os.cat`'s directory or `os.save`'s output ($A200–$A3FF), ProDOS's
+buffer for the open file ($A400–$A7FF), and its code ($A800–$BEFF;
 `RUN`, the lowest page it fits below, sets the rest). These pages
 aren't marked in ProDOS's memory map, since ProDOS refuses buffers in
 marked pages.
@@ -521,12 +521,14 @@ can be.
 **`gr`** (`gr.s`): hi-res is Wozniak's routines from the Programmer's
 Aid #1 manual, with centred lines, a faster clear, and `DRAW` and
 `XDRAW` sharing their start; lo-res is the Monitor's `PLOT`, `HLINE`,
-`VLINE` and `SCRN`. Its zero page is $15–$1F and $C9–$CF; the last
-point stays there between calls. Its `HMASK` is not at $30, so lo-res
+`VLINE` and `SCRN`. Its zero page is $15–$1F and $C9–$CF. Its `HMASK` is not at $30, so lo-res
 `COLOR` survives hi-res drawing. Each hi-res function starts by reading
 its graphics context (`GCTX`): the dict's `"mem"`, which must be a
 block of exactly page 1 or 2, sets the page the routines draw on
-(`HPAGV`, a constant in Woz's), and its `"hcolor"` the colour. The keys
+(`HPAGV`, a constant in Woz's), and its `"hcolor"` the colour.
+`gr.hplot` and `gr.hto` keep their last point in the context's `"x"`
+and `"y"` (`GSAVE`), where `gr.hto` starts (`GLAST`): each context has
+its own. The keys
 are looked up with `GETC`, the names being kept in EDEN.SYSTEM as the
 code keeps them, as `TG_NAME` values. `gr.show()` for page 1,
 `gr.lores()` and `gr.text()` set the text window as Applesoft does and
