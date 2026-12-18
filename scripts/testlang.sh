@@ -1554,8 +1554,8 @@ gr.clear(g,1)
 p.push(hw.peek(8193))
 let s="\x01\x00\x04\x00"
 s+="\x12\x3F\x07\x00"
-p.push(gr.xdraw(g,100,50,s,1))
-p.push(gr.xdraw(g,100,50,s,1))
+p.push(gr.xdraw(g,s,1,100,50))
+p.push(gr.xdraw(g,s,1,100,50))
 gr.lores()
 gr.color(9)
 gr.hlin(30,5,37)
@@ -1567,7 +1567,7 @@ gr.text()
 p
 gr.plot(40,0)
 gr.hplot(g,0,0,1)
-gr.xdraw(g,0,0,s,2)
+gr.xdraw(g,s,2,0,0)
 gr.hplot(5,0,0)
 gr.hplot(g,279.9,191)
 g.hcolor=8
@@ -1579,7 +1579,7 @@ gr.hplot(g,0,0)
 ?illegal quantity error
 >gr.hplot(g,0,0,1)
 ?argument count error
->gr.xdraw(g,0,0,s,2)
+>gr.xdraw(g,s,2,0,0)
 ?illegal quantity error
 >gr.hplot(5,0,0)
 ?type error
@@ -1691,6 +1691,41 @@ gr.hto(h,0,0)
 >h.x=300
 >gr.hto(h,0,0)
 ?illegal quantity error' 6
+
+# A shape ends where its last vector leaves the pen, which becomes the
+# context's last point; with no x and y, it is drawn there (moves of 2
+# down, then 2 right, across rows, bytes and the screen's edges).
+check "shapes at the last point" 'let g=gr.page(1)
+{WAIT6}let d="\x02\x00\x06\x00\x08\x00"
+d+="\x12\x00\x09\x00"
+let f=(x,y,n)=>{LBRACE}gr.draw(g,d,n,x,y)
+{WAIT}return [g.x,g.y]{RBRACE}
+[f(6,7,1),f(6,63,2),f(13,189,1)]
+[f(275,127,2),f(278,0,2),f(0,190,1)]
+gr.hplot(g,20,30)
+gr.draw(g,d,2)
+gr.xdraw(g,d,1)
+[g.x,g.y]
+gr.draw(g,d,1,5)
+' \
+'>let g=gr.page(1)
+>let d="\x02\x00\x06\x00\x08\x00"
+>d+="\x12\x00\x09\x00"
+>let f=(x,y,n)=>{gr.draw(g,d,n,x,y)
++  return [g.x,g.y]}
+>[f(6,7,1),f(6,63,2),f(13,189,1)]
+[[6, 9], [8, 63], [13, 191]]
+>[f(275,127,2),f(278,0,2),f(0,190,1)]
+[[277, 127], [0, 0], [0, 0]]
+>gr.hplot(g,20,30)
+>gr.draw(g,d,2)
+0
+>gr.xdraw(g,d,1)
+0
+>[g.x,g.y]
+[22, 32]
+>gr.draw(g,d,1,5)
+?argument count error' 6
 
 # Two blocks can't share a page.
 check "memory blocks share no page" 'os.write("T", "abc")

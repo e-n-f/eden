@@ -457,7 +457,8 @@ Hi-res drawing goes through a **graphics context**, `gr.page(n)`: a dict whose `
 is the memory block of hi-res page `n` (1, $2000–$3FFF, or 2, $4000–$5FFF), whose
 `"hcolor"` is the colour to draw in, 0–7: black, green, violet, white, black, orange,
 blue, white (3, white, at first), and whose `"x"` and `"y"` are the last point plotted
-(0, 0 at first), where `gr.hto` starts. Each hi-res function takes the context first,
+(0, 0 at first), where `gr.hto` starts and where a shape is drawn if no point is
+given. Each hi-res function takes the context first,
 and draws on its page in its `hcolor`; the fields are read each time, so `g.hcolor = 1`
 changes the colour and setting `g.x` and `g.y` moves the pen. The page is the
 context's while it is kept (see "Memory blocks"): asking for a page that is in use is
@@ -475,8 +476,8 @@ Each function but `page`, `scrn` and the shapes gives null.
 | `gr.clear(g)`, `gr.clear(g, c)` | `g`'s page to black, or to colour `c` |
 | `gr.hplot(g, x, y, x2, y2, …)` | a dot at (x, y), 0–279 and 0–191, then lines to each point after it (HPLOT x,y TO x2,y2 …); the last becomes `g.x`, `g.y` |
 | `gr.hto(g, x, y, …)` | lines from `g`'s last point to each point (HPLOT TO x,y …) |
-| `gr.draw(g, x, y, table, n)`, `gr.draw(g, x, y, table, n, rot, scale)` | DRAW: shape `n` of a shape table at (x, y). The table is Applesoft's (the number of shapes, a byte that isn't used, then each shape's offset from the table's start, 2 bytes, low first; each shape ends with a 0), as a string (`os.bload(name, null)`, or built with `\x` escapes) or a memory block. `n` must be 1 to the number of shapes. `rot` 0–63 turns it (16 is a quarter turn clockwise; 0 if none), `scale` 1–255 (0 is 256; 1 if none). Gives Applesoft's collision count: the dots that were already that colour |
-| `gr.xdraw(…)` | XDRAW: the same, but each dot inverts the screen's, so drawing it twice removes it. Its collision count (Applesoft's) is the dots it turned on |
+| `gr.draw(g, table, n)`, `gr.draw(g, table, n, x, y)`, `gr.draw(g, table, n, x, y, rot, scale)` | DRAW: shape `n` of a shape table at (x, y), or at `g`'s last point if they are left out (DRAW n, DRAW n AT x,y). The point where the shape ends, after its last move, becomes `g`'s last point, so shapes drawn one after another follow on. The table is Applesoft's (the number of shapes, a byte that isn't used, then each shape's offset from the table's start, 2 bytes, low first; each shape ends with a 0), as a string (`os.bload(name, null)`, or built with `\x` escapes) or a memory block. `n` must be 1 to the number of shapes. `rot` 0–63 turns it (16 is a quarter turn clockwise; 0 if none), `scale` 1–255 (0 is 256; 1 if none); to give them, give x and y too (`g.x`, `g.y` for the last point). Gives Applesoft's collision count: the dots that were already that colour |
+| `gr.xdraw(…)` | XDRAW: the same, but each dot inverts the screen's, so drawing it twice at the same point removes it. Its collision count (Applesoft's) is the dots it turned on |
 | `gr.lores()` | lo-res with four rows of text below, the graphics cleared to black (Applesoft's GR: `gr` itself is the package's name) |
 | `gr.color(c)` | the lo-res colour, 0–15 (COLOR=) |
 | `gr.plot(x, y)` | a lo-res block, x 0–39 and y 0–47 (rows 40–47 are the text rows, in mixed mode) |
@@ -492,7 +493,8 @@ gr.show(g)
 gr.hplot(g, 0, 0, 279, 191)
 g.hcolor = 1
 let shapes = os.bload("SHAPES", null)
-gr.xdraw(g, 50, 50, shapes, 3)       → shape 3 of the table at (50, 50)
+gr.xdraw(g, shapes, 3, 50, 50)       → shape 3 of the table at (50, 50)
+gr.xdraw(g, shapes, 3)               → and again, where that one ended
 gr.text()
 ```
 

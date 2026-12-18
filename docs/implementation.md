@@ -526,9 +526,12 @@ Aid #1 manual, with centred lines, a faster clear, and `DRAW` and
 its graphics context (`GCTX`): the dict's `"mem"`, which must be a
 block of exactly page 1 or 2, sets the page the routines draw on
 (`HPAGV`, a constant in Woz's), and its `"hcolor"` the colour.
-`gr.hplot` and `gr.hto` keep their last point in the context's `"x"`
-and `"y"` (`GSAVE`), where `gr.hto` starts (`GLAST`): each context has
-its own. The keys
+`gr.hplot`, `gr.hto`, `gr.draw` and `gr.xdraw` keep their last point in
+the context's `"x"` and `"y"` (`GKEEP`), where `gr.hto` starts and a
+shape without a point is drawn (`GLAST`): each context has its own.
+Woz's shape routines move the pen by its row address, byte and mask
+only, so its x and y at the end are worked out from those (`HWHERE`,
+the inverse of `HPOSN`). The keys
 are looked up with `GETC`, the names being kept in EDEN.SYSTEM as the
 code keeps them, as `TG_NAME` values. `gr.show()` for page 1,
 `gr.lores()` and `gr.text()` set the text window as Applesoft does and

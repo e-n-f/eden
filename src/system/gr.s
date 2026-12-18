@@ -101,9 +101,9 @@ GRTAB:          .byte   4, "page", 1, 2
                 .word   GHPLOT
                 .byte   3, "hto", 3, 255
                 .word   GHTO
-                .byte   4, "draw", 5, 7
+                .byte   4, "draw", 3, 7
                 .word   GDRAW
-                .byte   5, "xdraw", 5, 7
+                .byte   5, "xdraw", 3, 7
                 .word   GXDRAW
                 .byte   5, "lores", 0, 0
                 .word   GLORES
@@ -203,9 +203,9 @@ GLXY:           sta     GARG
 ; the fewest and the most.)
 GPAIRS:         lda     NARGS
                 lsr     a               ; (C: the count's low bit)
-                bcc     @err
+                bcc     GARGERR
                 rts
-@err:           ldx     #ERRARGS
+GARGERR:        ldx     #ERRARGS
                 jmp     ERROR
 
 ; Argument 0, a graphics context (gr.page): HPAGV = its page, and
@@ -284,9 +284,11 @@ GLAST:          jsr     ARG0R0
                 jmp     GXCHK           ; (0-279, then as GXY)
 
 ; Keep the last point (X0L/X0H, Y0) in the context, as g.x and g.y; then
-; null.  (The keys are there, as gr.page made them, unless the program
-; took them out: then they are added again.)
-GSAVE:          jsr     ARG0R0
+; null (GKEEP: return).  (The keys are there, as gr.page made them,
+; unless the program took them out: then they are added again.)
+GSAVE:          jsr     GKEEP
+                jmp     ENULL
+GKEEP:          jsr     ARG0R0
                 stz     R2
                 lda     X0L
                 sta     R2 + 1
@@ -302,8 +304,7 @@ GSAVE:          jsr     ARG0R0
                 stz     R2 + 2
                 lda     #<(NY - HDRLEN)
                 ldy     #>(NY - HDRLEN)
-                jsr     GSET
-                jmp     ENULL
+                jmp     GSET
 
 ; ---------------------------------------------------------------------------
 ; Hi-res.
@@ -436,27 +437,34 @@ GLINES:         sta     GNEXT
                 bra     GLINES
 @done:          jmp     GSAVE
 
-; gr.draw(g, x, y, table, n, rot, scale): shape n of the shape table at
-; (x, y) on g's page in g.hcolor, as DRAW n AT x,y does.  The table is
-; Applesoft's: the number of shapes, a byte that isn't used, then each
-; shape's offset from the table's start (2 bytes, low first), shape 1
-; first; each shape's bytes end with a 0.  It may be a string (as
-; os.read or os.bload(path, null) give) or a block (os.bload).  rot is
-; 0-63 (0 if none, 16 a quarter turn clockwise) and scale 1-255 (1 if
-; none; 0 is 256).  Gives the number of dots that were already on
-; (Applesoft's collision count).
+; gr.draw(g, table, n, x, y, rot, scale): shape n of the shape table at
+; (x, y) on g's page in g.hcolor, as DRAW n AT x,y does; gr.draw(g,
+; table, n) draws it at g's last point (g.x, g.y), as DRAW n does at
+; the last point.  Either way the point the shape ends at becomes g's
+; last point.  The table is Applesoft's: the number of shapes, a byte
+; that isn't used, then each shape's offset from the table's start (2
+; bytes, low first), shape 1 first; each shape's bytes end with a 0.  It
+; may be a string (as os.read or os.bload(path, null) give) or a block
+; (os.bload).  rot is 0-63 (0 if none, 16 a quarter turn clockwise) and
+; scale 1-255 (1 if none; 0 is 256): to give them, give x and y too.
+; Gives the number of dots that were already on (Applesoft's collision
+; count).
 ; n must be 1 to the number of shapes, and its offset within the table,
 ; or it is an illegal quantity error.  (The shape's bytes themselves
-; are not checked: a shape without its 0 runs on past the table.)
+; are not checked: a shape without its 0 runs on past the table.)  An x
+; without a y is an argument count error.
 ; (More exactly: the count is the dots it plotted that were already the
 ; colour.  rot may be any byte, but only its low 6 bits count.)
 GDRAW:          clc
                 .byte   $24             ; (bit: skip the sec)
-; gr.xdraw(g, x, y, table, n, rot, scale): as draw, but each dot inverts
+; gr.xdraw(g, table, n, x, y, rot, scale): as draw, but each dot inverts
 ; the screen's.
 ; (Its count is the dots that it turned on: those that were off.)
 GXDRAW:         sec
                 ror     GXOR            ; (bit 7 = C: which)
+                lda     NARGS           ; (x without y)
+                cmp     #4
+                JEQ     GARGERR
                 jsr     GCTX
                 lda     #0              ; rot
                 ldx     #5              ; (argument 5, if NARGS > 5)
@@ -474,21 +482,27 @@ GXDRAW:         sec
                 ldx     #0
                 jsr     GBYTE
 @scale:         sta     HSCALE
-                lda     #4              ; n
+                lda     #2              ; n
                 ldx     #0
                 jsr     GBYTE
                 cmp     #0
                 JEQ     FCERR           ; (0)
                 sta     GSHAPE
-                lda     #1              ; (x, y)
+                lda     NARGS           ; (x, y), or g's last point
+                cmp     #5
+                bcc     @last
+                lda     #3
                 jsr     GXY
-                sta     GPT             ; (y, x low, x high)
+                bra     @pt
+@fcerr:         jmp     FCERR           ; (for branches)
+@last:          jsr     GLAST
+@pt:            sta     GPT             ; (y, x low, x high)
                 stx     GPT + 1
                 sty     GPT + 2
 ; The table last: anything before it could allocate (FLOOR makes a
 ; float), and the collector move a string.  SHAPEL/SHAPEH = the table,
 ; GTLEN its length.
-                lda     #3
+                lda     #1
                 jsr     ARGR0           ; R0 = the table
                 jsr     MEMR0           ; a block: RS, RL
                 bcs     @str
@@ -515,10 +529,10 @@ GXDRAW:         sec
 ; EL/EH (DRAW's, free until it starts) point at the offset.
                 lda     GTLEN           ; (a table of no bytes has no
                 ora     GTLEN + 1       ; count)
-                beq     GFCERR2
+                beq     @fcerr
                 lda     (SHAPEL)        ; the count
                 cmp     GSHAPE
-                bcc     GFCERR2         ; (fewer than n)
+                bcc     @fcerr         ; (fewer than n)
                 lda     GSHAPE          ; EL/EH = 2n
                 asl     a
                 sta     EL
@@ -530,7 +544,7 @@ GXDRAW:         sec
                 cmp     GTLEN
                 lda     EH
                 sbc     GTLEN + 1
-                bcs     GFCERR2
+                bcs     @fcerr
                 lda     EL              ; EL/EH = the table + 2n
                 clc
                 adc     SHAPEL
@@ -543,7 +557,7 @@ GXDRAW:         sec
                 cmp     GTLEN
                 lda     (EL),y
                 sbc     GTLEN + 1
-                bcs     GFCERR2
+                JCS     FCERR
                 lda     (EL)            ; SHAPEL/SHAPEH = the shape
                 clc
                 adc     SHAPEL
@@ -561,10 +575,66 @@ GXDRAW:         sec
                 jsr     DRAW1
                 bra     @done
 @xor:           jsr     XDRAW1
-@done:          lda     COLLSN          ; R0 = the collision count
+@done:          jsr     HWHERE          ; where it ended: g's last point
+                jsr     GKEEP
+                lda     COLLSN          ; R0 = the collision count
                 ldx     #0
                 jmp     SETINT
-GFCERR2:        jmp     FCERR
+
+; X0L/X0H, Y0 = the point of the current dot (HBASL/HBASH, HNDX, HMASK),
+; which DRAW1 and XDRAW1 move without keeping its x and y.  The inverse
+; of HPOSN: HBASH and HBASL are page + (y & 7) * $400 + ((y >> 3) & 7)
+; * $80 + (y >> 6) * 40, and x is HNDX * 7 + the dot's bit in HMASK.
+HWHERE:         lda     HBASH           ; (y >> 3) & 7: HBASH's bits 0-1
+                and     #3              ; and HBASL's bit 7
+                asl     a
+                sta     GTMP
+                lda     HBASL
+                asl     a               ; (C: bit 7)
+                lda     GTMP
+                adc     #0
+                asl     a               ; * 8
+                asl     a
+                asl     a
+                sta     GTMP
+                lda     HBASH           ; y & 7: HBASH's bits 2-4
+                lsr     a
+                lsr     a
+                and     #7
+                ora     GTMP
+                sta     GTMP
+                lda     HBASL           ; y >> 6: HBASL's low 7 bits / 40
+                and     #$7F            ; (0, 40 or 80)
+                ldx     #$FF
+                sec
+@third:         inx
+                sbc     #40
+                bcs     @third
+                txa                     ; * 64 (X is 0-2)
+                lsr     a
+                ror     a
+                ror     a
+                ora     GTMP
+                sta     Y0
+                lda     HMASK           ; x: the dot's bit, 0-6,
+                and     #$7F
+                ldx     #$FF
+@bit:           inx
+                lsr     a
+                bne     @bit
+                stx     X0L
+                stz     X0H
+                ldy     HNDX            ; plus 7 for each byte before it
+@byte:          dey
+                bmi     @x
+                lda     X0L
+                clc
+                adc     #7
+                sta     X0L
+                bcc     @byte
+                inc     X0H
+                bra     @byte
+@x:             rts
 
 ; ---------------------------------------------------------------------------
 ; Lo-res and text.
