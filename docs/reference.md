@@ -349,7 +349,10 @@ pause of about 2 seconds:
 
 **Memory blocks** (Extended Eden). A memory block is memory at a fixed address that a
 value stands for: a hi-res page from `gr.page`, or a file loaded by `os.bload`. It
-prints as `<8192 bytes at 8192>` (its length and address). While the block is kept,
+prints as `<8192 bytes at 8192>` (its length and address), and `b.addr()` and
+`b.length()` give them. Its methods are `os`'s functions that take a block first, as if
+its class were `os` (see "Classes"): `b.length()` is `os.length(b)`, `b.bsave(name)`
+is `os.bsave(b, name)`, `b.bload_into(name)` is `os.bload_into(b, name)`. While the block is kept,
 its memory is its own: the heap goes round it, and no other block can have it. Once
 nothing refers to the block any more, the next garbage collection gives its memory
 back to the heap. A block can be anywhere in the heap's memory from $2000 up to a page
@@ -419,9 +422,9 @@ of the wrong type (type error).
 | `os.load(name)` | `to.val` of the file: what `os.save` wrote | `os.load(name, f)` |
 | `os.bload(name)` | a memory block holding the file, at the address it was saved from (a binary file's aux type, as `os.bsave` and BSAVE write it); a file that isn't binary has no such address: a wrong file type error | `os.bload(name, true, f)` |
 | `os.bload(name, a)` | the same, at address `a`, for a file of any type | `os.bload(name, a, f)` |
-| `os.bload_into(b, name)` | reads the file into block `b`, from its start; a file longer than the block is a file too big error. True | `os.bload_into(b, name, f)` |
-| `os.bsave(b, name)` | writes block `b` as a binary file whose aux type is its address, replacing any file of that name; true | `os.bsave(b, name, f)` |
-| `os.addr(b)`, `os.length(b)` | block `b`'s address, and its length in bytes | |
+| `b.bload_into(name)`, `os.bload_into(b, name)` | reads the file into block `b`, from its start; a file longer than the block is a file too big error. True | `b.bload_into(name, f)` |
+| `b.bsave(name)`, `os.bsave(b, name)` | writes block `b` as a binary file whose aux type is its address, replacing any file of that name; true | `b.bsave(name, f)` |
+| `b.addr()`, `b.length()` (or `os.addr(b)`, `os.length(b)`) | block `b`'s address, and its length in bytes | |
 | `os.delete(name)` | removes the file; true | `os.delete(name, f)` |
 | `os.cat()` | a list of the names of the files (and subdirectories) in the prefix's directory | `os.cat(f)` |
 | `os.prefix()`, `os.prefix(name)` | the prefix, as `"/EDEN/"` (`""` if none is set); or sets it (true) | `os.prefix(name, f)` (getting it has none) |
@@ -430,14 +433,14 @@ of the wrong type (type error).
 
 `os.bload`'s fallback is always its third argument, as its second can be left out;
 to give one for a file's own address, pass `true` as the second. Machine code loaded
-with `os.bload` runs where it was saved for: `hw.call(os.addr(code))`. For data
+with `os.bload` runs where it was saved for: `hw.call(code.addr())`. For data
 that can go anywhere, such as a shape table, `os.read` gives the file as a string;
 code in a string, which can move, can't be called.
 
 ```
 let g = gr.page(1)
-os.bload_into(g.mem, "MY.PIC")       → a picture on page 1
-os.bsave(g.mem, "COPY.PIC")
+g.mem.bload_into("MY.PIC")           → a picture on page 1
+g.mem.bsave("COPY.PIC")
 let shapes = os.read("SHAPES")       → a shape table, anywhere
 let code = os.bload("SOUND")         → at the address it was saved from
 ```

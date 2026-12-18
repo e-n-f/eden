@@ -1800,7 +1800,7 @@ true
 check "memory blocks in page 3" 'os.write("T", "abc")
 {WAIT9}let c = os.bload("T", 768)
 {WAIT9}hw.peek(770)
-os.bsave(c, "T")
+c.bsave("T")
 {WAIT9}os.bload("T", true, 1)
 {WAIT9}c = null
 os.bload("T")
@@ -1814,7 +1814,7 @@ true
 >let c = os.bload("T", 768)
 >hw.peek(770)
 99
->os.bsave(c, "T")
+>c.bsave("T")
 true
 >os.bload("T", true, 1)
 1
@@ -1831,7 +1831,8 @@ true
 ?type error' 6
 
 # Each context has its own last point, as g.x and g.y, where gr.hto
-# starts; g.f(args) is gr.f(g, args) (its class); os.addr and os.length.
+# starts; g.f(args) is gr.f(g, args) (its class); b.addr() (a block's
+# methods are os's) and os.length.
 check "graphics contexts" 'let g=gr.page(1)
 {WAIT6}let h=gr.page(2)
 {WAIT6}gr.clear(g)
@@ -1841,7 +1842,7 @@ h.hplot(100,50)
 g.clear()
 g.hto(10,21)
 [hw.peek(12545), g.x, g.y]
-[os.addr(h.mem), os.length(h.mem)]
+[h.mem.addr(), os.length(h.mem)]
 os.addr(5)
 h.x=300
 gr.hto(h,0,0)
@@ -1857,7 +1858,7 @@ gr.hto(h,0,0)
 >g.hto(10,21)
 >[hw.peek(12545), g.x, g.y]
 [8, 10, 21]
->[os.addr(h.mem), os.length(h.mem)]
+>[h.mem.addr(), os.length(h.mem)]
 [16384, 8192]
 >os.addr(5)
 ?type error

@@ -289,19 +289,11 @@ DMCALL:         stz     COL             ; no class yet
                 bne     @other
                 dec     COL             ; a dict: look in it
                 bra     @look
-@other:         cmp     #TG_CONST
-                bne     @pkg
+@other:         cmp     #TG_CONST       ; anything else: as a package
+                bne     CLSCALL
                 lda     R0 + 1
-                bne     @pkg
+                bne     CLSCALL
                 jmp     UNKNOWN         ; no class either
-@pkg:           jsr     INSERT          ; class.f(d, args), from the top
-                lda     MNAME           ; (MNAME back to the length)
-                bne     @back
-                dec     MNAME + 1
-@back:          dec     MNAME
-                lda     NARGS           ; DOMCALL counts the object too
-                inc     a
-                jmp     DOMCALL
 @found:         lda     COL
                 beq     @place
                 jsr     INSERT          ; f(d, args)
@@ -311,6 +303,26 @@ DMCALL:         stz     COL             ; no class yet
 @call:          lda     NARGS           ; CALL counts the function too
                 inc     a
                 jmp     CALL
+
+; Call method MNAME of the class R0 with the object (under the NARGS
+; arguments) as its first argument: R0 goes under the object, and
+; DOMCALL starts again with it as the object.  (DMCALL's class that
+; isn't a dict, and MEMCLS.)
+; A memory block's (EDEN.SYSTEM's) methods are os's functions, with the
+; block first: b.addr() is os.addr(b), b.bsave(name) os.bsave(b, name).
+MEMCLS:         lda     #C_OS
+                sta     R0 + 1
+                lda     #TG_CONST
+                sta     R0
+                stz     R0 + 2
+CLSCALL:        jsr     INSERT          ; class.f(d, args), from the top
+                lda     MNAME           ; (MNAME back to the length)
+                bne     @back
+                dec     MNAME + 1
+@back:          dec     MNAME
+                lda     NARGS           ; DOMCALL counts the object too
+                inc     a
+                jmp     DOMCALL
 
 ; obj.name(args): the object and the arguments, A values in all, are on
 ; the value stack, and MNAME points at the name (a length, then the
@@ -358,8 +370,11 @@ DOMCALL:        jsr     IFRUN
 ; constants C_GR to C_CON (null, false and true come before C_GR).
                 lda     R0
                 cmp     #TG_CONST
-                bne     @nometh
-                lda     R0 + 1
+                beq     @pkgc
+                cmp     #TG_MEM         ; a memory block: as if its class
+                beq     MEMCLS          ; were os
+                jmp     NOMETH
+@pkgc:          lda     R0 + 1
                 sec
                 sbc     #C_GR
                 bcc     @nometh         ; null, false, true

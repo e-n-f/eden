@@ -334,3 +334,10 @@ class's, and isn't passed the dict; the class is an ordinary field, so
 `"class": gr`); and a class chain that loops back on itself looks for
 ever. A missing method with no class is now an unknown name error,
 where it was a type error (calling null).
+
+**A memory block's methods.** A block (`gr.page`'s `mem`, `os.bload`'s
+result) isn't a dict, so it can't have a `"class"` field, but the
+dispatcher treats it as if its class were `os`: `b.addr()` is
+`os.addr(b)`, and so for every `os` function that takes a block first
+(`length`, `bsave`, `bload_into`). 17 bytes of the ROM; the `os`
+functions stay as they were.
