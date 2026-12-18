@@ -41,13 +41,16 @@ DROP:           clc
 @1:             rts
 
 ; R0 = the value under the NARGS values on top of the value stack.
-; (NARGS is small: no carry from the ASL or the first ADC.)
-PEEKN:          lda     NARGS
+PEEKN:          jsr     NARGY
+                bra     PEEKY
+; A and Y = where that value's last byte is, 3 * NARGS + 2, with C clear.
+; (NARGS is small: no carry from the ASL or the ADCs.)
+NARGY:          lda     NARGS
                 asl     a
                 adc     NARGS
                 adc     #2
                 tay
-                bra     PEEKY
+                rts
 ; R0 = the value on top of the value stack, or (PEEKY) the one whose last
 ; byte is Y bytes from the top.
 PEEK:           ldy     #2
@@ -201,19 +204,17 @@ SETHDR:         sta     (PTR1)
 ; ---------------------------------------------------------------------------
 ; Checking types.
 
-        .segment "LANG"                 ; (for room)
 ; R0 must be a boolean; return its payload (C_FALSE or C_TRUE) in A.
+                .assert C_TRUE = C_FALSE + 1 && C_FALSE = 1, error, "BOOLR0"
 BOOLR0:         lda     R0
                 cmp     #TG_CONST
-                bne     @bad
+                bne     TYPERR2
                 lda     R0 + 1
-                cmp     #C_FALSE
-                beq     @ok
-                cmp     #C_TRUE
-                beq     @ok
-@bad:           jmp     TYPERR
-@ok:            rts
-        .segment "LANG2"
+                dec     a
+                cmp     #2
+                bcs     TYPERR2
+                inc     a
+                rts
 
 ; R0 must be an integer; make it the unsigned 16-bit integer with the
 ; same low 16 bits.
@@ -222,10 +223,10 @@ INTR0:          ldx     #R0
 INTX:           lda     0,x
                 beq     @ok
                 cmp     #$FF
-                bne     @bad
+                bne     TYPERR2
                 stz     0,x
 @ok:            rts
-@bad:           jmp     TYPERR
+TYPERR2:        jmp     TYPERR
 
 ; C clear if both R0 and R1 are integers.
 BOTHINT:        lda     R0
@@ -247,10 +248,9 @@ ISRTS:          rts
 ; C clear if both R0 and R1 are numbers.
 BOTHNUM:        lda     R0
                 jsr     ISNUM
-                bcs     @no
+                bcs     ISRTS
                 lda     R1
-                jmp     ISNUM
-@no:            rts
+                bra     ISNUM
 
 ; ---------------------------------------------------------------------------
 ; Numbers.
@@ -263,7 +263,7 @@ INTCHK:         lda     R0
                 beq     @ok
                 ldx     #R0
                 jsr     INT2FAC
-                jmp     FAC2VAL
+                bra     FAC2VAL
 @ok:            rts
 
 ; Load the number in the register at X (R0 or R1) into the FAC.
@@ -272,8 +272,14 @@ VAL2FAC:        lda     0,x
                 cmp     #$FF
                 beq     @int
                 cmp     #TG_FLOAT
-                bne     @bad
-                lda     1,x             ; the float is after the header
+                bne     TYPERR2
+                jsr     PAYLD           ; the float is after the header
+                jmp     MOVFM
+@int:           jmp     INT2FAC
+
+; A (low), Y = where the payload of the object that the register at X
+; points to starts, after its header.
+PAYLD:          lda     1,x
                 clc
                 adc     #HDRLEN
                 pha
@@ -281,9 +287,7 @@ VAL2FAC:        lda     0,x
                 adc     #0
                 tay
                 pla
-                jmp     MOVFM
-@bad:           jmp     TYPERR
-@int:           jmp     INT2FAC
+                rts
 
 ; Make the FAC a value in R0: an integer if it is a whole number in the
 ; integer range, otherwise a new float on the heap.
@@ -294,17 +298,10 @@ FAC2VAL:        jsr     FACINT
                 sta     T0
                 stz     T1
                 lda     #TG_FLOAT
-                jsr     ALLOCH
-                sta     R0
-                lda     PTR1
-                sta     R0 + 1
-                clc
-                adc     #HDRLEN
+                jsr     ALLOCR0
+                ldx     #R0
+                jsr     PAYLD
                 tax
-                lda     PTR1 + 1
-                sta     R0 + 2
-                adc     #0
-                tay
                 jmp     MOVMF
 
 ; Do a floating-point operation on R0 and R1: X is 0 (+), 2 (-), 4 (*)
@@ -313,7 +310,7 @@ FLOATOP:        phx
                 jsr     LEFTRIGHT
                 plx
                 jsr     @call
-                jmp     FAC2VAL
+                bra     FAC2VAL
 @call:          jmp     (FOPTAB,x)
 FOPTAB:         .word   WFADD, WFSUB, WFMUL, DIVIDE
 
@@ -445,7 +442,7 @@ CONCAT:         lda     SAL
 @heap:          jsr     NEWSTR
                 jsr     COPYAB
                 lda     (PTR1)
-                jmp     SETR0
+                bra     SETR0
 @long:          jmp     LONGERR
 
 COPYAB:         jsr     COPYV0
@@ -494,7 +491,9 @@ ADDP2:          clc
                 inc     PTR2 + 1
 @1:             rts
 
-; Point R0 at the heap object at PTR1, with tag A.
+; Point R0 at the heap object at PTR1, with tag A (ALLOCR0: a new one,
+; from ALLOCH).
+ALLOCR0:        jsr     ALLOCH
 SETR0:          sta     R0
                 lda     PTR1
                 sta     R0 + 1

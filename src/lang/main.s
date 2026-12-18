@@ -116,20 +116,18 @@ PSTART:         sta     PARSING
 ; them), an environment for them, as a call makes (funcs.s): FENV.  Its
 ; parent and slots are 0 until set.
 PENV:           lda     NNAMES
-                beq     @rts
-                sta     T0
-                asl     a
-                adc     T0
-                adc     #E_SLOTS
+                beq     PENVRTS
+                jsr     SLOTOF
                 sta     T0
                 stz     T1
                 lda     #TG_BLK
                 jsr     ALLOCH
-                jsr     SETR0
+; FENV = the block of type A at PTR1.
+SETFENV:        jsr     SETR0
                 ldx     #R0
                 ldy     #FENV
                 jmp     MOVR
-@rts:           rts
+PENVRTS:        rts
 
 ; Run the code just parsed, from CODEP to CODEW: where it is, or, if it
 ; makes a function, from a copy in the heap, which a closure can point
@@ -245,7 +243,7 @@ TYPERR:         ldx     #ERRTYPE
 CPXERR:         ldx     #ERRCPX
                 .byte   $2C
 LONGERR:        ldx     #ERRLONG
-                jmp     ERROR
+                bra     ERROR
 
 ; Print the zero-terminated string at A (low), Y (high).
 STROUT:         sta     PTR2

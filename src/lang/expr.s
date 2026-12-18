@@ -40,8 +40,7 @@ EXPR:           pha                     ; the minimum precedence
                 beq     @cond
                 cpx     #N_AND
                 bcs     @short
-                jsr     PUSHV           ; the left operand
-                jsr     NEXT
+                jsr     PUSHNX          ; the left operand
                 pla
                 jsr     EXPR
                 pla
@@ -80,7 +79,7 @@ EXPR:           pha                     ; the minimum precedence
                 jsr     EXPR            ; b is the result
                 pla
                 jsr     TRUTH           ; (a boolean)
-                jmp     @loop
+                bra     @loop
 
 ; Whether a && b or a || b needs b, with a in R0 and the operator in A:
 ; Z set if so.  Always, when not evaluating.
@@ -103,7 +102,8 @@ SKIPEXPR:       inc     SKIPN
                 rts
 
 ; R0 must be a boolean: A is C_TRUE or C_FALSE (C_TRUE when not
-; evaluating).
+; evaluating).  (EXPRTR: R0 is an expression, EXPR1.)
+EXPRTR:         jsr     EXPR1
 TRUTH:          lda     SKIPN
                 bne     @skip
                 jmp     BOOLR0
@@ -132,8 +132,8 @@ APPLY:          jsr     IFRUN
                 plx
                 jmp     (OPTAB,x)
 
-OPTAB:          .word   OPADD, OPSUB, OPMUL, OPDIV, OPBAND, OPBOR
-                .word   OPBXOR, OPEQ, OPNE, OPLT, OPGT, OPLE, OPGE
+OPTAB:          .word   OPADD, OPSUB, OPMUL, OPDIV, OPBIT, OPBIT
+                .word   OPBIT, OPEQ, OPNE, OPLT, OPGT, OPLE, OPGE
 
 ; If the current token is a comma, go on to the next one, with Z set.
 COMMAQ:         lda     TOK
@@ -143,10 +143,16 @@ COMMAQ:         lda     TOK
                 lda     #0
 @rts:           rts
 
-; The current token must be A (EXPCOL: a :, EXPRP: a )): go on to the
-; next.
+; The current token must be A (EXPSEMI: a ;, EXPCOL: a :, EXPRP: a )),
+; or (NEXTLP) the one after it a (: go on to the next.
+; (Each $2C reads $xxA9, xx a token: not the I/O page.)
+NEXTLP:         jsr     NEXT
+                lda     #T_LP
+                .byte   $2C             ; (each skips the next LDA)
+EXPSEMI:        lda     #T_SEMI
+                .byte   $2C
 EXPCOL:         lda     #T_COLON
-                .byte   $2C             ; (skip the LDA)
+                .byte   $2C
 EXPRP:          lda     #T_RP
 EXPECT:         cmp     TOK
                 bne     @syn
@@ -223,12 +229,15 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
                 cmp     #T_IN
                 beq     @in
                 cmp     #T_ASSIGN
-                beq     @asg
+                beq     @assign
                 sec
                 sbc     #T_OPEQ + N_ADD
                 cmp     #N_BXOR - N_ADD + 1
-                bcs     @fetch
-@asg:           jmp     @assign
+                bcc     @assign
+@fetch:         pla
+                jsr     FETCH
+                pla
+                rts
 @in:            lda     $0101,x         ; for (name in …): push the name
                 dec     a
                 bne     @fetch
@@ -236,10 +245,6 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
                 pla
                 inc     STMTOK          ; (and tell FOR)
                 jmp     PUSHV
-@fetch:         pla
-                jsr     FETCH
-                pla
-                rts
 @call:          pla                     ; f(args)
                 jsr     FETCH
                 jsr     PUSHV
@@ -273,6 +278,8 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
                 pla
                 pla
 @key:           lda     #2
+                .byte   $2C             ; (skip the LDA)
+@value:         lda     #0
                 pha
                 jmp     @loop
 @method:        jsr     ARGS
@@ -281,16 +288,13 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
                 plx
                 stx     MNAME + 1
                 jsr     DOMCALL
-@value:         lda     #0
-                pha
-                jmp     @loop
+                bra     @value
 @syn:           jmp     SYNERR
 
 ; Assignment: = or op=, and the value.
 @assign:        lda     TOK
                 pha
-                jsr     PUSHV           ; the name or key
-                jsr     NEXT
+                jsr     PUSHNX          ; the name or key
                 tsx
                 lda     $0101,x
                 cmp     #T_ASSIGN
@@ -338,6 +342,16 @@ ARGS:           jsr     NEXT
                 pla
                 rts
 
+EKW:            lda     TOK             ; true, false, null, packages
+                eor     #N_NULL ^ C_NULL
+                .byte   $2C             ; (skip the LDA)
+ENULL:          lda     #C_NULL
+ECONST:         sta     R0 + 1
+                lda     #TG_CONST
+                sta     R0
+                stz     R0 + 2
+                rts
+
 ; A literal, a list, a function or a parenthesized expression.
 PRIMARY:        lda     TOK
                 cmp     #T_LP
@@ -359,9 +373,8 @@ PRIMARY:        lda     TOK
                 jsr     @lit
 @next:          jmp     NEXT
 @lit:           cmp     #N_TRUE         ; keywords
-                bcc     @tab
-                jmp     EKW
-@tab:           asl     a
+                bcs     EKW
+                asl     a
                 tax
                 jmp     (LITTAB - 2,x)
 @syn:           jmp     SYNERR
@@ -417,19 +430,16 @@ PRIMARY:        lda     TOK
 @end:           pla
                 jsr     EXPECT
                 jsr     IFRUN
-                jmp     POP
+                bra     POP
 
 ; Literals: TOKP points at their operands.
 LITTAB:         .word   EINT, EINT, EFLOAT, ESTR ; (N_HEX is unused)
 
-EINT:           ldy     #0
-                stz     R0
+EINT:           ldy     #1
                 lda     (TOKP),y
-                sta     R0 + 1
-                iny
-                lda     (TOKP),y
-                sta     R0 + 2
-                rts
+                tax
+                lda     (TOKP)
+                jmp     SETINT
 
 EFLOAT:         lda     TOKP
                 ldy     TOKP + 1
@@ -452,14 +462,4 @@ ESTRVIEW:       lda     (TOKP)          ; length
                 iny
 @1:             stx     SA
                 sty     SA + 1
-                rts
-
-EKW:            lda     TOK             ; true, false, null, packages
-                eor     #N_NULL ^ C_NULL
-                bra     ECONST
-ENULL:          lda     #C_NULL
-ECONST:         sta     R0 + 1
-                lda     #TG_CONST
-                sta     R0
-                stz     R0 + 2
                 rts

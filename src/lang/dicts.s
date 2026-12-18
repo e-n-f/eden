@@ -162,7 +162,8 @@ ADDITEM:        jsr     IFRUN
                 jsr     PEEK
                 jmp     RDSET
 @list:          jsr     PEEK
-                jsr     LISTINFO
+; Add R2 to the list in R0.
+ADDLIST:        jsr     LISTINFO
                 jsr     R2TOR0
                 jmp     APPEND
 
@@ -256,5 +257,6 @@ DOLET:          jsr     IFRUN
                 sbc     LETBASE + 1
                 bcc     @err
                 jmp     SETVAL
-@err:           ldx     #ERRDUP
+@err:
+DUPERR:         ldx     #ERRDUP
                 jmp     ERROR

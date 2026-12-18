@@ -115,6 +115,11 @@ RTLOG1:         ror     M1              ; 6 bytes: M1 and E.  (Woz
                 ror     E + 1
                 ror     E + 2
                 rts
+; (Not Woz's: FAC = ARG / FAC, or a division by zero error.)
+DIVIDE:         lda     X1
+                bne     WFDIV
+                ldx     #ERRDV0
+                .byte   $2C             ; (skip the LDX)
 OVFL:           ldx     #ERROV
                 jmp     ERROR
 ; FAC = ARG * FAC
@@ -127,7 +132,7 @@ MUL1:           jsr     RTLOG1
                 jsr     WADD
 MUL2:           dey
                 bpl     MUL1
-                jmp     MNORM           ; (not Woz's: see below)
+                bra     MNORM           ; (not Woz's: see below)
 MDEND:          lsr     WSIGN
 NORMX:          bcc     NORM
 ; FAC = -FAC
@@ -172,7 +177,7 @@ DIV4:           inx
                 dex
                 bpl     @rnd
                 ror     E
-                jmp     MROUND
+                bra     MROUND
 MD2:            stx     M1 + 2
                 stx     M1 + 1
                 stx     M1
@@ -204,13 +209,8 @@ MNORM:          lda     M1
                 rol     M1 + 1
                 rol     M1
                 bra     MNORM
-MROUND:         bit     E
-                bpl     MNEND
-                inc     M1 + 2
-                bne     MNEND
-                inc     M1 + 1
-                bne     MNEND
-                inc     M1
+MROUND:         jsr     ROUNDE
+                bit     M1
                 bpl     MNEND
                 lsr     M1              ; ($800000 is $400000, one place up)
                 inc     X1
@@ -219,13 +219,6 @@ MNEND:           jmp     MDEND
 
 ; ---------------------------------------------------------------------------
 ; The language's entries.
-
-; FAC = ARG / FAC, or a division by zero error.
-DIVIDE:         lda     X1
-                beq     @dv0
-                jmp     WFDIV
-@dv0:           ldx     #ERRDV0
-                jmp     ERROR
 
 ; Load the ARG from the zero page at A (LOADZ), or the FAC (MOVFM) or the
 ; zero page at X (LOADF) from A (low), Y.
@@ -410,11 +403,18 @@ MUL10:          pha
                 clc
                 adc     M1 + 2
                 sta     M1 + 2
-                bcc     @rts
-                inc     M1 + 1
-                bne     @rts
+                bcs     INCM1H
+                rts
+; Round M1 up if the bit below it (E's top bit) is set (ROUNDE), or add
+; 1 to it (INCM1).
+ROUNDE:         bit     E
+                bpl     INCRTS
+INCM1:          inc     M1 + 2
+                bne     INCRTS
+INCM1H:         inc     M1 + 1
+                bne     INCRTS
                 inc     M1
-@rts:           rts
+INCRTS:         rts
 SHL1:           asl     M1 + 2
                 rol     M1 + 1
                 rol     M1
@@ -440,8 +440,7 @@ FIN:            jsr     ZEROF
                 inc     DPF
                 iny
                 bra     @dig
-@notdp:         sec
-                sbc     #'0'
+@notdp:         eor     #'0'            ; (a digit's value, as ISDIGIT)
                 cmp     #10
                 bcs     @exp
                 iny
@@ -464,11 +463,7 @@ FIN:            jsr     ZEROF
                 dec     EXN
                 cpx     #5
                 bcc     @drop
-                inc     M1 + 2          ; (M1 is at most 8388599)
-                bne     @drop
-                inc     M1 + 1
-                bne     @drop
-                inc     M1
+                jsr     INCM1           ; (M1 is at most 8388599)
 @drop:          lda     DPF
                 bne     @dig
                 inc     FD              ; before it
@@ -488,8 +483,7 @@ FIN:            jsr     ZEROF
                 dec     ESG
 @esign:         iny
 @edig:          lda     IN,y
-                sec
-                sbc     #'0'
+                eor     #'0'
                 cmp     #10
                 bcs     @eend
                 iny
@@ -559,7 +553,10 @@ P10L:           .byte   $40, $A0, $10, $E8, 100, 10     ; 1000000 to 10
 P10M:           .byte   $42, $86, $27, $03, 0, 0
 P10H:           .byte   $0F, $01, 0, 0, 0, 0
 
-; Add character A to FBUFFR.  Keeps X.
+; Add character A to FBUFFR (PUTCDOT: '.', PUTC0: '0').  Keeps X.
+PUTCDOT:        lda     #'.'
+                .byte   $2C             ; (skip the LDA)
+PUTC0:          lda     #'0'
 PUTC:           ldy     FBI
                 sta     FBUFFR,y
                 inc     FBI
@@ -580,8 +577,7 @@ BIG6:           lda     M1 + 2
 FOUT:           stz     FBI
                 lda     X1
                 bne     @nz
-                lda     #'0'
-                jsr     PUTC
+                jsr     PUTC0
                 jmp     FOUTEND
 @nz:            lda     M1
                 bpl     @pos
@@ -650,14 +646,8 @@ FOUT:           stz     FBI
                 rol     M1
 @toint:         jsr     TOINT
                 bcs     @up
-                bit     E               ; round
-                bpl     @round
-                inc     M1 + 2
-                bne     @round
-                inc     M1 + 1
-                bne     @round
-                inc     M1
-@round:         lda     M1 + 2          ; 10,000,000 ($989680) or more?
+                jsr     ROUNDE          ; round
+                lda     M1 + 2          ; 10,000,000 ($989680) or more?
                 cmp     #$80
                 lda     M1 + 1
                 sbc     #$96
@@ -707,17 +697,14 @@ FOUT:           stz     FBI
                 bra     FRAC
 @neg:           cmp     #$FC            ; 0.0001 at the least
                 bcc     @expo
-                lda     #'0'
-                jsr     PUTC
-                lda     #'.'
-                jsr     PUTC
+                jsr     PUTC0
+                jsr     PUTCDOT
                 ldx     FD
 @zero:          inx
                 beq     @frac0
-                lda     #'0'
-                jsr     PUTC
+                jsr     PUTC0
                 bra     @zero
-@frac0:         jmp     DIGS
+@frac0:         bra     DIGS
 @expo:          lda     DIGBUF          ; 1.5E+20
                 jsr     PUTC
                 ldx     #1
@@ -754,8 +741,7 @@ FRAC:           jsr     FRAC1
                 bra     FOUTEND
 FRAC1:          cpx     NK
                 bcs     FRTS
-                lda     #'.'
-                jsr     PUTC
+                jsr     PUTCDOT
 FRAC1D:         lda     DIGBUF,x        ; (digits X to NK - 1)
                 jsr     PUTC
                 inx

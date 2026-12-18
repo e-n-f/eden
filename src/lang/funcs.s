@@ -124,7 +124,8 @@ FUNCDEF:        ldx     #T_LP
                 sta     (PTR2),y
                 rts
 @syn:           jmp     SYNERR
-@cpx:           jmp     CPXERR
+@cpx:
+CPXERR2:        jmp     CPXERR
 
 ; A = how many locals the function being parsed has so far.
 NLOCAL:         ldx     FDEPTH
@@ -154,7 +155,7 @@ DECLARE:        lda     PARSING
                 jsr     FINDIN
                 bcs     @dup
                 ldx     NNAMES
-                bmi     @cpx
+                bmi     CPXERR2
                 lda     TOKP
                 sta     SCOPES,x
                 lda     TOKP + 1
@@ -163,12 +164,10 @@ DECLARE:        lda     PARSING
                 jsr     NLOCAL
                 dec     a
                 cmp     #MAXLOC
-                bcs     @cpx
+                bcs     CPXERR2
                 ldx     #0
                 bra     SETWHERE
-@dup:           ldx     #ERRDUP
-                jmp     ERROR
-@cpx:           jmp     CPXERR
+@dup:           jmp     DUPERR
 @done:          rts
 
 ; C set if parsing a function.
@@ -254,29 +253,16 @@ DOFUNC:         ldx     SKIPN
                 sta     T0
                 stz     T1
                 lda     #TG_FUNC
-                jsr     ALLOCH
-                jsr     SETR0
-                ldy     #F_ENV          ; the environment
-@env:           lda     FENV - F_ENV,y
+                jsr     ALLOCR0         ; (keeps T1, 0)
+                lda     #TG_BYTES
+                sta     T0
+                ldy     #F_ENV          ; its values, from DOFTAB
+@val:           ldx     DOFTAB - F_ENV,y
+                lda     0,x
                 sta     (PTR1),y
                 iny
-                cpy     #F_ENV + 3
-                bne     @env
-                lda     #TG_BYTES       ; the code block
-                sta     (PTR1),y
-                iny
-                lda     CODEBLK
-                sta     (PTR1),y
-                iny
-                lda     CODEBLK + 1
-                sta     (PTR1),y
-                iny                     ; (an integer)
-                iny
-                lda     T2
-                sta     (PTR1),y
-                iny
-                lda     T3
-                sta     (PTR1),y
+                cpy     #FUNCSIZE
+                bne     @val
 @skip:          ldy     #2              ; skip the function
                 lda     (TOKP),y
                 clc
@@ -288,6 +274,12 @@ DOFUNC:         ldx     SKIPN
                 tay
                 pla
                 jmp     GOTO
+
+; Where a closure's values come from: the environment, the code block (T0
+; is its tag) and the offset (an integer: T1 is 0).
+DOFTAB:         .byte   FENV, FENV + 1, FENV + 2, T0, CODEBLK, CODEBLK + 1
+                .byte   T1, T2, T3
+                .assert * - DOFTAB = FUNCSIZE - F_ENV, error, "DOFTAB"
 
 ; Call the function under A - 1 arguments on the value stack (A counts the
 ; function).  R0 = what it returns.
@@ -305,14 +297,10 @@ CALL:           jsr     IFRUN
                 lda     (PTR2),y
                 cmp     NARGS
                 beq     @nargs
-                ldx     #ERRARGS
-                jmp     ERROR
+                jmp     ARGSERR
 @nargs:         dey                     ; an environment for the locals
                 lda     (PTR2),y
-                sta     T0
-                asl     a
-                adc     T0
-                adc     #E_SLOTS
+                jsr     SLOTOF
                 sta     T0
                 stz     T1
                 lda     VSP             ; under 2 pages left for the value
@@ -343,10 +331,8 @@ CALL:           jsr     IFRUN
 @arg:           dec     NARGS           ; parameters are the arguments
                 bmi     @argend
                 jsr     POP
-                lda     NARGS
-                asl     a
-                adc     NARGS
-                adc     #E_SLOTS
+                jsr     NARGY
+                adc     #E_SLOTS - 2
                 tay
                 ldx     #0
 @byte:          lda     R0,x
@@ -368,10 +354,7 @@ CALL:           jsr     IFRUN
                 dex
                 bpl     @save
                 lda     #TG_BLK         ; the new state
-                jsr     SETR0
-                ldx     #R0
-                ldy     #FENV
-                jsr     MOVR
+                jsr     SETFENV
                 ldy     #F_CODE + 1
                 lda     (OBJ),y
                 sta     CODEBLK
@@ -500,7 +483,7 @@ LOCAL:          jsr     NAMEPOS
                 lda     (PTR2),y
                 ply
                 bra     @out
-@at:            lda     T0
+@at:            lda     T0              ; (SLOTOF, inline for speed)
                 asl     a
                 adc     T0
                 adc     #E_SLOTS
@@ -518,6 +501,13 @@ LOCAL:          jsr     NAMEPOS
                 sta     OBJ + 1
                 jsr     ELEMAT
                 clc
+                rts
+
+; A = where slot A of an environment is, 3 * A + E_SLOTS, and T0 = A.
+SLOTOF:         sta     T0
+                asl     a
+                adc     T0
+                adc     #E_SLOTS
                 rts
 
 ; Y = where the two bytes after the characters of the name R1 are.

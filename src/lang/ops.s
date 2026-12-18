@@ -41,7 +41,8 @@ NUMOP:          phx
                 plx
                 bcs     @bad
                 jmp     FLOATOP
-@bad:           jmp     TYPERR
+@bad:
+TYPERR3:        jmp     TYPERR
 
 ; Negate the 24-bit integer in the register at X.
 NEG24:          sec
@@ -59,32 +60,24 @@ NEG24:          sec
 ; ---------------------------------------------------------------------------
 ; Bitwise operators: on the low 16 bits of integers, giving 0-65535.
 
-BITARGS:        jsr     INTR0
+; & | ^: X is the operator's OPTAB offset (APPLY), 8, 10 or 12.
+; (Each $2C reads $06xx, the screen: it skips the next AND, ORA or EOR.)
+                .assert R1 + 1 = 6, error, "OPBIT's BITs"
+OPBIT:          phx
+                jsr     INTR0
                 ldx     #R1
-                jmp     INTX
-
-OPBAND:         jsr     BITARGS
+                jsr     INTX
+                ply
                 ldx     #1
 @loop:          lda     R0 + 1,x
+                cpy     #(N_BOR - N_ADD) * 2
+                beq     @or
+                bcs     @xor
                 and     R1 + 1,x
-                sta     R0 + 1,x
-                dex
-                bpl     @loop
-                rts
-
-OPBOR:          jsr     BITARGS
-                ldx     #1
-@loop:          lda     R0 + 1,x
-                ora     R1 + 1,x
-                sta     R0 + 1,x
-                dex
-                bpl     @loop
-                rts
-
-OPBXOR:         jsr     BITARGS
-                ldx     #1
-@loop:          lda     R0 + 1,x
-                eor     R1 + 1,x
+                .byte   $2C
+@or:            ora     R1 + 1,x
+                .byte   $2C
+@xor:           eor     R1 + 1,x
                 sta     R0 + 1,x
                 dex
                 bpl     @loop
@@ -126,7 +119,7 @@ COMPARE:        jsr     BOTHINT
                 rts
 @strings:       jsr     VIEW2
                 bcc     STRCMP
-                jmp     TYPERR
+                bra     TYPERR3
 
 ; SA = the string R0 and SB = the string R1.  C set if either isn't one.
 VIEW2:          jsr     VIEWR0
@@ -167,7 +160,7 @@ EQUAL:          lda     R0
                 bne     @notfloat
                 cmp     R1
                 bne     @done
-                jmp     COMPARE
+                bra     COMPARE
 @notfloat:      jsr     VIEW2
                 bcc     STRCMP
 @same:          lda     R0
@@ -227,7 +220,7 @@ PRVAL:          tsx                     ; lists in lists
                 jmp     LFOUT
 @notnum:        jsr     VIEWR0
                 bcs     @notstr
-                jmp     PRQSTR
+                bra     PRQSTR
 @notstr:        lda     R0
                 cmp     #TG_CONST
                 bne     @other

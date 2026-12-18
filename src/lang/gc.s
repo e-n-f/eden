@@ -422,7 +422,7 @@ RESCAN:         lda     (GV)
                 sta     GP + 1
                 jsr     SETGE
                 jsr     FIELDS
-                jmp     DRAIN
+                bra     DRAIN
 
 ; Thread the value at GQ, if it points into the heap: swap it with the
 ; object's header, which then points back to it (a thread: the value's
