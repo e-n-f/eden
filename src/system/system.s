@@ -274,7 +274,10 @@ OWRITE:         lda     #2
                 sta     OBASE
                 lda     #1
                 jsr     GETARG
-                ldx     #R1
+                ldx     #R1             ; (a string of 2 or fewer is in
+                ldy     #R2             ; the register, and CREATEF's
+                jsr     MOVR            ; GETPATH reuses R1: view it in
+                ldx     #R2             ; R2, which it leaves alone)
                 ldy     #SB - SA
                 jsr     VIEW
                 bcc     @str

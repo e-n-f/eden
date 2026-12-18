@@ -589,12 +589,19 @@ was the layout there; the addresses now are in `lang.cfg` and
   does: EDEN.SYSTEM always sets `H2LO` to $40 (from `HGR1` and `HGRLEN`),
   so page 1 is `gr`'s from the start, not from `gr.hgr()`, but the check
   keeps a load from ever writing over live heap objects. They cost the
-  resident part 52 bytes, leaving 21 (it ends at $BEEB). To fit,
+  resident part 52 bytes, leaving 21 (14 after the os.write fix below:
+  it ends at $BEF2). To fit,
   `GETPATH` closes files itself (every caller but `os.prefix(name)` did
   that first), `READF` and `os.bload` share `OPENARG`, the error
   messages moved to the data at the end so that `FAIL` is near enough
   for short branches, and `FAILJ` (a `jmp FAIL`) lets the other
   functions branch short too.
+
+  A string of 2 or fewer characters is held in its value register, not
+  the heap, so its view points into the register. `os.write` viewed its
+  string in `R1`, which `CREATEF`'s `GETPATH` then reused for the path,
+  so a 1- or 2-character string was written as the path's first
+  characters. It now copies the string to `R2` first and views it there.
 
 * **Slots as file handles, not stdin and stdout:** `os` should give a
   handle for input from or output to a slot, to write to a printer or

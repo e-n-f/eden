@@ -1210,6 +1210,28 @@ true
 >[os.cat(), os.error()]
 [["PRODOS", "EDEN.SYSTEM", "QSORT"], 0]' 6
 
+# A string of 2 or fewer characters is in the value itself, not the
+# heap: os.write once wrote the name's characters in its place.
+check "os write of short strings" 'os.write("S", "U")
+{WAIT9}os.read("S")
+{WAIT6}os.write("S", "ab")
+{WAIT9}os.read("S")
+{WAIT6}os.write("S", "")
+{WAIT9}[os.read("S"), os.delete("S")]
+' \
+'>os.write("S", "U")
+true
+>os.read("S")
+"U"
+>os.write("S", "ab")
+true
+>os.read("S")
+"ab"
+>os.write("S", "")
+true
+>[os.read("S"), os.delete("S")]
+["", true]' 6
+
 # A failure is an error, unless the call has a fallback, one more
 # argument, which it gives in place of the error.
 check "os errors and fallbacks" 'os.load("NOPE")
@@ -1383,7 +1405,7 @@ let p=[hw.peek(8192),hw.peek(9216)]
 gr.hto(0,0)
 p.push(hw.peek(8192))
 gr.hclear(1)
-p.push(hw.peek(8195))
+p.push(hw.peek(8193))
 let s=to.chr(18)+to.chr(63)+to.chr(7)
 p.push(gr.xdraw(s,100,50))
 p.push(gr.xdraw(s,100,50))
@@ -1423,10 +1445,10 @@ os.bload("pic")
 {WAIT9}p.push(hw.peek(8192))
 p.push(hw.peek(16375))
 p.push(os.read("PIC").length())
-{WAIT9}os.write("T", "UVW")
+{WAIT9}os.write("T", "U")
 {WAIT9}os.bload("T")
 {WAIT9}p.push(hw.peek(8192))
-p.push(hw.peek(8195))
+p.push(hw.peek(8193))
 os.delete("PIC"); os.delete("T")
 {WAIT9}gr.text()
 p
