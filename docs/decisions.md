@@ -258,12 +258,18 @@ objects are end to end: everything from the first object in the way to
 the heap's end can be moved up past the block in one copy (from the
 last byte down), with every value that points into it moved by the
 same distance, using the collector's walkers for the roots and the
-objects' values. That fails if another block is among those objects,
-which would have to move: say a block at $5000 and objects above it,
-then `gr.page(1)`. Handling that would need the objects moved past
-each block separately.
+objects' values. But a block among those objects can't move, so the
+objects are planned one by one instead: each goes at the next place
+past the new block where it fits before the next block, stepping over
+the others, and never below its old place, so copying from the last
+byte down still overwrites nothing before it is copied. Objects next to
+each other that move as far are one run, and a table of runs (in the
+mark stack's memory, free outside a collection) says how far each
+pointer moves. Only a request for memory another block has, or objects
+that don't fit, fail.
 
-**Space.** EDEN.SYSTEM grew by about 570 bytes (the hooks, moving
-objects, and a page table covering all of memory), so its code starts
-at $A500 instead of $A800; with the heap starting at $1F00, Extended
-Eden's heap is 32K, half a K less than before.
+**Space.** EDEN.SYSTEM grew by about 1,000 bytes (the hooks, moving
+objects round blocks, and a page table covering all of memory), so its
+code starts at $A400 instead of $A800; with the heap starting at $1F00,
+Extended Eden's heap is 31.75K ($1F00–$9DFF), three quarters of a K
+less than before.

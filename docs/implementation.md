@@ -126,9 +126,9 @@ not. `src/lang/zp.s` has every address, with comments.
 | $1000–$117F | The parser's tables: where each local's name is in the code (`SCOPES`) and where each nested function's names start (`FBASE`) |
 | $1180–$11FF | The collector's variables |
 | $1200–$1EFF | The collector's mark stack: 1,664 object addresses |
-| $1F00–$BFFF | The heap, growing up from $1F00 (`HEAPLO`), and the value stack, growing down from `VSTOPH` × 256: $C000, or $9F00 with EDEN.SYSTEM, whose memory is $9F00–$BEFF. With EDEN.SYSTEM, memory blocks (a page `gr` draws on, or a file `os.bload` loaded) may be anywhere from $2000 up, and the heap goes round them |
+| $1F00–$BFFF | The heap, growing up from $1F00 (`HEAPLO`), and the value stack, growing down from `VSTOPH` × 256: $C000, or $9E00 with EDEN.SYSTEM, whose memory is $9E00–$BEFF. With EDEN.SYSTEM, memory blocks (a page `gr` draws on, or a file `os.bload` loaded) may be anywhere from $2000 up, and the heap goes round them |
 
-So the heap is about 40K in Eden and 32K in Extended Eden, less
+So the heap is about 40K in Eden and 31.75K in Extended Eden, less
 8K for each hi-res page `gr` has. Aux
 memory (another 46K or so) would need the bank switched around the
 roughly 130 places that read or write heap objects, which there has
@@ -496,12 +496,12 @@ turns ld65's label file into equates), and `tools/prodos.py` makes a
 and the Eden code in `disk/`. ProDOS loads EDEN.SYSTEM at $2000 and runs
 it. It checks that the ROM's $E000 jumps to the `COLD` it was built with
 (otherwise it says so and quits), copies its resident part to
-$A500–$BEFF, puts its own package tables in `PKGRAM` with `VSTOPH` $9F
+$A400–$BEFF, puts its own package tables in `PKGRAM` with `VSTOPH` $9E
 (the value stack starts below its memory) and its hooks (below), and
 starts the language at `COLDOS`, which makes the heap, empty, over the
-loader. Its memory, from $9F00: a block for `os.cat`'s directory or
-`os.save`'s output ($9F00–$A0FF), ProDOS's buffer for the open file
-($A100–$A4FF), and its code ($A500–$BEFF;
+loader. Its memory, from $9E00: a block for `os.cat`'s directory or
+`os.save`'s output ($9E00–$9FFF), ProDOS's buffer for the open file
+($A000–$A3FF), and its code ($A400–$BEFF;
 `RUN`, the lowest page it fits below, sets the rest). These pages
 aren't marked in ProDOS's memory map, since ProDOS refuses buffers in
 marked pages.
@@ -541,13 +541,22 @@ they change. Making a block (`MKBLOCK`) makes its object first (in
 `R2`, a root), collects, and then checks that no block has its pages.
 If live objects are in its way (`INWAY`: after a collection they are
 end to end), `SHIFT` moves them, and all the objects after them, up
-past it, all together: to the first place past the block where they fit
-before the next block and a page below the value stack. Every value
-that points into them, in the roots and in the heap, is moved by as
-much, with the collector's own `ROOTS`, `WALK` and `FIELDS` (with the
+past it. First it plans, with the new block's pages marked: walking
+the objects in order, each goes at the next place where it fits before
+the next block (with 3 bytes to spare), never below its old place; the
+dead objects over the old blocks are dropped. The plan is two tables
+in the mark stack's memory, which is free outside a collection: the
+runs of objects that move as far (each a start and end, in the old
+addresses, and a distance), and the gaps between the new places, which
+become dead objects. Every value that points into a run, in the roots
+and in the heap, is moved by its run's distance (`RUNOF` finds the
+run), with the collector's own `ROOTS`, `WALK` and `FIELDS` (with the
 internal ROM switched in), and so are `OBJ`, `SA` and `SB`; then the
-bytes are copied, from the last down. If another block is among them,
-or there is no room, it is a memory in use error. The ROM calls
+runs are copied, from the last byte of the last run down (no object
+moves down, so nothing is overwritten before it is copied), and the
+gaps' dead objects written. If the objects don't fit a page below the
+value stack, or a table is full, it is a memory in use error and
+nothing has moved. The ROM calls
 EDEN.SYSTEM back at the end of each collection (`COLLECT` ends with
 `JMP (GCHOOK)`, an `RTS` in the ROM's own table): after a collection
 every object in the heap is live (but the dead objects over blocks), so

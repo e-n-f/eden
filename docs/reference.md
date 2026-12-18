@@ -324,8 +324,8 @@ of memory). When a new value doesn't fit, a garbage collector tidies the heap, w
 pause of about 2 seconds:
 
 - **Eden:** about 40K: $1F00 up to the value stack, which grows down from $C000.
-- **Extended Eden:** 32K: $1F00 up to the value stack, which grows down from $9F00,
-  less any memory blocks (below). EDEN.SYSTEM takes $9F00–$BEFF (its code, a file
+- **Extended Eden:** 31.75K: $1F00 up to the value stack, which grows down from $9E00,
+  less any memory blocks (below). EDEN.SYSTEM takes $9E00–$BEFF (its code, a file
   buffer and a directory block) and ProDOS $BF00 up.
 
 **Memory blocks** (Extended Eden). A memory block is memory at a fixed address that a
@@ -339,10 +339,9 @@ takes whole 256-byte pages: two blocks can't share one.
 
 Making a block collects garbage first (the pause), so that memory only garbage holds
 is free. Values still in use where the block goes are moved up past it, with all the
-values after them, so the block can be had if they fit between it and the value stack.
-It is a `?memory in use error` if the memory is still another block's, if those values
-don't fit, or if another block is among them (they are moved all together, and a
-block can't move).
+values after them, stepping over any other blocks, so the block can be had if they fit
+below the value stack. It is a `?memory in use error` if the memory is still another
+block's, or if those values don't fit.
 
 Out of memory means the live data really doesn't fit; the entry is abandoned and its
 data freed.

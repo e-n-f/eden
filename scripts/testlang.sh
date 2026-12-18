@@ -1813,7 +1813,7 @@ let h = gr.page(2)
 >for (let i = 0; i < 400; i += 1) {
 +  j = [i, i, i, i, i] }
 >[k[49], p(243), k.length()]
-[[199, "t199"], 150, 50]
+[[199, "t199"], 151, 50]
 >g = null; t = null
 >let h = gr.page(2)
 >[p(133), p(134), p(243), k[0]]
@@ -1839,6 +1839,41 @@ for (let x in k) {LBRACE} s += f(x) {RBRACE}
 >for (let x in k) { s += f(x) }
 >[s, k[299][1], hw.peek(134)]
 [44850, "s299", 64]' 6
+
+# Objects in the way move round another block (here at $4000) too, and
+# a move that doesn't fit leaves everything where it was.
+check "memory blocks step over blocks" 'let g = gr.page(1)
+{WAIT9}os.bsave(g.mem, "PIC")
+{WAIT9}g = null
+let t = os.bload("pic", 16384)
+{WAIT9}let k = []
+for (let i = 0; i < 600; i += 1) {LBRACE}
+k.push([i, "s" + to.str(i)]) {RBRACE}
+{WAIT9}{WAIT9}{WAIT9}gr.page(1)
+{WAIT9}k = k.slice(200)
+let f = (x) => x[0]
+g = gr.page(1)
+{WAIT9}{WAIT9}let s = 0
+for (let x in k) {LBRACE} s += f(x) {RBRACE}
+{WAIT9}{WAIT9}[s, k[399][1], hw.peek(134)]
+' \
+'>let g = gr.page(1)
+>os.bsave(g.mem, "PIC")
+true
+>g = null
+>let t = os.bload("pic", 16384)
+>let k = []
+>for (let i = 0; i < 600; i += 1) {
++  k.push([i, "s" + to.str(i)]) }
+>gr.page(1)
+?memory in use error
+>k = k.slice(200)
+>let f = (x) => x[0]
+>g = gr.page(1)
+>let s = 0
+>for (let x in k) { s += f(x) }
+>[s, k[399][1], hw.peek(134)]
+[159800, "s599", 96]' 6
 
 check "memory blocks share no page" 'os.write("T", "abc")
 {WAIT9}let h=gr.page(1)

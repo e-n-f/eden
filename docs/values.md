@@ -252,7 +252,7 @@ finds the live blocks again after each collection
 ## The heap
 
 The heap is one region of main memory, from $1F00 up, with the value
-stack growing down from the top of memory ($C000, or $9F00 under
+stack growing down from the top of memory ($C000, or $9E00 under
 EDEN.SYSTEM) towards it.
 
 Allocation is a bump pointer, `HEAPNX`. A new object is zeroed.
@@ -277,10 +277,12 @@ starts at $1F00, a page below the hi-res pages.
   passes. Objects keep their order, so each still moves down, but those
   after a block can move below it when there is room.
 * **The value stack** stays above the highest block (`VSFLR`).
-* **Making a block** where live objects are moves them up past it, with
-  all the objects after them, in one piece, and adds the distance to
-  every value that points into them. That can't move another block, so
-  it fails if one is among them, or if there is no room.
+* **Making a block** where live objects are moves them up past it,
+  with all the objects after them. Each goes at the next place where it
+  fits, past the new block and stepping over the other blocks, but never
+  below its old place, so the bytes can be copied from the last down.
+  Every value that points into them is moved as far as its object. It
+  fails only if the objects don't fit below the value stack.
 
 The hooks for this are EDEN.SYSTEM's; without it there are no blocks,
 and the ROM's hooks do nothing.
@@ -293,8 +295,7 @@ always a direct pointer.
 
 Not built: aux memory as more heap regions (with a bank bit in the
 tags: `$81`, `$91` and so on), $0800–$1EFF as heap (it holds the code
-buffer, the parser's tables and the mark stack), and making room for a
-memory block when another block is among the objects in its way.
+buffer, the parser's tables and the mark stack).
 
 ## Garbage collection
 
