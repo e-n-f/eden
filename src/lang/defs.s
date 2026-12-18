@@ -7,6 +7,8 @@
 TG_STR0  = $04                          ; "" ($05: 1 char, $06: 2 chars)
 TG_CONST = $07                          ; null, false, true
 TG_NAME  = $08                          ; internal: a name in the code
+TG_SLOT  = $09                          ; internal: a local of the running
+                                        ; function, by its slot's offset
 TG_FLOAT = $80                          ; float in the main-memory heap
 TG_STR   = $90                          ; short string in the main heap
 TG_LSTR  = $92                          ; long string (256+ characters)

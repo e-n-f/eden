@@ -460,7 +460,25 @@ RETURN:         jsr     NEXT
 ; name's characters are the slot and how many functions out (a local),
 ; or the entry in the global dict, with $80 added to the high byte (a
 ; global found before), or $FF and 0 (not known: search for it).
-LOCAL:          jsr     NAMEPOS
+;
+; R1 may also be a TG_SLOT reference, made by FASTVAR for a local of the
+; running function at the start of a statement: R1 + 1 is then the slot's
+; offset in the running function's environment, and nothing in the code
+; needs to be read.  This is how `i += 1`, `i = 0` and `a[i] = x` (for the
+; `a`) reach their variable without NAMEPOS and the walk out below.
+LOCAL:          lda     R1              ; a TG_SLOT reference (FASTVAR)?
+                cmp     #TG_SLOT
+                bne     @name           ; no: a name in the code
+                lda     R1 + 1          ; PTR2 = the environment's address
+                clc                     ; (FENV + 1, FENV + 2) + the offset
+                adc     FENV + 1
+                sta     PTR2
+                lda     FENV + 2
+                adc     #0
+                sta     PTR2 + 1
+                clc                     ; (C clear: found, a local)
+                rts
+@name:          jsr     NAMEPOS
                 lda     (R1 + 1),y      ; the slot
                 sta     T0
                 iny
@@ -503,42 +521,121 @@ LOCAL:          jsr     NAMEPOS
                 clc
                 rts
 
-; From POSTFIX, at a name being read while running (not one that a
-; statement starts with, which may be assigned to): if it is a local of
-; the running function, R0 = its value, past the name, with C clear.
-; Otherwise C set, for the general way (NAMER0, FETCH, LOCAL).
-FASTVAR:        tsx
-                lda     $0103,x         ; POSTFIX's STMTOK
-                ora     SKIPN
-                bne     @no
-                lda     (TOKP)          ; the slot
+        .segment "LANG"                 ; (for room)
+; ---------------------------------------------------------------------------
+; FASTVAR: a shortcut for local variables of the running function.
+;
+; The general way to evaluate a name, say `i`, is long.  POSTFIX makes a
+; "name reference" (NAMER0: a TG_NAME value pointing at the name in the
+; code), moves past the name, and later FETCH copies the reference to R1
+; and calls GETVAR, which calls LOCAL, which finds the two bytes after the
+; name's characters (NAMEPOS: it has to read the name's length to know
+; where they are), works out which environment and slot they mean, and
+; only then copies the value out.  That is about 95 instructions, even
+; though the slot was already worked out when the line was entered.
+;
+; For the commonest case, a local of the function that is running now,
+; this does the same in about 30: read the slot from the code, and either
+; copy the value straight out of the environment, or hand back a TG_SLOT
+; reference that LOCAL can use without looking at the name again.
+;
+; Called from POSTFIX with TOKP pointing at the name's operands in the
+; code, laid out as written by the parser (see RESOLVE and SETWHERE):
+;
+;       (TOKP)          the length of the name, n
+;       (TOKP)+1..n     the characters
+;       (TOKP)+n+1      the slot (0 = the first parameter), or $FF if the
+;                       parser didn't find a local by that name
+;       (TOKP)+n+2      how many functions out the local is: 0 = the
+;                       function running now.  (For a global, this byte has
+;                       bit 7 set, and the two bytes are where the global
+;                       is in the global dict instead: see LOCAL.)
+;
+; FENV is the running function's environment, a TG_BLK value: FENV + 1 and
+; FENV + 2 are the address of the block, which holds a 3-byte header,
+; then the parent environment (3 bytes, at F_ENV), then one 3-byte value
+; per slot, starting E_SLOTS = 6 bytes in.  So slot k is at
+; (FENV + 1) + 3 * k + E_SLOTS.
+;
+; Returns:
+;   C set: not a local of this function (or we are only checking code, not
+;          running it).  Nothing has been changed; POSTFIX goes on the
+;          general way.
+;   C clear: the name has been read past (NEXT), and A says what R0 is, in
+;          the same terms POSTFIX and FETCH use:
+;            A = 0: R0 is the variable's value.  This is the case when
+;                   the name can't be assigned to, which POSTFIX tells us
+;                   with STMTOK = 0: only a name at the start of a statement
+;                   can be the target of =, += and so on.
+;            A = 1: R0 is a reference to the variable, for a name that
+;                   starts a statement: it may be assigned to (`i += 1`),
+;                   or not (`a[i] = 0`, `f(x)`), and POSTFIX doesn't know
+;                   yet.  R0 = TG_SLOT, with R0 + 1 the slot's offset in
+;                   the environment.  LOCAL turns that into an address.
+;
+; The reference is an offset, not an address, because the environment can
+; move before it is used: in `i = f(i)`, calling f can start the garbage
+; collector, which may move blocks (and updates FENV when it does).  By
+; the time the value is stored, FENV is this function's environment again,
+; so FENV + the offset is right.  The collector ignores TG_SLOT values, as
+; it does all tags below $80 (they never point into the heap).
+FASTVAR:        lda     SKIPN           ; only checking code (as when a line
+                bne     @no             ; is entered, or the side of && not
+                                        ; needed)?  Then the general way,
+                                        ; which knows how to do nothing.
+                lda     (TOKP)          ; Y = n + 1, where the slot is
                 tay
                 iny
-                lda     (TOKP),y
+                lda     (TOKP),y        ; T0 = the slot
                 sta     T0
                 iny
-                lda     (TOKP),y        ; this function's?
-                bne     @no
+                lda     (TOKP),y        ; how many functions out: anything
+                bne     @no             ; but 0 (this function) isn't ours.
+                                        ; (Globals have bit 7 set here, so
+                                        ; they are turned away too.)
                 lda     T0
-                cmp     #$FF            ; (not known)
-                beq     @no
-                asl     a               ; (C clear)
-                adc     T0
-                adc     #E_SLOTS
-                tay
-                lda     (FENV + 1),y
+                cmp     #$FF            ; $FF: the parser found no local of
+                beq     @no             ; that name (a global not yet seen)
+                asl     a               ; A = 3 * slot + E_SLOTS, the
+                adc     T0              ; slot's offset in the environment.
+                adc     #E_SLOTS        ; (C is clear after each step: there
+                tay                     ; are at most MAXLOC = 80 slots, so
+                                        ; 3 * 79 + E_SLOTS = 243 at most.)
+                tsx                     ; May it be assigned to?  POSTFIX
+                lda     $0103,x         ; pushed its STMTOK before calling
+                bne     @ref            ; us: $0101,x and $0102,x are our
+                                        ; return address, $0103,x is that.
+
+                ; Only read: copy the 3-byte value (tag, low, high) from the
+                ; slot to R0.  FENV + 1 is itself a zero-page pointer to the
+                ; environment, so (FENV + 1),y reaches the slot directly.
+                lda     (FENV + 1),y    ; the tag
                 sta     R0
                 iny
-                lda     (FENV + 1),y
+                lda     (FENV + 1),y    ; the low byte
                 sta     R0 + 1
                 iny
-                lda     (FENV + 1),y
+                lda     (FENV + 1),y    ; the high byte
                 sta     R0 + 2
-                jsr     NEXT
+                jsr     NEXT            ; past the name
+                lda     #0              ; R0 is a value
                 clc
                 rts
-@no:            sec
+
+                ; May be assigned to: a reference that LOCAL understands.
+@ref:           sty     R0 + 1          ; the offset
+                lda     #TG_SLOT
+                sta     R0
+                lda     #1              ; R0 is a variable reference
+                pha                     ; (NEXT doesn't keep A)
+                jsr     NEXT            ; past the name
+                pla
+                clc
                 rts
+
+@no:            sec                     ; the general way
+                rts
+        .segment "LANG2"
 
 ; A = where slot A of an environment is, 3 * A + E_SLOTS, and T0 = A.
 SLOTOF:         sta     T0

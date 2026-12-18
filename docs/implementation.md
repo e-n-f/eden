@@ -150,7 +150,10 @@ was the layout there; the addresses now are in `lang.cfg` and
     R0, without the name reference the general way makes: 59 bytes, and
     the qsort benchmark runs about 9% fewer instructions. Taking names
     at the start of a statement that aren't assigned to as well cost 17
-    bytes more and made it slower.
+    bytes more and made it slower. A name that starts a statement, which
+    may be assigned to, becomes a `TG_SLOT` reference (the slot's offset
+    in the environment) that `LOCAL` uses without reading the name
+    again: 40 bytes more, for 0.5% (2,414,094 to 2,401,200).
   * **Blocks scope their names while parsing only** (added later, paid
     for by `<<` and `>>`). A block, or a `for` with its header, notes
     where its names start in the parser's table (`BBASE`), and at its end
@@ -680,7 +683,8 @@ What is different from the plan, for now:
 | A size pass (e-n-f/eden#1: shared helpers and exits, `OPBIT`, `DOFTAB`, one M1 rounding) | about −190 |
 | `for` in a dict literal (`LISTK`, `BODY`'s key) | 47 |
 | Reading a local straight from its slot (`FASTVAR`) | 59 |
-| **Free** in $D000–$F7FF | **86** |
+| Assignments to those locals by slot (`TG_SLOT`) | 40 |
+| **Free** in $D000–$F7FF | **46** |
 | The collector, most of `math`, `length` and `pop` in the internal $Cxxx ROM ($C34A–$C368, $C4C8–$C7FF, $C800–$C802, $C9A8–$CA70, $CE1F–$CE25, $CED4–$CEF3, $CF37–$CFFE) | about 1,280 |
 | **Free** there, in pieces (and $C84A–$C84F, 6 bytes) | **15** |
 | Language code in the Monitor's free blocks | 62 |

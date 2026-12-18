@@ -206,14 +206,14 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
                 cmp     #T_NAME
                 bne     @prim
                 jsr     RESOLVE         ; a variable
-                jsr     FASTVAR         ; read straight into R0?
-                bcc     @prim2
+                jsr     FASTVAR         ; a local of this function?
+                bcc     @kind
                 jsr     NAMER0
                 jsr     NEXT
                 lda     #1
                 bra     @kind
 @prim:          jsr     PRIMARY
-@prim2:         lda     #0
+                lda     #0
 @kind:          pha                     ; what R0 is (FETCH)
 @loop:          lda     TOK
                 cmp     #T_LB
@@ -448,10 +448,8 @@ EFLOAT:         lda     TOKP
                 jsr     MOVFM
                 jmp     FAC2VAL
 
-        .segment "LANG"                 ; (for room)
 ESTR:           jsr     ESTRVIEW
                 jmp     MKSTR
-        .segment "LANG2"
 
 ; SA, SAL = the string literal at TOKP.
 ESTRVIEW:       lda     (TOKP)          ; length
