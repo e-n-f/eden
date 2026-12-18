@@ -1,0 +1,90 @@
+# Decisions considered
+
+Changes that were weighed but not made, or not made yet, with what each
+would gain and cost, so the question can be picked up again without
+working it all out afresh. Features that were built and then taken out
+for room (`%`, `<<` and `>>`, `??`, hex literals, `to.num`) are in
+`docs/syntax.md`, next to what replaced them.
+
+Byte counts are for the ROM unless they say otherwise. When this was
+written, 97 bytes were free in $D000–$F7FF.
+
+## `if` as an expression, in place of `?:`
+
+*Kept `?:`, for now.*
+
+The idea: let `if (c) { a } else { b }` give a value, so that one
+construct does the work of both the `if` statement and the conditional
+operator, and take `?:` out.
+
+**What `?:` costs:** about 60 bytes.
+- About 46 in `EXPR` (`expr.s`): the test for `T_QUEST` in the operator
+  loop, then `@cond` and `@else`.
+- 3 for `?` in the lexer. `:` stays, because dict literals use it.
+- About 12 in the lister, for the stack of bits that tells a `?:`'s
+  colon from a dict's.
+
+**Less is shared than it looks.** The real work is already common to
+both: `TRUTH` checks the condition, and skipping (`SKIPN`) reads the side
+not taken. What `?:` and `IF` each have of their own is mostly glue.
+
+**What `if` as an expression would add:** about 20–25 bytes.
+- `UNARY` sends `T_IF` to `IF`.
+- A block gets a value: its last statement's, if that is an expression,
+  and null otherwise. A false `if` with no `else` gives null. `STMTS`
+  already leaves the last statement's value in R0, and `QUIET` says
+  whether it is one, so this is a small fix-up.
+- Statements would run in the middle of an expression. Calls already
+  do, so the collector's and the stacks' rules hold as they are. Only
+  `too complex` would come sooner, for the deeper 6502 stack.
+
+**So it would save about 35–40 bytes. Against that:**
+- **Length.** Bodies must be blocks, so `x < 0 ? -x : x` (15
+  characters) becomes `if (x < 0) { -x } else { x }` (28). That is a
+  lot on a 40-column screen, and in function listings.
+- **Consistency.** Blocks would have values, but a function's block body
+  would still return null without `return`: `(x) => { x }`. Making that
+  consistent changes what every block-bodied function returns.
+- **Precedence.** `if (c) { 1 } else { 2 } * 4` would multiply the whole
+  `if` by 4, not just the `else` side's 2.
+- **Statement position.** At the start of a statement `if` would stay a
+  statement, as `{` is in JavaScript. So `if (c) { 1 } else { 2 } + 1`
+  would not be one expression there.
+- **Comprehensions.** They are not affected: in `[for (x in l) if (c)
+  x]`, `BODY` takes the `if` as a filter before an expression could.
+  But `[for (x in l) if (c) { 1 } else { 2 }]` still wouldn't add
+  elements, which may surprise people once `if` has a value.
+- **Existing code.** `?:` is used 17 times in `scripts/testlang.sh` and
+  6 times in the docs. `disk/qsort.eden` doesn't use it.
+
+**When to look again:** if blocks should have values anyway (so that
+`=> { …; x }` returns `x` without `return`), this becomes part of that
+larger change rather than a special case. Or if about 40 bytes are
+needed and nothing cheaper can be found.
+
+## Faster local variables
+
+*Open: e-n-f/eden#2, and the `classify-locals` branch.*
+
+Reaching a function's locals by their slot, without reading the name.
+The speed and the bytes for each version are in "Speed" in
+`docs/implementation.md`.
+- e-n-f/eden#2 takes up to 10% off `qsort` for 99 bytes. Counting gains
+  only about 5%.
+- `classify-locals` takes 15–19% off, but needs about 200 bytes, which
+  don't fit.
+
+## Where Ctrl-C is checked
+
+*Done: on each loop pass and each call.*
+
+A program that never ends has to loop or recurse, so checking in
+`RUNBODY` and `CALL` catches every such program. That costs 19 cycles a
+pass, about 0.4%.
+
+Two other places were weighed:
+- **Each statement.** That would also stop a long run of straight-line
+  code, but it costs more often for nothing: such code ends anyway.
+- **Each token read (`NEXT`).** That is far more often again.
+
+Neither stops a single long built-in, such as `join` of a big list.

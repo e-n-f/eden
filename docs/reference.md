@@ -19,7 +19,7 @@ A program that uses only the first works in both. In plain Eden, a function of `
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
 what to cut. The ROM language is about 11,900 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 155 bytes are free, in pieces (126 of them in
+ROM and the Monitor's free blocks; about 126 bytes are free, in pieces (97 of them in
 $D000–$F7FF). EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
@@ -98,7 +98,8 @@ At the prompt:
 - Comments start with `//` and run to the end of the line.
 - An error prints `?` and its message and abandons the entry. A syntax error also
   prints a `^` under the place it was found, and goes back to the editor (above).
-  Ctrl-Reset returns to the prompt.
+- Ctrl-C stops a running program with a break error. Variables keep the values it
+  gave them. Ctrl-Reset returns to the prompt.
 
 ## Values
 
@@ -309,7 +310,7 @@ digits past the sixth. A row is at most 255 characters.
 
 syntax error, type error, overflow, division by zero, illegal quantity, out of memory,
 too complex (nesting too deep), string too long, bad index, unknown method, argument
-count, undeclared name, duplicate name.
+count, undeclared name, duplicate name, break (Ctrl-C).
 
 A syntax error in an entry puts a `^` under where it was found. An undeclared name error
 prints the name on the row above the message (after anything the entry printed on its
@@ -461,7 +462,8 @@ parts that could go, with the ROM they would free and what would be lost.
 | `for (x in c)` | ~165 | only the counting `for` |
 | `for` in a list literal | ~90 | `push` in a loop (`%` went for it) |
 | `for` in a dict literal | 47 | setting keys in a loop |
-| Error message text | 152 | numbered errors |
+| Error message text | 157 | numbered errors |
+| Ctrl-C (`CHKBRK`, and the checks in loops and calls) | 24 | only Ctrl-Reset to stop a program |
 | Bitwise `& \| ^ ~` | ~90 | (`<<` and `>>` went, for block scope; multiply or divide by a power of 2) |
 | `indexOf` | ~130 | |
 | Hex literals (`$C000`) | ~120 | taken out to scope blocks at the prompt: decimal only (`\xHH` escapes stay) |

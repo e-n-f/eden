@@ -373,7 +373,8 @@ CALL:           jsr     IFRUN
                 cmp     #TG_FUNC
                 beq     @fn
                 jmp     TYPERR
-@fn:            jsr     LISTINFO        ; (for OBJ; LEN is meaningless)
+@fn:            jsr     CHKBRK          ; Ctrl-C: stop (stmt.s)
+                jsr     LISTINFO        ; (for OBJ; LEN is meaningless)
                 jsr     FNCODE          ; PTR2 = its T_FUNC token
                 ldy     #2              ; the parameters
                 lda     (PTR2),y

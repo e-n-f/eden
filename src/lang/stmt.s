@@ -429,13 +429,32 @@ BODYBLK:        jmp     BLOCK
 
 ; RUNBODY: run a loop body (with SKIPN 0).  Z set if break ended it.
 ; break and continue are then done with, so stop skipping: SKIPN and
-; LOOPF are cleared.
-RUNBODY:        jsr     LBLOCK
+; LOOPF are cleared.  First, a Ctrl-C stops the program (CHKBRK).
+RUNBODY:        jsr     CHKBRK
+                jsr     LBLOCK
                 stz     SKIPN
                 lda     LOOPF           ; T_BREAK, T_CONTINUE or 0
                 stz     LOOPF
                 cmp     #T_BREAK
                 rts
+
+; CHKBRK: a Ctrl-C waiting at the keyboard is a "break" error, which
+; stops the program and goes back to the editor as any error does.
+;
+; A program that runs for ever loops or recurses, so this is checked on
+; each pass of a loop (RUNBODY) and in each call (CALL, funcs.s).  With
+; no key waiting it costs 19 cycles with the JSR and RTS, against thousands
+; for a pass or a call.  Another key is left waiting, for the editor or
+; con.input to read, and the Ctrl-C itself is taken, so that the editor
+; doesn't see it.  Uses A.
+CHKBRK:         lda     KBD
+                bpl     @no             ; no key waiting
+                cmp     #$83            ; Ctrl-C (bit 7 set)
+                bne     @no             ; (another: leave it)
+                sta     KBDSTRB         ; take it
+                ldx     #ERRBRK
+                jmp     ERROR
+@no:            rts
 
 ; ---------------------------------------------------------------------------
 ; Positions in the code, for loops.

@@ -48,6 +48,9 @@ GETLN   = $FD6A                         ; read a line into IN (X: length)
 COUT    = $FDED                         ; print A (high bit set), via CSW
 CROUT   = $FD8E                         ; print a Return
 PRBYTE  = $FDDA                         ; print A as two hex digits
+KBD     = $C000                         ; the last key; bit 7 set: not
+                                        ; yet taken
+KBDSTRB = $C010                         ; take it (clears KBD's bit 7)
 CLRCXROM = $C006                        ; slot ROMs at $C100-$CFFF
 SETCXROM = $C007                        ; the internal $Cxxx ROM there
 RDCXROM = $C015                         ; bit 7 set: the internal ROM

@@ -186,6 +186,10 @@ ERRMETH  = 9                            ; unknown method
 ERRARGS  = 10                           ; argument count
 ERRUNDEF = 11                           ; undeclared name
 ERRDUP   = 12                           ; duplicate name
+ERRBRK   = 13                           ; break: Ctrl-C (CHKBRK, stmt.s)
+; Then two messages that aren't errors:
+MSGERROR = ERRBRK + 1                   ; " error" and a Return
+MSGBANNER = ERRBRK + 2                  ; "EDEN", at a cold start
 
 ; ---------------------------------------------------------------------------
 ; Temporaries for packed floats, and the language's variables in page 3

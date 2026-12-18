@@ -1219,6 +1219,30 @@ con.input(1)
 >con.input(1)
 ?argument count error'
 
+# Ctrl-C stops a running program: a loop (checked on each pass) and a
+# recursion (checked on each call).  What the program did stays done.
+check "Ctrl-C" 'let n = 0
+for (;;) {LBRACE} n += 1 {RBRACE}
+{WAIT}{WAIT}{^C}{WAIT}n > 100
+let f = (k) => {LBRACE}
+if (k < 2) {LBRACE} return k {RBRACE}
+return f(k - 1) + f(k - 2) {RBRACE}
+{WAIT}f(30)
+{WAIT}{WAIT}{^C}{WAIT}1 + 1
+' \
+'>let n = 0
+>for (;;) { n += 1 }
+?break error
+>n > 100
+true
+>let f = (k) => {
++  if (k < 2) { return k }
++  return f(k - 1) + f(k - 2) }
+>f(30)
+?break error
+>1 + 1
+2' 4
+
 check "os without a disk" '[os, con]
 os.read("x")
 ' \
