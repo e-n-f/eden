@@ -21,8 +21,8 @@
 ; token by token with SKIPN raised, as the parser checks it.
 ;
 ; Loops.  A loop keeps where its condition, step or body starts in the
-; code on the 6502 stack (raw addresses: code blocks stay put while a
-; line runs), and jumps back by pointing CODEP there (GOTO).  break and
+; code on the 6502 stack (raw addresses into the running copy, which
+; stays put while it runs), and jumps back by pointing CODEP there (GOTO).  break and
 ; continue set LOOPF to their token and raise SKIPN, so the rest of the
 ; body is read through without running; RUNBODY then clears SKIPN and
 ; LOOPF, and tells the loop whether to stop.  LOOPD counts the loop

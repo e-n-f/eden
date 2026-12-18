@@ -298,9 +298,11 @@ are tried first.
 ### The roots
 
 The value registers `R0`–`R2`, the global and current environments
-(`ENV`, `FENV`), every value on the value stack, and the environment
-saved in each call's frame there (the frames are found from `FRAMEV`,
-each of which saved the one before). Also `OBJ`, `SA` and `SB`,
+(`ENV`, `FENV`), the code block being run (`CODEBV`), every value on the
+value stack, and the environment and code block saved in each call's
+frame there (the frames are found from `FRAMEV`, each of which saved
+the one before; the copy of a function's code just below a frame is
+stepped over, by its size in the frame). Also `OBJ`, `SA` and `SB`,
 pointers that the list and string code holds across an allocation,
 which may point into the middle of an object: the collector finds the
 object each one is in (a walk of the heap), keeps it alive, and moves
@@ -345,20 +347,19 @@ Compaction makes two passes over each region, in address order:
 Each region is compacted on its own: objects don't move from the
 hi-res region to the main one.
 
-### Code doesn't move while a line runs
+### Code runs from copies, so code blocks move
 
 While a line runs, the interpreter holds raw addresses into the code
 it is running: in zero page, in names (`TG_NAME` values), on the 6502
 stack, where loops keep where their condition and step start, and in
 the 6502 stacks that calls save. Rather than make all of those offsets,
-a collection while a line runs keeps every code block alive and where it
-is, and fills the space before one that nothing can move into with a
-dead string (or filler bytes, `$01`, if there are only 1 or 2). After a
-line that collected, the prompt collects again before the next line,
-when only closures point at code, and then code blocks move like any
-object. The cost is the space that can't be filled before a code block
-until the line ends: usually little, since a code block is made when
-its line starts, and the line's own objects come after it.
+code never runs from the heap: an entry runs from `CODEBUF`, and a
+function from a copy of its code on the value stack, made by the call
+(or one already running that holds it, such as the caller's), which
+stays put until the call returns. So code blocks are like any other
+object, and move at any collection; after one, every object is live.
+`docs/implementation.md` ("Running from copies") has the details and
+the cost.
 
 ### Cost
 

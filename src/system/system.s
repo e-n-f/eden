@@ -174,13 +174,14 @@ WRONGMSG:       .byte   $0D, "EDEN.SYSTEM WAS BUILT FOR ANOTHER ROM", $0D, 0
 ; For PKGRAM (defs.s): the tables, gr to con, then the heap's hi-res
 ; region's first page (all four hi-res pages, to start with: no block
 ; has any), the value stack's top, the hi-res region's end, and the
-; collector's and printer's hooks.
+; collector's and printer's hooks, and s.indexOf's.
 ; (The order is that of the packages' constants, C_GR to C_CON; to, hw
 ; and con are the ROM's own tables.  The value stack's top is DBUF's
 ; page: everything from DBUF up is this file's or ProDOS's.)
 PKGINIT:        .word   GRTAB, OSTAB, MATHTAB2, TOTAB, HWTAB, CONTAB
                 .byte   $20, >DBUF, $60
                 .word   MEMHOOK, PRMEM
+                jmp     SINDEXOF
 PKGLEN          = * - PKGINIT
                 .assert PKGLEN = PKGRAMEND - PKGRAM, error, "PKGRAM"
 
@@ -755,10 +756,7 @@ OCAT:           stz     OBASE
 ; otherwise: they are never moved out of a block's way, so a block over
 ; them can't be had.
 ;
-; The heap's objects are all live after a collection (the collector
-; keeps none that aren't, but for the code blocks it leaves in place and
-; the dead strings and filler bytes before them, which are walked over
-; like any other).
+; The heap's objects are all live after a collection, end to end.
 
 ; Make a block at RS for RL bytes: R0 = it, with C clear; or C set, with
 ; A = E_INUSE, if that memory can't be had.
@@ -797,7 +795,6 @@ MKBLOCK:        ldx     #0
                 ldx     #R0
                 ldy     #R2
                 jsr     MOVR            ; R2 = it
-                lda     #1              ; collect, code blocks staying
                 jsr     COLLECT         ; (MEMHOOK: USED and the region)
                 ldx     RSP
 @used:          cpx     REP             ; the pages: no block's
@@ -949,13 +946,7 @@ WALKR:
                 sbc     1,x
                 bcs     @rts
                 lda     (MP)
-                cmp     #1
-                bne     @obj
-                inc     MP              ; a filler byte
-                bne     @loop
-                inc     MP + 1
-                bra     @loop
-@obj:           cmp     #TG_MEM
+                cmp     #TG_MEM
                 bne     @next
                 phx
                 jsr     MARKMP
@@ -1022,6 +1013,51 @@ MEMARG:         jsr     ARGR0
                 jsr     MEMR0
                 bcs     @type
                 rts
+@type:          jmp     TYPERR
+
+; s.indexOf(t), through SIDXHK (defs.s; the ROM's METHTAB names it):
+; where t first appears in s, or -1.  A type error if t
+; isn't a string.  At each position of s (the view SA), the next SBL
+; characters are compared with t (SB), saving both views in SAVEV
+; around STRCMP, which uses them up.
+SINDEXOF:       jsr     GETARG0
+                ldx     #R1
+                ldy     #SB - SA
+                jsr     VIEW
+                bcs     @type
+                stz     IDX
+                stz     IDX + 1
+@try:           lda     SAL             ; is what's left of s long enough?
+                cmp     SBL
+                lda     SAL + 1
+                sbc     SBL + 1
+                bcc     @none
+                ldx     #7              ; does it start with t?
+@save:          lda     SA,x            ; (SA, SAL, SB and SBL)
+                sta     SAVEV,x
+                dex
+                bpl     @save
+                lda     SBL             ; compare only t's length of s
+                sta     SAL
+                lda     SBL + 1
+                sta     SAL + 1
+                jsr     STRCMP
+                tay                     ; (0: they matched)
+                ldx     #7
+@restore:       lda     SAVEV,x
+                sta     SA,x
+                dex
+                bpl     @restore
+                tya
+                beq     @found
+                ldx     #0              ; no: one character on
+                jsr     GETCH
+                inc     IDX
+                bne     @try
+                inc     IDX + 1
+                bra     @try
+@none:          jmp     MINUS1
+@found:         jmp     RETIDX
 @type:          jmp     TYPERR
 
 ; The printer's hook (PRHOOK, defs.s): print the block in R0 as

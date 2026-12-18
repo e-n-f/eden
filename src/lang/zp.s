@@ -10,7 +10,7 @@
 ;
 ;   $00-$01    the collector's mark stack pointer (GSP)
 ;   $02-$14    the interpreter: value registers R0-R2, SKIPN, TOKP, IV,
-;              and the collector's GCPIN and GV
+;              and the collector's GV
 ;   $15-$1F    EDEN.SYSTEM's gr (src/system/gr.s)
 ;   $20-$4F    the Monitor (cursor, prompt, A1-A4 and so on); ProDOS
 ;              uses $3A-$4F as scratch, so nothing kept between calls
@@ -177,24 +177,31 @@ TOKF    = $50                           ; a float literal from the lexer
                                         ; (4 bytes, packed: fp.s)
 TMPF    = $55                           ; left operand of a float operation
                                         ; (4 bytes)
-FRAMEV  = $5A                           ; the value stack when the running
-                                        ; function was called
 NNAMES  = $5C                           ; parsing: names in SCOPES,
 FDEPTH  = $5D                           ; and how many functions deep
-CODEBLK = $EA                           ; the code block being run: its
-                                        ; heap object (TG_BYTES), or the
-                                        ; start of the code in CODEBUF;
-                                        ; closures keep offsets from it
+; The code being run.  These are laid out as in a call's frame, as if
+; one began at $5A (CODEBV - FR_CODEB, defs.s): FR_CODEB, FR_COPYP and
+; FR_FRAMEV (FNCOPY reads only those), so that FNCOPY looks at the
+; running code as it does at a caller's state in a frame.
+CODEBV  = $60                           ; the code block being run, as a
+CODEBLK = CODEBV + 1                    ; value (a root): TG_BYTES and the
+                                        ; heap object, or 0 and 0 for an
+                                        ; entry with no function, which
+                                        ; has none; closures keep offsets
+                                        ; into it
+COPYP   = $63                           ; where the code being run is: the
+                                        ; header of its copy, on the value
+                                        ; stack or in CODEBUF (CPYHDR)
+FRAMEV  = $65                           ; the value stack when the running
+                                        ; function was called: its frame
 LEND    = $EE                           ; where the lister stops
 HASFN   = $FC                           ; parsing: the line has a function
-                                        ; (then CODERUN copies it to the
-                                        ; heap before it runs)
+                                        ; (then CODERUN copies it to a
+                                        ; code block, for the closures,
+                                        ; and runs it from CODEBUF)
 
 ; The collector's zero page.  The Monitor's A1-A4 are free except while
 ; the Monitor itself runs, and MOVE uses A1, A2 and A4.
-GCPIN   = $0C                           ; nonzero: code blocks stay put
-                                        ; (COLLECT's A: 1 while a line
-                                        ; runs, 0 from the prompt)
 GSP     = $00                           ; the mark stack's top (2 bytes;
                                         ; the Monitor uses $00-$01 only
                                         ; while it boots)
@@ -217,7 +224,7 @@ NEWA    = $4C                           ; where the object at GV goes
 ;   $0800-$0FFF  CODEBUF: the tokens of the entry being typed and run
 ;   $1000-$10FF  SCOPES: while parsing, the names of the locals
 ;   $1100-$110F  FBASE: while parsing, where each function's names start
-;   $1180-$119E  the collector's variables (DSLOT to R1END)
+;   $1180-$119D  the collector's variables (DSLOT to R1END)
 ;   $1200-$1FFF  MSTK: the collector's mark stack
 ;   $2000-$5FFF  HIRES: the heap's second region (H2LO's page up to
 ;                H2HI's)
@@ -248,10 +255,7 @@ GS      = DOFHI + 3                     ; an object's size;
 GVEC    = GS + 2                        ; what to do with each value
 RVEC    = GVEC + 2                      ; of an object, of the roots,
 WVEC    = RVEC + 2                      ; and each object in the heap;
-GCFLAG  = WVEC + 2                      ; collected while running a line;
-                                        ; (LOOP then collects again with
-                                        ; code blocks free to move)
-GT      = GCFLAG + 1                    ; scratch (2 bytes);
+GT      = WVEC + 2                      ; scratch (2 bytes);
 GEND    = GT + 2                        ; the end of the region walked,
 GREG    = GEND + 2                      ; which (0: the main one),
 R1END   = GREG + 1                      ; and the main one's new end

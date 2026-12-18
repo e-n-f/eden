@@ -67,7 +67,7 @@ can't start a statement: `({"a": 1})` shows one at the prompt.
   for the entry; only a `let` at its top level makes a global. (Scope
   was per function while environments were to be dicts, when a block
   scope would have meant a new dict on every pass through a loop.)
-* Declaring a name twice in the same scope is a `duplicate name` error:
+* Declaring a name twice in the same scope is a `dup name` error:
   twice in one block or function (found when it is parsed), or, at the
   prompt, a global that already existed when the entry started. A `let`
   that one entry runs again, in a loop, just sets the variable again.

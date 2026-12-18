@@ -396,6 +396,7 @@ DOMCALL:        jsr     IFRUN
 @args:
 ARGSERR:        ldx     #ERRARGS
                 jmp     ERROR
+NOMETH          = ARGSERR - 3           ; (@nometh: SIDXHK's default, pkgs.s)
 
 ; R1 = argument A (from 0) of a method call (GETARG0: the first).
 ; The arguments are on the value stack in order, so the last is on top,
@@ -428,7 +429,7 @@ METHTAB:        .byte   6, "length", 0, 0
                 .byte   5, "slice", 0, 2
                 .word   LSLICE, SSLICE
                 .byte   7, "indexOf", 1, 1
-                .word   LINDEXOF, SINDEXOF
+                .word   LINDEXOF, SIDXHK ; (EDEN.SYSTEM's)
                 .byte   0                ; the end
 
 ; ---------------------------------------------------------------------------
@@ -585,6 +586,10 @@ SLICEARGS:      stz     IDX             ; start: 0 if not given
                 sta     IDX + 1
                 rts
 
+        .pushseg
+        .segment "LANGC8"               ; (for room: these two are only
+                                        ; called through MCALL, which
+                                        ; switches in the $Cxxx ROM)
 ; a.slice(start, end): a new list.  The values are copied through the
 ; view SA, which the collector moves if NEWLIST collects.
 LSLICE:         jsr     SLICEARGS
@@ -601,6 +606,7 @@ LSLICE:         jsr     SLICEARGS
                 jsr     NEWLIST
                 jmp     COPYV0
 
+        .segment "LANGCF"
 ; s.slice(start, end): the view moved on to start and cut to CNT
 ; characters, made into a string.
 SSLICE:         jsr     SLICEARGS
@@ -610,6 +616,7 @@ SSLICE:         jsr     SLICEARGS
                 lda     CNT + 1
                 sta     SAL + 1
                 jmp     MKSTR
+        .popseg
 
 ; a.indexOf(x): the index of the first element equal to x, or -1.
 ; (Equal as for ==.)
@@ -629,44 +636,5 @@ MINUS1:         lda     #$FF
                 sta     R0 + 2
                 rts
 
-; s.indexOf(t): where t first appears in s, or -1.  A type error if t
-; isn't a string.  At each position of s (the view SA), the next SBL
-; characters are compared with t (SB), saving both views in SAVEV
-; around STRCMP, which uses them up.
-SINDEXOF:       jsr     GETARG0
-                ldx     #R1
-                ldy     #SB - SA
-                jsr     VIEW
-                bcs     @type
-                stz     IDX
-                stz     IDX + 1
-@try:           lda     SAL             ; is what's left of s long enough?
-                cmp     SBL
-                lda     SAL + 1
-                sbc     SBL + 1
-                bcc     MINUS1
-                ldx     #7              ; does it start with t?
-@save:          lda     SA,x            ; (SA, SAL, SB and SBL)
-                sta     SAVEV,x
-                dex
-                bpl     @save
-                lda     SBL             ; compare only t's length of s
-                sta     SAL
-                lda     SBL + 1
-                sta     SAL + 1
-                jsr     STRCMP
-                tay                     ; (0: they matched)
-                ldx     #7
-@restore:       lda     SAVEV,x
-                sta     SA,x
-                dex
-                bpl     @restore
-                tya
-                beq     RETIDX
-                ldx     #0              ; no: one character on
-                jsr     GETCH
-                inc     IDX
-                bne     @try
-                inc     IDX + 1
-                bra     @try
-@type:          jmp     TYPERR
+; s.indexOf(t) is EDEN.SYSTEM's (SINDEXOF, system.s), through SIDXHK
+; (defs.s), for room: without it, it is an unknown method.
