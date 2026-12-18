@@ -111,6 +111,10 @@ There is no `this`.
 * `return` returns from the innermost function.
 * A function stored in a dict can be called as `d.f(x)`; it just isn't
   told about `d`. Closures do what objects with methods would do.
+* A dict with no field `f` but a `"class"` field: `d.f(x)` is
+  `d.class.f(d, x)`, so a dict of functions taking the object first acts
+  as a class, and a package can be a class too (graphics contexts have
+  `gr` as theirs).
 
 ## Values and operators
 
@@ -257,7 +261,8 @@ empty list gives `null`.
 
 Dicts have no methods, because `.` always means a field on a dict, so
 `d.anything` is always a field and iterating over a dict gives exactly
-its own entries. Assigning null to a key removes it, so a dict never
+its own entries. (A call `d.f()` with no field `f` goes to the dict's
+`"class"`, if it has one: see "Classes" in the reference.) Assigning null to a key removes it, so a dict never
 holds null and `d.k != null` tests for a key; `for (k in d)` gives the
 keys. (A `dict` package, with `keys`, `count`, `has` and `remove`, was
 built and then taken out for room.)

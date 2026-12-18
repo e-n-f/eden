@@ -310,8 +310,9 @@ GKEEP:          jsr     ARG0R0
 ; Hi-res.
 
 ; gr.page(n): a graphics context for hi-res page n (1 or 2): a dict,
-; {"mem": the page's block, "hcolor": 3, "x": 0, "y": 0}: x and y are
-; the last point (GSAVE), where gr.hto starts.  The block is the page's 8192
+; {"mem": the page's block, "hcolor": 3, "x": 0, "y": 0, "class": gr}:
+; x and y are the last point (GSAVE), where gr.hto starts, and the class
+; makes g.hplot(x, y) gr.hplot(g, x, y).  The block is the page's 8192
 ; bytes, $2000 or $4000 (MKBLOCK, system.s), which the heap goes round
 ; while the block is kept, moving any objects there out of the way; if
 ; they can't be had (the page is another block's, or the objects can't
@@ -361,6 +362,14 @@ GNEWPG:         lda     #1              ; (where the fallback would be)
                 stz     R2 + 1          ; "y": 0
                 lda     #<(NY - HDRLEN)
                 ldy     #>(NY - HDRLEN)
+                jsr     GSET
+                jsr     PEEK
+                lda     #TG_CONST       ; "class": gr, so g.f(args) is
+                sta     R2              ; gr.f(g, args) (DMCALL)
+                lda     #C_GR
+                sta     R2 + 1
+                lda     #<(CLASSN - HDRLEN)
+                ldy     #>(CLASSN - HDRLEN)
                 jsr     GSET
                 jmp     POP             ; R0 = the dict
 ; Set the name at A, Y (as for GFIELD) to R2 in the dict R0.

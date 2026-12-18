@@ -360,12 +360,11 @@ OLOAD:          lda     #1
 
 ; os.bload(path): a block (below) of the file's contents, at the address
 ; it was saved from (a binary file's aux type, as os.bsave and BSAVE
-; write it).  A file that isn't binary (type $06) is a "wrong file type"
-; error.
-; os.bload(path, a): the same, at address a.
-; os.bload(path, null): the contents as a string, which may go anywhere
-; in the heap (as os.read gives).
-; os.bload(path, where, f): any of these, or f if it fails.
+; write it).  A file that isn't binary (type $06) has no such address:
+; a "wrong file type" error.
+; os.bload(path, a): the same, at address a, for a file of any type.
+; os.bload(path, where, f): either, or f if it fails.  (os.read gives a
+; file of any type as a string, which may go anywhere in the heap.)
 ; The block's memory must be free ($0300-$033F, or the hi-res pages
 ; $2000-$5FFF, not in another block or under the heap's objects), or it
 ; is a "memory in use" error.  (So where is true, or left out, for the
@@ -381,14 +380,9 @@ OBLOAD:         lda     #2              ; (the fallback is always third)
                 cmp     #TG_CONST
                 bne     @addr
                 lda     R1 + 1
-                beq     @string         ; null (C_NULL is 0)
                 cmp     #C_TRUE
                 beq     @file           ; true
                 jmp     TYPERR
-@string:        jsr     READF           ; a string, as os.read
-                JCS     FAIL
-                stz     OSERR
-                rts
 @addr:          ldx     #R1             ; an address: an integer
                 jsr     INTX
                 lda     R1 + 1

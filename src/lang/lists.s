@@ -255,29 +255,60 @@ SALLEN:         lda     SAL
 ; d.f(args) calls the function in d.f (without telling it about d).
 ; Entered from DOMCALL, with NARGS the number of arguments, R0 the dict,
 ; and MNAME already moved past the name's length byte.  R1 is made a
-; TG_NAME value for the name, as NAMER0 (dicts.s) makes one: pointing
-; HDRLEN bytes before the length byte, so the length is where a short
-; string's is.  The function found (null if there is none, which CALL
-; makes a type error) replaces the dict on the value stack, under the
-; arguments, and CALL takes it from there, as for f(args).
-DMCALL:         lda     MNAME           ; R1 = the name (NAMER0)
-                sec
-                sbc     #HDRLEN + 1
+; TG_NAME value for the name (MNAMER1).  The function found replaces the
+; dict on the value stack, under the arguments, and CALL takes it from
+; there, as for f(args) (a value that isn't a function is a type error).
+;
+; Classes: if d has no field f (or it is null), but has a field "class",
+; the call is d.class.f(d, args): the dict is passed as the first
+; argument.  The class may be a dict, whose field f is the function (and
+; if it has none either, its own class is tried, and so on), or anything
+; else with methods, such as a package (gr): then the class goes under
+; the dict on the value stack and DOMCALL starts again with it as the
+; object.  No f and no class is an unknown name error.  COL is 0 until a
+; class has been used: then the function goes under the dict (INSERT)
+; instead of in its place.  (A class that is its own class, at any
+; distance, looks for ever.)
+DMCALL:         stz     COL             ; no class yet
+@look:          jsr     R0TOR2          ; R2 = the dict to look in
+                jsr     MNAMER1         ; R1 = the name
+                jsr     GETC            ; R0 = its field f
+                lda     R0
+                cmp     #TG_CONST
+                bne     @found
+                lda     R0 + 1          ; (C_NULL is 0)
+                bne     @found
+                jsr     R2TOR0          ; null: R0 = its field "class"
+                lda     #<(CLASSN - HDRLEN)
                 sta     R1 + 1
-                lda     MNAME + 1
-                sbc     #0
+                lda     #>(CLASSN - HDRLEN)
                 sta     R1 + 2
-                lda     #TG_NAME
-                sta     R1
-                jsr     GETC            ; R0 = d.f
-                jsr     NARGY           ; it takes the dict's place
-                ldx     #2
-@fn:            lda     R0,x
-                sta     (VSP),y
-                dey
-                dex
-                bpl     @fn
-                lda     NARGS           ; CALL counts the function too
+                jsr     GETC
+                lda     R0
+                cmp     #TG_DICT
+                bne     @other
+                dec     COL             ; a dict: look in it
+                bra     @look
+@other:         cmp     #TG_CONST
+                bne     @pkg
+                lda     R0 + 1
+                bne     @pkg
+                jmp     UNKNOWN         ; no class either
+@pkg:           jsr     INSERT          ; class.f(d, args), from the top
+                lda     MNAME           ; (MNAME back to the length)
+                bne     @back
+                dec     MNAME + 1
+@back:          dec     MNAME
+                lda     NARGS           ; DOMCALL counts the object too
+                inc     a
+                jmp     DOMCALL
+@found:         lda     COL
+                beq     @place
+                jsr     INSERT          ; f(d, args)
+                bra     @call
+@place:         jsr     NARGY           ; f(args): it takes the dict's place
+                jsr     PUTR0Y
+@call:          lda     NARGS           ; CALL counts the function too
                 inc     a
                 jmp     CALL
 
@@ -292,7 +323,8 @@ DMCALL:         lda     MNAME           ; R1 = the name (NAMER0)
 ; with one handler (COL = 0).  An entry is the name's length, the name,
 ; the fewest and the most arguments, then the handler(s): MSTEP is the
 ; size of an entry less the name.  The table ends with a length of 0.
-; No entry, or a handler of 0, is an unknown method error; the wrong
+; No entry, or a handler of 0, is a no method error (an unknown name
+; error for a package, printing the name, as for a variable); the wrong
 ; number of arguments is an argument count error.  A dict instead calls
 ; the function in its field (DMCALL).
 ;
@@ -312,8 +344,9 @@ DOMCALL:        jsr     IFRUN
 @nm:            jsr     PEEKN           ; the object, below the arguments
                 lda     R0              ; which column of METHTAB
                 cmp     #TG_DICT
-                beq     DMCALL
-                cmp     #TG_LIST
+                bne     @notdict
+                jmp     DMCALL
+@notdict:       cmp     #TG_LIST
                 bne     @notlist
                 jsr     LISTINFO        ; OBJ and LEN for the handler
                 ldx     #0
@@ -347,7 +380,7 @@ DOMCALL:        jsr     IFRUN
                 stx     PTR1 + 1
                 sty     MSTEP
 @entry:         lda     (PTR1)          ; name length
-                beq     @nometh         ; (0: the end of the table)
+                beq     @end            ; (0: the end of the table)
                 cmp     MLEN
                 bne     @next
                 tay                     ; compare the names from the
@@ -391,12 +424,65 @@ DOMCALL:        jsr     IFRUN
                 bcc     @entry
                 inc     PTR1 + 1
                 bra     @entry
+@end:           lda     MSTEP           ; not in a package's table: an
+                cmp     #5              ; unknown name
+                beq     UNKNOWN
 @nometh:        ldx     #ERRMETH
                 .byte   $2C             ; (skip the LDX)
 @args:
 ARGSERR:        ldx     #ERRARGS
                 jmp     ERROR
 NOMETH          = ARGSERR - 3           ; (@nometh: SIDXHK's default, pkgs.s)
+; An unknown name error for the method name at MNAME: a package has no
+; such function, or a dict no such field and no class.
+UNKNOWN:        jsr     MNAMER1
+                jmp     UNDEF
+
+; Put R0 under the dict and the NARGS arguments on the value stack,
+; moving them up, and count the dict as an argument (NARGS + 1).
+INSERT:         jsr     PUSH            ; room for one more value
+                jsr     NARGY           ; T0 = 3 * NARGS + 6: the bytes
+                adc     #4              ; to move, plus 3
+                sta     T0
+                ldy     #3
+@move:          lda     (VSP),y         ; each byte 3 down (to the top)
+                dey
+                dey
+                dey
+                sta     (VSP),y
+                iny
+                iny
+                iny
+                iny
+                cpy     T0
+                bne     @move
+                dey                     ; R0 in the dict's old place
+                inc     NARGS
+; Store R0 with its last byte at (VSP),Y.
+PUTR0Y:         ldx     #2
+@put:           lda     R0,x
+                sta     (VSP),y
+                dey
+                dex
+                bpl     @put
+                rts
+
+; The key "class" (as a TG_NAME, HDRLEN bytes before it, sees it).
+CLASSN:         .byte   5, "class"
+
+; R1 = the method name at MNAME (past its length byte) as a TG_NAME
+; value, as NAMER0 (dicts.s) makes one: pointing HDRLEN bytes before the
+; length byte, so the length is where a short string's is.
+MNAMER1:        lda     MNAME
+                sec
+                sbc     #HDRLEN + 1
+                sta     R1 + 1
+                lda     MNAME + 1
+                sbc     #0
+                sta     R1 + 2
+                lda     #TG_NAME
+                sta     R1
+                rts
 
 ; R1 = argument A (from 0) of a method call (GETARG0: the first).
 ; The arguments are on the value stack in order, so the last is on top,

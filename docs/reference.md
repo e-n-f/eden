@@ -15,7 +15,7 @@ Eden comes in two forms:
   `gr` draws on takes 8K more while it is in use. See "Extended Eden" below.
 
 A program that uses only the first works in both. In plain Eden, a function of `os` or
-`gr`, or of `math` beyond the ROM's, is a no method error.
+`gr`, or of `math` beyond the ROM's, is an unknown name error.
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
 what to cut. The ROM language is about 11,900 bytes, in $D000–$F7FF, the internal $Cxxx
@@ -236,7 +236,23 @@ returns what `return` gives, or null. A one-parameter function still needs the
 parentheses: `x => x` is a syntax error. Functions are values: store them in variables, lists or dict fields. They
 are closures: they keep the variables of the functions they were made in. They may be
 recursive. Calling with the wrong number of arguments is an arg count error.
-`d.f(x)` calls the function in field `f` of `d`.
+`d.f(x)` calls the function in field `f` of `d`, which isn't told about `d`.
+
+**Classes.** If `d` has no field `f` but has a field `"class"`, `d.f(x)` is
+`d.class.f(d, x)`: `d` is passed as the first argument. A class that is a dict is
+searched the same way, so its own `"class"` is tried next if it has no `f` (a class
+that leads back to itself looks for ever). A class may also be a package:
+`{"class": math}` makes `d.sqrt()` `math.sqrt(d)`; graphics contexts are made this
+way (`g.hplot(x, y)`). No `f` and no class is an unknown name error.
+
+```
+let point = {"len": (p) => math.sqrt(p.x * p.x + p.y * p.y),
+  "scale": (p, k) => { p.x = p.x * k; p.y = p.y * k }}
+let p = {"x": 3, "y": 4, "class": point}
+p.len()                              → 5
+p.scale(2)
+p.len()                              → 10
+```
 
 A function prints as its code, with its own spacing. Each row is filled as far as it goes, up to 39 columns, and broken only
 after something that can't end a statement (an operator, `,`, `;`, `=>`, `else`, an
@@ -264,7 +280,7 @@ no method or type error.
 | integer | bitwise `& \| ^ ~` (signed) | bitwise on a float (a whole float in the integer range is already an integer) |
 | string | `+` joins two strings; `+=`; `< > <= >=` by character code; `==`; `s[i]` (a one-character string); `length()`, `slice()`, `indexOf()` (finds a substring; Extended Eden only); `for (c in s)` gives each character as a one-character string | `-`, `*` (no repeating), assigning `s[i] = …` (strings can't be changed) |
 | list | `l[i]` and `l[i] = …`; `length()`, `push()`, `pop()`, `slice()`, `indexOf()`; `for (x in l)` gives each value; `==` (same list only) | `+` (no joining), `<` and the other comparisons |
-| dict | `d[k]`, `d.k`, and assigning to either; `for (k in d)` gives each key, in the order added (removing one moves the last into its place); assigning null removes a key; `==` (same dict only); `d.f(x)` calls the function in field `f` | methods such as `length()` |
+| dict | `d[k]`, `d.k`, and assigning to either; `for (k in d)` gives each key, in the order added (removing one moves the last into its place); assigning null removes a key; `==` (same dict only); `d.f(x)` calls the function in field `f`, or its class's (`d.class.f(d, x)`) | methods such as `length()` |
 | boolean | `! && \|\|`, `c ? a : b`, conditions of `if` and `for`, `==` | arithmetic, comparison |
 | null | `==` | anything else |
 | function | calling, `==` (same function only) | everything else |
@@ -279,13 +295,16 @@ expression like any other: `{a: 1}` uses the value of the variable `a`.
 
 All other built-in functions are in packages. A package name is a keyword, so it can't
 be used as a variable (`let con = 1` is a syntax error). Its functions can only be
-called: `con.print` without `(…)` is a type error.
+called: `con.print` without `(…)` is an unknown name error, as is a function the
+package doesn't have (`math.foo()`); either prints the name first, as for a variable.
 
 | Function | Gives |
 |---|---|
 | `con.print(a, b, …)` | prints each value with nothing between, then a Return; strings without quotes, anything else as the prompt prints it; gives null |
 | `con.write(a, b, …)` | the same without the Return |
 | `con.input()` | reads a line from the keyboard and gives it as a string (print a prompt first with `con.write`) |
+| `con.globals()` | a list of the names of the global variables, as strings, in the order they were declared |
+| `con.clear()` | forgets every global variable and goes straight back to the prompt: the rest of the entry isn't run, and what only the globals held is freed (memory blocks too) |
 | `hw.peek(address)` | the byte at that address |
 | `hw.poke(address, byte)` | stores the byte; a value over 255 is an bad quantity error |
 | `hw.call(address)` | runs the machine code there (`JSR`); gives null |
@@ -394,13 +413,12 @@ of the wrong type (type error).
 
 | Function | Gives | Fallback |
 |---|---|---|
-| `os.read(name)` | the file's contents, as a string (less than 64K) | `os.read(name, f)` |
+| `os.read(name)` | the file's contents, as a string (less than 64K), whatever the file's type | `os.read(name, f)` |
 | `os.write(name, s)` | writes the string as the file's contents (a new file is a text file); true | `os.write(name, s, f)` |
 | `os.save(name, x)` | writes `x` as `to.str` would, with no limit on length, a row broken after a `, `, `; ` or `{ ` once it is 200 characters long, and a Return at the end; true | `os.save(name, x, f)` |
 | `os.load(name)` | `to.val` of the file: what `os.save` wrote | `os.load(name, f)` |
-| `os.bload(name)` | a memory block holding the file, at the address it was saved from (a binary file's aux type, as `os.bsave` and BSAVE write it); a file that isn't binary is a wrong file type error | `os.bload(name, true, f)` |
-| `os.bload(name, a)` | the same, at address `a` | `os.bload(name, a, f)` |
-| `os.bload(name, null)` | the file's contents as a string, which can be anywhere in the heap (as `os.read`) | `os.bload(name, null, f)` |
+| `os.bload(name)` | a memory block holding the file, at the address it was saved from (a binary file's aux type, as `os.bsave` and BSAVE write it); a file that isn't binary has no such address: a wrong file type error | `os.bload(name, true, f)` |
+| `os.bload(name, a)` | the same, at address `a`, for a file of any type | `os.bload(name, a, f)` |
 | `os.bload_into(b, name)` | reads the file into block `b`, from its start; a file longer than the block is a file too big error. True | `os.bload_into(b, name, f)` |
 | `os.bsave(b, name)` | writes block `b` as a binary file whose aux type is its address, replacing any file of that name; true | `os.bsave(b, name, f)` |
 | `os.addr(b)`, `os.length(b)` | block `b`'s address, and its length in bytes | |
@@ -412,14 +430,15 @@ of the wrong type (type error).
 
 `os.bload`'s fallback is always its third argument, as its second can be left out;
 to give one for a file's own address, pass `true` as the second. Machine code loaded
-with `os.bload` runs where it was saved for: `hw.call(os.addr(code))`. Code in a
-string, which can move, can't be called.
+with `os.bload` runs where it was saved for: `hw.call(os.addr(code))`. For data
+that can go anywhere, such as a shape table, `os.read` gives the file as a string;
+code in a string, which can move, can't be called.
 
 ```
 let g = gr.page(1)
 os.bload_into(g.mem, "MY.PIC")       → a picture on page 1
 os.bsave(g.mem, "COPY.PIC")
-let shapes = os.bload("SHAPES", null)  → a shape table, anywhere
+let shapes = os.read("SHAPES")       → a shape table, anywhere
 let code = os.bload("SOUND")         → at the address it was saved from
 ```
 
@@ -452,8 +471,9 @@ is the memory block of hi-res page `n` (1, $2000–$3FFF, or 2, $4000–$5FFF), 
 `"hcolor"` is the colour to draw in, 0–7: black, green, violet, white, black, orange,
 blue, white (3, white, at first), and whose `"x"` and `"y"` are the last point plotted
 (0, 0 at first), where `gr.hto` starts and where a shape is drawn if no point is
-given. Each hi-res function takes the context first,
-and draws on its page in its `hcolor`; the fields are read each time, so `g.hcolor = 1`
+given. Its `"class"` is `gr`, so each hi-res function can be called on the context:
+`g.hplot(0, 0)` is `gr.hplot(g, 0, 0)` (see "Classes"). Each hi-res function takes the
+context first, and draws on its page in its `hcolor`; the fields are read each time, so `g.hcolor = 1`
 changes the colour and setting `g.x` and `g.y` moves the pen. The page is the
 context's while it is kept (see "Memory blocks"): asking for a page that is in use is
 a `?memory in use error`, unless a fallback is given.
@@ -470,7 +490,7 @@ Each function but `page`, `scrn` and the shapes gives null.
 | `gr.clear(g)`, `gr.clear(g, c)` | `g`'s page to black, or to colour `c` |
 | `gr.hplot(g, x, y, x2, y2, …)` | a dot at (x, y), 0–279 and 0–191, then lines to each point after it (HPLOT x,y TO x2,y2 …); the last becomes `g.x`, `g.y` |
 | `gr.hto(g, x, y, …)` | lines from `g`'s last point to each point (HPLOT TO x,y …) |
-| `gr.draw(g, table, n)`, `gr.draw(g, table, n, x, y)`, `gr.draw(g, table, n, x, y, rot, scale)` | DRAW: shape `n` of a shape table at (x, y), or at `g`'s last point if they are left out (DRAW n, DRAW n AT x,y). The point where the shape ends, after its last move, becomes `g`'s last point, so shapes drawn one after another follow on. The table is Applesoft's (the number of shapes, a byte that isn't used, then each shape's offset from the table's start, 2 bytes, low first; each shape ends with a 0), as a string (`os.bload(name, null)`, or built with `\x` escapes) or a memory block. `n` must be 1 to the number of shapes. `rot` 0–63 turns it (16 is a quarter turn clockwise; 0 if none), `scale` 1–255 (0 is 256; 1 if none); to give them, give x and y too (`g.x`, `g.y` for the last point). Gives Applesoft's collision count: the dots that were already that colour |
+| `gr.draw(g, table, n)`, `gr.draw(g, table, n, x, y)`, `gr.draw(g, table, n, x, y, rot, scale)` | DRAW: shape `n` of a shape table at (x, y), or at `g`'s last point if they are left out (DRAW n, DRAW n AT x,y). The point where the shape ends, after its last move, becomes `g`'s last point, so shapes drawn one after another follow on. The table is Applesoft's (the number of shapes, a byte that isn't used, then each shape's offset from the table's start, 2 bytes, low first; each shape ends with a 0), as a string (`os.read(name)`, or built with `\x` escapes) or a memory block. `n` must be 1 to the number of shapes. `rot` 0–63 turns it (16 is a quarter turn clockwise; 0 if none), `scale` 1–255 (0 is 256; 1 if none); to give them, give x and y too (`g.x`, `g.y` for the last point). Gives Applesoft's collision count: the dots that were already that colour |
 | `gr.xdraw(…)` | XDRAW: the same, but each dot inverts the screen's, so drawing it twice at the same point removes it. Its collision count (Applesoft's) is the dots it turned on |
 | `gr.lores()` | lo-res with four rows of text below, the graphics cleared to black (Applesoft's GR: `gr` itself is the package's name) |
 | `gr.color(c)` | the lo-res colour, 0–15 (COLOR=) |
@@ -482,13 +502,13 @@ Each function but `page`, `scrn` and the shapes gives null.
 
 ```
 let g = gr.page(1)
-gr.clear(g)
-gr.show(g)
-gr.hplot(g, 0, 0, 279, 191)
+g.clear()
+g.show()
+g.hplot(0, 0, 279, 191)              → the same as gr.hplot(g, 0, 0, 279, 191)
 g.hcolor = 1
-let shapes = os.bload("SHAPES", null)
-gr.xdraw(g, shapes, 3, 50, 50)       → shape 3 of the table at (50, 50)
-gr.xdraw(g, shapes, 3)               → and again, where that one ended
+let shapes = os.read("SHAPES")
+g.xdraw(shapes, 3, 50, 50)           → shape 3 of the table at (50, 50)
+g.xdraw(shapes, 3)                   → and again, where that one ended
 gr.text()
 ```
 
@@ -508,6 +528,8 @@ parts that could go, with the ROM they would free and what would be lost.
 | `to.str` (with output capture) | ~95 | |
 | `to.val` | ~130 | no way to read back what `to.str` writes |
 | `con.input` | ~30 | |
+| `con.globals` and `con.clear` | ~115, most in the $Cxxx ROM | no way to list or forget the globals but a cold start |
+| Classes (`"class"` in `d.f(x)`) | ~110 | `gr.hplot(g, …)` only; a dict's functions aren't passed the dict |
 | `hw` | ~55 | |
 | `math` (`floor`, `ceil`, `rnd`, `sqrt`) | ~200, mostly in the $Cxxx ROM | |
 | `math.sqrt` | ~75 | |

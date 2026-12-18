@@ -312,7 +312,12 @@ $80 added to the high byte, so it can't be taken for a local), and
 later runs of that code use the entry directly (`LOOKUP`, `GLOBAL`).
 That is safe because entries are never removed from the global dict.
 The bytes are written in the code block itself, so every later run of
-the code finds the global at once.
+the code finds the global at once. `con.clear()` doesn't empty the
+dict: it makes a new one (`NEWENV`, as `COLD` does) and goes back to
+`LOOP`, so no code that knows the old entry numbers runs again (only
+the old globals held it). `con.globals()` copies the dict's keys into a
+new list; it never gives the dict itself, which a program could remove
+entries from.
 A `let` of a name that already existed when the entry started is a
 `dup name` error (`LETBASE`); one that the same entry runs again,
 in a loop, just sets it.
@@ -414,11 +419,11 @@ built for a package. `con.print(x)` is a method call on the constant
 `con`: `DOMCALL` finds the package's table through `PKGRAM` in page 3,
 which `COLD` copies from the ROM's `PKGTABS` and EDEN.SYSTEM replaces
 with its own. The ROM's entries for `os` and `gr` point at an empty
-table, so without the disk their functions are no method errors. A
+table, so without the disk their functions are unknown name errors. A
 handler (`MCALL`) gets the number of arguments (already checked against
 the table) and the arguments on the value stack, and leaves its result
 in `R0`. A package function isn't a value: `con.print` without a call
-is a type error. A string's `indexOf` is EDEN.SYSTEM's too, for room:
+is an unknown name error. A string's `indexOf` is EDEN.SYSTEM's too, for room:
 `METHTAB` names `SIDXHK`, 3 bytes in `PKGRAM` that are a jump to the no
 method error until EDEN.SYSTEM puts a jump to its `SINDEXOF` there.
 

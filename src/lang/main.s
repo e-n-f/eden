@@ -73,10 +73,7 @@ COLDOS:         cld
                 lda     #$FF            ; (EDEN.SYSTEM keeps them after)
                 sta     HEAPLIM
                 stz     VSFLR
-                jsr     NEWDICT         ; and the global environment
-                ldx     #R0             ; ENV = the new dict
-                ldy     #ENV
-                jsr     MOVR
+                jsr     NEWENV          ; and the global environment
                 jsr     CROUT           ; the banner: "EDEN" on a row of
                 ldx     #MSGBANNER      ; its own
                 jsr     PRMSG

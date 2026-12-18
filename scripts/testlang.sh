@@ -233,7 +233,7 @@ check "string methods" '"hello".length()\n"hello".slice(1,3)\n"hello".slice(-3)\
 >[1,2,3].slice(1).indexOf(3)
 1'
 
-check "method errors" '[1,2].foo()\n[1].push()\n(5).length()\n"ab".push(1)\n"x".y\n[,]\n{^X}' \
+check "method errors" '[1,2].foo()\n[1].push()\n(5).length()\n"ab".push(1)\n"x".y\nmath.foo()\ncon.print\n[,]\n{^X}' \
 '>[1,2].foo()
 ?no method error
 >[1].push()
@@ -244,6 +244,12 @@ check "method errors" '[1,2].foo()\n[1].push()\n(5).length()\n"ab".push(1)\n"x".
 ?no method error
 >"x".y
 ?type error
+>math.foo()
+foo
+?unknown name error
+>con.print
+print
+?unknown name error
 >[,]
   ^
 ?syntax error'
@@ -340,7 +346,80 @@ check "dict errors" '{LBRACE}"a": 1{RBRACE}\n{^X}[1].x\n{LBRACE}{RBRACE}.f()\n{^
    ^
 ?syntax error
 >({}).f()
-?type error'
+f
+?unknown name error'
+
+# con.globals: the globals' names; con.clear forgets them all, and the
+# rest of its entry, and a function that used a global doesn't come back.
+check "globals" 'con.globals()
+let a = 1; let b = "x"
+let f = () => a
+f(); con.globals()
+con.clear(); 5
+a
+con.globals()
+let a = 2; let f = 3
+[a, f, con.globals()]
+' \
+'>con.globals()
+[]
+>let a = 1; let b = "x"
+>let f = () => a
+>f(); con.globals()
+["a", "b", "f"]
+>con.clear(); 5
+>a
+a
+?unknown name error
+>con.globals()
+[]
+>let a = 2; let f = 3
+>[a, f, con.globals()]
+[2, 3, ["a", "f"]]'
+
+# Classes: a missing field's call goes to the dict's "class", with the
+# dict first; a class's class is tried next; a package can be a class.
+check "classes" 'let k = {LBRACE}"f": (s, x) => s.n + x{RBRACE}
+let o = {LBRACE}"n": 5, "class": k{RBRACE}
+o.f(3)
+o.f = (x) => x; o.f(3)
+o.f = null; o.n = 7; o.f(1)
+let p = {LBRACE}"n": 1, "class": o{RBRACE}
+p.f(1)
+p.g()
+' \
+'>let k = {"f": (s, x) => s.n + x}
+>let o = {"n": 5, "class": k}
+>o.f(3)
+8
+>o.f = (x) => x; o.f(3)
+3
+>o.f = null; o.n = 7; o.f(1)
+8
+>let p = {"n": 1, "class": o}
+>p.f(1)
+2
+>p.g()
+g
+?unknown name error'
+
+check "classes, packages" 'let q = {LBRACE}"class": math{RBRACE}
+q.sqrt()
+q.foo()
+({LBRACE}"class": 5{RBRACE}).f()
+({LBRACE}"class": {LBRACE}{RBRACE}{RBRACE}).f()
+' \
+'>let q = {"class": math}
+>q.sqrt()
+?type error
+>q.foo()
+foo
+?unknown name error
+>({"class": 5}).f()
+?no method error
+>({"class": {}}).f()
+f
+?unknown name error'
 
 P='(((((((((((((((((((((((((((((((((((((('     # (a row: 38)
 check "if and blocks" 'let a = 0; if (true) {LBRACE} a = 1 {RBRACE} a
@@ -1314,9 +1393,11 @@ con.input(1)
      ^
 ?syntax error
 >to.foo(1)
-?no method error
+foo
+?unknown name error
 >to.int(1)
-?no method error
+int
+?unknown name error
 >math.floor("a")
 ?type error
 >to.chr(256)
@@ -1356,7 +1437,8 @@ os.read("x")
 '>[os, con]
 [os, con]
 >os.read("x")
-?no method error'
+read
+?unknown name error'
 
 check "gr without a disk" '[gr, os]
 gr.page(1)
@@ -1364,7 +1446,8 @@ gr.page(1)
 '>[gr, os]
 [gr, os]
 >gr.page(1)
-?no method error'
+page
+?unknown name error'
 
 if [ -f "$DISK" ]; then
 SCREEN=diskscreen
@@ -1678,8 +1761,8 @@ gr.hplot(g,0,0)
 # Memory blocks: a page is the heap's until gr.page takes it, and again
 # once it isn't kept; os.bsave writes a block as a binary file, which
 # os.bload reads back to the same address (if it is free), to another,
-# or into a string, and os.bload_into into a block there is.  A block in
-# page 3 too.
+# and os.read reads it as a string; os.bload_into reads into a block
+# there is.  A block in page 3 too, from a text file.
 check "memory blocks" 'let g=gr.page(2)
 gr.clear(g)
 gr.hplot(g,0,0)
@@ -1691,7 +1774,7 @@ os.bload_into(g.mem, "pic")
 {WAIT9}hw.peek(16384)
 os.bload("pic")
 {WAIT9}os.bload("pic", 8192)
-{WAIT9}os.bload("pic", null).length()
+{WAIT9}os.read("pic").length()
 ' \
 '>let g=gr.page(2)
 >gr.clear(g)
@@ -1711,7 +1794,7 @@ true
 ?memory in use error
 >os.bload("pic", 8192)
 <8192 bytes at 8192>
->os.bload("pic", null).length()
+>os.read("pic").length()
 8192' 6
 
 check "memory blocks in page 3" 'os.write("T", "abc")
@@ -1724,6 +1807,7 @@ os.bload("T")
 {WAIT9}os.bload("T", 830)
 {WAIT9}os.bload_into(c, "T")
 os.bload("qsort")
+{WAIT9}os.bload("T", null)
 ' \
 '>os.write("T", "abc")
 true
@@ -1742,18 +1826,20 @@ true
 >os.bload_into(c, "T")
 ?type error
 >os.bload("qsort")
-?wrong file type error' 6
+?wrong file type error
+>os.bload("T", null)
+?type error' 6
 
 # Each context has its own last point, as g.x and g.y, where gr.hto
-# starts; os.addr and os.length.
+# starts; g.f(args) is gr.f(g, args) (its class); os.addr and os.length.
 check "graphics contexts" 'let g=gr.page(1)
 {WAIT6}let h=gr.page(2)
 {WAIT6}gr.clear(g)
 gr.hplot(g,10,20)
-gr.hplot(h,100,50)
+h.hplot(100,50)
 [g.x, g.y, h.x, h.y]
-gr.clear(g)
-gr.hto(g,10,21)
+g.clear()
+g.hto(10,21)
 [hw.peek(12545), g.x, g.y]
 [os.addr(h.mem), os.length(h.mem)]
 os.addr(5)
@@ -1764,11 +1850,11 @@ gr.hto(h,0,0)
 >let h=gr.page(2)
 >gr.clear(g)
 >gr.hplot(g,10,20)
->gr.hplot(h,100,50)
+>h.hplot(100,50)
 >[g.x, g.y, h.x, h.y]
 [10, 20, 100, 50]
->gr.clear(g)
->gr.hto(g,10,21)
+>g.clear()
+>g.hto(10,21)
 >[hw.peek(12545), g.x, g.y]
 [8, 10, 21]
 >[os.addr(h.mem), os.length(h.mem)]
@@ -1859,7 +1945,7 @@ let h = gr.page(2)
 >g = null; t = null
 >let h = gr.page(2)
 >[p(133), p(134), p(243), k[0]]
-[63, 96, 38, [150, "t150"]]' 6
+[63, 96, 39, [150, "t150"]]' 6
 
 # Objects in the way of a block move up past it, and everything that
 # points to them with them: lists, strings, closures and their code.
