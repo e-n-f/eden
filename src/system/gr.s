@@ -1,14 +1,16 @@
-; EDEN.SYSTEM's gr package: Applesoft's graphics (docs/reference.md, "gr").
+; EDEN.SYSTEM's gr package: graphics, like Applesoft's (docs/reference.md, "gr").
 ;
-; Hi-res is Woz's routines as Applesoft has them, with two changes: lines
-; are centred (HLHALF) and clearing works out the odd bytes' colour once
-; (BKSET).  Only page 1
+; Hi-res is Woz's "Apple-II Hi-Resolution Graphics Subroutines" (9/13/77),
+; as listed in the Programmer's Aid #1 manual (Appendix I, pages 66-75),
+; with these changes: lines are centred (HLHALF); clearing works out the
+; odd bytes' colour once (BKSET); DRAW and XDRAW share their start
+; (ROTSET); and the zero page and page number differ (below).  Only page 1
 ; ($2000-$3FFF) is used: the heap keeps page 2 (H2LO, set by the loader).
 ; Lo-res is the Monitor's PLOT, HLINE, VLINE and SCRN.
 ;
 ; The routines' zero page moves off the interpreter's: $15-$1F and $C9-$CF
 ; are free, and $26-$27 is the Monitor's lo-res scratch, as in Applesoft.
-; HMASK leaves $30 (Applesoft's), the Monitor's lo-res COLOR.
+; HMASK leaves $30 (Woz's), the Monitor's lo-res COLOR.
 
 HMASK   = $15
 DXL     = $16                           ; delta x for a line, and a shape's
@@ -379,8 +381,7 @@ GSCRN:          lda     #0
                 jmp     SETINT
 
 ; ---------------------------------------------------------------------------
-; Woz's hi-res routines, as Applesoft has them, with
-; HPAG a constant.
+; Woz's hi-res routines (Programmer's Aid #1), with HPAG a constant.
 
 ; Clear the page to HCOLOR1 (and its odd bytes' colour).
 BKGND:          ldy     #0
@@ -565,7 +566,8 @@ EQ4             = * - 1
                 bcc     UPDWN1
 
 ; A line from the last point to x = A (low), X (high), y = Y.  The error
-; term starts at (DX + DY) / 2, so the line is centred (Applesoft's HLHALF).
+; term starts at (DX + DY) / 2, so the line is centred (HLHALF; Woz's
+; starts it at DX).
 HILIN:          pha
                 sec
                 sbc     X0L

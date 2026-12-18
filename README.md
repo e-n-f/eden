@@ -73,8 +73,8 @@ The floating point (`src/lang/fp.s`) is Steve Wozniak's routines from
 "Floating Point Routines for the 6502" by Roy Rankin and Steve Wozniak (Dr.
 Dobb's Journal, August 1976), also listed in the 1978 Apple II Reference
 Manual (the "Red Book"), with new decimal input and output. EDEN.SYSTEM's
-hi-res graphics (`src/system/gr.s`) follow Wozniak's hi-res routines as
-Applesoft has them. Everything else is new.
+hi-res graphics (`src/system/gr.s`) are Wozniak's routines from the
+Programmer's Aid #1 manual (1978), with a few changes noted in the source. Everything else is new.
 
 Eden's history up to its move here was in the apple2-altrom project, which
 rebuilt the whole //e ROM from Apple's source; only Eden's own files were
