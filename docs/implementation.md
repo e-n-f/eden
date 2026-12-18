@@ -273,7 +273,10 @@ was the layout there; the addresses now are in `lang.cfg` and
     or write heap objects, roughly 800 bytes, and there are about 300
     left. It waits until something moves out of ROM.
   * **Reserving a hi-res page** comes with graphics (step 8), which is
-    what would need it.
+    what would need it. (As built, EDEN.SYSTEM reserves nothing when
+    `gr.hgr()` runs: it starts the hi-res region at page 2, `H2LO` =
+    $40, so page 1 is out of the heap from the start and nothing ever
+    has to move off it.)
 
   Choices made along the way:
 
@@ -282,8 +285,9 @@ was the layout there; the addresses now are in `lang.cfg` and
     hi-res region to the main one. Allocation after a collection uses
     the main region first, so the hi-res region holds only what was
     allocated while the main one was full and is still alive. Reserving
-    a page will have to move what is left there, as planned ("Reserved
-    areas" in `docs/values.md`).
+    a page while running would have to move what is left there, as
+    planned ("Reserved areas" in `docs/values.md`); EDEN.SYSTEM avoids
+    that by leaving page 1 out of the heap altogether (`H2LO`).
   * `HEAPNX2`, the hi-res region's next free byte, is at $85–$86. (It
     was at $4A–$4B, but ProDOS uses $3A–$4F as scratch, and a disk call
     moved the region onto EDEN.SYSTEM's file buffer. Only scratch may be
@@ -581,8 +585,8 @@ was the layout there; the addresses now are in `lang.cfg` and
   `os.bsave_hgr` and `os.bload_hgr` move hi-res page 1 ($2000–$3FFF)
   to and from a file in one 8K `WRITE` or `READ`, straight from or into
   the page; the `_hgr` says that they are for that page only, not a
-  general `BSAVE`/`BLOAD` of any memory. `os.bsave_hgr` creates a BIN file with $2000 as its aux type, as
-  `BSAVE` does (`CREATEX`: `CREATEF` with another type and aux type; an
+  general `BSAVE`/`BLOAD` of any memory. `os.bsave_hgr` creates a BIN
+  file with $2000 as its aux type, as `BSAVE` does (`CREATEX`: `CREATEF` with another type and aux type; an
   existing file keeps its own). `os.bload_hgr` asks for 8K, so a shorter
   file reads what it has and a longer one stops at $3FFF. It first
   checks that `H2LO` is above page 1, i.e. that the heap's hi-res region
@@ -944,7 +948,9 @@ hi-res pages ($2000–$5FFF) are left out of the heap until reservations
 are implemented, and aux memory until the aux step.
 
 **As built (step 7)**, the heap is two regions: $6000 up to the value
-stack, then the hi-res pages ($2000–$5FFF) when that is full. Aux
+stack, then the hi-res pages ($2000–$5FFF, or $4000–$5FFF with
+EDEN.SYSTEM: from page `H2LO`) when an object doesn't fit there; the
+collector runs only when it fits in neither. Aux
 memory isn't used yet. $0800–$1FFF holds the prompt's code ($0800–$0FFF), the parser's
 tables ($1000–$117F) and the collector's variables ($1180–$11FF) and
 mark stack ($1200–$1FFF).
