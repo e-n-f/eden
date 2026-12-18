@@ -24,13 +24,19 @@
 ; garbage collector (gc.s) knows about.  By convention a routine takes its
 ; operand in R0 (and R1, R2) and leaves its result in R0.
 ;
-; Memory, as built: the heap grows up from HEAPLO ($6000), with HEAPNX
+; Memory, as built: the heap grows up from HEAPLO ($1F00), with HEAPNX
 ; the next free byte; the value stack grows down from the top of memory
 ; (VSTOP, $C000, or lower under EDEN.SYSTEM) towards it, with VSP the
-; address of the value on top.  When that region is full, the hi-res
-; pages (page H2LO up to page H2HI: $2000 up to $6000, less EDEN.SYSTEM's
-; memory blocks) are a second heap region, with HEAPNX2 its next free
-; byte.
+; address of the value on top.
+;
+; EDEN.SYSTEM's memory blocks (fixed memory that a heap object stands
+; for) may be anywhere between: the heap goes round them.  HEAPLIM is the
+; page that objects must end below (the page before the next block above
+; HEAPNX, or $FF): an object that doesn't fit there goes past the block,
+; and HOLEHK (EDEN.SYSTEM's) makes the space up to the block's end a
+; dead object, which the heap's walks step over like any other.  VSFLR
+; is the page the value stack must stay at or above (the end of the
+; highest block, or 0).  Without EDEN.SYSTEM there are no blocks.
 
 ; ---------------------------------------------------------------------------
 ; The value stack.  VSP points at the first byte of the value on top; the
@@ -50,7 +56,8 @@ PUSH:           lda     #3
 
 ; Make room for A bytes on the value stack: VSP -= A, and an out of
 ; memory error if VSP is then below HEAPNX (the stack has run into the
-; heap).  The new bytes are not cleared.  Keeps X and Y.
+; heap) or below page VSFLR (into a memory block).  The new bytes are not
+; cleared.  Keeps X and Y.
 VALLOC:         eor     #$FF            ; VSP - A
                 sec                     ; (VSP + ~A + 1 is VSP - A)
                 adc     VSP
@@ -60,6 +67,9 @@ VALLOC:         eor     #$FF            ; VSP - A
 @1:             cmp     HEAPNX          ; mustn't run into the heap
                 lda     VSP + 1         ; (A still held VSP's low byte:
                 sbc     HEAPNX + 1      ; C clear if VSP < HEAPNX)
+                bcc     MEMERR
+                lda     VSP + 1         ; (a block ends at a page start)
+                cmp     VSFLR
                 bcc     MEMERR
                 rts
 ; The out of memory error, shared by the allocator and the lists code.
@@ -130,9 +140,8 @@ MOVR:           lda     0,x
                 rts
 
 ; ---------------------------------------------------------------------------
-; The heap: allocation moves HEAPNX up, or HEAPNX2 in the hi-res region
-; when the main one is full, and when neither has room, the collector
-; (gc.s) runs.  Anything that can allocate can move objects: see
+; The heap: allocation moves HEAPNX up (past any memory block in the
+; way), and when there is no room, the collector (gc.s) runs.  Anything that can allocate can move objects: see
 ; "Rules for the interpreter" in docs/values.md.  Only values in the
 ; roots (R0-R2, ENV, FENV, the value stack) and the raw pointers OBJ, SA
 ; and SB, which the collector moves with their objects, survive an
@@ -145,20 +154,17 @@ RESERVE         = $100                  ; kept free for the value stack
 ; header and the rest zero (so its values are integers); it is at PTR1.
 ; Returns the type in A.  Keeps T0-T3 and PTR2 (which mustn't point into
 ; anything that can move: see gc.s).  Uses X and Y.
-; It tries the main region, then the hi-res one; if neither has room it
-; collects and tries again, and if there is still no room it is an out
-; of memory error.
+; It tries at HEAPNX (past memory blocks it doesn't fit below: @try); if
+; there is no room it collects and tries again, and if there is still no
+; room it is an out of memory error.
 ALLOCH:         pha                     ; save the type
                 jsr     @try
                 bcc     @fits
                 jsr     COLLECT
                 jsr     @try
                 bcs     MEMERR
-; X is the zero-page address of the chosen region's next free pointer
-; (HEAPNX or HEAPNX2).  Zero the new object, whole pages first and then
-; the T0 bytes left.
-@fits:          phx
-                jsr     @here
+; Zero the new object, whole pages first and then the T0 bytes left.
+@fits:          jsr     @here
                 lda     #0
                 tay
                 ldx     T1              ; whole pages
@@ -174,45 +180,31 @@ ALLOCH:         pha                     ; save the type
 @byte:          dey
                 sta     (PTR1),y
                 bne     @byte
-@zeroed:        plx
-                jsr     @here           ; PTR1 = the object again
-                clc                     ; and move the region's next free
-                lda     T0              ; pointer past it
-                adc     0,x
-                sta     0,x
+@zeroed:        jsr     @here           ; PTR1 = the object again
+                clc                     ; and move HEAPNX past it
+                lda     T0
+                adc     HEAPNX
+                sta     HEAPNX
                 lda     T1
-                adc     1,x
-                sta     1,x
+                adc     HEAPNX + 1
+                sta     HEAPNX + 1
                 pla                     ; the type: write the header
                 bra     SETHDR
-@here:          lda     0,x             ; PTR1 = where it goes
+@here:          lda     HEAPNX          ; PTR1 = where it goes
                 sta     PTR1
-                lda     1,x
+                lda     HEAPNX + 1
                 sta     PTR1 + 1
                 rts
-; C clear if the object fits in a region, with X the zero-page address of
-; that region's next free pointer.
-@try:           jsr     FITS            ; C clear if it fits, with X the
-                bcs     @hires          ; region's next free byte
-                ldx     #HEAPNX
-                rts
-@hires:         lda     HEAPNX2         ; (it must end by page H2HI)
-                clc
-                adc     T0              ; X, A = HEAPNX2 + size: the end
-                tax
-                lda     HEAPNX2 + 1
-                adc     T1
-                bcs     @rts            ; past $FFFF: doesn't fit
-; Compare the end with page H2HI ($60, HEAPLO, unless EDEN.SYSTEM has
-; lowered it): it fits if end - 1 is below it.  CPX #1 sets C unless the
-; low byte is 0, so the SBC takes one more off the high byte exactly when
-; end - 1 is in the page below.
-                cpx     #1
-                sbc     H2HI            ; C clear: it fits
-                ldx     #HEAPNX2
+; C clear if the object fits at HEAPNX.  If it doesn't, HOLEHK (defs.s)
+; may step HEAPNX past the memory block above it (C clear: try again).
+@try:           jsr     FITS
+                bcc     @rts
+                jsr     HOLEHK
+                bcc     @try
 @rts:           rts
-; C clear if T0, T1 more bytes fit in the heap, leaving RESERVE for the
-; value stack: HEAPNX + size + RESERVE < VSP.  Uses X.
+; C clear if T0, T1 more bytes fit in the heap: ending below page HEAPLIM
+; (before the next memory block), and leaving RESERVE for the value
+; stack, HEAPNX + size + RESERVE < VSP.  Uses X.
 FITS:           lda     HEAPNX
                 clc
                 adc     T0
@@ -220,6 +212,8 @@ FITS:           lda     HEAPNX
                 lda     HEAPNX + 1
                 adc     T1
                 bcs     @rts            ; past $FFFF
+                cmp     HEAPLIM         ; (C clear: below it)
+                bcs     @rts
                 adc     #>RESERVE       ; (RESERVE is whole pages)
                 bcs     @rts
                 cpx     VSP             ; C clear if it is below VSP

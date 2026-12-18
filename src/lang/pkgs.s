@@ -151,22 +151,27 @@ PRRAW:          jsr     R0STR           ; a string: SA, SAL its view
 
         .segment "LANG2"
 
-; The packages' tables, copied to PKGRAM by COLD, with the heap's hi-res
-; region's first page (H2LO), the value stack's top (VSTOPH), the hi-res
-; region's end (H2HI) and two hooks (defs.s).  gr and os
-; are empty here: the .system file has them.
+; The packages' tables, copied to PKGRAM by COLD, with the value stack's
+; top (VSTOPH) and the hooks (defs.s).  gr and os are empty here: the
+; .system file has them.
 ; One word for each package, gr ($0A, C_GR) to con ($0F, C_CON), as
 ; DOMCALL indexes them: (constant - C_GR) * 2.  NOTAB (lex.s) is an empty
 ; table, so gr.f and os.f are unknown methods without EDEN.SYSTEM.  Then
-; H2LO's and VSTOPH's starting values: $20 (the hi-res pages are heap)
-; and $C0 (the value stack ends at $C000); H2HI's, $60 (the hi-res region
-; ends at the main one); and the hooks' (defs.s): COLLECT ends in an
-; RTS, PRVAL prints anything else as a function, and s.indexOf is an
-; unknown method.
+; VSTOPH's starting value, $C0 (the value stack ends at $C000), and the
+; hooks' (defs.s): COLLECT ends in an RTS, PRVAL prints anything else as
+; a function, s.indexOf is an unknown method, and with no memory blocks
+; there is nothing for the heap to step over: HOLEHK and PLACEHK are
+; code in page 3 that does nothing (an object that doesn't fit below
+; HEAPLIM, $FF, doesn't fit at all).
 PKGTABS:        .word   NOTAB, NOTAB, MATHTAB, TOTAB, HWTAB, CONTAB ; C_GR …
-                .byte   >HIRES, >VSTOP, >HEAPLO
+                .byte   >VSTOP
                 .word   ISRTS, PRFN
                 jmp     NOMETH          ; (SIDXHK)
+                sec                     ; (HOLEHK: it doesn't fit)
+                rts
+                .byte   0
+                rts                     ; (PLACEHK)
+                .byte   0, 0
 PKGEND:
                 .assert C_OS = C_GR + 1 && C_CON = C_GR + 5, error, "PKGTABS order"
                 .assert PKGEND - PKGTABS = PKGRAMEND - PKGRAM, error, "PKGRAM"

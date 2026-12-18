@@ -9,16 +9,15 @@
 ; PRHOOK; "Memory blocks", below).  Its pages aren't marked in ProDOS's
 ; memory map: ProDOS refuses buffers in marked pages.
 ;
-; Memory, from the top of the heap's main region:
+; Memory, from the top of the heap:
 ;   DBUF  RUN - $600   a directory block (os.cat) or os.save's output
 ;   FBUF  RUN - $400   ProDOS's buffer for the open file (1K)
 ;   RUN   up to $BEFF  the resident code (RUN is the lowest page it fits
 ;                      below ProDOS's global page)
-; Below DBUF, the heap grows up from $6000 and the value stack down from
-; DBUF (VSTOPH).  The hi-res pages ($2000-$5FFF), where this loader runs,
-; are the heap's second region, less any memory blocks there: a block
-; (gr.page's, os.bload's) is fixed memory the heap gives up while the
-; block is kept (H2LO, H2HI).
+; Below DBUF, the heap grows up from $1F00 (over this loader, which runs
+; at $2000) and the value stack down from DBUF (VSTOPH).  A memory block
+; (gr.page's, os.bload's) is fixed memory, which the heap goes round
+; while the block is kept ("Memory blocks", below).
 ;
 ; How it fits with the ROM.  The file is assembled against the ROM's
 ; labels (rom.inc, made by tools/romsyms.py from the ROM's ld65 label
@@ -56,8 +55,9 @@
 MLI     = $BF00                         ; ProDOS's entry point
 EP      = $C7                           ; os.cat: an entry in DBUF
 MP      = $88                           ; a memory block, or the heap walk
+HP      = $8A                           ; the heap's hooks' pointer
 
-RUN     = $A800
+RUN     = $A400
 DBUF    = RUN - $600
 FBUF    = RUN - $400
 RUNEND  = $BF00                         ; (ProDOS's global page)
@@ -120,9 +120,10 @@ E_TOOBIG   = $E1                        ; a file too long for its block
 ; is not kept.
 
 ; Check the ROM, copy the resident part (RESSRC, assembled for RUN) up to
-; RUN with the Monitor's MOVE, put this file's package tables, H2LO,
-; VSTOPH, H2HI and hooks in PKGRAM, and start the language at COLDOS,
-; COLD after the point where COLD copies the ROM's tables.
+; RUN with the Monitor's MOVE, put this file's package tables, VSTOPH
+; and hooks in PKGRAM, and start the language at COLDOS, COLD after the
+; point where COLD copies the ROM's tables (which makes the heap, empty,
+; over this loader).
 LOADER:          bit     $C082           ; (the ROM)
                                         ; (read the ROM, not the language
                                         ; card's RAM, which holds ProDOS)
@@ -148,8 +149,8 @@ LOADER:          bit     $C082           ; (the ROM)
                 sta     A4L + 1
                 ldy     #0
                 jsr     MOVE
-                ldx     #PKGLEN - 1     ; the package tables, H2LO,
-@tab:           lda     PKGINIT,x       ; VSTOPH, H2HI and the hooks
+                ldx     #PKGLEN - 1     ; the package tables, VSTOPH
+@tab:           lda     PKGINIT,x       ; and the hooks
                 sta     PKGRAM,x
                 dex
                 bpl     @tab
@@ -171,17 +172,18 @@ QUITP0:         .byte   4, 0, 0, 0, 0, 0, 0
 
 WRONGMSG:       .byte   $0D, "EDEN.SYSTEM WAS BUILT FOR ANOTHER ROM", $0D, 0
 
-; For PKGRAM (defs.s): the tables, gr to con, then the heap's hi-res
-; region's first page (all four hi-res pages, to start with: no block
-; has any), the value stack's top, the hi-res region's end, and the
-; collector's and printer's hooks, and s.indexOf's.
+; For PKGRAM (defs.s): the tables, gr to con, then the value stack's top,
+; and the hooks: the collector's and printer's, s.indexOf's, and the
+; heap's, for stepping over memory blocks (STEPBLK and PLACE).
 ; (The order is that of the packages' constants, C_GR to C_CON; to, hw
 ; and con are the ROM's own tables.  The value stack's top is DBUF's
 ; page: everything from DBUF up is this file's or ProDOS's.)
 PKGINIT:        .word   GRTAB, OSTAB, MATHTAB2, TOTAB, HWTAB, CONTAB
-                .byte   $20, >DBUF, $60
+                .byte   >DBUF
                 .word   MEMHOOK, PRMEM
                 jmp     SINDEXOF
+                jmp     STEPBLK
+                jmp     PLACE
 PKGLEN          = * - PKGINIT
                 .assert PKGLEN = PKGRAMEND - PKGRAM, error, "PKGRAM"
 
@@ -190,7 +192,7 @@ PKGLEN          = * - PKGINIT
 RESSRC:
 
 ; ---------------------------------------------------------------------------
-; The resident part.  Assembled to run at RUN ($AF00), up to RUNEND.
+; The resident part.  Assembled to run at RUN ($A400), up to RUNEND.
 
         .org    RUN
 
@@ -737,42 +739,58 @@ OCAT:           stz     OBASE
 ; ---------------------------------------------------------------------------
 ; Memory blocks.
 ;
-; A block is fixed memory outside the heap that a value stands for: a
-; heap object of type TG_MEM (defs.s), 7 bytes, the header and then the
-; memory's start and length (2 bytes each).  The object moves, as any
-; does, but the memory doesn't; while the object is live, the memory is
-; the block's, and no other block or heap object may be there.  gr.page
-; and os.bload make blocks.
+; A block is fixed memory that a value stands for: a heap object of type
+; TG_MEM (defs.s), 7 bytes, the header and then the memory's start and
+; length (2 bytes each).  The object moves, as any does, but the memory
+; doesn't; while the object is live, the memory is the block's, and no
+; other block or heap object may be there.  gr.page and os.bload make
+; blocks.
 ;
-; A block may be in $0300-$033F (page 3's free bytes), or in the hi-res
-; pages $2000-$5FFF, which are otherwise the heap's second region.  The
-; region is one run of whole pages, H2LO up to H2HI, holding no block;
-; a block takes whole pages from it (two blocks can't share a page).
-; USED marks each page a block has.  After each collection (MEMHOOK, the
-; collector's hook) the live blocks are found again, by walking the
-; heap, and the region grows back over pages they gave up: up to the
-; next block, or, if the region holds no objects, to the longest run of
-; free pages (RECALC).  The region's objects stay where they are
-; otherwise: they are never moved out of a block's way, so a block over
-; them can't be had.
+; A block may be in $0300-$033F (page 3's free bytes), or in the heap's
+; memory, from $2000 up to a page below the value stack.  It takes whole
+; pages (two blocks can't share a page); USED marks each page a block
+; has.  After each collection (MEMHOOK, the collector's hook) the live
+; blocks are found again by walking the heap, and USED marked afresh.
 ;
-; The heap's objects are all live after a collection, end to end.
+; The heap goes round the blocks in its memory (docs/values.md, "Memory
+; blocks"):
+; - Allocating, it stops before the next block above HEAPNX (HEAPLIM, the
+;   page before it, so that there are always 3 bytes free there).  An
+;   object that doesn't fit there goes past it: STEPBLK makes the rest of
+;   the memory up to the block's end a dead object (a block of bytes, as
+;   a dead string would be), which the heap's walks step over.
+; - Compacting, PLACE puts each live object at the next place where it
+;   fits below the next block, making such a dead object over each block
+;   it passes (in the collector's pass 2, when objects move).  So objects
+;   from above a block move down below it when there is room.
+; - The value stack stays above the highest block (VSFLR).
+; - Making a block where there are objects (MKBLOCK, after a collection,
+;   when the live objects are end to end): the objects from the first one
+;   in its way to the heap's end are moved up past it, each to the next
+;   place where it fits, stepping over the other blocks, and everything
+;   that points to them is moved with them (SHIFT).  If there is no room
+;   for them, that fails.
+;
+; After a collection every object in the heap is live, but for the dead
+; objects over blocks.
 
 ; Make a block at RS for RL bytes: R0 = it, with C clear; or C set, with
 ; A = E_INUSE, if that memory can't be had.
 ; The object is made first, in R2 (a root) while the collector runs, so
 ; that its memory is free if any is: a block that is no longer kept goes
-; at a collection.  Then the pages must be free, and the region must hold
-; no objects in them (its objects are H2LO up to HEAPNX2).  Uses MP.
+; at a collection.  Then no block may have its pages, and objects in its
+; way are moved past it (SHIFT).  In the heap's memory it must start at
+; $2000 or above (the heap starts a page below, so there is room for a
+; dead object before it) and end a page below the value stack.  Uses MP.
 MKFAIL:         lda     #E_INUSE        ; (for branches)
                 sec
                 rts
 MKBLOCK:        ldx     #0
                 jsr     PAGES           ; RSP, REP: its pages
-                bcs     MKFAIL           ; (past $FFFF)
+                bcs     MKFAIL          ; (past $FFFF)
                 lda     RSP
                 cmp     #3
-                bne     @hires
+                bne     @heap
                 lda     RL + 1          ; in page 3: RS + RL <= $0340
                 bne     MKFAIL
                 lda     RS
@@ -782,10 +800,10 @@ MKBLOCK:        ldx     #0
                 cmp     #$41
                 bcs     MKFAIL
                 bra     @make
-@hires:         cmp     #$20            ; or in $2000-$5FFF
+@heap:          cmp     #>HEAPLO + 1    ; or in the heap's memory
                 bcc     MKFAIL
-                lda     REP
-                cmp     #$61
+                lda     REP             ; (a page below the value stack:
+                cmp     VSP + 1         ; RESERVE)
                 bcs     MKFAIL
 @make:          lda     #7              ; the object: start and length 0
                 sta     T0              ; until it has its memory (a block
@@ -795,7 +813,12 @@ MKBLOCK:        ldx     #0
                 ldx     #R0
                 ldy     #R2
                 jsr     MOVR            ; R2 = it
-                jsr     COLLECT         ; (MEMHOOK: USED and the region)
+                stz     FREED
+                jsr     COLLECT         ; (MEMHOOK: USED)
+                lda     FREED           ; a block given up: again, so that
+                beq     @kept           ; the heap no longer steps over it
+                jsr     COLLECT
+@kept:
                 ldx     RSP
 @used:          cpx     REP             ; the pages: no block's
                 bcs     @objs
@@ -803,18 +826,13 @@ MKBLOCK:        ldx     #0
                 bne     @fail
                 inx
                 bra     @used
-@objs:          lda     HEAPNX2         ; nor the region's objects': their
-                cmp     #1              ; pages, H2LO up to HEAPNX2
-                lda     HEAPNX2 + 1     ; rounded up (CMP #1: C set if
-                adc     #0              ; the low byte isn't 0)
-                cmp     H2LO
-                beq     @take           ; (none)
-                cmp     RSP             ; below the block's pages?
+@objs:          lda     RSP             ; in the heap's memory: out of
+                cmp     #3              ; the way, the objects in it
                 beq     @take
+                jsr     INWAY
                 bcc     @take
-                lda     H2LO            ; or above them?
-                cmp     REP
-                bcc     @fail
+                jsr     SHIFT
+                bcs     @fail
 @take:          ldx     RSP             ; the pages are the block's
 @mark:          cpx     REP
                 bcs     @marked
@@ -824,7 +842,7 @@ MKBLOCK:        ldx     #0
                 bra     @mark
 @marked:        lda     #1
                 sta     MANY
-                jsr     RECALC          ; (the region gives them up)
+                jsr     SETLIM          ; (HEAPLIM and VSFLR with it)
                 lda     R2 + 1          ; the start and length into the
                 sta     MP              ; object
                 lda     R2 + 2
@@ -861,96 +879,618 @@ PAGES:          lda     RS + 1,x
                 sta     REP,x
 @rts:           rts
 
-; The collector's hook (GCHOOK, defs.s): after a collection, mark the
-; pages of the blocks that are live (if any may be), then let the hi-res
-; region grow over the rest (RECALC).  Keeps T0-T3, as COLLECT must.
-; Uses MP.  MANY is 0 once a walk has found no block, until one is
-; made: the heap isn't walked when there can't be any.
-MEMHOOK:        lda     MANY
-                beq     RECALC
-                stz     MANY
-                ldx     #NPAGES - 1     ; no page is a block's
-                lda     #0
-@clear:         sta     USED,x
-                dex
-                bpl     @clear
-                lda     #<HEAPLO        ; walk the main region,
-                sta     MP
+; C set if there are objects in the way of a block at page RSP, with MP
+; the first: the first object (walking the heap, after a collection) that
+; ends after RSP * 256 - 3 (those 3 bytes are for the dead object that
+; will step over the block).  C clear if there is none.  Uses HP.
+INWAY:          stz     MP              ; MP = HEAPLO (a page start)
                 lda     #>HEAPLO
                 sta     MP + 1
-                ldx     #HEAPNX
-                jsr     WALKR
-                stz     MP              ; then the hi-res one
-                lda     H2LO
-                sta     MP + 1
-                ldx     #HEAPNX2
-                jsr     WALKR
-; The hi-res region: if it holds objects, it stays where it is and ends
-; at the next block's page, or at $6000; if it holds none, it becomes the
-; longest run of pages that no block has (none at all: it is empty, at
-; $6000).
-RECALC:         lda     HEAPNX2         ; objects in it?
-                bne     @objs
-                lda     HEAPNX2 + 1
-                cmp     H2LO
-                bne     @objs
-                stz     GLEN            ; none: GBEST, GLEN = the longest
-                lda     #$60            ; run so far
-                sta     GBEST
-                ldx     #$20
-@scan:          cpx     #$60
-                bcs     @set
-                lda     USED,x
-                beq     @run
-                inx
-                bra     @scan
-@run:           stx     GRUN            ; a run starts at X
-@runx:          inx
-                cpx     #$60
-                bcs     @end
-                lda     USED,x
-                beq     @runx
-@end:           txa                     ; its length
-                sec
-                sbc     GRUN
-                cmp     GLEN
-                bcc     @scan           ; (no longer)
-                beq     @scan
-                sta     GLEN
-                lda     GRUN
-                sta     GBEST
-                bra     @scan
-@set:           lda     GBEST           ; the region: empty, there
-                sta     H2LO
-                sta     HEAPNX2 + 1     ; (HEAPNX2's low byte is 0)
+@loop:          lda     MP              ; at the end?
+                cmp     HEAPNX
+                lda     MP + 1
+                sbc     HEAPNX + 1
+                bcs     @none
+                ldy     #1              ; HP = its end
+                lda     (MP),y
                 clc
-                adc     GLEN
-                sta     H2HI
-                rts
-@objs:          ldx     H2LO            ; objects: up to the next block
-@up:            cpx     #$60
-                bcs     @hi
-                lda     USED,x
-                bne     @hi
+                adc     MP
+                sta     HP
+                iny
+                lda     (MP),y
+                adc     MP + 1
+                sta     HP + 1
+                lda     HP              ; in the way if end + 3 > RSP * 256:
+                adc     #2              ; if end + 2 is in page RSP or
+                lda     HP + 1          ; above (the ADC's carry is clear)
+                adc     #0
+                cmp     RSP
+                bcs     @rts            ; (C set: in the way)
+                lda     HP              ; MP = the next
+                sta     MP
+                lda     HP + 1
+                sta     MP + 1
+                bra     @loop
+@none:          clc
+@rts:           rts
+
+; Move the objects from MP (INWAY's) up to HEAPNX out of the way of the
+; block at pages RSP up to REP (SHIFT), stepping over the other blocks.
+; First the plan, walking them in order with SPC where the next one goes
+; (MP at first): each live object goes at SPC, or past the next block if
+; it doesn't fit below it with 3 bytes to spare, and so on (the new
+; block's pages are marked, as 2, so that it is one of them).  An object
+; never moves down, so the bytes can be copied from the last down.  The
+; dead objects over the old blocks are dropped: the space an object skips
+; becomes a gap, which will be a dead object (a block of bytes) again,
+; at least 3 bytes long.  The plan is two tables in MSTK's memory, which
+; is free outside a collection:
+; - RUNS: the runs of objects that move, each from its start to its end
+;   (the old addresses) and how far, 6 bytes each; objects next to each
+;   other that move as far are one run.  HP points to the last.
+; - GAPS: the gaps, from their start to their end (the new addresses), 4
+;   bytes each, up to GAPEND (RP while planning).
+; Then everything that points into a run is moved by as much (SHMOVE),
+; and HEAPNX goes to where the last object ends; it must be a page below
+; the value stack (RESERVE).  C set if it can't be done (no room, or a
+; table full): then nothing has moved.  Uses MP, HP and RP.
+RUNS    = MSTK
+RUNSEND = MSTK + $600                   ; (an entry may start below it)
+GAPS    = MSTK + $700
+GAPSEND = MSTKEND                       ; (a whole number of entries)
+RP      = $8C                           ; a run or a gap
+
+SHFAIL:         ldx     RSP             ; the new block's pages: not yet
+@unmark:        cpx     REP
+                bcs     @fail
+                stz     USED,x
                 inx
-                bra     @up
-@hi:            stx     H2HI
+                bra     @unmark
+@fail:          sec
+                rts
+SHIFT:          ldx     RSP             ; the new block's pages: 2
+@mark:          cpx     REP
+                bcs     @marked
+                lda     #2
+                sta     USED,x
+                inx
+                bra     @mark
+@marked:        lda     MP              ; SPC = MP
+                sta     SPC
+                lda     MP + 1
+                sta     SPC + 1
+                lda     #<(RUNS - 6)    ; no runs
+                sta     HP
+                lda     #>(RUNS - 6)
+                sta     HP + 1
+                lda     #<GAPS          ; no gaps
+                sta     RP
+                lda     #>GAPS
+                sta     RP + 1
+@item:          lda     MP              ; at the end?
+                cmp     HEAPNX
+                lda     MP + 1
+                sbc     HEAPNX + 1
+                bcc     @size
+                jmp     @done
+@size:          ldy     #1              ; SPS = its size
+                lda     (MP),y
+                sta     SPS
+                iny
+                lda     (MP),y
+                sta     SPS + 1
+                lda     MP              ; a dead object over an old block
+                clc                     ; ends at the start of a page
+                adc     SPS             ; after one of that block's (1:
+                bne     @live           ; an old block's); a live one
+                lda     MP + 1          ; doesn't end in a block's page
+                adc     SPS + 1
+                tax
+                lda     USED - 1,x
+                cmp     #1
+                bne     @live
+                jmp     @next           ; (dead: dropped)
+@live:          lda     SPC             ; SPP = where it goes: from SPC
+                sta     SPP
+                lda     SPC + 1
+                sta     SPP + 1
+@place:         lda     SPP             ; SPE = the page of its end + 2
+                clc
+                adc     SPS
+                tay
+                lda     SPP + 1
+                adc     SPS + 1
+                bcs     @full
+                cpy     #$FE            ; (+ 2: one more page if the low
+                adc     #0              ; byte is $FE or $FF)
+                bcs     @full
+                sta     SPE
+                ldx     SPP + 1         ; it fits below the next block
+                jsr     NEXTUSED        ; (or there is none) if SPE is
+                cpx     #NPAGES         ; below the block's page
+                bcs     @fits
+                cpx     SPE
+                beq     @step
+                bcs     @fits
+@step:          jsr     ENDUSED         ; no: try past that block
+                stz     SPP
+                stx     SPP + 1
+                bra     @place
+@full:          jmp     SHFAIL          ; (for branches)
+@fits:          lda     SPP             ; a gap from SPC to SPP?
+                cmp     SPC
+                bne     @gap
+                lda     SPP + 1
+                cmp     SPC + 1
+                beq     @far
+@gap:           lda     RP + 1          ; (the table full)
+                cmp     #>GAPSEND
+                bcs     @full
+                ldy     #0
+                lda     SPC
+                sta     (RP),y
+                iny
+                lda     SPC + 1
+                sta     (RP),y
+                iny
+                lda     SPP
+                sta     (RP),y
+                iny
+                lda     SPP + 1
+                sta     (RP),y
+                lda     RP
+                clc
+                adc     #4
+                sta     RP
+                bcc     @far
+                inc     RP + 1
+@far:           lda     SPP             ; SHO = how far: SPP - MP
+                sec
+                sbc     MP
+                sta     SHO
+                lda     SPP + 1
+                sbc     MP + 1
+                sta     SHO + 1
+                ora     SHO
+                beq     @adv            ; (not at all: no run)
+                lda     HP + 1          ; the last run, if there is one,
+                cmp     #>RUNS          ; ends at MP and moves as far:
+                bcc     @new            ; this one is in it too
+                ldy     #2
+                lda     (HP),y
+                cmp     MP
+                bne     @new
+                iny
+                lda     (HP),y
+                cmp     MP + 1
+                bne     @new
+                iny
+                lda     (HP),y
+                cmp     SHO
+                bne     @new
+                iny
+                lda     (HP),y
+                cmp     SHO + 1
+                beq     @end
+@new:           lda     HP              ; or a new run, from MP
+                clc
+                adc     #6
+                sta     HP
+                bcc     @new1
+                inc     HP + 1
+@new1:          lda     HP + 1          ; (the table full)
+                cmp     #>RUNSEND
+                bcc     @new2
+                jmp     SHFAIL
+@new2:          ldy     #0
+                lda     MP
+                sta     (HP),y
+                iny
+                lda     MP + 1
+                sta     (HP),y
+                ldy     #4
+                lda     SHO
+                sta     (HP),y
+                iny
+                lda     SHO + 1
+                sta     (HP),y
+@end:           ldy     #2              ; the run ends at this one's end
+                lda     MP
+                clc
+                adc     SPS
+                sta     (HP),y
+                iny
+                lda     MP + 1
+                adc     SPS + 1
+                sta     (HP),y
+@adv:           lda     SPP             ; SPC = where it will end
+                clc
+                adc     SPS
+                sta     SPC
+                lda     SPP + 1
+                adc     SPS + 1
+                sta     SPC + 1
+@next:          lda     MP              ; MP = the next
+                clc
+                adc     SPS
+                sta     MP
+                lda     MP + 1
+                adc     SPS + 1
+                sta     MP + 1
+                jmp     @item
+@done:          lda     VSP             ; a page below the value stack:
+                cmp     SPC             ; VSP - SPC at least a page (C
+                lda     VSP + 1         ; set and a high byte of 1 or
+                sbc     SPC + 1         ; more)
+                bcc     @nofit
+                beq     @nofit
+                lda     RP
+                sta     GAPEND
+                lda     RP + 1
+                sta     GAPEND + 1
+                jsr     SHMOVE
+                lda     SPC             ; HEAPNX = where the last ends
+                sta     HEAPNX
+                lda     SPC + 1
+                sta     HEAPNX + 1
+                clc
+                rts
+@nofit:         jmp     SHFAIL
+
+; Carry out SHIFT's plan.  First every value that points into a run, in
+; the roots and in the heap's objects, is moved as far as the run (SHVAL,
+; through the collector's ROOTS, WALK and FIELDS, in the internal $Cxxx
+; ROM), and the raw pointers OBJ, SA and SB; then the runs' bytes, from
+; the last run's last byte down; then the gaps' dead objects.
+SHMOVE:         sta     SETCXROM        ; (the collector's routines)
+                lda     #<SHVAL         ; the roots
+                ldx     #>SHVAL
+                jsr     ROOTS
+                lda     #<SHVAL         ; each object's values
+                sta     GVEC
+                lda     #>SHVAL
+                sta     GVEC + 1
+                lda     #<SHOBJ
+                ldx     #>SHOBJ
+                jsr     WALK
+                sta     CLRCXROM
+                ldx     #OBJ            ; the raw pointers
+                jsr     SHPTR
+                ldx     #SA
+                jsr     SHPTR
+                ldx     #SB
+                jsr     SHPTR
+@run:           lda     HP + 1          ; each run, from the last
+                cmp     #>RUNS
+                bcc     @gaps
+                ldy     #2              ; A1 = its end, A4 = where that
+                lda     (HP),y          ; goes
+                sta     A1L
+                ldy     #4
+                clc
+                adc     (HP),y
+                sta     A4L
+                ldy     #3
+                lda     (HP),y
+                sta     A1L + 1
+                ldy     #5
+                adc     (HP),y
+                sta     A4L + 1
+@copy:          ldy     #0              ; down to its start
+                lda     A1L
+                cmp     (HP),y
+                bne     @byte
+                iny
+                lda     A1L + 1
+                cmp     (HP),y
+                beq     @prev
+@byte:          lda     A1L             ; A1 -= 1, A4 -= 1
+                bne     @1
+                dec     A1L + 1
+@1:             dec     A1L
+                lda     A4L
+                bne     @2
+                dec     A4L + 1
+@2:             dec     A4L
+                lda     (A1L)
+                sta     (A4L)
+                bra     @copy
+@prev:          lda     HP
+                sec
+                sbc     #6
+                sta     HP
+                bcs     @run
+                dec     HP + 1
+                bra     @run
+@gaps:          lda     #<GAPS          ; each gap: a dead object
+                sta     RP
+                lda     #>GAPS
+                sta     RP + 1
+@gap:           lda     RP
+                cmp     GAPEND
+                bne     @dead
+                lda     RP + 1
+                cmp     GAPEND + 1
+                beq     @rts
+@dead:          ldy     #0              ; A1 = its start
+                lda     (RP),y
+                sta     A1L
+                iny
+                lda     (RP),y
+                sta     A1L + 1
+                lda     #TG_BYTES
+                sta     (A1L)
+                iny                     ; its size: the end - A1
+                lda     (RP),y
+                sec
+                sbc     A1L
+                pha
+                iny
+                lda     (RP),y
+                sbc     A1L + 1
+                ldy     #2
+                sta     (A1L),y
+                pla
+                dey
+                sta     (A1L),y
+                lda     RP
+                clc
+                adc     #4
+                sta     RP
+                bcc     @gap
+                inc     RP + 1
+                bra     @gap
+@rts:           rts
+
+; For WALK: the values of the object at GV (FIELDS calls SHVAL for each).
+SHOBJ:          lda     GV
+                sta     GP
+                lda     GV + 1
+                sta     GP + 1
+                jsr     SETGE
+                jmp     FIELDS
+
+; For ROOTS and FIELDS: if the value at GQ points into a run (HEAPV: an
+; object in the heap), move its address as far as the run (RUNOF).
+SHVAL:          jsr     HEAPV           ; GR = where it points
+                bcc     @rts
+                ldx     #GR
+                jsr     RUNOF
+                bcc     @rts
+                ldy     #1
+                lda     (GQ),y
+                clc
+                adc     SHO
+                sta     (GQ),y
+                iny
+                lda     (GQ),y
+                adc     SHO + 1
+                sta     (GQ),y
+@rts:           rts
+
+; The same for the raw pointer at zero-page X.
+SHPTR:          jsr     RUNOF
+                bcc     @rts
+                lda     0,x
+                clc
+                adc     SHO
+                sta     0,x
+                lda     1,x
+                adc     SHO + 1
+                sta     1,x
+@rts:           rts
+
+; C set, with SHO how far its run moves, if the address at zero-page X is
+; in a run (from its start to its end).  Keeps X.  Uses RP.
+; The runs are in order, so the search stops at one that starts after it.
+RUNOF:          lda     #<RUNS
+                sta     RP
+                lda     #>RUNS
+                sta     RP + 1
+@loop:          lda     HP              ; past the last run: no
+                cmp     RP
+                lda     HP + 1
+                sbc     RP + 1
+                bcc     @no
+                ldy     #0              ; before this one's start: no
+                lda     0,x
+                cmp     (RP),y
+                iny
+                lda     1,x
+                sbc     (RP),y
+                bcc     @no
+                iny                     ; before its end: in it
+                lda     0,x
+                cmp     (RP),y
+                iny
+                lda     1,x
+                sbc     (RP),y
+                bcc     @yes
+                lda     RP              ; the next
+                clc
+                adc     #6
+                sta     RP
+                bcc     @loop
+                inc     RP + 1
+                bra     @loop
+@yes:           iny
+                lda     (RP),y
+                sta     SHO
+                iny
+                lda     (RP),y
+                sta     SHO + 1
+                sec
+                rts
+@no:            clc
                 rts
 
-; Walk the heap from MP up to the end pointer at zero-page X (HEAPNX or
-; HEAPNX2), marking each block's pages (MARKMP).
-WALKR:
-@loop:          lda     MP              ; at the end?
-                cmp     0,x
-                lda     MP + 1
-                sbc     1,x
+; X = the first page from page X up that a block has (NPAGES if none).
+NEXTUSED:       cpx     #NPAGES
                 bcs     @rts
+                lda     USED,x
+                bne     @rts
+                inx
+                bra     NEXTUSED
+@rts:           rts
+
+; X = the first page after page X (a block's) that no block has.
+ENDUSED:        inx
+                cpx     #NPAGES
+                bcs     @rts
+                lda     USED,x
+                bne     ENDUSED
+@rts:           rts
+
+; ALLOCH's hook (HOLEHK, defs.s), STEPBLK: the object doesn't fit below
+; HEAPLIM.
+; If there is a block above HEAPNX, step over it: a dead object (a block
+; of bytes) from HEAPNX to the block's end, HEAPNX there, HEAPLIM the
+; next; C clear, to try again.  C set if there is none.  Keeps T0-T3.
+STEPBLK:        lda     HEAPLIM
+                cmp     #$FF            ; (none: C set)
+                beq     @rts
+                tax                     ; the block's first page,
+                inx
+                jsr     ENDUSED         ; and X = its end
+                lda     HEAPNX          ; the dead object, at HEAPNX
+                sta     HP
+                lda     HEAPNX + 1
+                sta     HP + 1
+                lda     #TG_BYTES
+                sta     (HP)
+                ldy     #1
+                lda     #0              ; X * 256 - HEAPNX bytes
+                sec
+                sbc     HP
+                sta     (HP),y
+                iny
+                txa
+                sbc     HP + 1
+                sta     (HP),y
+                stz     HEAPNX          ; HEAPNX at the block's end
+                stx     HEAPNX + 1
+                jsr     SETLIM
+                clc
+@rts:           rts
+
+; The collector's hook (PLACEHK, defs.s), from UNTHR for each object at
+; GV, with GF where the next live object goes: if the object is live and
+; doesn't fit below the next block above GF (with 3 bytes to spare), move
+; GF past that block, and so on.  In pass 2, when objects move, the space
+; GF passes becomes a dead object, as STEPBLK makes.
+; Each pass starts with GV at HEAPLO: then BNEXT = the first block's page
+; (NPAGES: none), and GPASS goes from 1 to 0 (pass 1) or 0 to 1 (pass 2;
+; MEMHOOK sets it back to 1 after each collection).  With no block above
+; GF, nothing more is done.
+; A live object's header may be threaded (gc.s): then its size is at the
+; end of the chain.  Uses HP; must keep GV, GT and the collector's other
+; state but GF.
+PLACE:          lda     GV              ; at the start of a pass?
+                bne     @mid
+                lda     GV + 1
+                cmp     #>HEAPLO
+                bne     @mid
+                lda     GPASS
+                eor     #1
+                sta     GPASS
+                ldx     #>HEAPLO
+                jsr     NEXTUSED
+                stx     BNEXT
+@mid:           lda     BNEXT           ; no block above GF: done
+                cmp     #NPAGES
+                beq     @rts
+                lda     (GV)            ; live: threaded (top bit clear),
+                bpl     @live           ; or marked
+                lsr     a
+                bcc     @rts
+@live:          lda     GV              ; HP = the end of the chain: its
+                sta     HP              ; header
+                lda     GV + 1
+                sta     HP + 1
+@chain:         lda     (HP)
+                bmi     @size
+                ldy     #1
+                lda     (HP),y
+                tax
+                iny
+                lda     (HP),y
+                sta     HP + 1
+                stx     HP
+                bra     @chain
+@size:          ldy     #1              ; HS = its size
+                lda     (HP),y
+                sta     HS
+                iny
+                lda     (HP),y
+                sta     HS + 1
+@fit:           lda     GF              ; fits if GF + HS + 2 is below
+                clc                     ; page BNEXT
+                adc     HS
+                tax
+                lda     GF + 1
+                adc     HS + 1
+                bcs     @past
+                cpx     #$FE            ; (+ 2: one more page if the low
+                adc     #0              ; byte is $FE or $FF)
+                bcs     @past
+                cmp     BNEXT
+                bcc     @rts
+@past:          ldx     BNEXT           ; no: past the block, to X
+                jsr     ENDUSED
+                lda     GPASS           ; (pass 2: the dead object)
+                beq     @moved
+                lda     #TG_BYTES
+                sta     (GF)
+                ldy     #1
+                lda     #0
+                sec
+                sbc     GF
+                sta     (GF),y
+                iny
+                txa
+                sbc     GF + 1
+                sta     (GF),y
+@moved:         stz     GF
+                stx     GF + 1
+                jsr     NEXTUSED        ; the next block
+                stx     BNEXT
+                cpx     #NPAGES
+                bne     @fit
+@rts:           rts
+
+; The collector's hook (GCHOOK, defs.s): after a collection, mark the
+; pages of the blocks that are live (if any may be), then HEAPLIM and
+; VSFLR from them (SETLIM).  Keeps T0-T3, as COLLECT must.  Uses MP.
+; MANY is 0 once a walk has found no block, until one is made: the heap
+; isn't walked when there can't be any.
+; The pages that were a block's are $80 while the heap is walked, and
+; MARKMP sets those still a block's to 1; any left at $80 were given up
+; in this collection (FREED), which still stepped over them.
+MEMHOOK:        lda     #1              ; (PLACE: the next pass is 1)
+                sta     GPASS
+                lda     MANY
+                beq     SETLIM
+                stz     MANY
+                ldx     #0              ; a block's pages: $80
+@clear:         lda     USED,x
+                beq     @c1
+                lda     #$80
+@c1:            sta     USED,x
+                inx
+                cpx     #NPAGES
+                bne     @clear
+                stz     MP              ; walk the heap, from HEAPLO (a
+                lda     #>HEAPLO        ; page start)
+                sta     MP + 1
+@loop:          lda     MP              ; at the end?
+                cmp     HEAPNX
+                lda     MP + 1
+                sbc     HEAPNX + 1
+                bcs     @freed
                 lda     (MP)
                 cmp     #TG_MEM
                 bne     @next
-                phx
                 jsr     MARKMP
-                plx
 @next:          ldy     #1              ; MP += the object's size
                 lda     (MP),y
                 clc
@@ -963,7 +1503,35 @@ WALKR:
                 pla
                 sta     MP
                 bra     @loop
-@rts:           rts
+@freed:         ldx     #0              ; pages still $80: no block's now
+@page:          lda     USED,x
+                bpl     @p1
+                sta     FREED           ; (nonzero)
+                stz     USED,x
+@p1:            inx
+                cpx     #NPAGES
+                bne     @page
+                                        ; (and on into SETLIM)
+; HEAPLIM = the page before the first block above HEAPNX ($FF if none),
+; and VSFLR = the page after the highest block in the heap's memory (0
+; if none), from USED.
+SETLIM:         ldx     HEAPNX + 1
+                jsr     NEXTUSED
+                dex
+                cpx     #NPAGES - 1     ; (none: $FF)
+                bne     @lim
+                ldx     #$FF
+@lim:           stx     HEAPLIM
+                ldx     #NPAGES - 1
+@high:          lda     USED,x
+                bne     @flr
+                dex
+                cpx     #>HEAPLO
+                bcs     @high
+                ldx     #$FF            ; (none: 0)
+@flr:           inx
+                stx     VSFLR
+                rts
 
 ; Mark the pages of the block object at MP as used, and MANY.
 MARKMP:         ldx     #6              ; (MEMHOOK's RS, RL)
@@ -1336,10 +1904,18 @@ RSP:            .byte   0
 REP:            .byte   0
                 .res    6
 MANY:           .byte   0               ; there may be blocks (MEMHOOK)
-GBEST:          .byte   0               ; RECALC: the longest run of free
-GLEN:           .byte   0               ; pages so far, its length,
-GRUN:           .byte   0               ; and the run being looked at
-NPAGES          = $60
+FREED:          .byte   0               ; MEMHOOK: a block was given up
+GPASS:          .byte   1               ; PLACE: 0 in the collector's pass
+                                        ; 1, 1 in pass 2
+BNEXT:          .byte   0               ; PLACE: the next block's page
+HS:             .word   0               ; PLACE: the object's size
+SPC:            .word   0               ; SHIFT: where the next object
+SPP:            .word   0               ; goes, where this one goes, its
+SPS:            .word   0               ; size, the page of its end + 2,
+SPE:            .byte   0
+SHO:            .word   0               ; how far it moves (or its run),
+GAPEND:         .word   0               ; and the end of the gaps' table
+NPAGES          = >DBUF                 ; (no block is at DBUF or above)
 USED:           .res    NPAGES          ; nonzero: page X is a block's
 
 ; The MLI calls' parameter lists, each starting with its number of

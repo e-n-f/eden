@@ -35,18 +35,17 @@
 ; ---------------------------------------------------------------------------
 ; Cold start: set up zero page and the Reset vector, then the prompt.
 ; The .system file (src/system) starts at COLDOS, having put its own
-; tables' addresses in PKGRAM, H2LO and VSTOPH below and above its memory,
-; and its H2HI and hooks.
+; tables' addresses in PKGRAM, VSTOPH below its memory, and its hooks.
 ;
-; COLD copies the ROM's PKGTABS (pkgs.s: the six package tables' addresses,
-; then H2LO, VSTOPH, H2HI and the hooks) to PKGRAM in page 3, so that EDEN.SYSTEM can put
-; its own there instead.  Then both: reset the 6502 stack, point Reset at
+; COLD copies the ROM's PKGTABS (pkgs.s: the six package tables'
+; addresses, then VSTOPH and the hooks) to PKGRAM in page 3, so that
+; EDEN.SYSTEM can put its own there instead.  Then both: reset the 6502 stack, point Reset at
 ; WARM, make an empty heap and value stack, and a new, empty global
 ; environment (ENV), print the banner, and fall into WARM.  Variables made
 ; before a cold start are lost; WARM keeps them.
 COLD:           ldx     #PKGEND - PKGTABS - 1
-@pkg:           lda     PKGTABS,x       ; the ROM's tables, H2LO, VSTOPH,
-                                        ; H2HI and the hooks
+@pkg:           lda     PKGTABS,x       ; the ROM's tables, VSTOPH and
+                                        ; the hooks
                 sta     PKGRAM,x
                 dex
                 bpl     @pkg
@@ -66,14 +65,13 @@ COLDOS:         cld
                                         ; halves it twice before the
                                         ; first entry runs, so it is $3F
                                         ; or less, never $42 or $43)
-                jsr     EMPTY           ; an empty heap
-                lda     #<HEAPLO        ; both regions start empty: the main
-                sta     HEAPNX          ; one at HEAPLO, the hi-res one at
-                sta     HEAPNX2         ; page H2LO (both page-aligned, so
-                lda     #>HEAPLO        ; one low byte of 0 does for both)
-                sta     HEAPNX + 1
-                lda     H2LO
-                sta     HEAPNX2 + 1
+                jsr     EMPTY           ; an empty value stack
+                stz     HEAPNX          ; and heap, with no memory blocks:
+                lda     #>HEAPLO        ; HEAPNX = HEAPLO (a page start),
+                sta     HEAPNX + 1      ; HEAPLIM = $FF and VSFLR = 0
+                lda     #$FF            ; (EDEN.SYSTEM keeps them after)
+                sta     HEAPLIM
+                stz     VSFLR
                 jsr     NEWDICT         ; and the global environment
                 ldx     #R0             ; ENV = the new dict
                 ldy     #ENV

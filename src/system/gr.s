@@ -8,7 +8,7 @@
 ; HPAGV, as in Applesoft.  The page is a graphics context's (gr.page):
 ; each hi-res function takes one first, and draws on its page in its
 ; colour.  A page is a fixed memory block (system.s, MKBLOCK), which the
-; heap gives up for as long as the block is kept.
+; heap goes round for as long as the block is kept.
 ; Lo-res is the Monitor's PLOT, HLINE, VLINE and SCRN.
 ;
 ; The routines' zero page moves off the interpreter's: $15-$1F and $C9-$CF
@@ -312,10 +312,10 @@ GKEEP:          jsr     ARG0R0
 ; gr.page(n): a graphics context for hi-res page n (1 or 2): a dict,
 ; {"mem": the page's block, "hcolor": 3, "x": 0, "y": 0}: x and y are
 ; the last point (GSAVE), where gr.hto starts.  The block is the page's 8192
-; bytes, $2000 or $4000 (MKBLOCK, system.s), which the heap gives up
-; while the block is kept; if they can't be had (the page is another
-; block's, or the heap's hi-res region has objects there), it is a
-; "memory in use" error.
+; bytes, $2000 or $4000 (MKBLOCK, system.s), which the heap goes round
+; while the block is kept, moving any objects there out of the way; if
+; they can't be had (the page is another block's, or the objects can't
+; be moved), it is a "memory in use" error.
 ; gr.page(n, f): the same, or f if the page can't be had.
 ; The page isn't cleared or shown: gr.clear and gr.show do that.
 GNEWPG:         lda     #1              ; (where the fallback would be)

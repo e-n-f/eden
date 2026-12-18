@@ -246,24 +246,30 @@ PKGRAM   = $0350                        ; the packages' tables, gr to con
                                         ; the next two; the .system file
                                         ; puts its own there): 6 words,
                                         ; indexed by 2 * (C_ - C_GR)
-H2LO     = PKGRAM + 12                  ; the page the heap's hi-res region
-                                        ; starts at ($20, or above the
-                                        ; pages the .system file's gr uses)
-VSTOPH   = PKGRAM + 13                  ; the value stack's top page ($C0,
+VSTOPH   = PKGRAM + 12                  ; the value stack's top page ($C0,
                                         ; or below the .system file's code)
-H2HI     = PKGRAM + 14                  ; the page the hi-res region ends
-                                        ; at ($60, or lower below a fixed
-                                        ; block: the .system file's
-                                        ; os.bload and gr.page)
-GCHOOK   = PKGRAM + 15                  ; where COLLECT goes when it is
+GCHOOK   = PKGRAM + 13                  ; where COLLECT goes when it is
                                         ; done (2 bytes: an RTS, or the
                                         ; .system file's MEMHOOK)
-PRHOOK   = PKGRAM + 17                  ; where PRVAL goes for a value that
+PRHOOK   = PKGRAM + 15                  ; where PRVAL goes for a value that
                                         ; isn't a number, string, constant,
                                         ; list or dict (2 bytes: PRFN, or
                                         ; the .system file's PRMEM)
-SIDXHK   = PKGRAM + 19                  ; s.indexOf's handler, which METHTAB
+SIDXHK   = PKGRAM + 17                  ; s.indexOf's handler, which METHTAB
                                         ; names (3 bytes: a JMP to the
                                         ; unknown method error, or to the
                                         ; .system file's SINDEXOF)
-PKGRAMEND = PKGRAM + 22
+HOLEHK   = PKGRAM + 20                  ; ALLOCH's, when an object doesn't
+                                        ; fit below HEAPLIM: 3 bytes of
+                                        ; code, SEC and RTS (it doesn't
+                                        ; fit), or a JMP to the .system
+                                        ; file's HOLEHK, which steps the
+                                        ; heap over the memory block there
+                                        ; and clears C (try again)
+PLACEHK  = PKGRAM + 23                  ; the collector's, for each object
+                                        ; before it is placed (UNTHR, gc.s):
+                                        ; an RTS, or a JMP to the .system
+                                        ; file's PLACE, which moves GF past
+                                        ; memory blocks the object doesn't
+                                        ; fit below
+PKGRAMEND = PKGRAM + 26

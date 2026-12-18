@@ -31,16 +31,17 @@
 ; hold values, and nothing but 3-byte values after the header; floats,
 ; strings and blocks of bytes (code) hold none.  A value points into the
 ; heap if its tag has the top bit set and isn't $FF (a negative integer),
-; and its payload is an address in one of the heap's two regions:
+; and its payload is an address in the heap, HEAPLO ($1F00) up to HEAPNX
+; (the value stack is above).
 ;
-;       main:    HEAPLO ($6000) up to HEAPNX (and the value stack above)
-;       hi-res:  H2LO * 256 ($2000, or higher past EDEN.SYSTEM's memory
-;                blocks) up to HEAPNX2, used only once the main region
-;                is full; it ends at page H2HI ($60, or lower before a
-;                block), which only the allocator needs to know
-;
-; Each region is compacted on its own: objects never move from one to the
-; other.
+; Memory blocks.  EDEN.SYSTEM's memory blocks may be in the heap's
+; memory.  The heap steps over each one it has passed with a dead block
+; of bytes from the end of the objects before it to the block's end, so
+; the walks below go over it like any other object.  When compacting,
+; PLACEHK (EDEN.SYSTEM's PLACE) moves GF, where each live object goes,
+; past any block the object doesn't fit below, making such a dead object
+; (in pass 2); so objects from after a block may move down to before it.
+; Without EDEN.SYSTEM, PLACEHK is an RTS.
 ;
 ; Threading.  While compacting, the header of an object O is swapped with
 ; a value V that points to O: O's header then holds a "thread", which is
@@ -57,7 +58,7 @@
 ;    rest of the collector sees them as roots (FINDOBJ).
 ; 2. Mark: set the mark bit of every object the roots lead to, using a
 ;    stack of objects whose values are still to be looked at (MSTK,
-;    $1200-$1FFF, 1,792 addresses).  If it fills, the object is marked
+;    $1200-$1EFF, 1,664 addresses).  If it fills, the object is marked
 ;    but not pushed, and GOVF is set to look again (RESCAN).
 ; 3. Pass 1: thread the roots, then for each live object in address
 ;    order: work out where it goes (NEWA), unthread it (which fixes every
@@ -66,13 +67,13 @@
 ; 4. Pass 2: for each live object in order: unthread it again (fixing the
 ;    values in the objects after it), clear its mark, and slide it down
 ;    to NEWA.
-; 5. The regions' new ends go in HEAPNX and HEAPNX2, and OBJ, SA and SB
+; 5. The heap's new end goes in HEAPNX, and OBJ, SA and SB
 ;    are worked out again from the objects' new places.
 ;
 ; Its zero page (zp.s) is GV, GP (A1L), GE (A2L), GF (A4L), GR, GQ, GTAG,
 ; NEWA, GSP and GOVF, which hold nothing from one collection to the
 ; next.  Its other variables (GS, GVEC, RVEC, WVEC, GT, GEND, GREG,
-; R1END, DSLOT, DOFLO, DOFHI) are at $1180-$119D, next to the mark
+; DSLOT, DOFLO, DOFHI) are at $1180-$119A, next to the mark
 ; stack.
 ;
 ; The code is spread over the free blocks of the internal ROM (lang.cfg):
@@ -227,17 +228,13 @@ GC:             ldx     #2              ; the raw pointers as values
                 sta     GV + 1
                 bra     @p2
 
-; The regions now end at R1END and GF; put the raw pointers back.  A
-; DSLOT value with the top bit set pointed to an object, and was moved
-; with it: the pointer is its new address plus the offset.
-@done:          lda     R1END
+; The heap now ends at GF; put the raw pointers back.  A DSLOT value
+; with the top bit set pointed to an object, and was moved with it: the
+; pointer is its new address plus the offset.
+@done:          lda     GF
                 sta     HEAPNX
-                lda     R1END + 1
-                sta     HEAPNX + 1
-                lda     GF
-                sta     HEAPNX2
                 lda     GF + 1
-                sta     HEAPNX2 + 1
+                sta     HEAPNX + 1
                 ldx     #2
                 ldy     #6
 @rest:          lda     DSLOT,y
@@ -275,13 +272,16 @@ NEXTGV:         lda     GV
                 rts
 
 ; For the object at GV: NEWA = where it goes, GF (the next free place),
-; point every value threaded to it there, and GS = its size.  Each link of the chain is a thread in
-; the header: the pointing value's tag less its top bit, and the value's
-; address (in GQ).  The value holds the next link, or at the end the real
-; header, which goes back into the object; the value gets its tag back
-; and NEWA as its address.  The chain ends when the header's first byte
-; has its top bit set: a type, not a thread.  Clobbers A, X, Y, GQ.
-UNTHR:          lda     GF              ; where it goes: the next free
+; point every value threaded to it there, and GS = its size.  First
+; PLACEHK (defs.s) may move GF past memory blocks the object doesn't fit
+; below.  Each link of the chain is a thread in the header: the pointing
+; value's tag less its top bit, and the value's address (in GQ).  The
+; value holds the next link, or at the end the real header, which goes
+; back into the object; the value gets its tag back and NEWA as its
+; address.  The chain ends when the header's first byte has its top bit
+; set: a type, not a thread.  Clobbers A, X, Y, GQ.
+UNTHR:          jsr     PLACEHK
+                lda     GF              ; where it goes: the next free
                 sta     NEWA            ; place
                 lda     GF + 1
                 sta     NEWA + 1
@@ -386,7 +386,7 @@ SETGE:          ldy     #1
 
 ; C set if the value at GQ points into the heap, at GR.  Not for an
 ; inline value (a tag without its top bit set, or $FF, a negative
-; integer), nor for a pointer outside the heap's regions (a static object
+; integer), nor for a pointer outside the heap (a static object
 ; in ROM, say).  Clobbers A, X, Y.
 HEAPV:          lda     (GQ)
                 bpl     NOTIN
@@ -534,18 +534,13 @@ ROOTHI:         .byte   0, 0, 0, 0, 0, 0
 
         .segment "LANGCX"               ; (for room)
 ; C set if GR points into a heap object, then at GV; C clear if it isn't
-; in the heap.  This walks the region GR
-; is in from its start, object by object, to the last one that starts at
-; or below GR.  Clobbers A, X, Y, GS, GT.
+; in the heap.  This walks the heap from its start, object by object, to
+; the last one that starts at or below GR.  Clobbers A, X, Y, GS, GT.
 FINDOBJ:        jsr     INHEAP
                 bcc     @rts
-                stz     GV              ; (both regions start a page)
-                lda     GR + 1          ; GV = the start of GR's region:
-                cmp     #>HEAPLO        ; HEAPLO, or H2LO * 256
+                stz     GV              ; GV = HEAPLO (a page start)
                 lda     #>HEAPLO
-                bcs     @start
-                lda     H2LO
-@start:         sta     GV + 1
+                sta     GV + 1
 @loop:          lda     GV              ; GT = this object
                 sta     GT
                 lda     GV + 1
@@ -662,12 +657,9 @@ ROOTS:          sta     RVEC
 
         .segment "LANGCX"
 
-; GV and GF to the start of the heap: the main region, then the hi-res
-; one (each object stays in its region).  GEND = the main region's end
-; (HEAPNX), and GREG = 0: in the main region.
-START2:         lda     #<HEAPLO
-                sta     GV
-                sta     GF
+; GV and GF to the start of the heap, and GEND to its end (HEAPNX).
+START2:         stz     GV              ; (HEAPLO is a page start)
+                stz     GF
                 lda     #>HEAPLO
                 sta     GV + 1
                 sta     GF + 1
@@ -675,58 +667,29 @@ START2:         lda     #<HEAPLO
                 sta     GEND
                 lda     HEAPNX + 1
                 sta     GEND + 1
-                stz     GREG
                 rts
 
         .segment "LANGCF"
 
-; C set if GV is at the end of the heap.  At the end of the main region,
-; R1END = GF, and GV and GF go to the start of the hi-res one.
-; (So after a pass, R1END is where the main region's live objects end,
-; and GF where the hi-res region's do.)
-ATEND2:         lda     GV              ; GV below GEND: C clear
+; C set if GV is at the end of the heap (GEND).
+ATEND2:         lda     GV
                 cmp     GEND
                 lda     GV + 1
                 sbc     GEND + 1
-                bcc     @rts
-                lda     GREG            ; at the end of the hi-res region
-                bne     @rts            ; (C set)
-                inc     GREG
-                lda     GF
-                sta     R1END
-                lda     GF + 1
-                sta     R1END + 1
-                stz     GV              ; (a page start)
-                stz     GF
-                lda     H2LO
-                sta     GV + 1
-                sta     GF + 1
-                lda     HEAPNX2
-                sta     GEND
-                lda     HEAPNX2 + 1
-                sta     GEND + 1
-                bra     ATEND2          ; (the hi-res region may be empty)
-@rts:           rts
+                rts
 
         .segment "LANGCE"
 
-; C set if GR is in the heap: in the main region below HEAPNX, or in the
-; hi-res one below HEAPNX2.  (Page H2LO up to HEAPLO holds the hi-res
-; region, and HEAPLO up the main one; HEAPNX2 is at most page H2HI, so
-; the blocks past it are not in the heap.)  Clobbers A, X.
-INHEAP:         lda     GR + 1
-                cmp     H2LO
-                bcc     @no             ; below the heap
-                ldx     #HEAPNX         ; X = the region's end pointer
-                cmp     #>HEAPLO
-                bcs     @main
-                ldx     #HEAPNX2
-@main:          lda     GR              ; below it?
-                cmp     0,x
+; C set if GR is in the heap: HEAPLO up to HEAPNX.  (Memory blocks the
+; heap steps over are in this range, but no value points into one.)
+; Clobbers A.
+INHEAP:         lda     GR              ; below HEAPNX?
+                cmp     HEAPNX
                 lda     GR + 1
-                sbc     1,x
+                sbc     HEAPNX + 1
                 bcs     @no
-                sec
+                lda     GR + 1          ; and not below HEAPLO (C set if
+                cmp     #>HEAPLO        ; not: it is a page start)
                 rts
 @no:            clc
                 rts
