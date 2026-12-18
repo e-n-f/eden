@@ -310,3 +310,27 @@ objects round blocks, and a page table covering all of memory), so its
 code starts at $A400 instead of $A800; with the heap starting at $1F00,
 Extended Eden's heap is 31.75K ($1F00–$9DFF), three quarters of a K
 less than before.
+
+## Classes through a `"class"` field
+
+*Done.* Graphics functions read better as `g.hplot(x, y)` than as
+`gr.hplot(g, x, y)`, but dicts have no methods: `.` on a dict is always
+a field, and `d.f(x)` calls the function in field `f` without passing
+`d`. Rather than give dicts a second kind of member, a call whose field
+is missing falls back to the dict's `"class"`: `d.f(x)` is then
+`d.class.f(d, x)`. A dict of functions taking the object first is a
+class; a class's own `"class"` is tried next, which gives inheritance;
+and a package can be a class, so `gr.page` only has to add `"class": gr`
+to each context.
+
+**What it costs:** about 110 bytes of the ROM (the fallback in
+`DMCALL`, putting a value under the dict on the value stack, the key),
+and 12 bytes of EDEN.SYSTEM for `gr.page`'s extra field. Calls that find
+their field, and every other call, are as fast as before.
+
+**What is odd about it:** a field holding a function still shadows the
+class's, and isn't passed the dict; the class is an ordinary field, so
+`for (k in d)` and `to.str(d)` show it (a context prints with
+`"class": gr`); and a class chain that loops back on itself looks for
+ever. A missing method with no class is now an unknown name error,
+where it was a type error (calling null).

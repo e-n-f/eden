@@ -236,7 +236,23 @@ returns what `return` gives, or null. A one-parameter function still needs the
 parentheses: `x => x` is a syntax error. Functions are values: store them in variables, lists or dict fields. They
 are closures: they keep the variables of the functions they were made in. They may be
 recursive. Calling with the wrong number of arguments is an arg count error.
-`d.f(x)` calls the function in field `f` of `d`.
+`d.f(x)` calls the function in field `f` of `d`, which isn't told about `d`.
+
+**Classes.** If `d` has no field `f` but has a field `"class"`, `d.f(x)` is
+`d.class.f(d, x)`: `d` is passed as the first argument. A class that is a dict is
+searched the same way, so its own `"class"` is tried next if it has no `f` (a class
+that leads back to itself looks for ever). A class may also be a package:
+`{"class": math}` makes `d.sqrt()` `math.sqrt(d)`; graphics contexts are made this
+way (`g.hplot(x, y)`). No `f` and no class is an unknown name error.
+
+```
+let point = {"len": (p) => math.sqrt(p.x * p.x + p.y * p.y),
+  "scale": (p, k) => { p.x = p.x * k; p.y = p.y * k }}
+let p = {"x": 3, "y": 4, "class": point}
+p.len()                              → 5
+p.scale(2)
+p.len()                              → 10
+```
 
 A function prints as its code, with its own spacing. Each row is filled as far as it goes, up to 39 columns, and broken only
 after something that can't end a statement (an operator, `,`, `;`, `=>`, `else`, an
@@ -264,7 +280,7 @@ no method or type error.
 | integer | bitwise `& \| ^ ~` (signed) | bitwise on a float (a whole float in the integer range is already an integer) |
 | string | `+` joins two strings; `+=`; `< > <= >=` by character code; `==`; `s[i]` (a one-character string); `length()`, `slice()`, `indexOf()` (finds a substring; Extended Eden only); `for (c in s)` gives each character as a one-character string | `-`, `*` (no repeating), assigning `s[i] = …` (strings can't be changed) |
 | list | `l[i]` and `l[i] = …`; `length()`, `push()`, `pop()`, `slice()`, `indexOf()`; `for (x in l)` gives each value; `==` (same list only) | `+` (no joining), `<` and the other comparisons |
-| dict | `d[k]`, `d.k`, and assigning to either; `for (k in d)` gives each key, in the order added (removing one moves the last into its place); assigning null removes a key; `==` (same dict only); `d.f(x)` calls the function in field `f` | methods such as `length()` |
+| dict | `d[k]`, `d.k`, and assigning to either; `for (k in d)` gives each key, in the order added (removing one moves the last into its place); assigning null removes a key; `==` (same dict only); `d.f(x)` calls the function in field `f`, or its class's (`d.class.f(d, x)`) | methods such as `length()` |
 | boolean | `! && \|\|`, `c ? a : b`, conditions of `if` and `for`, `==` | arithmetic, comparison |
 | null | `==` | anything else |
 | function | calling, `==` (same function only) | everything else |
@@ -453,8 +469,9 @@ is the memory block of hi-res page `n` (1, $2000–$3FFF, or 2, $4000–$5FFF), 
 `"hcolor"` is the colour to draw in, 0–7: black, green, violet, white, black, orange,
 blue, white (3, white, at first), and whose `"x"` and `"y"` are the last point plotted
 (0, 0 at first), where `gr.hto` starts and where a shape is drawn if no point is
-given. Each hi-res function takes the context first,
-and draws on its page in its `hcolor`; the fields are read each time, so `g.hcolor = 1`
+given. Its `"class"` is `gr`, so each hi-res function can be called on the context:
+`g.hplot(0, 0)` is `gr.hplot(g, 0, 0)` (see "Classes"). Each hi-res function takes the
+context first, and draws on its page in its `hcolor`; the fields are read each time, so `g.hcolor = 1`
 changes the colour and setting `g.x` and `g.y` moves the pen. The page is the
 context's while it is kept (see "Memory blocks"): asking for a page that is in use is
 a `?memory in use error`, unless a fallback is given.
@@ -483,13 +500,13 @@ Each function but `page`, `scrn` and the shapes gives null.
 
 ```
 let g = gr.page(1)
-gr.clear(g)
-gr.show(g)
-gr.hplot(g, 0, 0, 279, 191)
+g.clear()
+g.show()
+g.hplot(0, 0, 279, 191)              → the same as gr.hplot(g, 0, 0, 279, 191)
 g.hcolor = 1
 let shapes = os.read("SHAPES")
-gr.xdraw(g, shapes, 3, 50, 50)       → shape 3 of the table at (50, 50)
-gr.xdraw(g, shapes, 3)               → and again, where that one ended
+g.xdraw(shapes, 3, 50, 50)           → shape 3 of the table at (50, 50)
+g.xdraw(shapes, 3)                   → and again, where that one ended
 gr.text()
 ```
 
