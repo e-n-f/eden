@@ -172,9 +172,9 @@ value block:   header | value 0 | value 1 | …     capacity comes from the size
 * `slice` makes a block of exactly the size needed; a list literal
   starts empty and grows as its elements are added. An empty list has
   no block.
-* **A block is contiguous**, so it has to fit in one heap region: about
-  8,000 values in Eden's main region (and `slice` refuses 16,384 or
-  more). `pop` doesn't shrink the block.
+* **A block is contiguous**, so it has to fit in the heap, between any
+  memory blocks: about 13,000 values in Eden (and `slice` refuses
+  16,384 or more). `pop` doesn't shrink the block.
 
 ### Dicts
 
@@ -245,24 +245,45 @@ tag is set, which the collector reads as "bytes"):
 ```
 
 The object moves; the memory doesn't. While the object is live, the
-heap's hi-res region leaves the memory's pages out (`H2LO`, `H2HI`), and
-EDEN.SYSTEM finds the live blocks again after each collection
+heap goes round the memory (below, "Memory blocks"), and EDEN.SYSTEM
+finds the live blocks again after each collection
 (`docs/implementation.md`, "ProDOS").
 
 ## The heap
 
-The heap is two regions in main memory, and no object crosses from one
-to the other:
+The heap is one region of main memory, from $1F00 up, with the value
+stack growing down from the top of memory ($C000, or $9F00 under
+EDEN.SYSTEM) towards it.
 
-* **Main:** $6000 up, with the value stack growing down from the top of
-  memory ($C000, or $A200 under EDEN.SYSTEM) towards it.
-* **Hi-res:** the hi-res pages, from page `H2LO` up to page `H2HI`
-  ($2000–$5FFF, less any of EDEN.SYSTEM's memory blocks there), used
-  only once the main region is full.
+Allocation is a bump pointer, `HEAPNX`. A new object is zeroed.
+Allocating keeps 256 bytes free for the value stack.
 
-Allocation is a bump pointer: `HEAPNX` in the main region, `HEAPNX2` in
-the hi-res one. A new object is zeroed. Allocating keeps 256 bytes free
-for the value stack.
+### Memory blocks
+
+EDEN.SYSTEM's memory blocks may be anywhere in the heap's memory from
+$2000 up, in whole pages, and the heap goes round them. Over each block
+that it has passed there is a dead object (a block of bytes) from the
+end of the objects before the block to the block's end, so walking the
+heap object by object steps over the block. It needs 3 bytes before the
+block: so objects end 3 bytes short of a block at least, and the heap
+starts at $1F00, a page below the hi-res pages.
+
+* **Allocating** stops before the next block above `HEAPNX` (at
+  `HEAPLIM`, the page before it). An object that doesn't fit there goes
+  past it, and the rest of the space below it becomes the dead object,
+  until the next collection.
+* **Compacting** puts each live object at the next place where it fits
+  before the next block, writing a dead object over each block it
+  passes. Objects keep their order, so each still moves down, but those
+  after a block can move below it when there is room.
+* **The value stack** stays above the highest block (`VSFLR`).
+* **Making a block** where live objects are moves them up past it, with
+  all the objects after them, in one piece, and adds the distance to
+  every value that points into them. That can't move another block, so
+  it fails if one is among them, or if there is no room.
+
+The hooks for this are EDEN.SYSTEM's; without it there are no blocks,
+and the ROM's hooks do nothing.
 
 The interpreter holds values only in its value registers (`R0`–`R2`,
 and the environments `ENV` and `FENV`) and on its value stack, which
@@ -271,16 +292,15 @@ find every value, and move objects without handles: a reference is
 always a direct pointer.
 
 Not built: aux memory as more heap regions (with a bank bit in the
-tags: `$81`, `$91` and so on), $0800–$1FFF as heap (it holds the code
+tags: `$81`, `$91` and so on), $0800–$1EFF as heap (it holds the code
 buffer, the parser's tables and the mark stack), and making room for a
-memory block by moving the hi-res region's objects out of its way.
+memory block when another block is among the objects in its way.
 
 ## Garbage collection
 
 The collector is a precise, sliding mark-compact collector, which finds
 the pointers to each object by Jonkers' threading. It runs when an
-allocation fits in neither region: the main one, then the hi-res one,
-are tried first.
+allocation doesn't fit.
 
 ### Why this design
 
@@ -291,7 +311,7 @@ are tried first.
 * **Not copying (semi-space).** A copying collector is simple and fast,
   but can only ever use half of memory.
 * **Not mark-sweep without moving.** It would leave free space
-  fragmented, and the heap's regions are small to begin with.
+  fragmented, and the heap is small to begin with.
 * **Precise moving collection is possible** because every value is
   tagged: the collector can find and update every pointer.
 
@@ -312,7 +332,7 @@ the pointer with it.
 
 The collector sets the mark bit in each reachable object's header. To
 avoid recursion on the 256-byte 6502 stack, it keeps a stack of objects
-still to scan, 1,792 entries at $1200–$1FFF, enough for the widest list
+still to scan, 1,664 entries at $1200–$1EFF, enough for the widest list
 that fits in the heap. If that fills, an object is marked but not
 pushed, and a flag is set to walk the heap afterwards for marked objects
 with unmarked children.
@@ -335,7 +355,7 @@ the same size as a value:
   write the new address into every value on it, and put the header
   back.
 
-Compaction makes two passes over each region, in address order:
+Compaction makes two passes over the heap, in address order:
 
 1. Thread the roots. Then for each live object in order: work out its
    new address (the next free position), unthread it, which fixes every
@@ -344,8 +364,7 @@ Compaction makes two passes over each region, in address order:
    pointers to it from objects later in the heap, clear its mark, and
    slide it to its new address.
 
-Each region is compacted on its own: objects don't move from the
-hi-res region to the main one.
+The new address skips memory blocks ("Memory blocks", above).
 
 ### Code runs from copies, so code blocks move
 

@@ -142,6 +142,9 @@ page kept from the heap for good. A block is fixed memory that a small
 heap object stands for; the heap gives the memory up while the object
 is live.
 
+(Where blocks can be, and not moving objects out of the way, were
+revisited: see "One heap, with memory blocks in it", below.)
+
 **Where blocks can be.** The collector slides objects down within
 their region and never moves one up, and the value stack shares the
 main region. So a block anywhere in the main region would split it in
@@ -217,3 +220,50 @@ of the $D000 ROM, which had little free. To make room:
 
 The collector also lost its code for pinned blocks, dead strings and
 filler bytes, which nothing makes any more.
+
+## One heap, with memory blocks in it
+
+*Done: the heap is one region, from $1F00 to the value stack, and
+memory blocks may be anywhere in it from $2000 up; objects in a new
+block's way are moved past it.*
+
+The goal was a single heap with no special place for the hi-res pages,
+so that `os.bload` can load code where it was written to run (say at
+$7000) as well as `gr.page` getting its page, with the heap trying to
+move what is in the way.
+
+**Over a block, a dead object.** Every walk of the heap (the
+collector's, `FINDOBJ`'s, EDEN.SYSTEM's) goes object by object. So the
+heap steps over a block with a dead object (a block of bytes) from the
+end of the objects before it to the block's end, and nothing that walks
+the heap needs to know about blocks. The cost is 3 bytes before each
+block, so the heap starts at $1F00, a page below the hi-res pages, and
+the mark stack is 128 entries shorter (1,664).
+
+**Hooks, not ROM.** Without EDEN.SYSTEM there are no blocks, so the
+ROM has only two hooks in page 3 (in the allocator and where the
+compactor places each object) and two zero-page limits (`HEAPLIM` for
+the allocator and `VSFLR` for the value stack); EDEN.SYSTEM has the
+rest. Removing the second region freed more ROM than this costs.
+
+**Compacting round blocks.** Sliding compaction is safe because each
+object moves down, into space already vacated. Keeping objects in
+order and skipping a block whenever the next object doesn't fit before
+it keeps that true: an object never goes past its own place. Objects
+from above a block still move below it when there is room.
+
+**Moving objects out of a block's way.** Moving objects up is what
+sliding can't do. But making a block collects first, and then the live
+objects are end to end: everything from the first object in the way to
+the heap's end can be moved up past the block in one copy (from the
+last byte down), with every value that points into it moved by the
+same distance, using the collector's walkers for the roots and the
+objects' values. That fails if another block is among those objects,
+which would have to move: say a block at $5000 and objects above it,
+then `gr.page(1)`. Handling that would need the objects moved past
+each block separately.
+
+**Space.** EDEN.SYSTEM grew by about 570 bytes (the hooks, moving
+objects, and a page table covering all of memory), so its code starts
+at $A500 instead of $A800; with the heap starting at $1F00, Extended
+Eden's heap is 32K, half a K less than before.

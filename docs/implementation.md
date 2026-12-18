@@ -112,7 +112,7 @@ not. `src/lang/zp.s` has every address, with comments.
 | $02–$14 | The interpreter: the value registers `R0`–`R2`, `SKIPN`, `TOKP`, `IV`; the collector's `GV` |
 | $15–$1F | EDEN.SYSTEM's `gr` |
 | $20–$4F | The Monitor. ProDOS uses $3A–$4F as scratch, so nothing kept between calls may be there. The collector borrows A1–A4 ($3C–$43) and $4C–$4D, and `gr` uses $26–$27 as Applesoft does |
-| $50–$87 | The interpreter (Applesoft's old zero page): `ENV`, `FENV`, the method and loop state, `HEAPNX2` ($85–$86), `LISTV` and `LISTK`; the running code (`CODEBV`, `CODEBLK`, `COPYP`, `FRAMEV`) at $60–$66, laid out as in a call's frame; the collector's `GTAG` and `GQ` at $67–$69 and `fp.s`'s `INDEX` at $5E. EDEN.SYSTEM's `MP` (a memory block, or its heap walk) at $88–$89. A few bytes are free ($54, $59–$5B, $8A–$8F, and $0C–$0D and $EA–$EB elsewhere) |
+| $50–$87 | The interpreter (Applesoft's old zero page): `ENV`, `FENV`, the method and loop state, `HEAPLIM` and `VSFLR` ($85, $86: the heap's and the value stack's limits at memory blocks), `LISTV` and `LISTK`; the running code (`CODEBV`, `CODEBLK`, `COPYP`, `FRAMEV`) at $60–$66, laid out as in a call's frame; the collector's `GTAG` and `GQ` at $67–$69 and `fp.s`'s `INDEX` at $5E. EDEN.SYSTEM's `MP` (a memory block, or its heap walk) and `HP` (its hooks' pointer) at $88–$8B. A few bytes are free ($54, $59–$5B, $8C–$8F, and $0C–$0D and $EA–$EB elsewhere) |
 | $90–$B0 | The floating point (`fp.s`) |
 | $B1–$C6 | The parser's brackets, the editor, the lister and `to.val` |
 | $C7–$CF | EDEN.SYSTEM: `os.cat`'s entry, `gr`'s point, colour and shape state |
@@ -120,16 +120,15 @@ not. `src/lang/zp.s` has every address, with comments.
 | $0100–$01FF | The 6502 stack. `FOUT` builds a number's text at its bottom. Nesting stops with `too complex` well before it fills |
 | $0200–$02FF | `IN`: the row being lexed, or a line `con.input` reads, or what `to.str` captures |
 | $0340–$034E | `indexOf`'s saved views, `to.str`'s capture state, `math.rnd`'s state, the parser's `BBASE` and `SDEPTH` |
-| $0350–$0365 | `PKGRAM`: the six packages' tables, then `H2LO`, `VSTOPH`, `H2HI` and the three hooks, `GCHOOK`, `PRHOOK` and `SIDXHK` (a string's `indexOf`) (copied from the ROM by `COLD`, or put there by EDEN.SYSTEM) |
+| $0350–$0369 | `PKGRAM`: the six packages' tables, then `VSTOPH` and the hooks: `GCHOOK`, `PRHOOK`, `SIDXHK` (a string's `indexOf`), and the heap's for memory blocks, `HOLEHK` and `PLACEHK` (copied from the ROM by `COLD`, or put there by EDEN.SYSTEM) |
 | $0400–$07FF | Text page 1: the screen, which is also the editor's text |
 | $0800–$0FFF | `CODEBUF`: the tokens of the entry being parsed and run (the limit on one entry) |
 | $1000–$117F | The parser's tables: where each local's name is in the code (`SCOPES`) and where each nested function's names start (`FBASE`) |
 | $1180–$11FF | The collector's variables |
-| $1200–$1FFF | The collector's mark stack: 1,792 object addresses |
-| $2000–$5FFF | The heap's second region (the hi-res pages), used when the first is full: pages `H2LO` up to `H2HI`, which with EDEN.SYSTEM leave out its memory blocks (a page `gr` draws on, or a file `os.bload` loaded) |
-| $6000–$BFFF | The heap, growing up from $6000 (`HEAPLO`), and the value stack, growing down from `VSTOPH` × 256: $C000, or $A200 with EDEN.SYSTEM, whose memory is $A200–$BEFF |
+| $1200–$1EFF | The collector's mark stack: 1,664 object addresses |
+| $1F00–$BFFF | The heap, growing up from $1F00 (`HEAPLO`), and the value stack, growing down from `VSTOPH` × 256: $C000, or $9F00 with EDEN.SYSTEM, whose memory is $9F00–$BEFF. With EDEN.SYSTEM, memory blocks (a page `gr` draws on, or a file `os.bload` loaded) may be anywhere from $2000 up, and the heap goes round them |
 
-So the heap is about 40K in Eden and about 32K in Extended Eden, less
+So the heap is about 40K in Eden and 32K in Extended Eden, less
 8K for each hi-res page `gr` has. Aux
 memory (another 46K or so) would need the bank switched around the
 roughly 130 places that read or write heap objects, which there has
@@ -151,12 +150,15 @@ and leaves its result in `R0`.
 
 The heap is a bump allocator (`ALLOCH`, `value.s`). A new object is
 zeroed, so that a block of values not yet filled holds integers the
-collector can scan. A new object goes in the main region if it fits
-below the value stack (keeping 256 bytes for it), and otherwise in the
-hi-res region. Only when it fits in neither does the collector run
-(`COLLECT`), and then the allocation is tried again; if it still
-doesn't fit, it is an out of memory error. Pushing on the value stack checks that it
-doesn't run into the heap, and is an out of memory error if it would.
+collector can scan. A new object goes at `HEAPNX` if it fits below the
+value stack (keeping 256 bytes for it) and below page `HEAPLIM` (the
+next memory block, with EDEN.SYSTEM; otherwise $FF). If it doesn't fit
+below the block, `HOLEHK` (EDEN.SYSTEM's) steps the heap over it and
+the allocator tries again. Only when it doesn't fit at all does the
+collector run (`COLLECT`), and then the allocation is tried again; if
+it still doesn't fit, it is an out of memory error. Pushing on the value
+stack checks that it doesn't run into the heap, or below page `VSFLR`
+(the highest block's end), and is an out of memory error if it would.
 
 ## An entry, from the keyboard to its result
 
@@ -494,11 +496,12 @@ turns ld65's label file into equates), and `tools/prodos.py` makes a
 and the Eden code in `disk/`. ProDOS loads EDEN.SYSTEM at $2000 and runs
 it. It checks that the ROM's $E000 jumps to the `COLD` it was built with
 (otherwise it says so and quits), copies its resident part to
-$A800–$BEFF, puts its own package tables in `PKGRAM` with `VSTOPH` $A2
-(the value stack starts below its memory) and its two hooks (below),
-and starts the language at `COLDOS`. Its memory, from $A200: a block
-for `os.cat`'s directory or `os.save`'s output ($A200–$A3FF), ProDOS's
-buffer for the open file ($A400–$A7FF), and its code ($A800–$BEFF;
+$A500–$BEFF, puts its own package tables in `PKGRAM` with `VSTOPH` $9F
+(the value stack starts below its memory) and its hooks (below), and
+starts the language at `COLDOS`, which makes the heap, empty, over the
+loader. Its memory, from $9F00: a block for `os.cat`'s directory or
+`os.save`'s output ($9F00–$A0FF), ProDOS's buffer for the open file
+($A100–$A4FF), and its code ($A500–$BEFF;
 `RUN`, the lowest page it fits below, sets the rest). These pages
 aren't marked in ProDOS's memory map, since ProDOS refuses buffers in
 marked pages.
@@ -507,25 +510,53 @@ marked pages.
 a heap object of type `TG_MEM` ($D2) stands for: the header, then the
 memory's start and length. The collector moves the object but not the
 memory, and finds no values in it (bit 1 of its tag is set, as a
-string's is). Blocks are in page 3's free bytes ($0300–$033F) or the
-hi-res pages, which are the heap's second region from page `H2LO` up to
-page `H2HI` (`PKGRAM`; the ROM's are $20 and $60, and its allocator
-and `INHEAP` go by them). EDEN.SYSTEM keeps the region a single run of
-whole pages that holds no block, and marks each page a block has
-(`USED`). Making a block makes its object first (in `R2`, a root),
-collects, and then checks that no block has its pages and that the
-region's objects (`H2LO` up to `HEAPNX2`) aren't there: they are never
-moved out of a block's way. Then the pages are marked and the region
-shrinks to leave them out. The ROM calls EDEN.SYSTEM back at the end of
-each collection (`COLLECT` ends with `JMP (GCHOOK)`, an `RTS` in the
-ROM's own table): after a collection every object in the heap is live,
-so `MEMHOOK` walks the heap for `TG_MEM` objects, marks their pages
-again, and lets the region grow back over the rest: if it holds
-objects, up to the next block (it doesn't move); if it holds none, to
-the longest run of free pages. A flag skips the walk when no block can
-be live. `PRVAL` sends any value it doesn't know to `PRHOOK` (the ROM's
-is `PRFN`, which prints a function), where EDEN.SYSTEM prints a block as
-`<length bytes at start>`. The ROM's part of this is 8 bytes.
+string's is). Blocks are in page 3's free bytes ($0300–$033F) or in the
+heap's memory, from $2000 up to a page below the value stack, in whole
+pages; EDEN.SYSTEM marks each page a block has (`USED`).
+
+The heap goes round the blocks in its memory. Over each block it has
+passed there is a dead object, a block of bytes from the end of the
+objects before it to the block's end, so every walk of the heap steps
+over it as over any object; it needs 3 bytes before the block, which is
+why the heap starts at $1F00, a page below the first block's place.
+The ROM's part is two hooks in `PKGRAM` and two limits in zero page:
+- **Allocating.** An object must end below page `HEAPLIM`, the page
+  before the next block above `HEAPNX`. If it doesn't, `ALLOCH` calls
+  `HOLEHK`: EDEN.SYSTEM's `STEPBLK` makes the dead object from `HEAPNX`
+  to the block's end, moves `HEAPNX` there, and the allocator tries
+  again. The ROM's `HOLEHK` is `SEC`, `RTS`, in page 3.
+- **Compacting.** The collector's `UNTHR` calls `PLACEHK` for each
+  object before working out where it goes: EDEN.SYSTEM's `PLACE`
+  moves `GF`, the next free place, past each block the object doesn't
+  fit below (with 3 bytes to spare), and in pass 2, when objects move,
+  writes the dead object over it. A live object's header may be
+  threaded then, so `PLACE` finds its size at the end of the chain. So
+  objects from above a block move down below it when there is room, and
+  `GF` never passes an object's old place, as sliding needs.
+- **The value stack** mustn't go below page `VSFLR`, the end of the
+  highest block (`VALLOC`).
+
+EDEN.SYSTEM sets `HEAPLIM` and `VSFLR` from `USED` (`SETLIM`) whenever
+they change. Making a block (`MKBLOCK`) makes its object first (in
+`R2`, a root), collects, and then checks that no block has its pages.
+If live objects are in its way (`INWAY`: after a collection they are
+end to end), `SHIFT` moves them, and all the objects after them, up
+past it, all together: to the first place past the block where they fit
+before the next block and a page below the value stack. Every value
+that points into them, in the roots and in the heap, is moved by as
+much, with the collector's own `ROOTS`, `WALK` and `FIELDS` (with the
+internal ROM switched in), and so are `OBJ`, `SA` and `SB`; then the
+bytes are copied, from the last down. If another block is among them,
+or there is no room, it is a memory in use error. The ROM calls
+EDEN.SYSTEM back at the end of each collection (`COLLECT` ends with
+`JMP (GCHOOK)`, an `RTS` in the ROM's own table): after a collection
+every object in the heap is live (but the dead objects over blocks), so
+`MEMHOOK` walks the heap for `TG_MEM` objects and marks their pages
+again. A block given up in that collection was still stepped over by
+it, so `MKBLOCK` collects again if one was (`FREED`). A flag skips the
+walk when no block can be live. `PRVAL` sends any value it doesn't know
+to `PRHOOK` (the ROM's is `PRFN`, which prints a function), where
+EDEN.SYSTEM prints a block as `<length bytes at start>`.
 
 `MCALL` switches the internal $Cxxx ROM in only for a handler in
 $C000–$CFFF, not for one in RAM, since ProDOS's drivers may need a

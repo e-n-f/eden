@@ -101,8 +101,8 @@ TOKV    = $EC                           ; the token's value: an integer
 VSP     = $F0                           ; value stack pointer (grows down
                                         ; from VSTOPH's page; points at the
                                         ; top value)
-HEAPNX  = $F2                           ; next free byte of the heap's
-                                        ; main region (from HEAPLO up)
+HEAPNX  = $F2                           ; next free byte of the heap
+                                        ; (from HEAPLO up)
 LEXP    = $F4                           ; lexer position in IN (1 byte)
 TOK     = $F5                           ; current token (1 byte)
 TOKX    = $F6                           ; hex digit count, string length
@@ -213,9 +213,13 @@ GR      = $40                           ; the object a value points to
 GF      = A4L                           ; where the next live object goes
 GTAG    = $67                           ; a thread: the tag, then
 GQ      = $68                           ; the value being looked at
-HEAPNX2 = $85                           ; next free byte of the hi-res
-                                        ; heap region (not in $3A-$4F,
-                                        ; which ProDOS uses)
+HEAPLIM = $85                           ; the heap's objects must end
+                                        ; below this page: $FF, or the
+                                        ; page before the next memory
+                                        ; block above HEAPNX (EDEN.SYSTEM)
+VSFLR   = $86                           ; the value stack mustn't go below
+                                        ; this page: 0, or the end of the
+                                        ; highest memory block
 NEWA    = $4C                           ; where the object at GV goes
 
 ; ---------------------------------------------------------------------------
@@ -224,15 +228,16 @@ NEWA    = $4C                           ; where the object at GV goes
 ;   $0800-$0FFF  CODEBUF: the tokens of the entry being typed and run
 ;   $1000-$10FF  SCOPES: while parsing, the names of the locals
 ;   $1100-$110F  FBASE: while parsing, where each function's names start
-;   $1180-$119D  the collector's variables (DSLOT to R1END)
-;   $1200-$1FFF  MSTK: the collector's mark stack
-;   $2000-$5FFF  HIRES: the heap's second region (H2LO's page up to
-;                H2HI's)
-;   $6000-...    HEAPLO: the heap's main region, growing up, and
+;   $1180-$119A  the collector's variables (DSLOT to GEND)
+;   $1200-$1EFF  MSTK: the collector's mark stack
+;   $1F00-...    HEAPLO: the heap, growing up, and
 ;   ...-$BFFF    the value stack, growing down from VSTOPH's page
 ;
-; None of $0800-$1FFF is in the heap, so the collector can keep its own
-; state there while it moves objects.
+; Memory blocks (EDEN.SYSTEM's) may be in the heap's memory, which then
+; goes round them.  None of $0800-$1EFF is in the heap, so the collector
+; can keep its own state there while it moves objects.  (The heap starts
+; a page below the hi-res pages so that there is always room before a
+; block at $2000 for the object that the heap steps over it with.)
 
 CODEBUF = $0800                         ; tokenized code for the prompt
 CODEEND = $1000                         ; EMIT's limit: "too complex" past
@@ -247,7 +252,7 @@ FBASE   = $1100                         ; and where each function's start
                                         ; function at depth d began; 0
                                         ; for the entry; up to MAXFN)
 MSTK    = $1200                         ; the collector's mark stack
-MSTKEND = $2000                         ; (1,792 object addresses);
+MSTKEND = $1F00                         ; (1,664 object addresses);
 DSLOT   = $1180                         ; OBJ, SA and SB as values
 DOFLO   = DSLOT + 9                     ; (the objects they point into)
 DOFHI   = DOFLO + 3                     ; and offsets into them;
@@ -256,12 +261,7 @@ GVEC    = GS + 2                        ; what to do with each value
 RVEC    = GVEC + 2                      ; of an object, of the roots,
 WVEC    = RVEC + 2                      ; and each object in the heap;
 GT      = WVEC + 2                      ; scratch (2 bytes);
-GEND    = GT + 2                        ; the end of the region walked,
-GREG    = GEND + 2                      ; which (0: the main one),
-R1END   = GREG + 1                      ; and the main one's new end
-HIRES   = $2000                         ; the heap's second region, the
-                                        ; hi-res pages (up to HEAPLO),
-                                        ; used when the first is full
-HEAPLO  = $6000                         ; the heap, upwards from here
+GEND    = GT + 2                        ; and the end of the heap walked
+HEAPLO  = $1F00                         ; the heap, upwards from here
 VSTOP   = $C000                         ; value stack, downwards from here
                                         ; (VSTOPH: under the .system file)

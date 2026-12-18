@@ -319,35 +319,30 @@ last row, if it didn't end the row).
 
 ## Memory
 
-Values live in a heap of two regions. A new value goes in the first, from $6000 up to
-the value stack (which grows down from the top of memory); when it doesn't fit there,
-in the second, the hi-res pages; and when it fits in neither, a garbage collector tidies
-both, with a pause of about 2 seconds:
+Values live in a heap from $1F00 up to the value stack (which grows down from the top
+of memory). When a new value doesn't fit, a garbage collector tidies the heap, with a
+pause of about 2 seconds:
 
-- **Eden:** 40K: $6000 up to the value stack, which grows down from $C000, then the
-  hi-res pages $2000–$5FFF.
-- **Extended Eden:** about 32K: $6000 up to the value stack, which grows down from
-  $A200, then the hi-res pages, less any memory blocks there (below). EDEN.SYSTEM
-  takes $A200–$BEFF (its code, a file buffer and a directory block) and ProDOS $BF00
-  up.
+- **Eden:** about 40K: $1F00 up to the value stack, which grows down from $C000.
+- **Extended Eden:** 32K: $1F00 up to the value stack, which grows down from $9F00,
+  less any memory blocks (below). EDEN.SYSTEM takes $9F00–$BEFF (its code, a file
+  buffer and a directory block) and ProDOS $BF00 up.
 
 **Memory blocks** (Extended Eden). A memory block is memory at a fixed address that a
 value stands for: a hi-res page from `gr.page`, or a file loaded by `os.bload`. It
 prints as `<8192 bytes at 8192>` (its length and address). While the block is kept,
-its memory is its own: the heap leaves it alone, and no other block can have it. Once
+its memory is its own: the heap goes round it, and no other block can have it. Once
 nothing refers to the block any more, the next garbage collection gives its memory
-back to the heap. A block can be in the hi-res pages, $2000–$5FFF, which are otherwise
-the heap's second region, or in page 3's free bytes, $0300–$033F. In the hi-res pages
-it takes whole 256-byte pages: two blocks can't share one.
+back to the heap. A block can be anywhere in the heap's memory from $2000 up to a page
+below the value stack, or in page 3's free bytes, $0300–$033F. In the heap's memory it
+takes whole 256-byte pages: two blocks can't share one.
 
 Making a block collects garbage first (the pause), so that memory only garbage holds
-is free. It is a `?memory in use error` if the memory is still another block's, or if
-the heap has values there that are still in use: objects in the second region are never
-moved out of a block's way. The second region is used only once the first is full, so
-there are values there only if the first region filled up at some point; those still
-in use stay where they are (they never move back to the first region), and the
-collection packs them at the region's bottom, from $2000. So with the heap less full
-than that, a block can always be had unless another block has the memory.
+is free. Values still in use where the block goes are moved up past it, with all the
+values after them, so the block can be had if they fit between it and the value stack.
+It is a `?memory in use error` if the memory is still another block's, if those values
+don't fit, or if another block is among them (they are moved all together, and a
+block can't move).
 
 Out of memory means the live data really doesn't fit; the entry is abandoned and its
 data freed.

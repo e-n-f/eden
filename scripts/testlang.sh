@@ -1773,6 +1773,72 @@ gr.draw(g,d,1,5)
 ?arg count error' 6
 
 # Two blocks can't share a page.
+# Memory blocks in the heap's memory: the heap goes round them.  p(133)
+# is HEAPLIM (the page before the next block above the heap's end),
+# p(134) VSFLR (the page after the highest block), p(243) the heap's end
+# page.  The heap steps over the block at $5000 when it is full below it;
+# a block over objects moves them up past it (gr.page(2) after the
+# others are given up), but not past another block (the first gr.page(2)).
+checktail "memory blocks in the heap" 'let p = (a) => hw.peek(a)
+let g = gr.page(1)
+{WAIT9}os.bsave(g.mem, "PIC")
+{WAIT9}let t = os.bload("pic", 20480)
+{WAIT9}[p(133), p(134), p(243)]
+let k = []
+for (let i = 0; i < 200; i += 1) {LBRACE}
+k.push([i, "t" + to.str(i)]) {RBRACE}
+{WAIT9}{WAIT9}[k[199], p(243)]
+gr.page(2)
+{WAIT9}k = k.slice(150)
+let j = 0
+for (let i = 0; i < 400; i += 1) {LBRACE}
+j = [i, i, i, i, i] {RBRACE}
+{WAIT9}{WAIT9}[k[49], p(243), k.length()]
+g = null; t = null
+let h = gr.page(2)
+{WAIT9}[p(133), p(134), p(243), k[0]]
+' \
+'>[p(133), p(134), p(243)]
+[79, 112, 64]
+>let k = []
+>for (let i = 0; i < 200; i += 1) {
++  k.push([i, "t" + to.str(i)]) }
+>[k[199], p(243)]
+[[199, "t199"], 130]
+>gr.page(2)
+?memory in use error
+>k = k.slice(150)
+>let j = 0
+>for (let i = 0; i < 400; i += 1) {
++  j = [i, i, i, i, i] }
+>[k[49], p(243), k.length()]
+[[199, "t199"], 150, 50]
+>g = null; t = null
+>let h = gr.page(2)
+>[p(133), p(134), p(243), k[0]]
+[63, 96, 38, [150, "t150"]]' 6
+
+# Objects in the way of a block move up past it, and everything that
+# points to them with them: lists, strings, closures and their code.
+check "memory blocks move objects" 'let k = []
+for (let i = 0; i < 300; i += 1) {LBRACE}
+k.push([i, "s" + to.str(i)]) {RBRACE}
+{WAIT9}let f = (x) => x[0]
+let g = gr.page(1)
+{WAIT9}let s = 0
+for (let x in k) {LBRACE} s += f(x) {RBRACE}
+{WAIT9}[s, k[299][1], hw.peek(134)]
+' \
+'>let k = []
+>for (let i = 0; i < 300; i += 1) {
++  k.push([i, "s" + to.str(i)]) }
+>let f = (x) => x[0]
+>let g = gr.page(1)
+>let s = 0
+>for (let x in k) { s += f(x) }
+>[s, k[299][1], hw.peek(134)]
+[44850, "s299", 64]' 6
+
 check "memory blocks share no page" 'os.write("T", "abc")
 {WAIT9}let h=gr.page(1)
 {WAIT6}os.bload("T", 8300)
