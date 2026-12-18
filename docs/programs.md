@@ -1,193 +1,175 @@
-# Program representation for a replacement language
+# Code
 
-Working notes, following on from `docs/values.md`. The syntax is
-sketched in `docs/syntax.md`. Expressions are implemented as described
-under "Code" below (steps 1 and 2 of `docs/implementation.md`); the rest
-is still a plan.
+How Eden stores the code it runs: tokens, in the order they were typed.
+The token numbers are in `src/lang/defs.s`; the lexer that writes them
+is `src/lang/lex.s`, and the lister that prints them back is
+`src/lang/listing.s`. `docs/implementation.md` describes how the
+interpreter reads them.
 
 ## Requirements
 
-* **Programs can be printed back** in a form that resembles what was
-  typed, so the person can review or change them. Spacing is normalized,
-  as Applesoft's `LIST` does, but things the person chose (explicit
-  parentheses, comments, how a number was written) are kept.
-* **Programs are compact.** Memory is small, and a separate heap object
-  for every node of a parse tree costs about 10 bytes a node in headers
-  and pointers.
-* **Programs run directly** from the stored form, with no separate
-  compiled copy.
-* **An edit replaces a whole function.** The function is printed, the
-  person edits the text, and the result is parsed again into a new
-  function object. How editing looks to the person is a separate,
-  later question.
+* **Code can be printed back** in a form that resembles what was typed,
+  so that the person can see and change it: a function prints as its
+  own code. Spacing is normalized, as Applesoft's `LIST` does, but what
+  the person chose (parentheses, comments, a trailing comma) is kept.
+* **Code is compact.** Memory is small, and a heap object for each node
+  of a parse tree costs about 10 bytes a node in headers and pointers.
+* **Code runs directly** from the stored form, with no separate compiled
+  copy.
+* **An edit replaces a whole function.** Ctrl-E prints a function into
+  the editor as an assignment (`f = (x) => …`), the person edits the
+  text, and running it parses it again into a new function.
 
-## Functions
+## Tokens
 
-A function is a heap object (tag `$C`):
-
-```
-function:  header | code (F2/F3 byte block) | names (F0/F1 value block)
-         | parameters (list) | environment (dict: where it was defined)
-```
-
-**As built (step 5):** a function is a closure, `header | environment |
-code block | offset`: the environment it was made in, the byte block
-holding the line it was typed in, and the offset of its `FUNC` token
-there (an integer value, so the collector sees a closure as three
-values). The parameters and the number of locals are operands of that
-token. Environments are blocks of values (the parent, then one slot per
-local), not dicts. See step 5 in `docs/implementation.md`.
-
-* **Code** is the function's text as tokens (below), stored as a byte
-  string. It contains no heap pointers, so the collector never scans
-  it.
-* **Names** is the function's table of names and constants: every
-  variable name it uses, and every constant that can't be written inline
-  (floats, strings longer than 2 characters). The code refers to them by
-  index. Each name appears once, so every use of a name within the
-  function is the same string (see "Environments" in `docs/values.md`).
-* **Environment** is the dict the function was defined in, which becomes
-  the parent of each call's local dict. This is what makes functions
-  closures.
-
-## Code: tokenized text
-
-**Decided:** code is stored as tokens in the order they were typed, as
-Applesoft stores its programs, not as a parse tree. Each token is a byte,
-followed by its operands. For example:
+Code is stored as tokens in the order they were typed, as Applesoft
+stores its programs, not as a parse tree. Each token is a byte, followed
+by its operands. For example:
 
 ```
-x = x + 1;  →   VAR n c  ASSIGN  VAR n c  ADD  INT 1 0  SEMI
+x += 1    →   NAME 1 "x" FF 00   +=   INT 01 00
 ```
 
-where `n` is the index of `x` in the names table and `c` is the remembered
-entry number for the lookup. That is 12 bytes, against about 10 for a
-parse tree in prefix order, about 25 for the tree as separate heap
-objects and about 9 for the same line in Applesoft.
+The tokens:
 
-An earlier version stored a parse tree in prefix order (`ADD a b`), which
-is a little smaller and quicker to run, since precedence is worked out
-once. Tokens won for the size of the interpreter, which matters more than
-the size of programs while everything has to fit in the ROM:
+| Token | Number | Operands | Meaning |
+|-------|--------|----------|---------|
+| `T_EOF` | $00 | | The end of the code |
+| `N_INT` | $01 | 2 bytes | An integer literal, 0–65535 |
+| `N_HEX` | $02 | | Unused: was a `$` literal (taken out for room) |
+| `N_FLOAT` | $03 | 4 bytes | A float literal, in `fp.s`'s format |
+| `N_STR` | $04 | length, characters | A string literal, escapes already decoded |
+| `N_TRUE`, `N_FALSE`, `N_NULL` | $05–$07 | | The constants |
+| `N_CON` … `N_GR` | $08–$0D | | The packages `con`, `hw`, `to`, `math`, `os`, `gr` |
+| `N_NOT`, `N_BNOT` | $0E, $0F | | `!` and `~` |
+| `N_ADD` … `N_OR` | $10–$1E | | The binary operators, in precedence table order: `+ - * / & \| ^ == != < > <= >= && \|\|`. `-` is one token, unary or binary |
+| `T_QUEST` … `T_DOT` | $30–$39 | | `?`, `:`, `(`, `)`, `;`, `=`, `[`, `]`, `,`, `.` |
+| `T_NAME` | $3A | length, characters, 2 bytes | A name (below) |
+| `T_COMMENT` | $3B | length, text | `//` and the rest of the row |
+| `T_LBRACE`, `T_RBRACE` | $3C, $3D | | A dict's `{` and `}` |
+| `T_LET` … `T_CONTINUE` | $3E–$45 | | `let`, `if`, `else`, `for`, `in`, `break`, `continue` |
+| `T_BLOCK` | $46 | 2 bytes | A block's `{`, and how far it is to its `T_ENDBLK` |
+| `T_ENDBLK` | $47 | | A block's `}` |
+| `T_RETURN` | $48 | | `return` |
+| `T_ARROW` | $49 | | `=>` |
+| `T_FUNC` | $4A | locals, parameters, length (2 bytes) | A function's `(` |
+| `T_OPEQ` + op | $50–$56 | | `+=`, `-=`, `*=`, `/=`, `&=`, `\|=`, `^=` |
+
+The constants and packages come together as the literals ($01–$0D), and
+the binary operators in the order of their precedence table (`PRECTAB`,
+`expr.s`) and their handlers (`OPTAB`), so a token number is also an
+index. A keyword constant's value is its token number with a fixed
+exclusive or (`docs/values.md`, "Constants").
+
+Numbers print in a standard form, as Applesoft's do, not as they were
+typed: `1.50` lists as `1.5`.
+
+### Why tokens
+
+An earlier version stored a parse tree in prefix order (`ADD a b`),
+which is a little smaller and quicker to run, since precedence is worked
+out once. Tokens won for the size of the interpreter, which matters more
+than the size of programs while everything has to fit in the ROM:
 
 * **The printer is a loop over the tokens**, adding spacing. A tree
   printer needs code for each kind of node, and code to put the binary
   operators back between their operands.
-* **Checking and running are one routine.** The expression routine climbs
-  precedence over the tokens and either evaluates or, with a "skip"
-  count set, only checks. As a line is typed, the lexer feeds it tokens
-  and also writes them to the code, with the skip count set: that is the
-  syntax check, and errors point at the place in the line. To run the
-  line, the same routine reads the tokens back from the code. The parser
-  no longer has to build anything, insert operators in front of their
-  left operands, or count list items.
+* **Checking and running are one routine.** The expression routine
+  climbs precedence over the tokens and either evaluates or, with a
+  "skip" count set (`SKIPN`), only checks. As an entry is typed, the
+  lexer feeds it tokens and also writes them to the code, with the skip
+  count set: that is the syntax check, and an error points at its place
+  in the row. To run the entry, the same routine reads the tokens back
+  from the code. The parser doesn't build anything, insert operators in
+  front of their left operands, or count list items.
 * **Skipping** an operand that isn't needed (the other side of `&&`,
-  `||` and `?:`) is the same routine again, with the skip count
-  raised.
-* **Everything the person typed is kept** for free: parentheses, how a
-  number was written, comments, a trailing comma.
+  `||` and `?:`) is the same routine again, with the skip count raised.
+* **Everything the person typed is kept**: parentheses, comments, a
+  trailing comma.
 
 The cost is speed: precedence is worked out again each time an
-expression runs. For the prompt this doesn't matter; for loops, see
-"Running the code".
+expression runs.
 
-### Tokens
+### Names
 
-The token numbers are in `src/lang/lang.s`.
+A name is `T_NAME`, its length and characters, then two bytes, which
+the parser fills in and the interpreter may change:
 
-| Token | Operands | Meaning |
-|-------|----------|---------|
-| `INT` | 2 bytes | An integer literal, 0–65535 |
-| `HEX` | | Unused: was a `$` literal (taken out for room) |
-| `FLOAT` | 5 bytes | A packed float |
-| `STR` | length, characters | A string literal, escapes already decoded |
-| `TRUE`, `FALSE`, `NULL` | | |
-| operators and punctuation | | One byte each: `-` is one token, unary or binary |
-| `NAME` | length, characters | A method name (for now) |
-| `COMMENT` | length, text | `//` and the rest of the line |
+* For a **local variable**, its slot and how many functions out it is,
+  found when the line is parsed (`docs/implementation.md`, "Variables
+  and functions"). Finding it then needs no search.
+* For a **global**, `$FF, $00` until the code first runs and finds the
+  name in the global dict; then the entry's number, with $80 added to
+  the high byte, and later runs use that entry without searching. The
+  interpreter writes this as it runs, so the code isn't strictly
+  read-only, but it never changes the meaning of the code. It is safe
+  because entries are never removed from the global dict. Only uses in a
+  function's code keep it for long: a line without a function runs from
+  the code buffer, which the next entry replaces.
+* For a **key** (after `.`) or a **method name**, the bytes are unused
+  (`$FF, $00`).
 
-Floats and strings are in the code for now. The plan was for them to
-move to a names table with functions (step 5), and for names to become a
-`VAR` token with the name's index in the table and a remembered entry
-number, as below. **As built (step 5)**, names stay in the code, followed
-by two bytes: the slot of a local variable and how many functions out it
-is, found when the line is parsed, or $FF for a global or a key (see
-step 5 in `docs/implementation.md`). Locals then need no lookup at all.
-A global's use is $FF, 0 until it runs and finds the name in the global
-dict; then the two bytes become the entry number, with $80 added to the
-high byte, and later runs use that entry without searching.
-
-**Remembered entry numbers.** A `VAR` token's second byte is where the
-lookup found the name last time (see "Environments" in
-`docs/values.md`). The interpreter writes it as it runs, so the code
-isn't strictly read-only, but changing it never changes the meaning of
-the program. A value of 255 means "nothing remembered", which is also
-what happens for dicts too big to have entry numbers that fit in a byte.
-
-Numbers print in a standard form, as Applesoft's do. (Hex literals,
-which printed as typed, were taken out for room.)
+While a line runs, a name is passed around as a value with tag `$08`,
+pointing at its length byte, so the string routines can read it as a
+short string.
 
 ### Blocks and statements
 
 Every statement that contains other statements (`if`, `else`, both
-kinds of `for`, and the body of a function) has its statements in braces.
+kinds of `for`, and a function's block body) has them in braces, or is
+followed by another `if`. Statements are tokens too (`T_IF`, `T_FOR`,
+`T_LET` and so on). A `;` ends a statement; the lexer puts one at the
+end of a row that ends with something that can end a statement, in a
+block or at the top level of an entry (Go's rule), so in the code every
+statement is ended by a `;` or a block's `}`.
 
-**As built (step 4), blocks have no length.** A block that isn't run is
-read through with the "check only" flag set, the same way the parser
-checks it; `break` and `continue` set a flag and skip the rest of the
-body that way too. Loops remember where their condition or body starts,
-on the 6502 stack. This needs no code to find the end of a block, at the
-cost of reading the tokens of a skipped block. The plan was:
+The parser marks a block's braces `T_BLOCK` and `T_ENDBLK`, apart from a
+dict's, and writes the 2 bytes after `T_BLOCK` when it reaches the end
+of the block: the distance from those bytes to the `T_ENDBLK`. So a
+block that isn't run (an `if` whose condition is false, a loop's body
+after its last pass) is jumped over at once. Loops remember where their
+condition, step or body starts on the 6502 stack, as raw addresses into
+the code, and `break` and `continue` read through the rest of the body
+with the skip count raised.
 
-The `{` token is followed by the length of the block in bytes (2
-bytes), which the parser fills in when it reaches the `}`. So the
-interpreter can find the end of any block without reading through it:
+### Functions
 
-* an `if` whose condition is false skips its block;
-* a loop finds its end when it starts, and jumps back to its start at
-  the end of each pass;
-* `break` and `continue` go to the end or the start of the innermost
-  loop;
-* `return` leaves the function.
+A function's `(` becomes `T_FUNC`, followed by the number of its local
+variables (parameters included), the number of parameters, and its
+length: how far the token after the function is from the first operand
+byte. So making a closure jumps over the body. Then come the parameters,
+`)`, `=>` and the body, an expression or a block.
 
-The interpreter keeps the start and end of each loop or block it is in on
-its own stack, as offsets into the code, so none of these need to
-search. Statements are tokens too (`IF`, `FOR`, `LET` and so on), and
-printing them is the same loop as for expressions, with line breaks and
-indentation at braces and semicolons.
-
-A 2-byte length allows blocks up to 64K, more than any function can be,
-since a whole function has to fit in one heap region.
+A function's code stays in the line it was typed in: a line that makes
+a function is copied to the heap (as a block of bytes) before it runs,
+and a closure records that block, the offset of its `T_FUNC` in it, and
+its environment (`docs/values.md`). Constants (floats, strings) are in
+the code too, so a string literal of more than 2 characters makes a new
+heap string each time it is evaluated.
 
 ### Comments
 
-A comment is a token with its text, and always ends the line. The
-printer puts it on the same line as what came before it, if anything
-did. When running, `NEXT` passes over it.
+A comment is a token with its text, and always ends its row. The lister
+puts a space before it and starts a new row after it. When running,
+`NEXT` passes over it.
 
 ## Running the code
 
-The interpreter reads the tokens one at a time, as the parser did when
-the code was typed. Its position is a raw address into the code's byte
-block, which can move during a collection. The interpreter therefore
-keeps the code object and the offset as well, and uses the collection
-count (see "Moving objects without handles" in `docs/values.md`) to work
-the address out again after anything that may have allocated.
+The interpreter reads the tokens one at a time with `NEXT`, as the
+parser did when the code was typed. Its position (`CODEP`) is a raw
+address into the code; while a line runs, the collector keeps every
+code block where it is, so the address stays good (`docs/values.md`,
+"Code doesn't move while a line runs").
 
-A run-time error reports the offset of the token where it happened. The
-printer can then show the function with that position marked, since it
-reads the same tokens.
+A syntax error puts a `^` under its place in the row. Errors while
+running don't say where they happened.
 
-If re-reading expressions turns out too slow for loops, the first thing
-to try is a cache of the precedence work, not a return to a tree.
+## Not built
 
-## Open questions
-
-* The rest of the syntax (`docs/syntax.md`), which decides the real set
-  of tokens.
-* How programs are entered and edited, and whether there is a notion of
-  a "program" beyond the functions in the global environment.
-* Whether the printer keeps any other choices the person made, such as
-  blank lines between statements.
-* Whether short names should be inline in `VAR` tokens (3 bytes for the
-  name and 1 for the remembered entry) rather than in the names table.
+* A **table of names and constants** for each function, with names
+  becoming an index into it and constants moving out of the code. Names
+  with their slots in the code did the job, and cost no table.
+* A **cache of the precedence work**, if re-reading expressions turned
+  out too slow for loops.
+* **Showing where a run-time error happened**, by keeping the code
+  object and offset of the token being run.

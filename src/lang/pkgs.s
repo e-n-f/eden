@@ -2,14 +2,36 @@
 ; is a keyword whose value is a constant, and its functions are found the
 ; way methods are (DOMCALL, lists.s), in the package's own table.  So
 ; con.print(x) is a method call on the constant con.
+;
+; (docs/reference.md, "Packages", lists them as they are.)  The keyword
+; con is the token N_CON, and its value is the constant C_CON (TG_CONST
+; with payload N_CON ^ N_NULL ^ C_NULL); likewise gr, os, math, to and
+; hw, C_GR to C_CON, $0A to $0F.  DOMCALL looks the constant up in
+; PKGRAM, a copy in page 3 of PKGTABS (below) or EDEN.SYSTEM's version of
+; it, to find the package's table, then the name in that table.
+;
+; A handler is called (by MCALL, below) with R0 the package constant,
+; NARGS the number of arguments, already checked against the table, and
+; the arguments on the value stack (GETARG and the ARG... routines below
+; fetch them).  It leaves its result in R0, and DOMCALL drops the
+; arguments.  It may raise an error with ERROR (main.s) at any point.
+;
+; The code is spread over whichever blocks of the ROM had room
+; (lang.cfg): the tables and con in $D000-$DFFF (LANG), most of to and hw
+; in $E000-$F7FF (LANG2), floor, ceil and rnd in the internal $Cxxx ROM,
+; and a few small routines in the Monitor's free blocks.
 
 GETLN1  = $FD6F                         ; GETLN without the prompt
 RNDS    = $034B                         ; math.rnd's state (2 bytes)
 RNDL    = $4E                           ; counted by the Monitor's KEYIN
+                                        ; (RNDL, RNDH: it counts up while
+                                        ; it waits for a key)
 
         .segment "LANG"             ; (the tables and con, for room)
 
 ; The tables: name length, name, fewest and most arguments, handler.
+; Each entry is the name's length + 5 bytes; a length of 0 ends the
+; table.  (METHTAB, lists.s, is the same with two handlers.)
 CONTAB:         .byte   5, "print", 0, 255
                 .word   CPRINT
                 .byte   5, "write", 0, 255
@@ -34,6 +56,8 @@ TOTAB:          .byte   3, "str", 1, 1
                 .word   TVAL
                 .byte   0
 
+; The ROM's math: EDEN.SYSTEM's table (src/system/math.s) lists these
+; four handlers too, with its own functions.
 MATHTAB:        .byte   5, "floor", 1, 1
                 .word   MFLOOR
                 .byte   4, "ceil", 1, 1
@@ -48,63 +72,79 @@ MATHTAB:        .byte   5, "floor", 1, 1
 ; math
 
 ; The next state of math.rnd's generator, in RNDS and A (the high byte).
+;
+; It is a 16-bit xorshift (x ^= x << 7, x ^= x >> 9, x ^= x << 8), which
+; goes through every number from 1 to 65535 before it repeats.  A state
+; of 0 would stay 0, so it means "not seeded yet" (as page 3 may be at a
+; cold start): then the state starts from the Monitor's count of the
+; time spent waiting for keys, made odd so that it isn't 0.  Keeps X and
+; Y.
 RNDNEXT:        lda     RNDS
                 ora     RNDS + 1
                 bne     @next
-                lda     RNDL
+                lda     RNDL            ; seed it
                 ora     #1
                 sta     RNDS
                 lda     RNDL + 1
                 sta     RNDS + 1
-@next:          lda     RNDS + 1
-                lsr     a
-                lda     RNDS
+@next:          lda     RNDS + 1        ; the high byte of x ^= x << 7
+                lsr     a               ; (x << 7's high byte is x >> 1's
+                lda     RNDS            ; low byte)
                 ror     a
                 eor     RNDS + 1
                 sta     RNDS + 1
-                ror     a
-                eor     RNDS
+                ror     a               ; x ^= x >> 9, and the low byte of
+                eor     RNDS            ; x ^= x << 7
                 sta     RNDS
-                eor     RNDS + 1
+                eor     RNDS + 1        ; x ^= x << 8
                 sta     RNDS + 1
                 rts
 
 ; ---------------------------------------------------------------------------
 ; dict
+;
+; (Empty: the dict package that was here was taken out to make room;
+; see step 8 in docs/history.md.)
 
 
 ; ---------------------------------------------------------------------------
 ; con
 
 ; con.write(a, b, …): strings as they are, anything else as the prompt
-; would print it.  Gives null.
+; would print it.  Gives null.  (With A the argument's number, 0 up,
+; kept on the 6502 stack while it is printed.)
 CWRITE:         lda     #0
 @loop:          cmp     NARGS
                 beq     @done
                 pha
-                jsr     ARGR0
+                jsr     ARGR0           ; R0 = argument A
                 jsr     PRRAW
                 pla
                 inc     a
                 bra     @loop
 @done:          jmp     ENULL
 
-; con.input(prompt): a line typed at the keyboard, as a string.
+; con.input(): a line typed at the keyboard, as a string.  (It takes no
+; arguments: a prompt is printed with con.write first.)  GETLN1 reads the
+; line into IN, with X its length; STRIP ends it with a zero and clears
+; the characters' top bits.
 CINPUT:         jsr     GETLN1
                 jsr     STRIP
                 stx     SAL             ; (X: the length)
                 stz     SAL + 1
+; R0 = a string of the first SAL characters of IN.  (IN is $0200, a page
+; start.)  MKSTR copies them to the heap, or inline.
 INSTR:          stz     SA              ; R0 = the string in IN
                 lda     #>IN
                 sta     SA + 1
                 jmp     MKSTR
 
 ; Print R0, a string as it is or another value as PRVAL does.
-PRRAW:          jsr     R0STR
+PRRAW:          jsr     R0STR           ; a string: SA, SAL its view
                 bcc     @str
                 jmp     PRVAL
-@str:           jsr     GETCH0
-                bcs     @rts
+@str:           jsr     GETCH0          ; each character, until none are
+                bcs     @rts            ; left
                 jsr     PRCH
                 bra     @str
 @rts:           rts
@@ -114,6 +154,11 @@ PRRAW:          jsr     R0STR
 ; The packages' tables, copied to PKGRAM by COLD, with the heap's hi-res
 ; region's first page (H2LO) and the value stack's top (VSTOPH).  gr and os
 ; are empty here: the .system file has them.
+; One word for each package, gr ($0A, C_GR) to con ($0F, C_CON), as
+; DOMCALL indexes them: (constant - C_GR) * 2.  NOTAB (lex.s) is an empty
+; table, so gr.f and os.f are unknown methods without EDEN.SYSTEM.  Then
+; H2LO's and VSTOPH's starting values: $20 (the hi-res pages are heap)
+; and $C0 (the value stack ends at $C000).
 PKGTABS:        .word   NOTAB, NOTAB, MATHTAB, TOTAB, HWTAB, CONTAB ; C_GR …
                 .byte   >HIRES, >VSTOP
 PKGEND:
@@ -123,8 +168,14 @@ PKGEND:
 ; ---------------------------------------------------------------------------
 ; to
 
-; to.str(x): x as the prompt would print it.  A string is itself.
-; R0 = the first argument, with SA and LEN if it is a string (C clear).
+; to.str(x): x as the prompt would print it (so a string is quoted, with
+; its escapes), as a string of at most 255 characters.
+;
+; R0 = the first argument.  It is printed with PRVAL, with the output
+; (CSW, which COUT jumps through) sent to CAPT, which collects it in IN;
+; SAVCSW keeps the real CSW meanwhile (and is nonzero while capturing, so
+; that ERROR can put it back with OUTRST).  Then the text in IN is made a
+; string.
 TSTR:           jsr     ARG0R0
                 lda     CSW             ; print into IN
                 sta     SAVCSW
@@ -134,23 +185,25 @@ TSTR:           jsr     ARG0R0
                 sta     CSW
                 lda     #>CAPT
                 sta     CSW + 1
-                stz     CAPN
+                stz     CAPN            ; (nothing captured yet)
                 jsr     PRVAL
                 jsr     OUTRST
-                lda     CAPN
+                lda     CAPN            ; R0 = the CAPN characters in IN
                 sta     SAL
                 stz     SAL + 1
                 jmp     INSTR
 
 ; Output while to.str captures it (from COUT): keeps X and Y.
+; (And A.)  The character A, without its top bit, goes in IN at CAPN,
+; and CAPN goes up; a 256th character is a "string too long" error.
 CAPT:           phx
                 ldx     CAPN
                 inx
-                beq     @long
+                beq     @long           ; (already 255)
                 stx     CAPN
                 pha
                 and     #$7F
-                sta     IN - 1,x
+                sta     IN - 1,x        ; (at the old CAPN)
                 pla
                 plx
                 rts
@@ -158,7 +211,8 @@ CAPT:           phx
 LONGERR2:       jmp     LONGERR
 
 ; Put output back where it was, if to.str was capturing it (and an error
-; may have stopped it).
+; may have stopped it).  SAVCSW's high byte is 0 when nothing is captured
+; (no output routine is in page 0).  Keeps X and Y.
 OUTRST:         lda     SAVCSW + 1
                 beq     @rts
                 sta     CSW + 1
@@ -169,11 +223,20 @@ OUTRST:         lda     SAVCSW + 1
 
 ; The next row for the lexer: the entry's (ENEXTL), or to.val's string's,
 ; up to a return.  C clear at the end.
+; PARSING's bit 6 (set only by to.val, $40) says which.  The lexer calls
+; this when it reaches the zero at the end of the row in IN.
 NEXTL:          bit     PARSING
                 bvs     NEXTLS
                 jmp     ENEXTL
+; to.val's next row: the characters of the view VSRC, VLEN up to a
+; return ($0D, left out) or the end, copied to IN and ended with a zero,
+; LEXP = 0.  C set if there was a row; C clear if the string was used up
+; already.  A row of 256 or more characters is a "string too long" error.
 NEXTLS:         ldy     #0
                 ldx     #<(VSRC - SA)   ; (GETCH's view X)
+                                        ; (GETCH reads the view at SA + X
+                                        ; and SAL + X: this X wraps round
+                                        ; zero page to VSRC and VLEN)
 @c:             jsr     GETCH
                 bcs     @end
                 cmp     #$0D
@@ -193,6 +256,14 @@ NEXTLS:         ldy     #0
 ; parsed at the end of the code (CODEW) and run there, as an entry is, but
 ; with every name global.  PARSING is $40 while it is parsed: no ^ under
 ; an error, and the rows come from s (NEXTL), not the editor.
+;
+; It runs in the middle of the expression that called it, so it saves
+; what that still needs on the 6502 stack (VALTAB, funcs.s: CODEW, TOK,
+; TOKP, NARGS, CODEP and CODEBLK) and puts it back after; the code it
+; parsed at CODEW is then forgotten.  The expression is gone through
+; twice, as an entry is: parsed (and checked) with PSTART ... PEND, then
+; run from the tokens.  Each time it must be one expression and then the
+; end (T_EOF): anything more is a syntax error.  The value is left in R0.
 TVAL:           jsr     STRARG0
                 ldx     #3              ; the rest of it: VSRC, VLEN
 @src:           lda     SA,x
@@ -205,10 +276,12 @@ TVAL:           jsr     STRARG0
                 pha
                 dex
                 bpl     @save
-                stz     HASFN
+                stz     HASFN           ; (set if it makes a function:
+                                        ; then PEND copies the code to the
+                                        ; heap, for the closure)
                 jsr     NEXTLS          ; its first row
                 lda     #$40            ; (X is no token: a { is a dict's)
-                jsr     PSTART
+                jsr     PSTART          ; (X is $FF, from the loop above)
                 jsr     @expr
                 jsr     PEND
                 jsr     @expr
@@ -227,6 +300,7 @@ TVAL:           jsr     STRARG0
 FCERR1:         jmp     FCERR
 
 ; The first argument, which must be a string, in R0, and its view SA.
+; (SAL its length; a type error if it isn't a string.)
 STRARG0:        jsr     ARG0R0
                 jsr     R0STR
                 bcs     TYPERR1
@@ -235,6 +309,13 @@ TYPERR1:        jmp     TYPERR
 
 ; Call the method or package handler at MH, switching in the internal
 ; $Cxxx ROM if it is there (math), but not for one in RAM (os).
+; A handler at $C000-$CFFF is in the internal ROM: RDCXROM's bit 7 says
+; whether it was already switched in (as it is when the collector or
+; another handler calls), and it is switched back out after only if it
+; wasn't.  ($D000 up is always the ROM; below $C000 is EDEN.SYSTEM's
+; code in RAM, which may call ProDOS, whose drivers need the slots'
+; ROMs.)  ERROR switches the internal ROM out too.  DOMCALL (lists.s)
+; calls this.
 MCALL:          lda     MH + 1
                 cmp     #$D0
                 bcs     @direct
@@ -253,32 +334,37 @@ MCALL:          lda     MH + 1
 ; to.code(s): the code of the first character of s ("" is an error).
 TCODE:          jsr     STRARG0
                 jsr     GETCH0
-                bcs     FCERR1
+                bcs     FCERR1          ; ("": illegal quantity)
                 bra     BYTER0
 
 ; ---------------------------------------------------------------------------
 ; hw
 
-; hw.peek(address): the byte there.
+; hw.peek(address): the byte there.  (The address is an integer, taken as
+; 16 bits unsigned, so -1 is $FFFF; it is in R1 + 1, a pointer in zero
+; page.)
 HPEEK:          jsr     ARGINT0
                 lda     (R1 + 1)
 BYTER0:         ldx     #0              ; R0 = the byte A
                 jmp     SETINT
 
-; hw.poke(address, byte).  Gives null.
+; hw.poke(address, byte).  Gives null.  A byte over 255 (or negative) is
+; an illegal quantity error.
 HPOKE:          lda     #1
-                jsr     ARGINT
+                jsr     ARGINT          ; R1 = the byte
                 lda     R1 + 2
                 bne     FCERR1
                 lda     R1 + 1
                 pha
-                jsr     ARGINT0
+                jsr     ARGINT0         ; R1 = the address
                 pla
                 sta     (R1 + 1)
                 jmp     ENULL
 
         .segment "LANG"                 ; (for room)
 ; hw.call(address): JSR there.  Gives null.
+; (@go jumps through the address in R1 + 1, so the machine code's RTS
+; comes back after the JSR @go.)
 HCALL:          jsr     ARGINT0
                 jsr     @go
                 jmp     ENULL
@@ -288,8 +374,14 @@ HCALL:          jsr     ARGINT0
 
 ; math.sqrt(x), by Newton's method: g = (g + x / g) / 2, five times,
 ; starting from x with its exponent halved.
+; R0 is x (NUMARG); 0 gives itself, and a negative x is an illegal
+; quantity error.  x is kept in TMPF and each guess in TMPF2.  The
+; exponent is biased by $80, so halving the power of two it stands for
+; is (X1 + $80) / 2, with the carry of the addition as a ninth bit.  Five
+; steps are enough from a first guess within a factor of 2 or so; as
+; division rounds, the root of a perfect square comes out exact.
 MSQRT:          jsr     NUMARG
-                lda     M1
+                lda     M1              ; (negative)
                 bmi     FCERR1
                 lda     X1
                 beq     @rts            ; (0)
@@ -300,15 +392,15 @@ MSQRT:          jsr     NUMARG
                 adc     #$80
                 ror     a
                 sta     X1
-                lda     #5
+                lda     #5              ; (the count, on the 6502 stack)
 @loop:          pha
                 ldx     #TMPF2          ; g
                 jsr     MOVMFZ
                 lda     #TMPF
-                jsr     LOADZ
+                jsr     LOADZ           ; (ARG = x)
                 jsr     DIVIDE          ; x / g
                 lda     #TMPF2
-                jsr     LOADZ
+                jsr     LOADZ           ; (ARG = g)
                 jsr     WFADD           ; + g
                 dec     X1              ; / 2
                 pla
@@ -318,12 +410,15 @@ MSQRT:          jsr     NUMARG
 @rts:           rts
 
 ; ---------------------------------------------------------------------------
-; math, in the internal $Cxxx ROM (DOMCALL switches it in for handlers
-; below $D000; ERROR switches it out).
+; math (and to.chr), in the internal $Cxxx ROM: MCALL, called by
+; DOMCALL, switches it in for handlers in $C000-$CFFF, and ERROR switches
+; it out.
 
         .segment "LANGCX"
 
 ; to.chr(code): the 1-character string.  (Here for room.)
+; The code must be 0 to 255 (a negative one is 16 bits unsigned, over
+; 255): otherwise an illegal quantity error.
 TCHR:           jsr     ARGINT0
                 lda     R1 + 2
                 beq     @ok
@@ -344,13 +439,17 @@ MCEIL:          jsr     NUMARG
 ; math.floor(x)
 MFLOOR:         jsr     NUMARG
 ; R0 = floor(R0), a number.
+; An integer is already whole.  A float is truncated towards zero (TRUNC)
+; and made a value again (FAC2VAL: an integer if it is in range); if x
+; was negative and that changed it, 1 less.  (EDEN.SYSTEM's gr calls this
+; too, switching the internal ROM in itself.)
 FLOOR:          lda     R0
                 cmp     #TG_FLOAT
                 bne     MRTS            ; (an integer)
-                jsr     R0TOR1
+                jsr     R0TOR1          ; (R1 = x, to compare)
                 ldx     #R0
                 jsr     VAL2FAC
-                lda     M1
+                lda     M1              ; (x's sign, kept on the stack)
                 php
                 jsr     TRUNC
                 jsr     FAC2VAL         ; R0 = trunc(x)
@@ -367,6 +466,10 @@ MRTS:           rts
 
 ; math.rnd(): a float from 0 to 1; math.rnd(n): a whole number from 0 to
 ; n - 1.  A 16-bit xorshift, seeded from the Monitor's keyboard count.
+; The state, 1 to 65535, as an integer in IV, made a float and divided by
+; 65536 (16 off the exponent): so never exactly 0 or 1.  With n, it is
+; floor(that * n); n isn't checked otherwise (a negative n gives n to -1,
+; and a float works too).
 MRND:           jsr     RNDNEXT
                 stz     IV              ; / 65536
                 sta     IV + 2
@@ -381,7 +484,7 @@ MRND:           jsr     RNDNEXT
                 jsr     FAC2VAL
                 lda     NARGS
                 beq     MRTS
-                jsr     GETARG0
+                jsr     GETARG0         ; R1 = n
                 jsr     OPMUL
                 bra     FLOOR
 
@@ -395,22 +498,27 @@ MRND:           jsr     RNDNEXT
 
 ; Forget raw pointers into objects, which would keep them from being
 ; collected (gc.s): none is used from one statement to the next.
+; (A high byte of 0 is page 0, which the collector sees isn't in the
+; heap.)  Called at the start of each statement, and at the prompt.
 FORGET:         stz     OBJ + 1
                 stz     SA + 1
                 stz     SB + 1
                 rts
 
 ; COUT while the lister measures.
+; (CSW points here: it counts the column, and prints nothing.)
 LCOUNT:         inc     LCOL
                 rts
 
 
 ; The first argument, which must be a number, in R0 and the FAC.
+; (VAL2FAC: a type error if it isn't a number.)
 NUMARG:         jsr     ARG0R0
                 ldx     #R0
                 jmp     VAL2FAC
 
 ; R0 = argument A (ARG0R0: the first).
+; (Fetched into R1 by GETARG, then copied, so R1 is the argument too.)
 ARG0R0:         lda     #0
 ARGR0:          jsr     GETARG
                 jmp     R1TOR0
@@ -418,6 +526,8 @@ ARGR0:          jsr     GETARG
         .segment "LANGM2"
 
 ; R1 = argument A (ARGINT0: the first), as an unsigned 16-bit integer.
+; (INTX: a type error if it isn't an integer; a negative one becomes its
+; low 16 bits, so -1 is 65535.)
 ARGINT0:        lda     #0
 ARGINT:         jsr     GETARG
                 ldx     #R1
@@ -433,10 +543,14 @@ CPRINT:         jsr     CWRITE
 
 
 ; Tables of the lexer's (lex.s), here for room.
+; BLKTOKS: the tokens after which a { starts a block rather than a dict
+; (T_EOF: at the start of an entry).  The lexer searches all 7.
 BLKTOKS:        .byte   T_EOF, T_RP, T_ARROW, T_ELSE, T_SEMI, T_LBRACE, T_RBRACE
 
 ; Escapes: the character after '\', and what it stands for.  (PRQSTR
 ; prints the last that fits, so \n for $0D.)
+; Pairs, searched from the last down, by EMITSTR (lex.s) for the
+; character and by PRQSTR (ops.s) for the code.  \xHH is handled apart.
 ESCTAB:         .byte   'r', $0D, 'n', $0D, 't', $09, 'a', $07
                 .byte   'e', $1B, '0', $00, '\', '\', '"', '"'
 ESCEND:

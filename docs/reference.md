@@ -1,7 +1,7 @@
 # Eden: reference
 
-This describes the language as it is built now, at step 8. It is not a design: where the
-other documents say what might be, this says what is.
+This describes the language as it is built now. `docs/syntax.md` gives the reasons for
+its choices, and `docs/implementation.md` how it works inside.
 
 Eden comes in two forms:
 
@@ -18,8 +18,9 @@ A program that uses only the first works in both. In plain Eden, a function of `
 `gr`, or of `math` beyond the ROM's, is an unknown method error.
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
-what to cut. The ROM language is about 11,200 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 20 bytes are free, in pieces. EDEN.SYSTEM is in
+what to cut. The ROM language is about 11,900 bytes, in $D000–$F7FF, the internal $Cxxx
+ROM and the Monitor's free blocks; about 170 bytes are free, in pieces (145 of them in
+$D000–$F7FF). EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
 ## The prompt
@@ -109,7 +110,7 @@ At the prompt:
 | boolean | `true`, `false` | `true`, `false` |
 | null | `null` | `null` |
 | list | `[1, "a", [2]]` | `[1, "a", [2]]` |
-| dict | `{a: 1, "b c": 2, 7: true}` | `{"a": 1, "b c": 2, 7: true}` |
+| dict | `{"a": 1, "b c": 2, 7: true}` | `{"a": 1, "b c": 2, 7: true}` |
 | function | `(x) => x * 2` | its own text: `(x) => x * 2`, with rows broken to fit (below) |
 
 **Numbers.** Integers run from -65536 to 65535. A result outside that range, or a
@@ -168,7 +169,7 @@ From tightest to loosest:
 | 11 | `+` `-` | `+` also joins two strings |
 | 9 | `<` `>` `<=` `>=` | numbers, or strings (by character code) |
 | 8 | `==` `!=` | |
-| 7 | `&` | bitwise, on the low 16 bits: `-1 & 255` is 255 |
+| 7 | `&` | bitwise, on integers, taking their low 16 bits: `-1 & 255` is 255 |
 | 6 | `^` | bitwise exclusive or |
 | 5 | `\|` | bitwise or |
 | 4 | `&&` | booleans only; right side only if needed |
@@ -204,7 +205,9 @@ string gives a one-character string.
 | `return expr` | in a function; `return` alone returns null |
 | `{ … }` | a block |
 
-Bodies of `if`, `else` and `for` must be blocks in braces (except in a list or dict literal: see "`for` in a list or dict literal"). Assignment is a statement,
+Bodies of `if`, `else` and `for` must be blocks in braces, or another `if` (so
+`else if` works, as does `for (x in l) if (x > 0) { … }`); in a list or dict literal
+the body may also be an element (see "`for` in a list or dict literal"). Assignment is a statement,
 not an expression: `a = b = 1` is a syntax error, and so is `let a, b`.
 
 ## Variables
@@ -217,8 +220,8 @@ local, and a local must be declared before it is used. A `let` in a block, or in
 `for`'s header, at the prompt or in a function, is only known until the block or loop
 ends, and may hide a variable of the same name outside it; twice in one block is a
 duplicate name error. So `for (let i = 0; …)` at the prompt leaves no `i` behind, and
-can be typed again; to create a global inside a block, declare it first (`let g`) and
-assign it there. A closure made in the block keeps it. A
+can be typed again; to create a global inside a block, declare it first, outside the
+block (`let g = null`), and assign it there. A closure made in the block keeps it. A
 loop's passes share the one variable (in JavaScript each pass has its own), so closures
 made in a loop all see its last value. Using a name that exists nowhere is an undeclared
 name error. A `let` run again by a loop sets the variable again.
@@ -244,7 +247,7 @@ in it that is longer than a row (a long string, say) is wrapped by the screen.
 |---|---|---|
 | `length()` | list, string | its length |
 | `push(v)` | list | adds `v` at the end; gives the new length |
-| `pop()` | list | removes and gives the last value |
+| `pop()` | list | removes and gives the last value; null if the list is empty |
 | `slice(start, end)` | list, string | a copy of that part; `end` optional, negatives count from the end |
 | `indexOf(v)` | list, string | the first position of `v`, or -1 |
 
@@ -256,7 +259,7 @@ unknown method or type error.
 | Type | Works with | Type error |
 |---|---|---|
 | integer, float | arithmetic `+ - * /`, unary `-`, comparison `< > <= >=`, `==`; as an index (if whole) | `.length()` and other methods |
-| integer (and whole floats in range) | bitwise `& \| ^ ~` (on the low 16 bits) | bitwise on a float with a fraction |
+| integer | bitwise `& \| ^ ~` (on the low 16 bits) | bitwise on a float (a whole float in the integer range is already an integer) |
 | string | `+` joins two strings; `+=`; `< > <= >=` by character code; `==`; `s[i]` (a one-character string); `length()`, `slice()`, `indexOf()` (finds a substring); `for (c in s)` gives each character as a one-character string | `-`, `*` (no repeating), assigning `s[i] = …` (strings can't be changed) |
 | list | `l[i]` and `l[i] = …`; `length()`, `push()`, `pop()`, `slice()`, `indexOf()`; `for (x in l)` gives each value; `==` (same list only) | `+` (no joining), `<` and the other comparisons |
 | dict | `d[k]`, `d.k`, and assigning to either; `for (k in d)` gives each key, in the order added (removing one moves the last into its place); assigning null removes a key; `==` (same dict only); `d.f(x)` calls the function in field `f` | methods such as `length()` |
@@ -266,7 +269,8 @@ unknown method or type error.
 
 Any value can be a dict key: strings, numbers (`1` and `1.0` are the same key),
 booleans, null, and even lists, though a list key only matches the same list. A name
-written before `:` in a dict literal, or after `.`, is a string key: `{a: 1}` is `{"a": 1}`.
+after `.` is a string key: `d.a` is `d["a"]`. A name before `:` in a dict literal is an
+expression like any other: `{a: 1}` uses the value of the variable `a`.
 `==` and `!=` work on any two values and never give a type error.
 
 ## Packages
@@ -364,18 +368,20 @@ os.delete("TEMP", false)             // delete it if it is there
 if (os.read("NOTES", null) == null && os.error() == 70) { … }
 ```
 
-A file that `os.load` can't read as a value (a syntax error in it) is an error even with
-a fallback, which is only for ProDOS's failures.
+The fallback is only for ProDOS's failures. These are errors even with one: a file that
+`os.load` can't read as a value (a syntax error in it), a file too long for a string
+(`os.read` of 64K or more: string too long), and a name or contents that isn't a string
+(type error).
 
 | Function | Gives | Fallback |
 |---|---|---|
-| `os.read(name)` | the file's contents, as a string (at most 64K) | `os.read(name, f)` |
+| `os.read(name)` | the file's contents, as a string (less than 64K) | `os.read(name, f)` |
 | `os.write(name, s)` | writes the string as the file's contents (a new file is a text file); true | `os.write(name, s, f)` |
 | `os.save(name, x)` | writes `x` as `to.str` would, with no limit on length, a row broken after a `, `, `; ` or `{ ` once it is 200 characters long, and a Return at the end; true | `os.save(name, x, f)` |
 | `os.load(name)` | `to.val` of the file: what `os.save` wrote | `os.load(name, f)` |
 | `os.delete(name)` | removes the file; true | `os.delete(name, f)` |
-| `os.cat()` | a list of the names of the files in the prefix's directory | `os.cat(f)` |
-| `os.prefix()`, `os.prefix(name)` | the prefix, as `"/EDEN/"`; or sets it (true) | `os.prefix(name, f)` (getting it has none) |
+| `os.cat()` | a list of the names of the files (and subdirectories) in the prefix's directory | `os.cat(f)` |
+| `os.prefix()`, `os.prefix(name)` | the prefix, as `"/EDEN/"` (`""` if none is set); or sets it (true) | `os.prefix(name, f)` (getting it has none) |
 | `os.error()` | the last `os` function's ProDOS error, or 0 if it worked (70 is "file not found") | |
 | `os.quit()` | leaves the language, for ProDOS's launcher | |
 
@@ -399,8 +405,8 @@ precise.
 
 ### gr
 
-Hi-res is Applesoft's routines, with this ROM's
-Applesoft changes: a line is centred (every dot within 0.71 pixels of the true line, and
+Hi-res is Wozniak's routines from the Programmer's Aid #1 manual (the ones Applesoft
+uses), with some changes: a line is centred (every dot within 0.71 pixels of the true line, and
 mostly the same dots drawn either way round) and clearing is 3.5 times faster. Only page
 1 ($2000–$3FFF) is used: the heap keeps page 2. Coordinates may be floats (they are
 floored); one off the screen is an illegal quantity error. Each function but `scrn` and

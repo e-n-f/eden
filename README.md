@@ -18,9 +18,21 @@ print, read lines, reach the hardware and convert values.
 Eden's disk, which adds `os` (files), `gr` (lo-res and hi-res graphics) and
 the rest of `math`.
 
-`docs/reference.md` describes the language as it is now. `docs/values.md`,
-`docs/programs.md` and `docs/syntax.md` are the design, and
-`docs/implementation.md` the plan and working notes.
+The documentation:
+
+| File | What it says |
+|------|--------------|
+| `docs/reference.md` | The language as it is now, with what each feature costs in ROM |
+| `docs/syntax.md` | Why the language is the way it is |
+| `docs/implementation.md` | How the interpreter works: the ROM and memory layout, an entry from the keyboard to its result, variables and calls, the collector, EDEN.SYSTEM, known problems |
+| `docs/values.md` | How values and heap objects are laid out, and how the garbage collector works |
+| `docs/programs.md` | The tokenized code the interpreter stores and runs |
+| `docs/history.md` | The log kept while Eden was built, step by step, and the plans it started from |
+| `docs/vm.md` | A Sweet 16-style VM that was tried and taken out |
+
+The source is commented throughout: each file starts with what it does
+and how it fits with the rest, and each routine says what it takes,
+gives and changes.
 
 ## Building
 

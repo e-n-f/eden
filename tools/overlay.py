@@ -7,7 +7,8 @@ Enhanced //e ROM.
 
 STOCK.rom is the 16K $C000-$FFFF image (342-0304-A then 342-0303-A).
 Each PART is a file whose name ends in its start address in hex, as
-ld65 writes them: build/eden.rom.C4C8 goes at $C4C8.
+ld65 writes them (the Makefile has it write build/part.XXXX):
+build/part.C4C8 goes at $C4C8.
 """
 import hashlib
 import os

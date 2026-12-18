@@ -1,46 +1,84 @@
-; Zero page, the input buffer and other fixed memory for the new language.
+; Zero page, the input buffer and other fixed memory for the language.
 ;
-; The floating-point code's own zero page is defined in fp.s ($90-$B0).
+; This file only defines addresses: it makes no bytes.  lang.s includes
+; it, and so does EDEN.SYSTEM (src/system/system.s), which shares these
+; locations with the ROM; tools/romsyms.py reads it (and defs.s) to know
+; which names EDEN.SYSTEM already has, so every definition here must stay
+; a plain "NAME = value" line.
+;
+; Who owns which part of zero page (docs/implementation.md has the map):
+;
+;   $00-$01    the collector's mark stack pointer (GSP)
+;   $02-$14    the interpreter: value registers R0-R2, SKIPN, TOKP, IV,
+;              and the collector's GCPIN and GV
+;   $15-$1F    EDEN.SYSTEM's gr (src/system/gr.s)
+;   $20-$4F    the Monitor (cursor, prompt, A1-A4 and so on); ProDOS
+;              uses $3A-$4F as scratch, so nothing kept between calls
+;              may live there.  The collector borrows A1-A4, $40 and
+;              $4C-$4D, which are only used while the Monitor runs.
+;   $50-$87    the interpreter (Applesoft's old zero page), with the
+;              collector's GTAG and GQ at $67-$69
+;   $90-$B0    the floating-point routines (fp.s)
+;   $B1-$C6    the parser, the editor, the lister and to.val
+;   $C7-$CF    EDEN.SYSTEM (os.cat, gr)
+;   $D0-$FF    the interpreter: pointers, the lexer, scratch
+;
+; A value is 3 bytes: a tag, then two payload bytes (docs/values.md).
+; When a value is in zero page at v, v+1 and v+2 are a little-endian
+; pointer for a heap value, so "lda (v+1),y" reads its object directly.
+; R0, R1, R2, ENV and FENV are values, and are roots for the collector.
 
 INDEX   = $5E                           ; a pointer for the floating point
+                                        ; (MOVMF, LOADF: 2 bytes)
 
 ; ---------------------------------------------------------------------------
 ; Monitor locations.
 
 CH      = $24                           ; cursor column
 PROMPT  = $33                           ; prompt character for GETLN
+                                        ; (not used: the editor prints its
+                                        ; own '>')
 SOFTEV  = $03F2                         ; Reset vector
-PWREDUP = $03F4                         ; Reset vector check byte
-IN      = $0200                         ; GETLN's input buffer
+PWREDUP = $03F4                         ; Reset vector check byte: must be
+                                        ; SOFTEV's high byte EOR $A5
+IN      = $0200                         ; GETLN's input buffer: the row
+                                        ; being lexed, zero-terminated
 
-GETLN   = $FD6A
-COUT    = $FDED
-CROUT   = $FD8E
-PRBYTE  = $FDDA
+GETLN   = $FD6A                         ; read a line into IN (X: length)
+COUT    = $FDED                         ; print A (high bit set), via CSW
+CROUT   = $FD8E                         ; print a Return
+PRBYTE  = $FDDA                         ; print A as two hex digits
 CLRCXROM = $C006                        ; slot ROMs at $C100-$CFFF
 SETCXROM = $C007                        ; the internal $Cxxx ROM there
 RDCXROM = $C015                         ; bit 7 set: the internal ROM
-MOVE    = $FE2C                         ; copy A1 through A2 to A4 (Y = 0)
-A1L     = $3C
-A2L     = $3E
-A4L     = $42
+MOVE    = $FE2C                         ; copy A1 through A2 to A4 (Y = 0):
+                                        ; A2 is the LAST byte, inclusive
+A1L     = $3C                           ; MOVE's source, its end, and its
+A2L     = $3E                           ; destination (2 bytes each); the
+A4L     = $42                           ; collector uses them too
 
 ; ---------------------------------------------------------------------------
 ; The interpreter's own zero page.  The Monitor only uses $00-$01 (while
 ; it boots) and $20-$4F.
 
-R0      = $02                           ; value registers: tag, low, high
-R1      = $05
-R2      = $08
+R0      = $02                           ; value registers: tag, low, high.
+R1      = $05                           ; R0 is the main one: expressions
+R2      = $08                           ; leave their value there, and the
+                                        ; binary operators take their
+                                        ; operands in R0 and R1
 SKIPN   = $0B                           ; nonzero: check, don't evaluate
-TOKP    = $0E                           ; the current token's operands
+                                        ; (a count: each skip adds one)
+TOKP    = $0E                           ; the current token's operands in
+                                        ; the code (2 bytes)
 IV      = $12                           ; a scratch value (3 bytes)
 
-; Pointers and counts.
-CODEP   = $D0                           ; reading code
-CODEW   = $D2                           ; writing code
-PTR1    = $D4                           ; scratch pointers
-PTR2    = $D6
+; Pointers and counts.  (Each of these is 2 bytes unless it says so.)
+CODEP   = $D0                           ; reading code: the next token
+CODEW   = $D2                           ; writing code: where the parser
+                                        ; puts the next token (CODEW must
+                                        ; follow CODEP: CODERUN, main.s)
+PTR1    = $D4                           ; scratch pointers (ALLOCH leaves
+PTR2    = $D6                           ; the new object in PTR1)
 SA      = $D8                           ; string views: pointer, length
 SAL     = $DA                           ; (SAL = SA + 2, SB = SA + 4)
 SB      = $DC
@@ -48,23 +86,36 @@ SBL     = $DE
 LEN     = $E0                           ; length of a list or string
 IDX     = $E2                           ; an index into it
 OBJ     = $E4                           ; the list being worked on
+                                        ; (OBJ, SA and SB may point into
+                                        ; an object: the collector fixes
+                                        ; them up, gc.s)
 CNT     = $E6                           ; a count of elements or bytes
 START   = $E8                           ; start of a slice
-TOKV    = $EC                           ; the token's value
+TOKV    = $EC                           ; the token's value: an integer
+                                        ; literal, or where a name's or
+                                        ; comment's text starts in IN
 
-VSP     = $F0                           ; value stack pointer (grows down)
-HEAPNX  = $F2                           ; next free byte of the heap
-LEXP    = $F4                           ; lexer position in IN
-TOK     = $F5                           ; current token
+VSP     = $F0                           ; value stack pointer (grows down
+                                        ; from VSTOPH's page; points at the
+                                        ; top value)
+HEAPNX  = $F2                           ; next free byte of the heap's
+                                        ; main region (from HEAPLO up)
+LEXP    = $F4                           ; lexer position in IN (1 byte)
+TOK     = $F5                           ; current token (1 byte)
 TOKX    = $F6                           ; hex digit count, string length
+                                        ; (unused now: hex literals went)
 TOKS    = $F7                           ; where the token started in IN
-T0      = $F8                           ; scratch bytes
-T1      = $F9
-T2      = $FA
+                                        ; (ERROR puts its ^ under it)
+T0      = $F8                           ; scratch bytes (T0 and T1 are
+T1      = $F9                           ; also an allocation's size, low
+T2      = $FA                           ; and high, for ALLOCH)
 T3      = $FB
 LASTT   = $B1                           ; parsing: the last token but comments
+                                        ; (whether a { starts a block)
 NESTN   = $B2                           ; parsing: brackets open, and a bit
 NEST    = $B3                           ; for each (1: a block's {), 2 bytes
+                                        ; (shifted in and out, newest in
+                                        ; bit 0 of NEST: lex.s)
 ETOPR   = $B5                           ; the editor (edit.s): its rows,
 ELAST   = $B6                           ; the first and the last;
 ELS     = $B7                           ; the next to run;
@@ -75,17 +126,26 @@ ELEND   = $BB                           ; editing: one past a row's text;
 EQ      = $BC                           ; in a string, or a column;
 ER      = $BD                           ; a row, or a column;
 EF      = $BE                           ; the first column to move
-CSW     = $36                           ; the output routine
+CSW     = $36                           ; the output routine (the Monitor's
+                                        ; output hook, 2 bytes)
 EDITF   = $BF                           ; Ctrl-E: $85, then halved by LOOP
+                                        ; (so $42 while its entry runs,
+                                        ; $43 while EPRE lists its value)
 LTOK    = $C0                           ; the lister: the last token,
 LMEAS   = $C1                           ; $FF while measuring,
 LCOL    = $C2                           ; and the column measured to
 VSRC    = $C3                           ; to.val: the rest of its string
 VLEN    = $C5                           ; (a view, as SA and SAL are)
-PARSING = $FD                           ; nonzero while parsing (for ^)
+PARSING = $FD                           ; nonzero while parsing (for ^):
+                                        ; $81 for an entry from the editor
+                                        ; (bit 7: show a ^ under an error,
+                                        ; and edit the entry again), $40
+                                        ; for to.val's string (bit 6: its
+                                        ; rows come from the string), 0
+                                        ; while running
 
 ; Scratch in Applesoft's old TXTTAB...VARNAM ($67-$82), which the
-; floating-point code doesn't use.  TMPF2 (lang.s) is $6B-$6F.
+; floating-point code doesn't use.  TMPF2 (defs.s) is $6B-$6E.
 MNAME   = $70                           ; a method call: the name,
 MLEN    = $72                           ; its length,
 NARGS   = $73                           ; the number of arguments,
@@ -93,31 +153,45 @@ COL     = $74                           ; the receiver's kind (METHTAB),
 MH      = $75                           ; and the handler (2 bytes)
 MSTEP   = $6A                           ; the size of a table entry, less
                                         ; the name
-ENV     = $77                           ; the environment (a dict value)
+ENV     = $77                           ; the environment (a dict value):
+                                        ; the global variables, made by
+                                        ; COLD and kept across errors
 STMTOK  = $7A                           ; set at the start of a statement
 QUIET   = $7B                           ; set if a line has nothing to print
 LOOPD   = $7C                           ; how many loops deep
 LOOPF   = $7D                           ; T_BREAK or T_CONTINUE: on the way out
 LETBASE = $7E                           ; ENV's count when the line started
+                                        ; (a let may set a global added
+                                        ; after that again: a loop's let)
 LISTV   = $83                           ; for in a list literal: where the
                                         ; list is on the value stack (2)
 LISTK   = $87                           ; and its closing token: T_RB for a
                                         ; list, T_RBRACE for a dict
 FENV    = $80                           ; the running function's environment
-                                        ; (a value: null at the prompt)
+                                        ; (a value: null at the prompt, or
+                                        ; a block for an entry's locals)
 TOKF    = $50                           ; a float literal from the lexer
+                                        ; (4 bytes, packed: fp.s)
 TMPF    = $55                           ; left operand of a float operation
+                                        ; (4 bytes)
 FRAMEV  = $5A                           ; the value stack when the running
                                         ; function was called
 NNAMES  = $5C                           ; parsing: names in SCOPES,
 FDEPTH  = $5D                           ; and how many functions deep
-CODEBLK = $EA                           ; the code block being run
+CODEBLK = $EA                           ; the code block being run: its
+                                        ; heap object (TG_BYTES), or the
+                                        ; start of the code in CODEBUF;
+                                        ; closures keep offsets from it
 LEND    = $EE                           ; where the lister stops
 HASFN   = $FC                           ; parsing: the line has a function
+                                        ; (then CODERUN copies it to the
+                                        ; heap before it runs)
 
 ; The collector's zero page.  The Monitor's A1-A4 are free except while
 ; the Monitor itself runs, and MOVE uses A1, A2 and A4.
 GCPIN   = $0C                           ; nonzero: code blocks stay put
+                                        ; (COLLECT's A: 1 while a line
+                                        ; runs, 0 from the prompt)
 GSP     = $00                           ; the mark stack's top (2 bytes;
                                         ; the Monitor uses $00-$01 only
                                         ; while it boots)
@@ -136,13 +210,31 @@ NEWA    = $4C                           ; where the object at GV goes
 
 ; ---------------------------------------------------------------------------
 ; Memory.
+;
+;   $0800-$0FFF  CODEBUF: the tokens of the entry being typed and run
+;   $1000-$10FF  SCOPES: while parsing, the names of the locals
+;   $1100-$110F  FBASE: while parsing, where each function's names start
+;   $1180-$119E  the collector's variables (DSLOT to R1END)
+;   $1200-$1FFF  MSTK: the collector's mark stack
+;   $2000-$5FFF  HIRES: the heap's second region (from H2LO's page)
+;   $6000-...    HEAPLO: the heap's main region, growing up, and
+;   ...-$BFFF    the value stack, growing down from VSTOPH's page
+;
+; None of $0800-$1FFF is in the heap, so the collector can keep its own
+; state there while it moves objects.
 
 CODEBUF = $0800                         ; tokenized code for the prompt
-CODEEND = $1000
+CODEEND = $1000                         ; EMIT's limit: "too complex" past
+                                        ; it.  (to.val's code goes after
+                                        ; the entry's, at CODEW)
 SCOPES  = $1000                         ; parsing: the names of the locals
                                         ; (their addresses in the code,
                                         ; low bytes, then high at +$80),
+                                        ; NNAMES of them, up to 128
 FBASE   = $1100                         ; and where each function's start
+                                        ; (FBASE,d: NNAMES when the
+                                        ; function at depth d began; 0
+                                        ; for the entry; up to MAXFN)
 MSTK    = $1200                         ; the collector's mark stack
 MSTKEND = $2000                         ; (1,792 object addresses);
 DSLOT   = $1180                         ; OBJ, SA and SB as values
@@ -153,6 +245,8 @@ GVEC    = GS + 2                        ; what to do with each value
 RVEC    = GVEC + 2                      ; of an object, of the roots,
 WVEC    = RVEC + 2                      ; and each object in the heap;
 GCFLAG  = WVEC + 2                      ; collected while running a line;
+                                        ; (LOOP then collects again with
+                                        ; code blocks free to move)
 GT      = GCFLAG + 1                    ; scratch (2 bytes);
 GEND    = GT + 2                        ; the end of the region walked,
 GREG    = GEND + 2                      ; which (0: the main one),
