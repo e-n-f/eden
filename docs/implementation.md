@@ -91,11 +91,11 @@ From the linker's map (`build/eden.map`):
 
 | Where | Used | Free |
 |---|---|---|
-| $D000–$F7FF (with the entry points at $E000) | 10,114 | 126 |
+| $D000–$F7FF (with the entry points at $E000) | 10,143 | 97 |
 | The internal $Cxxx ROM: the collector, most of `math`, `length`, `pop` | 1,277 | 27 (6 of them at $C84A) |
 | The disassembler's space: the editor | 402 | 0 |
 | The Monitor's free blocks and `L` | 98 | 2 |
-| **All** | **11,891** | **155** |
+| **All** | **11,920** | **126** |
 
 The floating point is about 2,400 bytes of it. `docs/reference.md`
 ("What each feature costs") estimates what each feature costs, and
@@ -339,6 +339,15 @@ instead. The error stubs (`SYNERR`, `TYPERR` and the rest) share one
 The messages are one table of strings, each ending with its high bit
 set (`MSGS`).
 
+Ctrl-C stops a running program with a `break` error (`CHKBRK`,
+`stmt.s`). A program that runs for ever loops or recurses, so the
+keyboard is looked at on each pass of a loop (`RUNBODY`) and in each
+call (`CALL`). With no key waiting the check is 19 cycles, against
+thousands for a pass or a call: the empty counting loop in "Speed" is
+0.4% slower for it, and `fib(15)` 0.2%. A key other than Ctrl-C is left
+waiting for the editor or `con.input`. A long built-in, such as `join` of a big
+list, isn't stopped until it ends. 29 bytes.
+
 ### Methods and packages
 
 A method call `x.name(args)` pushes its arguments on the value stack and
@@ -579,4 +588,4 @@ the plans):
   the heap off page 1 instead.
 * **Dict indexes:** dicts are searched in order.
 * **Slots as `os` handles**, to write to a printer or read from a modem.
-* **A Ctrl-C to stop a running program.**
+* **Continuing after Ctrl-C**, as Applesoft's `CONT` does.

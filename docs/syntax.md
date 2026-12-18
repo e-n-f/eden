@@ -273,6 +273,6 @@ value, one more argument, which the function then gives instead, with
 without `try`. (The plan was for `os` functions to give an error value;
 but then a mistyped name at the prompt failed in silence.)
 
-Not built: Ctrl-C to stop a running program, and continuing after a
-stop, as with Applesoft's `CONT`. Ctrl-Reset returns to the prompt,
-keeping the variables.
+Ctrl-C stops a running program with a `break` error, and Ctrl-Reset
+returns to the prompt; both keep the variables. Not built: continuing
+after a stop, as with Applesoft's `CONT`.

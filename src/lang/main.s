@@ -425,9 +425,8 @@ PRMSG:          ldy     #0
                 rts
 
 ; The messages, each with the high bit set on its last character: the
-; errors (in the order of their numbers in defs.s), then these.
-MSGERROR = ERRDUP + 1                   ; " error" and a Return
-MSGBANNER = ERRDUP + 2                  ; "EDEN", at a cold start
+; errors (in the order of their numbers in defs.s), then MSGERROR and
+; MSGBANNER (defs.s too).
 
 ; The same as edasm.inc's DCI: the last character with its high bit set.
 .macro MSG s
@@ -450,5 +449,6 @@ MSGS:           MSG     "syntax"                ; ERRSYN, 0
                 MSG     "argument count"        ; ERRARGS
                 MSG     "undeclared name"       ; ERRUNDEF
                 MSG     "duplicate name"        ; ERRDUP, 12
+                MSG     "break"                 ; ERRBRK, 13
                 .byte   " error", $0D | $80  ; (and a Return)
                 MSG     "EDEN"                  ; MSGBANNER

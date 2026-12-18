@@ -273,10 +273,8 @@ FAIL:           sta     OSERR
                 jsr     INT2FAC
                 jsr     FOUT            ; (A, Y: the text)
                 jsr     STROUT
-@end:           ldx     #ERRDUP + 1     ; " error", and on as ERROR does
-                jsr     PRMSG           ; (the message after the last
-                                        ; error's, MSGERROR in main.s,
-                                        ; is " error" and a Return)
+@end:           ldx     #MSGERROR       ; " error" and a Return (defs.s),
+                jsr     PRMSG           ; and on as ERROR does
                 jmp     EDERR
 
 ; ProDOS errors' messages: the error, then the text, then 0.  A 0 in
