@@ -19,7 +19,7 @@ A program that uses only the first works in both. In plain Eden, a function of `
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
 what to cut. The ROM language is about 11,900 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 170 bytes are free, in pieces (145 of them in
+ROM and the Monitor's free blocks; about 155 bytes are free, in pieces (126 of them in
 $D000–$F7FF). EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
@@ -120,7 +120,8 @@ significant digits, from about 1E-38 to 1E+38. A result too large is an `?overfl
 error`; one too small is 0. They print with 6 digits, in plain form from 0.0001 to
 999999 and as `d.dddddE±XX` otherwise; whole numbers below 8,388,608 print in full. A
 literal keeps its first 6 or 7 digits and rounds on the next one, so `985788.6898`
-reads as `985789` and `8388607` as `8388610`. The number functions are in the `math`
+reads as `985789` and `8388607` as `8388610`; a literal too large is an overflow error, and
+one too small is 0. The number functions are in the `math`
 package (below); `sin`, `log`, `exp` and the rest come with Extended Eden.
 
 **Strings** hold up to 65,535 characters; a literal holds up to 255. Escapes: `\n` and

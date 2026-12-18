@@ -91,11 +91,11 @@ From the linker's map (`build/eden.map`):
 
 | Where | Used | Free |
 |---|---|---|
-| $D000–$F7FF (with the entry points at $E000) | 10,095 | 145 |
-| The internal $Cxxx ROM: the collector, most of `math`, `length`, `pop` | 1,282 | 22 (6 of them at $C84A) |
+| $D000–$F7FF (with the entry points at $E000) | 10,114 | 126 |
+| The internal $Cxxx ROM: the collector, most of `math`, `length`, `pop` | 1,277 | 27 (6 of them at $C84A) |
 | The disassembler's space: the editor | 402 | 0 |
 | The Monitor's free blocks and `L` | 98 | 2 |
-| **All** | **11,877** | **169** |
+| **All** | **11,891** | **155** |
 
 The floating point is about 2,400 bytes of it. `docs/reference.md`
 ("What each feature costs") estimates what each feature costs, and
@@ -554,28 +554,20 @@ allocate.
 
 ## Known problems
 
-Found by reading the code while commenting it, and not yet checked in
-MAME; each is marked `NOTE:` in the source.
+* `math.pow` with a large negative whole `y` works out `x` to the `|y|`
+  first, then divides 1 by it, so `math.pow(2, -200)` is an overflow
+  error rather than 0, and `math.pow(0.5, -200)` a division by zero
+  rather than an overflow.
 
-* `&&` and `||` take the carry from `NEXT` into `NEEDB`'s addition, so
-  when the right side starts with a dict literal's `{` (or a
-  function), it is skipped and the left side is the result:
-  `true && {"k": false}.k` gives `true` (`expr.s`).
-* The collector's rescan after the mark stack overflows (`WALK`) goes by
-  the heap bounds the previous collection left, so after the first
-  collection it walks nothing (`gc.s`). The mark stack overflows only
-  with more than 1,792 objects waiting to be scanned, such as a list of
-  more than 1,792 lists.
-* −1.0 exactly isn't seen as whole (`TOINT`, `fp.s`), so a float result
-  of −1 stays a float: `0.5 - 1.5 == -1` is false.
-* `FIN` mishandles exponents of 128 and more: `1e150` reads as 0, and a
-  third exponent digit is dropped once the exponent reaches 20.
-* `os.write` of a 1- or 2-character string writes the wrong bytes, as
-  the string is fetched into a register that fetching the name then
-  overwrites (`system.s`).
-* `math.pow(x, -65536)` is 1 (`math.s`).
-* `COLDOS` doesn't clear `EDITF` or `GCFLAG`, so what is in memory at
-  power-on can make the first entry behave as Ctrl-E.
+Fixed after they were found while commenting the code (`make test` has
+a test for each): `&&` and `||` skipping a right side that starts with
+a dict literal (`NEEDB` took the carry `NEXT` left); the collector's
+rescan after its mark stack overflows, which walked nothing after the
+first collection (`WALK`); −1.0 not taken as whole (`TOINT`); exponents
+of 128 or more wrapping round, and a third exponent digit dropped
+(`FIN`), and `0e64` and more an overflow (`SCALE`); `os.write` of a 1-
+or 2-character string writing the path's bytes; and `math.pow(x,
+-65536)` giving 1.
 
 ## Not built
 

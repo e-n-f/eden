@@ -342,20 +342,22 @@ OLOAD:          lda     #1
 
 ; os.write(path, s): the file is s (a text file, if it is new).
 ; os.write(path, s, f): the same, or f if ProDOS fails.  Gives true.
-; s that isn't a string is a type error, even with a fallback.
-; NOTE: the view of s is made in SB from R1 before CREATEF, whose
-; GETPATH fetches the path with GETARG, which overwrites R1.  A string
-; of 1 or 2 characters is kept inside the value itself, so SB then
-; points into R1 (VIEW, value.s), and what is written is 1 or 2 bytes of
-; the path's value instead of s.  Longer strings are on the heap, and an
-; empty one writes nothing, so they are right.
+; s that isn't a string is a type error, even with a fallback (checked
+; first, so that the file is left alone).
+; s is viewed in a copy in R2: CREATEF's GETPATH fetches the path with
+; GETARG into R1, and a string of 1 or 2 characters is kept inside the
+; value itself, so a view of it in R1 would then see the path (VIEW,
+; value.s).  CREATEF leaves R2 alone.  (The fix is PR #3's.)
 OWRITE:         lda     #2
                 sta     OBASE
                 lda     #1
                 jsr     GETARG          ; R1 = s
                 ldx     #R1
-                ldy     #SB - SA        ; SB, SBL = a view of s (SA is
-                jsr     VIEW            ; for the path, GETPATH)
+                ldy     #R2
+                jsr     MOVR            ; R2 = s
+                ldx     #R2
+                ldy     #SB - SA
+                jsr     VIEW            ; SB, SBL = a view of s
                 bcc     @str
                 jmp     TYPERR          ; (not a string)
 @str:           jsr     CREATEF         ; open the file, emptied

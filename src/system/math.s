@@ -469,9 +469,8 @@ MMOD:           jsr     NUMARG          ; FX = a
 ; quantity error if y < 0; with x < 0 it is an illegal quantity error,
 ; from LOGF.  A whole y works by squaring: x^|y| from the bits of |y|,
 ; then 1 / that for a negative y, so 0 to a negative whole y is a
-; division by zero error.)
-; NOTE: |y| is worked out in 16 bits, so y = -65536 is taken as 0, and
-; math.pow(x, -65536) gives 1.
+; division by zero error.  |y| is worked out in 24 bits, the tag being
+; the top byte, as y = -65536 has 65536 for its size.)
 MPOW:           lda     #1
                 jsr     GETARG          ; R1 = y
                 lda     R1
@@ -503,25 +502,31 @@ MPOW:           lda     #1
 @int:           lda     R1              ; |y|, and its sign
                 sta     ASIGN
                 bpl     @abs
-                sec                     ; (negative: 0 - y, in 16 bits)
-                lda     #0
-                sbc     R1 + 1
+                sec                     ; (negative: 0 - y, in 24 bits:
+                lda     #0              ; the tag becomes 1 for -65536,
+                sbc     R1 + 1          ; and 0 for the rest)
                 sta     R1 + 1
                 lda     #0
                 sbc     R1 + 2
                 sta     R1 + 2
-@abs:           lda     R1 + 1          ; PN = |y|
+                lda     #0
+                sbc     R1
+                sta     R1
+@abs:           lda     R1 + 1          ; PN = |y| (3 bytes)
                 sta     PN
                 lda     R1 + 2
                 sta     PN + 1
+                lda     R1
+                sta     PN + 2
                 jsr     NUMARG          ; FX = x
                 jsr     STFX
                 lda     #<ONE           ; FT = 1
                 ldy     #>ONE
                 jsr     MOVFM
                 jsr     STFT
-@bit:           lsr     PN + 1          ; for each bit of |y|, from the
-                ror     PN              ; lowest: FT *= FX if it is set,
+@bit:           lsr     PN + 2          ; for each bit of |y|, from the
+                ror     PN + 1          ; lowest: FT *= FX if it is set,
+                ror     PN
                 bcc     @sq             ; then FX *= FX if there are more
                 lda     #<FX
                 ldy     #>FX
@@ -532,6 +537,7 @@ MPOW:           lda     #1
                 jsr     STFT
 @sq:            lda     PN
                 ora     PN + 1
+                ora     PN + 2
                 beq     @done           ; (no more bits)
                 jsr     LDFX
                 lda     #<FX
@@ -610,7 +616,8 @@ FT:             .res    4               ; scratch
 FW:             .res    4               ; POLY's variable
 FC:             .res    4               ; tan: cos x
 PP:             .word   0               ; POLY: the next coefficient,
-PN:             .word   0               ; and how many are left (pow: |y|)
+PN:             .res    3               ; and how many are left (pow: |y|,
+                                        ; 3 bytes)
 MEXPN:           .byte   0               ; log's exponent, exp's whole part
 ASIGN:          .byte   0               ; atn: x's sign (pow: y's; exp: t's),
 AINV:           .byte   0               ; whether |x| > 1,

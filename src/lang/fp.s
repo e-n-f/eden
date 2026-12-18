@@ -379,16 +379,16 @@ ZEROF:          stz     X1
 
 ; Shift the FAC right until it is a 24-bit integer in M1 (X1 = $96), with
 ; the fraction in E (Z set if it is 0).  C set, and the FAC as it was, if it
-; is less than 1 or more than 24 bits.
+; is less than 1/2 in size or more than 24 bits.
 ; (The shifts are arithmetic, so a negative number comes out rounded
-; down, with the fraction it lost in E.  "Less than 1" is X1 under $80,
-; which is also true of -1.0 exactly ($7F $800000), so -1.0 isn't taken
-; as a whole number here: see FACINT and TRUNC.)
+; down, with the fraction it lost in E.  X1 = $7F is from 1/2 up to 1 in
+; size: the only whole number there is -1.0 ($7F $800000), which comes
+; out as -1; the others come out as 0 or -1 with a fraction.)
 TOINT:          stz     E
                 stz     E + 1
                 stz     E + 2
                 lda     X1
-                cmp     #$80
+                cmp     #$7F
                 bcc     @bad
 @loop:          lda     X1
                 cmp     #$96
@@ -408,7 +408,8 @@ TOINT:          stz     E
 ; Under 1 in size is 0; otherwise the number is made positive, its
 ; fraction shifted out (TOINT) and the rest normalized, and the sign put
 ; back.  (2^23 and more are whole already: TOINT leaves them.  -1.0
-; counts as under 1, so it gives 0, not -1.0; FLOOR still gets -1.)
+; counts as under 1, so it gives 0, not -1.0: SINCOS, src/system/math.s,
+; counts on that.  -1.0 is never a value, as FACINT makes it -1.)
 TRUNC:          lda     X1
                 cmp     #$80
                 bcc     ZEROF
@@ -426,9 +427,8 @@ TRUNC:          lda     X1
 ; C set if the FAC holds a whole number from -65536 to 65535, which is
 ; then in IV as an integer value.  Otherwise the FAC is left as it was.
 ; (As an integer, M1's high byte is bits 23-16, which must be 0 or $FF to
-; be in range: it is the value's tag.  IV is then tag, low, high.  -1.0
-; isn't found, as TOINT doesn't take it, so it stays a float.  Uses E
-; and FSAVE.)
+; be in range: it is the value's tag.  IV is then tag, low, high.  Uses
+; E and FSAVE.)
 FACINT:         jsr     SAVEF
                 lda     X1              ; zero?
                 beq     @ok
@@ -467,8 +467,9 @@ INT2FAC:        lda     0,x
 ; ---------------------------------------------------------------------------
 ; Decimal.
 
-; FAC = FAC * 10^A (A from -63 to 63; beyond, overflow or zero).  Only
-; multiplies, which round, so that converting to and from decimal is as
+; FAC = FAC * 10^A (A from -63 to 63; beyond, overflow, or zero if A is
+; negative or the FAC is 0).  Only multiplies, which round, so that
+; converting to and from decimal is as
 ; exact as it can be.
 ; A is a signed byte.  For each bit of its size, lowest first, the FAC
 ; is multiplied by that power of ten from POW10 (X stepping 4 bytes at a
@@ -502,8 +503,10 @@ SCALE:          ldx     #0
                 lda     SN2
                 bne     @bit
                 rts
-@big:           txa                     ; 10^64 or more: overflow; 10^-64
-                bne     @zero           ; or less: 0 (whatever the FAC)
+@big:           ldy     X1              ; 0 stays 0 (0e99 is 0)
+                beq     @zero
+                txa                     ; 10^64 or more: overflow; 10^-64
+                bne     @zero           ; or less: 0
                 jmp     OVFL
 @zero:          jmp     ZEROF
 
@@ -574,11 +577,10 @@ SHL1:           asl     M1 + 2
 ; M1 is made a float (X1 = $96, NORM), multiplied by 10^FD (SCALE), and
 ; negated if there was a '-'.
 ;
-; FD is a signed byte, so the exponent only works within about -128 to
-; 127: as the code is, an exponent of 128 to 199 wraps round to a
-; negative power, giving 0 (1e150 is 0), and -128 to -199 to a positive
-; one, giving an overflow error.  And once EXN reaches 20, the exponent's
-; further digits are read but left out (1e250 reads as 1e25).
+; FD is a signed byte.  An exponent of three digits or more is out of
+; range whatever the digits (SCALE overflows from 10^64 and gives 0 from
+; 10^-64), so it counts as 99, and adding it to FD stops at -128 or 127
+; rather than wrapping round: 1e150 is an overflow and 1e-150 is 0.
 FIN:            jsr     ZEROF
                 stz     FD
                 stz     DPF
@@ -644,9 +646,8 @@ FIN:            jsr     ZEROF
                 bcs     @eend
                 iny
                 ldx     EXN
-                cpx     #20             ; (more than 199 overflows anyway)
-                bcs     @edig           ; (but see above: the digit is
-                                        ; just left out)
+                cpx     #10             ; a third digit: out of range
+                bcs     @ebig           ; anyway
                 sta     T0              ; EXN = EXN * 10 + the digit
                 txa
                 asl     a
@@ -654,8 +655,10 @@ FIN:            jsr     ZEROF
                 adc     EXN
                 asl     a
                 adc     T0
-                sta     EXN
+@eset:          sta     EXN
                 bra     @edig
+@ebig:          lda     #99             ; (as far as SCALE is concerned,
+                bra     @eset           ; as good as 100 or more)
 @eend:          lda     EXN             ; FD += the exponent
                 bit     ESG
                 bpl     @eplus
@@ -663,7 +666,12 @@ FIN:            jsr     ZEROF
                 inc     a
 @eplus:         clc
                 adc     FD
-                sta     FD
+                bvc     @fd             ; (out of a signed byte's range:
+                lda     #$7F            ; as far as it goes, the way the
+                bit     ESG             ; exponent goes)
+                bpl     @fd
+                lda     #$80
+@fd:            sta     FD
 @end:           sty     FINY
                 lda     #$96            ; M1 as a float
                 sta     X1

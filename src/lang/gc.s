@@ -361,18 +361,12 @@ GSIZE:          lda     (GV)
 ; (filler bytes are skipped).  The routine may clobber A, X, Y, GS and
 ; anything but GV.
 ;
-; Only RESCAN uses this, in the mark phase.  NOTE: it doesn't call START2,
-; so ATEND2 goes by GEND and GREG as the last collection's pass 2 left
-; them: GREG nonzero and GEND the end of the hi-res region, below HEAPLO.
-; So after the first collection since a cold start, the walk stops at
-; once, without calling RESCAN at all; it looks as if the mark stack's
-; overflow isn't handled as intended.
+; Only RESCAN uses this, in the mark phase.  START2 sets the bounds that
+; ATEND2 goes by (GEND, GREG) as well as GV: without them, the walk went
+; by the bounds the last collection's pass 2 left, and stopped at once.
 WALK:           sta     WVEC
                 stx     WVEC + 1
-                lda     #<HEAPLO
-                sta     GV
-                lda     #>HEAPLO
-                sta     GV + 1
+                jsr     START2          ; GV = the start of the heap
 @loop:          jsr     ATEND2
                 bcs     @rts
                 jsr     GSIZE
