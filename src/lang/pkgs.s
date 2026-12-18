@@ -38,6 +38,10 @@ CONTAB:         .byte   5, "print", 0, 255
                 .word   CWRITE
                 .byte   5, "input", 0, 0
                 .word   CINPUT
+                .byte   7, "globals", 0, 0
+                .word   CGLOBS
+                .byte   5, "clear", 0, 0
+                .word   CCLEAR
                 .byte   0
 HWTAB:          .byte   4, "peek", 1, 1
                 .word   HPEEK
@@ -109,6 +113,74 @@ RNDNEXT:        lda     RNDS
 
 ; ---------------------------------------------------------------------------
 ; con
+
+; con.clear(): forget every global variable, and go back to the prompt
+; at once (the rest of the entry isn't run).  The global dict is a new,
+; empty one, as at a cold start; nothing else reaches the old one's
+; values, so the next collection frees them.  It must be a new dict, not
+; the old one emptied: the code of functions (and of the entry) keeps
+; the entry number of each global it has used (GLOBAL, funcs.s), and none
+; of that code is run again, as no global holds it.
+CCLEAR:         jsr     NEWENV
+                jmp     LOOP
+; ENV = a new, empty global dict (COLD, main.s, too).
+NEWENV:         jsr     NEWDICT
+                ldx     #R0
+                ldy     #ENV
+                jmp     MOVR
+
+        .pushseg
+        .segment "LANGCF"               ; (for room: a handler there runs
+                                        ; with the $Cxxx ROM switched in)
+; con.globals(): a list of the global variables' names, as strings, in
+; the order they were declared: the global dict's keys, every other
+; value of its entries block, copied from there (PTR2) to the new list's
+; block (SB).  Nothing allocates while they are copied.
+CGLOBS:         jsr     ENVTOR0         ; LEN = 2 * the number of globals
+                jsr     LISTINFO
+                lda     LEN + 1         ; CNT = LEN / 2
+                lsr     a
+                sta     CNT + 1
+                lda     LEN
+                ror     a
+                sta     CNT
+                jsr     NEWLIST         ; R0 = the list: LEN = CNT, PTR2
+                lda     PTR2            ; its first element (none: LEN
+                sta     SB              ; is already 0)
+                lda     PTR2 + 1
+                sta     SB + 1
+                lda     ENV + 1         ; PTR2 = the global dict's key 0
+                sta     OBJ
+                lda     ENV + 2
+                sta     OBJ + 1
+                stz     IDX
+                stz     IDX + 1
+                jsr     ELEMAT
+                jmp     GLOBKEY
+        .segment "LANGCX"               ; (the rest, where there is room)
+GLOBKEY:        lda     LEN             ; one key for each element
+                ora     LEN + 1
+                beq     @done
+                ldy     #2
+@copy:          lda     (PTR2),y        ; key, to element
+                sta     (SB),y
+                dey
+                bpl     @copy
+                lda     #6              ; the next key: past its value
+                jsr     ADDP2
+                lda     SB              ; the next element
+                clc
+                adc     #3
+                sta     SB
+                bcc     @1
+                inc     SB + 1
+@1:             lda     LEN
+                bne     @2
+                dec     LEN + 1
+@2:             dec     LEN
+                bra     GLOBKEY
+@done:          rts
+        .popseg
 
 ; con.write(a, b, …): strings as they are, anything else as the prompt
 ; would print it.  Gives null.  (With A the argument's number, 0 up,

@@ -303,6 +303,8 @@ package doesn't have (`math.foo()`); either prints the name first, as for a vari
 | `con.print(a, b, …)` | prints each value with nothing between, then a Return; strings without quotes, anything else as the prompt prints it; gives null |
 | `con.write(a, b, …)` | the same without the Return |
 | `con.input()` | reads a line from the keyboard and gives it as a string (print a prompt first with `con.write`) |
+| `con.globals()` | a list of the names of the global variables, as strings, in the order they were declared |
+| `con.clear()` | forgets every global variable and goes straight back to the prompt: the rest of the entry isn't run, and what only the globals held is freed (memory blocks too) |
 | `hw.peek(address)` | the byte at that address |
 | `hw.poke(address, byte)` | stores the byte; a value over 255 is an bad quantity error |
 | `hw.call(address)` | runs the machine code there (`JSR`); gives null |
@@ -526,6 +528,8 @@ parts that could go, with the ROM they would free and what would be lost.
 | `to.str` (with output capture) | ~95 | |
 | `to.val` | ~130 | no way to read back what `to.str` writes |
 | `con.input` | ~30 | |
+| `con.globals` and `con.clear` | ~115, most in the $Cxxx ROM | no way to list or forget the globals but a cold start |
+| Classes (`"class"` in `d.f(x)`) | ~110 | `gr.hplot(g, …)` only; a dict's functions aren't passed the dict |
 | `hw` | ~55 | |
 | `math` (`floor`, `ceil`, `rnd`, `sqrt`) | ~200, mostly in the $Cxxx ROM | |
 | `math.sqrt` | ~75 | |

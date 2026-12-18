@@ -349,6 +349,34 @@ check "dict errors" '{LBRACE}"a": 1{RBRACE}\n{^X}[1].x\n{LBRACE}{RBRACE}.f()\n{^
 f
 ?unknown name error'
 
+# con.globals: the globals' names; con.clear forgets them all, and the
+# rest of its entry, and a function that used a global doesn't come back.
+check "globals" 'con.globals()
+let a = 1; let b = "x"
+let f = () => a
+f(); con.globals()
+con.clear(); 5
+a
+con.globals()
+let a = 2; let f = 3
+[a, f, con.globals()]
+' \
+'>con.globals()
+[]
+>let a = 1; let b = "x"
+>let f = () => a
+>f(); con.globals()
+["a", "b", "f"]
+>con.clear(); 5
+>a
+a
+?unknown name error
+>con.globals()
+[]
+>let a = 2; let f = 3
+>[a, f, con.globals()]
+[2, 3, ["a", "f"]]'
+
 # Classes: a missing field's call goes to the dict's "class", with the
 # dict first; a class's class is tried next; a package can be a class.
 check "classes" 'let k = {LBRACE}"f": (s, x) => s.n + x{RBRACE}
