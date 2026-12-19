@@ -921,7 +921,7 @@ bcabcabcabcabcabcabc"' 5
 # A function's code block moves while it runs: collections during h (its
 # garbage strings) slide it down past t's dropped list.  Each place
 # kept in it (a loop's, the caller's in a frame, an assignment's name on
-# the value stack, a for's, a method's name, to.val's) is an offset.
+# the value stack, a for's, a method's name; to.val's in the disk tests) is an offset.
 checktail "code moves while it runs" 'let z = "0123456789"
 z = z + z + z + z; z = z + z + z
 let t = []
@@ -939,8 +939,6 @@ let c = 0
 let f = (n) => {LBRACE}
 for (let x in h(n)) {LBRACE} c += 1 {RBRACE} {RBRACE}
 f(300); c
-{WAIT9}{WAIT9}let v = () => to.val("h(300)[7]")
-v()
 {WAIT9}{WAIT9}let q = []; q.push(h(300)[9]); q
 {WAIT9}{WAIT9}to.str(h).length()
 ' \
@@ -952,9 +950,6 @@ v()
 +  for (let x in h(n)) { c += 1 } }
 >f(300); c
 300
->let v = () => to.val("h(300)[7]")
->v()
-"s7"
 >let q = []; q.push(h(300)[9]); q
 ["s9"]
 >to.str(h).length()
@@ -1011,69 +1006,21 @@ x=5
 hi bob'
 
 check "to and hw" 'to.str([1, "a"]) + "!"
-[to.val("12"), to.val("-1.5e2")]
+[to.str(12), to.str(-1.5e2)]
 [to.chr(65), to.code("A")]
 hw.poke(768, 42); hw.peek(768)
 con
 ' \
 '>to.str([1, "a"]) + "!"
 "[1, \"a\"]!"
->[to.val("12"), to.val("-1.5e2")]
-[12, -150]
+>[to.str(12), to.str(-1.5e2)]
+["12", "-150"]
 >[to.chr(65), to.code("A")]
 ["A", 65]
 >hw.poke(768, 42); hw.peek(768)
 42
 >con
 con'
-
-check "to.val" 'con.print(to.str("ab"), to.str(1))
-to.val("[1, 2 + 3]")
-let d = {LBRACE}"a": [1], "f": (n) => n * 2}
-let e = to.val(to.str(d))
-[e.a, e.f(21)]
-let r = to.chr(13)
-to.val("{LBRACE}" + r + "7: [1," + r + "2]}")
-let g = (s) => to.val(s) + 1
-g("2")
-to.val("to.val(\"[3]\")")
-' \
-'>con.print(to.str("ab"), to.str(1))
-"ab"1
->to.val("[1, 2 + 3]")
-[1, 5]
->let d = {"a": [1], "f": (n) => n * 2}
->let e = to.val(to.str(d))
->[e.a, e.f(21)]
-[[1], 42]
->let r = to.chr(13)
->to.val("{" + r + "7: [1," + r + "2]}")
-{7: [1, 2]}
->let g = (s) => to.val(s) + 1
->g("2")
-3
->to.val("to.val(\"[3]\")")
-[3]'
-
-check "to.val limits" 'let n = 0
-for (let i = 0; i < 300; i += 1) {LBRACE}
-n += to.val("1") {RBRACE}
-{WAIT9}n
-to.val("[1] 2")
-to.val("x = 1")
-to.val(5)
-' \
-'>let n = 0
->for (let i = 0; i < 300; i += 1) {
-+  n += to.val("1") }
->n
-300
->to.val("[1] 2")
-?syntax error
->to.val("x = 1")
-?syntax error
->to.val(5)
-?type error' 20
 
 check "floats" '[1/3, 2/3, 1/7, 0.1+0.2]
 [1e10, 1e-5, 0.001,\n1e38, 1e-38, 1e-40]
@@ -1420,6 +1367,29 @@ q r{^E}{^X}d.f{^E}{WAIT1}{RET}{WAIT1}d.f(1)
 +  3]
 [1, 2, 3]'
 
+# Entries longer than the screen: rows off it are kept above the heap.
+# A 32-row block; scrolling up to its first row to edit it, and back
+# down; a syntax error above the screen, which scrolls back to it; and
+# Ctrl-E on a function longer than the screen, run again.
+checktail "editor, long entries" 'let s = 0\n{WAIT}{LBRACE} s += 100\n{WAIT}s += 1\n{WAIT}s += 2\n{WAIT}s += 3\n{WAIT}s += 4\n{WAIT}s += 5\n{WAIT}s += 6\n{WAIT}s += 7\n{WAIT}s += 8\n{WAIT}s += 9\n{WAIT}s += 10\n{WAIT}s += 11\n{WAIT}s += 12\n{WAIT}s += 13\n{WAIT}s += 14\n{WAIT}s += 15\n{WAIT}s += 16\n{WAIT}s += 17\n{WAIT}s += 18\n{WAIT}s += 19\n{WAIT}s += 20\n{WAIT}s += 21\n{WAIT}s += 22\n{WAIT}s += 23\n{WAIT}s += 24\n{WAIT}s += 25\n{WAIT}s += 26\n{WAIT}s += 27\n{WAIT}s += 28\n{WAIT}s += 29\n{WAIT}s += 30\n{WAIT}{RBRACE}\n{WAIT9}s\n{WAIT}' \
+'+  }
+>s
+565' 4
+
+checktail "editor, long entries, scrolling" 'let s = 0\n{WAIT}{LBRACE} s += 100\n{WAIT}s += 1\n{WAIT}s += 2\n{WAIT}s += 3\n{WAIT}s += 4\n{WAIT}s += 5\n{WAIT}s += 6\n{WAIT}s += 7\n{WAIT}s += 8\n{WAIT}s += 9\n{WAIT}s += 10\n{WAIT}s += 11\n{WAIT}s += 12\n{WAIT}s += 13\n{WAIT}s += 14\n{WAIT}s += 15\n{WAIT}s += 16\n{WAIT}s += 17\n{WAIT}s += 18\n{WAIT}s += 19\n{WAIT}s += 20\n{WAIT}s += 21\n{WAIT}s += 22\n{WAIT}s += 23\n{WAIT}s += 24\n{WAIT}s += 25\n{WAIT}s += 26\n{WAIT}s += 27\n{WAIT}s += 28\n{WAIT}s += 29\n{WAIT}s += 30\n{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}s = 1; {WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{RBRACE}\n{WAIT9}s\n{WAIT}' \
+'+}
+>s
+566' 4
+
+checktail "editor, long entries, an error above" 'let s = 0\n{WAIT}{LBRACE} s += 100\n{WAIT}s += 1\n{WAIT}s += 2\n{WAIT}s += 3\n{WAIT}s += 4\n{WAIT}s += 5\n{WAIT}s += 6\n{WAIT}s += 7\n{WAIT}s += 8\n{WAIT}s += 9\n{WAIT}s += 10\n{WAIT}s += 11\n{WAIT}s += 12\n{WAIT}s += 13\n{WAIT}s += 14\n{WAIT}s += 15\n{WAIT}s += 16\n{WAIT}s += 17\n{WAIT}s += 18\n{WAIT}s += 19\n{WAIT}s += 20\n{WAIT}s += 21\n{WAIT}s += 22\n{WAIT}s += 23\n{WAIT}s += 24\n{WAIT}s += 25\n{WAIT}s += 26\n{WAIT}s += 27\n{WAIT}s += 28\n{WAIT}s += 29\n{WAIT}s += 30\n{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}){WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{RBRACE}\n{WAIT9}{RIGHT}{DEL}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}\n{WAIT9}s\n{WAIT}' \
+'+}
+>s
+565' 4
+
+checktail "editor, long entries, ctrl-e" 'let f = () => {LBRACE}\n{WAIT}let s = 0\n{WAIT}s += 1000 + 2000 + 1\n{WAIT}s += 1000 + 2000 + 2\n{WAIT}s += 1000 + 2000 + 3\n{WAIT}s += 1000 + 2000 + 4\n{WAIT}s += 1000 + 2000 + 5\n{WAIT}s += 1000 + 2000 + 6\n{WAIT}s += 1000 + 2000 + 7\n{WAIT}s += 1000 + 2000 + 8\n{WAIT}s += 1000 + 2000 + 9\n{WAIT}s += 1000 + 2000 + 10\n{WAIT}s += 1000 + 2000 + 11\n{WAIT}s += 1000 + 2000 + 12\n{WAIT}s += 1000 + 2000 + 13\n{WAIT}s += 1000 + 2000 + 14\n{WAIT}s += 1000 + 2000 + 15\n{WAIT}s += 1000 + 2000 + 16\n{WAIT}s += 1000 + 2000 + 17\n{WAIT}s += 1000 + 2000 + 18\n{WAIT}s += 1000 + 2000 + 19\n{WAIT}s += 1000 + 2000 + 20\n{WAIT}s += 1000 + 2000 + 21\n{WAIT}s += 1000 + 2000 + 22\n{WAIT}s += 1000 + 2000 + 23\n{WAIT}s += 1000 + 2000 + 24\n{WAIT}s += 1000 + 2000 + 25\n{WAIT}s += 1000 + 2000 + 26\n{WAIT}s += 1000 + 2000 + 27\n{WAIT}s += 1000 + 2000 + 28\n{WAIT}s += 1000 + 2000 + 29\n{WAIT}s += 1000 + 2000 + 30\n{WAIT}s += 1000 + 2000 + 31\n{WAIT}s += 1000 + 2000 + 32\n{WAIT}s += 1000 + 2000 + 33\n{WAIT}s += 1000 + 2000 + 34\n{WAIT}s += 1000 + 2000 + 35\n{WAIT}s += 1000 + 2000 + 36\n{WAIT}s += 1000 + 2000 + 37\n{WAIT}s += 1000 + 2000 + 38\n{WAIT}s += 1000 + 2000 + 39\n{WAIT}s += 1000 + 2000 + 40\n{WAIT}return s\n{WAIT}{RBRACE}\n{WAIT9}f{^E}{WAIT9}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}{DOWN}{WAIT}\n{WAIT9}f()\n{WAIT}' \
+'>f()
+120820' 4
+
 check "package errors" 'let con = 1
 {^X}to.foo(1)
 to.int(1)
@@ -1583,6 +1553,98 @@ g = null
 >let t = () => to.val("(x) => x * 3")
 >[t()(5), t()(f(7)())]
 [15, 42]' 6
+
+# to.val is EDEN.SYSTEM's.
+check "to.val numbers" '[to.val("12"), to.val("-1.5e2")]
+' \
+'>[to.val("12"), to.val("-1.5e2")]
+[12, -150]'
+
+check "to.val" 'con.print(to.str("ab"), to.str(1))
+to.val("[1, 2 + 3]")
+let d = {LBRACE}"a": [1], "f": (n) => n * 2}
+let e = to.val(to.str(d))
+[e.a, e.f(21)]
+let r = to.chr(13)
+to.val("{LBRACE}" + r + "7: [1," + r + "2]}")
+let g = (s) => to.val(s) + 1
+g("2")
+to.val("to.val(\"[3]\")")
+' \
+'>con.print(to.str("ab"), to.str(1))
+"ab"1
+>to.val("[1, 2 + 3]")
+[1, 5]
+>let d = {"a": [1], "f": (n) => n * 2}
+>let e = to.val(to.str(d))
+>[e.a, e.f(21)]
+[[1], 42]
+>let r = to.chr(13)
+>to.val("{" + r + "7: [1," + r + "2]}")
+{7: [1, 2]}
+>let g = (s) => to.val(s) + 1
+>g("2")
+3
+>to.val("to.val(\"[3]\")")
+[3]'
+
+check "to.val limits" 'let n = 0
+for (let i = 0; i < 300; i += 1) {LBRACE}
+n += to.val("1") {RBRACE}
+{WAIT9}n
+to.val("[1] 2")
+to.val("x = 1")
+to.val(5)
+' \
+'>let n = 0
+>for (let i = 0; i < 300; i += 1) {
++  n += to.val("1") }
+>n
+300
+>to.val("[1] 2")
+?syntax error
+>to.val("x = 1")
+?syntax error
+>to.val(5)
+?type error' 20
+
+checktail "code moves while it runs, to.val" 'let z = "0123456789"
+z = z + z + z + z; z = z + z + z
+let t = []
+for (let i=0; i<300; i+=1) {LBRACE}
+t.push([i]) {RBRACE}
+{WAIT9}let h = (n) => {LBRACE} let k = []
+for (let i=0; i<n; i+=1) {LBRACE}
+let j = z + z
+k.push("s" + to.str(i)) {RBRACE}
+return k {RBRACE}
+t = null
+let w = 0; w = h(300)[199]
+{WAIT9}{WAIT9}w
+let c = 0
+let f = (n) => {LBRACE}
+for (let x in h(n)) {LBRACE} c += 1 {RBRACE} {RBRACE}
+f(300); c
+{WAIT9}{WAIT9}let v = () => to.val("h(300)[7]")
+v()
+{WAIT9}{WAIT9}let q = []; q.push(h(300)[9]); q
+{WAIT9}{WAIT9}to.str(h).length()
+' \
+'>let w = 0; w = h(300)[199]
+>w
+"s199"
+>let c = 0
+>let f = (n) => {
++  for (let x in h(n)) { c += 1 } }
+>f(300); c
+300
+>let v = () => to.val("h(300)[7]")
+>v()
+"s7"
+>let q = []; q.push(h(300)[9]); q
+["s9"]
+>to.str(h).length()
+106' 30
 
 check "string indexOf" '"banana".indexOf("nan")
 "ab".indexOf("x")

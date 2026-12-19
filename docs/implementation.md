@@ -91,11 +91,10 @@ From the linker's map (`build/eden.map`):
 
 | Where | Used | Free |
 |---|---|---|
-| $D000–$F7FF (with the entry points at $E000) | 10,026 | 214 |
-| The internal $Cxxx ROM: the collector, most of `math`, `length`, `pop` | 1,277 | 27 (6 of them at $C84A) |
-| The disassembler's space: the editor | 402 | 0 |
-| The Monitor's free blocks and `L` | 98 | 2 |
-| **All** | **11,802** | **244** |
+| $D000–$F7FF (with the entry points at $E000) | 10,238 | 2 |
+| The internal $Cxxx ROM: the collector, most of `math`, `length`, `pop`, and some package handlers | 1,288 | 16 |
+| The Monitor's and the disassembler's free blocks: the editor and more | 496 | 6 |
+| **All** | **12,022** | **24** |
 
 The floating point is about 2,400 bytes of it. `docs/reference.md`
 ("What each feature costs") estimates what each feature costs, and
@@ -112,7 +111,7 @@ not. `src/lang/zp.s` has every address, with comments.
 | $02–$14 | The interpreter: the value registers `R0`–`R2`, `SKIPN`, `TOKP`, `IV`; the collector's `GV` |
 | $15–$1F | EDEN.SYSTEM's `gr` |
 | $20–$4F | The Monitor. ProDOS uses $3A–$4F as scratch, so nothing kept between calls may be there. The collector borrows A1–A4 ($3C–$43) and $4C–$4D, and `gr` uses $26–$27 as Applesoft does |
-| $50–$87 | The interpreter (Applesoft's old zero page): `ENV`, `FENV`, the method and loop state, `HEAPLIM` and `VSFLR` ($85, $86: the heap's and the value stack's limits at memory blocks), `LISTV` and `LISTK`; the running code (`CODEBV`, `CODEBLK`, `FRAMEV`) at $60–$62 and $65–$66; the collector's `GTAG` and `GQ` at $67–$69 and `fp.s`'s `INDEX` at $5E. EDEN.SYSTEM's `MP` (a memory block, or its heap walk) and `HP` (its hooks' pointer) at $88–$8B. A few bytes are free ($54, $59–$5B, $63–$64, $8E–$8F, and $0C–$0D and $EA–$EB elsewhere; EDEN.SYSTEM uses $8C–$8D) |
+| $50–$87 | The interpreter (Applesoft's old zero page): `ENV`, `FENV`, the method and loop state, `HEAPLIM` and `VSFLR` ($85, $86: the heap's and the value stack's limits at memory blocks), `LISTV` and `LISTK`; the running code (`CODEBV`, `CODEBLK`, `FRAMEV`) at $60–$62 and $65–$66; the collector's `GTAG` and `GQ` at $67–$69 and `fp.s`'s `INDEX` at $5E. EDEN.SYSTEM's `MP` (a memory block, or its heap walk) and `HP` (its hooks' pointer) at $88–$8B. The editor's `ENA` and `ENB` at $8E–$8F (and `ECV` at $EA). A few bytes are free ($54, $59–$5B, $63–$64, and $0C–$0D and $EB elsewhere; EDEN.SYSTEM uses $8C–$8D) |
 | $90–$AD | The floating point (`fp.s`); $A0, $A2, $AA and $AB in it are free |
 | $AE–$B0 | Free |
 | $B1–$C6 | The parser's brackets, the editor, the lister and `to.val` |
@@ -171,6 +170,17 @@ Ctrl-Reset comes back to. An entry goes through it like this:
    `+` in column 0, and the editor moves the cursor, shifts characters
    within a row and moves rows to open or close one. When Return asks
    for the entry to run, the editor sets `ERUN` and goes back to `LOOP`.
+   An entry longer than the screen keeps its rows off the screen in
+   the free memory just above the heap: `ENA` rows above the screen and
+   `ENB` below, the nth above at `HEAPNX` + 80n and the nth below 40
+   bytes after it (`EADDR`). Nothing allocates while an entry is edited
+   or checked, so that memory stays free until it runs; `EROOM` checks
+   there is room below `HEAPLIM` and the value stack. Scrolling copies a
+   row between the screen and there (`EPUSH`, `EPOP`); the lexer and
+   `EDERR` count rows from the entry's first, above the screen or not
+   (`EVROW`). Return runs the entry only on its last row, so `ENB` is 0
+   when it runs, and `EPRERUN` scrolls it so that a syntax error's
+   message can't scroll its rows off the top.
 2. **Checking.** `LOOP` calls `EGETLN` again, which now puts the first
    row in `IN` and returns. `PSTART` sets `PARSING` and `SKIPN`, and
    `LINE` (`stmt.s`) goes through the whole entry: each time it asks

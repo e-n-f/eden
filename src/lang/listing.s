@@ -265,7 +265,10 @@ PRTEXT:         lda     (TOKP)
                 bra     @loop
 
 ; The literals with operands, by token - 1 (see @tab above).
+        .pushseg
+        .segment "LANG2"                ; (for room)
 LLITTAB:        .word   LINT, LINT, LFLOAT, LSTR ; (N_HEX is unused)
+        .popseg
 
 ; An integer literal: its value as a number, printed as FOUT writes it.
 LINT:           jsr     EINT            ; (R0 is free: the lister's

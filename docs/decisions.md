@@ -369,3 +369,30 @@ refused.
 **ROT= and SCALE= as fields.** A graphics context is a dict, so `g.rot`
 and `g.scale` are its state, as `g.hcolor` is; `gr.draw`'s own `rot` and
 `scale` arguments still win for that call.
+
+## Entries longer than the screen
+
+*Done.* The editor's text was the screen, so an entry was at most 23
+rows, and Ctrl-E couldn't bring back a longer function. Now the rows
+scrolled off the top or the bottom are kept in the free memory just
+above the heap, and Up and Down at the screen's edge bring them back,
+up to 120 rows. About 380 bytes of ROM.
+
+**Free memory, not heap objects.** Keeping the rows as a heap list of
+strings cost about 545 bytes: the list had to be a root for the
+collector, made only when needed, and kept apart from the code buffer.
+But nothing allocates while an entry is edited or checked (checking
+only checks: literals, lists and environments are made when it runs),
+so the memory above `HEAPNX` is free all that time, and a row there is
+a fixed 40 bytes at a computed address. The screen's rows are still the
+text being edited, so the rest of the editor is unchanged.
+
+**Rows, not longer lines.** Rows are still 38 characters. The one case
+that needs longer lines is a long string constant, and it can be
+written as strings joined with `+`.
+
+**Room for it.** The ROM had 151 bytes free. Some package handlers
+(`con.home`, `con.inverse`, `con.text`, `con.get`, `hw.pdl`) moved to
+the internal $Cxxx ROM, which `MCALL` switches in for them, and
+`to.val` moved to EDEN.SYSTEM: reading back what `to.str` writes is
+mostly for `os.load`, which is EDEN.SYSTEM's anyway.
