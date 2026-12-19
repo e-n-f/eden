@@ -179,14 +179,20 @@ ADDEND:         bvc     NORM
 ALGNSW:         bcc     WSWAP
 ; Shift the FAC right (arithmetic), into E.
 ; (C = the sign, from bit 7 of M1, comes in at the top.)
+; HOT: 1.7% of the time in float additions.  Measure before making it
+; slower (docs/implementation.md, "Speed").
 RTAR:           lda     M1
                 asl     a
 ; Shift right with C coming in, and one more in the exponent: an
 ; overflow error if it was already $FF.
+; HOT: 2% of the time in float additions.  Measure before making it
+; slower (docs/implementation.md, "Speed").
 RTLOG:          inc     X1
                 beq     OVFL
 ; Shift M1 and E right one place, as a 6-byte number: C goes in at the
 ; top of M1, and the bottom bit of E + 2 comes out in C.
+; HOT: 13% of the time in float additions.  Measure before making it
+; slower (docs/implementation.md, "Speed").
 RTLOG1:         ror     M1              ; 6 bytes: M1 and E.  (Woz
                 ror     M1 + 1          ; simulated ROR, which the first
                 ror     M1 + 2          ; 6502s didn't have.)
@@ -340,6 +346,8 @@ LOADZ:          ldy     #0
                 ldx     #X2
                 .byte   $2C             ; (skip the LDX)
 MOVFM:          ldx     #X1
+; HOT: 3% of the time in float additions.  Measure before making it
+; slower (docs/implementation.md, "Speed").
 LOADF:          sta     INDEX
                 sty     INDEX + 1
                 ldy     #0
@@ -354,6 +362,8 @@ LOADF:          sta     INDEX
 ; Store the FAC in the zero page at X (MOVMFZ), or at X (low), Y.
 ; 4 bytes, through INDEX.  Clobbers A and Y.
 MOVMFZ:         ldy     #0
+; HOT: 2% of the time in float additions.  Measure before making it
+; slower (docs/implementation.md, "Speed").
 MOVMF:          stx     INDEX
                 sty     INDEX + 1
                 ldy     #3
@@ -384,6 +394,8 @@ ZEROF:          stz     X1
 ; down, with the fraction it lost in E.  X1 = $7F is from 1/2 up to 1 in
 ; size: the only whole number there is -1.0 ($7F $800000), which comes
 ; out as -1; the others come out as 0 or -1 with a fraction.)
+; HOT: 6% of the time in float additions.  Measure before making it
+; slower (docs/implementation.md, "Speed").
 TOINT:          stz     E
                 stz     E + 1
                 stz     E + 2

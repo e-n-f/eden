@@ -23,6 +23,8 @@
 ; fields (dicts.s), so everything here works on a dict's entries too.
 
 ; R0 is a list: OBJ points at it, LEN is its length.
+; HOT: 1.5% of the time in making garbage.  Measure before making it
+; slower (docs/implementation.md, "Speed").
 LISTINFO:       lda     R0 + 1
                 sta     OBJ
                 lda     R0 + 2
@@ -53,6 +55,8 @@ TIMES3V:        jsr     TIMES3
                 lda     PTR2 + 1
                 sta     SAL + 1
                 rts
+; HOT: 3% of the time in making garbage (3% in dict fields).  Measure
+; before making it slower (docs/implementation.md, "Speed").
 TIMES3:         lda     IDX + 1         ; PTR2 = IDX * 2
                 sta     PTR2 + 1
                 lda     IDX
@@ -67,6 +71,8 @@ TIMES3:         lda     IDX + 1         ; PTR2 = IDX * 2
                 rts
 
 ; PTR1 = the block of the list at OBJ (meaningless if it has none).
+; HOT: 2% of the time in dict fields (2% in making garbage).  Measure
+; before making it slower (docs/implementation.md, "Speed").
 BLKPTR:         ldy     #L_BLK + 1
                 lda     (OBJ),y
                 sta     PTR1
@@ -77,6 +83,8 @@ BLKPTR:         ldy     #L_BLK + 1
 
 ; PTR2 = the address of element IDX of the list at OBJ: the block, plus
 ; the header, plus 3 * IDX.  (No check against the length.)
+; HOT: 2% of the time in dict fields (2% in a loop on a global).
+; Measure before making it slower (docs/implementation.md, "Speed").
 ELEMAT:         jsr     TIMES3
                 jsr     BLKPTR
                 lda     PTR1
@@ -93,6 +101,9 @@ P2HDR:          sta     PTR2 + 1        ; (and past the header)
 ; R0 = element IDX of the list at OBJ.
 GETELEM:        jsr     ELEMAT
 ; R0 = the value at PTR2.
+; HOT: 4% of the time in dict fields, and 1% or more in every benchmark
+; profiled.  Measure before making it slower (docs/implementation.md,
+; "Speed").
 GETP2:          ldy     #2
 @copy:          lda     (PTR2),y
                 sta     R0,y
@@ -343,6 +354,8 @@ CLSCALL:        jsr     INSERT          ; class.f(d, args), from the top
 ; (GETARG fetches them) and the object and arguments still on the value
 ; stack; afterwards they are dropped, and the result is in R0.  Not
 ; evaluated when skipping (IFRUN).
+; HOT: 5% of the time in push and pop (3% in slicing strings).  Measure
+; before making it slower (docs/implementation.md, "Speed").
 DOMCALL:        jsr     IFRUN
                 dec     a               ; NARGS = A - 1: not the object
                 sta     NARGS
@@ -574,6 +587,9 @@ LPUSH:          jsr     GETARG0          ; R1 = x
 ; Add R0 at the end of the list at OBJ, LEN long (or of a dict's entries).
 ; LEN and the list's length go up by one.  May allocate (GROW), which may
 ; collect: R0 and OBJ are moved with their objects.
+; HOT: 3% of the time in making garbage (2% in collecting with live
+; data).  Measure before making it slower (docs/implementation.md,
+; "Speed").
 APPEND:         jsr     LENIDX
                 jsr     ROOM
                 bcs     @store
@@ -591,6 +607,9 @@ APPEND:         jsr     LENIDX
 
 ; C set if the block of the list at OBJ has room for element IDX: its
 ; size is at least HDRLEN + 3 * (IDX + 1).  C clear if it has no block.
+; HOT: 2% of the time in making garbage (2% in collecting with live
+; data).  Measure before making it slower (docs/implementation.md,
+; "Speed").
 ROOM:           ldy     #L_BLK
                 lda     (OBJ),y
                 cmp     #TG_BLK

@@ -163,6 +163,8 @@ VIEW2:          jsr     VIEWR0
 
 ; Compare the strings at SA and SB, giving A as for COMPARE.  Uses up
 ; the views (and T0).
+; HOT: 1.7% of the time in dict fields.  Measure before making it slower
+; (docs/implementation.md, "Speed").
 STRCMP:         jsr     GETCH0          ; the next character of a
                 bcs     @aend
                 sta     T0
