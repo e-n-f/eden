@@ -483,7 +483,10 @@ uses the 65C02's `ROR` on memory. Sums, differences, products and
 quotients are each the exact result rounded once (`RNDE`): half to even,
 but quotients half up. (Woz's sums were truncated, his quotients lost a
 bit when under 1, and his subtraction shifted one number before lining
-the two up, so x - x wasn't always 0.)
+the two up, so x - x wasn't always 0.)  Every float result is checked
+for being a whole number in the integer range (`FACINT`); most have a
+fraction bit in M1's low byte, so that is looked at first, before
+`TOINT` shifts the fraction out a bit at a time.
 
 Decimal input (`FIN`) and output (`FOUT`) are new. `FIN` reads from `IN`
 at Y and scales by a table of powers of ten (multiplying, or dividing

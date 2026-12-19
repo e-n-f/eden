@@ -450,7 +450,12 @@ TRUNC:          lda     X1
 ; (As an integer, M1's high byte is bits 23-16, which must be 0 or $FF to
 ; be in range: it is the value's tag.  IV is then tag, low, high.  Uses
 ; E and FSAVE.)
-FACINT:         jsr     SAVEF
+FACINT:         lda     X1              ; (for speed: most floats have a
+                cmp     #$8F            ; fraction in M1's low byte, under
+                bcs     @try            ; 2^15 with any bit of it set)
+                lda     M1 + 2
+                bne     @frac
+@try:           jsr     SAVEF
                 lda     X1              ; zero?
                 beq     @ok
                 jsr     TOINT
@@ -469,7 +474,7 @@ FACINT:         jsr     SAVEF
                 sec
                 rts
 @no:            jsr     RESTF
-                clc
+@frac:          clc
                 rts
 
 ; Load the integer in the register at X into the FAC.
