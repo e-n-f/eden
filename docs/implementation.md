@@ -483,7 +483,9 @@ sums truncated.
 
 Decimal input (`FIN`) and output (`FOUT`) are new. `FIN` reads from `IN`
 at Y and scales by tables of powers of ten, rounding on the first digit
-it drops; `FOUT` prints 6 digits, rounding from 7, in plain form from
+it drops; `FOUT` scales once to 6 or 7 digits (an estimate of the
+power of ten that can only be one too small, after Russ Cox's
+research.swtch.com/fp) and rounds once to 6 digits, printed in plain form from
 0.0001 to 999999 and as `d.dddddE±XX` otherwise, and whole numbers below
 2^23 in full. Overflow and division by zero are the language's errors;
 a result too small is 0.
