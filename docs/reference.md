@@ -531,8 +531,8 @@ there:
 
 | Where | Used | Free | What can go there |
 |---|---|---|---|
-| $D000–$F7FF | 10,004 | 236 | anything |
-| The internal $Cxxx ROM | 1,243 | 61 | the collector, and what `MCALL` switches it in for: methods and package functions |
+| $D000–$F7FF | 10,001 | 239 | anything |
+| The internal $Cxxx ROM | 1,282 | 22 | the collector, and what `MCALL` switches it in for: methods and package functions |
 | The Monitor's and the disassembler's free blocks | 512 | 2 | small pieces at fixed addresses, mostly the editor |
 
 Some features can't be cut without cutting the language:
@@ -569,7 +569,7 @@ These are the parts that could go, with the ROM they would free and what would b
 | `math` (`floor`, `ceil`, `rnd`, `sqrt`) | 242 | 85 in $D000, the rest $Cxxx | |
 | `math.rnd` | 87 | 48 in $D000 | |
 | `math.sqrt` | 58 | $Cxxx | |
-| `con.globals` and `con.clear` | 85 | mostly $Cxxx | no way to list or forget the globals but a cold start |
+| `to.keys` and `con.clear` | 124 | mostly $Cxxx | no way to list a dict's keys, or to list or forget the globals but a cold start |
 | `to.str` (with output capture) | ~80 | $D000 | |
 | `for` in list and dict literals | 78 | $D000 | `push` in a loop, or setting keys in a loop |
 | Classes (`"class"` in `d.f(x)`) | 74 | $D000 | `gr.hplot(g, …)` only; a dict's functions aren't passed the dict |
