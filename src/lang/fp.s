@@ -129,6 +129,8 @@ ABSWP1:         sec
 ; Swap the FAC and the ARG, leaving a copy of M1 in E.
 ; (E to E + 2 get the new M1, which was M2, and E + 3 whatever Y was.
 ; A ends as the new X2, and X as 0.)
+; HOT: 3% of the time in (i * 7) / 3.  Measure before making it slower
+; (docs/implementation.md, "Speed").
 WSWAP:          ldx     #4
 @1:             sty     E - 1,x
                 lda     X1 - 1,x
@@ -196,9 +198,10 @@ ADDEND:         bvc     NORM
 NORM:           stz     E
                 stz     E + 1
                 stz     E + 2
-; HOT: 6% of the time in to.str of integers (3% in con.print of them),
-; normalizing each integer as a float before it is printed.  Measure
-; before making it slower (docs/implementation.md, "Speed").
+; HOT: 12% of the time in dividing integers ((i * 7) / 3; 11% in
+; math.floor(i / 2), 3% in to.str of integers), normalizing integers as
+; floats and the results.  Measure before making it slower
+; (docs/implementation.md, "Speed").
 NORME:          lda     M1
                 asl     a
                 eor     M1
@@ -274,6 +277,9 @@ COMPL1:         lda     #0
 WFDIV:          jsr     MD1
                 sbc     X1
                 jsr     MD2
+; HOT: 5% of the time in dividing integers ((i * 7) / 3; 5% in
+; math.floor(i / 2)).  Measure before making it slower
+; (docs/implementation.md, "Speed").
 DIV1:           sec                     ; (not Woz's: M2 - E kept in A,
                 lda     M2 + 2          ; X and on the stack, instead of
                 sbc     E + 2           ; all on the stack, for speed)
@@ -288,6 +294,9 @@ DIV1:           sec                     ; (not Woz's: M2 - E kept in A,
                 stx     M2 + 1
                 pla
                 sta     M2 + 2
+; HOT: DIV3, 6% of the time in dividing integers ((i * 7) / 3; 6% in
+; math.floor(i / 2)).  Measure before making it slower
+; (docs/implementation.md, "Speed").
                 .byte   $24             ; (skip the PLA: BIT of a zero
 DIV3:           pla                     ; page byte, which keeps C)
                 rol     M1 + 2
@@ -340,6 +349,8 @@ OVCHK:          bpl     MD3
 ; bit comes out in C, and the product's low bits go into E as the
 ; multiplier's leave it; when the bit is 1, the multiplicand, |ARG|'s mantissa, is added.  Y counts from 23
 ; down to 0.  The 48-bit product is then in M1 (high) and E (low).
+; HOT: 3% of the time in (i * 7) / 3.  Measure before making it slower
+; (docs/implementation.md, "Speed").
 WFMUL:          jsr     MD1
                 adc     X1
                 jsr     MD2
@@ -514,20 +525,34 @@ FACINT:         lda     X1              ; (for speed: most floats have a
 ; Load the integer in the register at X into the FAC.
 ; (Any 24-bit value: tag, low, high, the tag being bits 23-16.  INTCHK,
 ; value.s, uses that for an integer result that is out of range.)
-; (Not done yet, for speed: when the tag only repeats the sign of the
-; high byte, as it does for anything from -32768 to 32767, load high and
-; low a byte up, with X1 = $8E, so that NORM has 8 fewer places to shift.
-; About 23 bytes, for 2-3% of a loop of float additions (x += 1.5),
-; where a sum that comes out whole becomes an integer and is converted
-; back for the next addition.)
-INT2FAC:        lda     0,x
+; When the tag only repeats the sign of the high byte, as it does for
+; anything from -32768 to 32767, high and low go in a byte up, with X1 =
+; $8E, so that NORM has 8 fewer places to shift.  (The tag plus that
+; sign, from ASL, is 0 just then: $00 + 0 or $FF + 1.)
+; (On the way to NORM, which is hot: a sum that comes out whole becomes
+; an integer and is converted back for the next float addition, every
+; integer operand of / comes through here, and so does every integer
+; printed.)
+INT2FAC:        lda     2,x             ; high's sign to C
+                asl     a
+                lda     0,x
+                adc     #0
+                bne     @full
+                lda     2,x             ; a byte up
+                sta     M1
+                lda     1,x
+                sta     M1 + 1
+                stz     M1 + 2
+                lda     #$8E
+                bra     @x
+@full:          lda     0,x
                 sta     M1
                 lda     2,x
                 sta     M1 + 1
                 lda     1,x
                 sta     M1 + 2
                 lda     #$96
-                sta     X1
+@x:             sta     X1
                 jmp     NORM
 
 ; ---------------------------------------------------------------------------
