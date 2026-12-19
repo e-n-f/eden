@@ -94,29 +94,18 @@ LOOP:           ldx     #$FF            ; drop whatever was on the 6502
                 txs                     ; stack (an error may come here
                                         ; from deep in a call)
                 jsr     EMPTY           ; and on the value stack
-                stz     PARSING         ; (running, not parsing)
-                stz     LOOPD           ; (in no loop,
-                stz     LOOPF           ; not on the way out of one,
-                stz     NNAMES          ; with no locals,
-                stz     BBASE
-                stz     SDEPTH          ; in no block)
-                stz     LISTV + 1       ; (not in a list's for)
-                stz     FBASE           ; (the entry's names start at 0)
-                stz     FDEPTH          ; (in no function,
-                stz     HASFN           ; and none made yet)
-                stz     LMEAS           ; (the lister is printing, not
-                                        ; measuring)
+                ldy     #LOOPZN - 1     ; the zero-page bytes in LOOPZ = 0
+@zero:          ldx     LOOPZ,y
+                stz     0,x
+                dey
+                bpl     @zero
+                stz     BBASE           ; (in no block,
+                stz     SDEPTH
+                stz     FBASE           ; the entry's names start at 0)
                 lsr     EDITF           ; ($42 for an entry from Ctrl-E)
                 lda     #TG_CONST       ; at the prompt, not in a function
-                sta     FENV            ; (FENV = null)
-                stz     FENV + 1
-                stz     FENV + 2
-                stz     R0              ; nothing is kept from the last
-                stz     R1              ; line but variables
-                stz     R2              ; (tag 0: each is an integer, which
-                stz     CODEBV          ; the collector doesn't follow;
-                stz     CODEBLK         ; nor the last entry's code block,
-                stz     CODEBLK + 1     ; and code is at its addresses)
+                sta     FENV            ; (FENV = null: LOOPZ clears its
+                                        ; payload)
                 jsr     FORGET          ; (nor OBJ, SA and SB: pkgs.s)
                 jsr     EGETLN          ; edit an entry (edit.s), then
 ; check it as it is tokenized into CODEBUF, then evaluate it from the
@@ -153,6 +142,25 @@ LOOP:           ldx     #$FF            ; drop whatever was on the 6502
                 jsr     PRVAL           ; print the value (ops.s)
                 jsr     CROUT
 @quiet:         bra     LOOP
+
+; The zero-page bytes LOOP clears.
+LOOPZ:          .byte   PARSING         ; (running, not parsing)
+                .byte   LOOPD           ; (in no loop,
+                .byte   LOOPF           ; not on the way out of one,
+                .byte   NNAMES          ; with no locals)
+                .byte   LISTV + 1       ; (not in a list's for)
+                .byte   FDEPTH          ; (in no function,
+                .byte   HASFN           ; and none made yet)
+                .byte   LMEAS           ; (the lister is printing, not
+                                        ; measuring)
+                .byte   FENV + 1, FENV + 2
+                .byte   R0, R1, R2      ; nothing is kept from the last
+                                        ; line but variables (tag 0: each
+                                        ; is an integer, which the
+                                        ; collector doesn't follow;
+                .byte   CODEBV          ; nor the last entry's code block,
+                .byte   CODEBLK, CODEBLK + 1 ; and code is at its addresses)
+LOOPZN          = * - LOOPZ
 
 ; ---------------------------------------------------------------------------
 ; Parse (PARSING = A) to code at CODEW, which is to run from CODEP: the
