@@ -252,7 +252,7 @@ finds the live blocks again after each collection
 ## The heap
 
 The heap is one region of main memory, from $1F00 up, with the value
-stack growing down from the top of memory ($C000, or $9D00 under
+stack growing down from the top of memory ($C000, or $9E00 under
 EDEN.SYSTEM) towards it.
 
 Allocation is a bump pointer, `HEAPNX`. A new object is zeroed.

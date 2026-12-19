@@ -104,7 +104,6 @@ OBJ     = $E4                           ; the list being worked on
                                         ; an object: the collector fixes
                                         ; them up, gc.s)
 CNT     = $E6                           ; a count of elements or bytes
-START   = $E8                           ; start of a slice
 TOKV    = $EC                           ; the token's value: an integer
                                         ; literal, or where a name's or
                                         ; string's text starts in IN
@@ -239,7 +238,7 @@ NEWA    = $4C                           ; where the object at GV goes
 ;   $0800-$0FFF  CODEBUF: the tokens of the entry being typed and run
 ;   $1000-$10FF  SCOPES: while parsing, the names of the locals
 ;   $1100-$110F  FBASE: while parsing, where each function's names start
-;   $1180-$1198  the collector's variables (DSLOT to GEND)
+;   $1180-$1196  the collector's variables (DSLOT to GT)
 ;   $1200-$1EFF  MSTK: the collector's mark stack
 ;   $1F00-...    HEAPLO: the heap, growing up, and
 ;   ...-$BFFF    the value stack, growing down from VSTOPH's page
@@ -271,8 +270,7 @@ GS      = DOFHI + 3                     ; an object's size;
 GVEC    = GS + 2                        ; what to do with each value
                                         ; of an object or root,
 WVEC    = GVEC + 2                      ; and each object in the heap;
-GT      = WVEC + 2                      ; scratch (2 bytes);
-GEND    = GT + 2                        ; and the end of the heap walked
+GT      = WVEC + 2                      ; and scratch (2 bytes)
 HEAPLO  = $1F00                         ; the heap, upwards from here
 VSTOP   = $C000                         ; value stack, downwards from here
                                         ; (VSTOPH: under the .system file)

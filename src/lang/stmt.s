@@ -142,19 +142,18 @@ STMT:           jsr     STKCHK          ; leave room on the 6502 stack
 @for:           jsr     FORS
                 bra     @comp
 @block:         jsr     BLOCK
-@comp:          lda     #1              ; a compound statement: nothing to
-                sta     QUIET           ; print, and no ';' needed
+@comp:          inc     QUIET           ; a compound statement: nothing to
+                                        ; print, and no ';' needed
                 sec
                 rts
 ; return: while parsing, only allowed in a function.  At run time the
 ; check was already made, so it just goes to RETURN (funcs.s), which
 ; either leaves the function or, when skipping, returns from STMT.
-@ret:           jsr     INFN            ; only in a function
-                bcc     @notfn
-                jmp     RETURN
-@notfn:         lda     PARSING         ; not in one: an error while
-                bne     SYN             ; parsing; at run time, not
-                jmp     RETURN          ; checked again
+@ret:           lda     PARSING         ; (at run time, not checked again)
+                beq     @return
+                lda     FDEPTH          ; only in a function
+                beq     SYN
+@return:        jmp     RETURN
 ; break or continue (A is the token): only allowed in a loop body.
 ; Unless skipping, LOOPF = the token, and SKIPN is raised so that the
 ; rest of the loop's body is only read through (RUNBODY clears it).
@@ -387,8 +386,7 @@ IF:             jsr     NEXTLP          ; past "if ("
                 jsr     EXPRP           ; past the ")"
                 pla
                 pha
-                ldx     #C_FALSE        ; skip the block if false
-                jsr     MAYBE
+                jsr     MAYBE           ; skip the block if false
                 pla
                 ldx     TOK
                 cpx     #T_ELSE
@@ -397,12 +395,12 @@ IF:             jsr     NEXTLP          ; past "if ("
 @else:          pha
                 jsr     NEXT
                 pla
-                ldx     #C_TRUE         ; skip the else if true
+                eor     #C_FALSE ^ C_TRUE ; skip the else if true
 ; MAYBE: run the body (block or if) that is next, but skip it (read it
-; with SKIPN raised) if A is X.  Falls into BODY to run it.
-MAYBE:          stx     T0
-                cmp     T0
-                bne     @run
+; with SKIPN raised) if A is C_FALSE.  Falls into BODY to run it.
+                .assert C_FALSE = 1 && C_TRUE = 2, error, "MAYBE"
+MAYBE:          lsr     a               ; (C set only for C_FALSE)
+                bcc     @run
                 inc     SKIPN
                 jsr     @run
                 dec     SKIPN
@@ -518,6 +516,15 @@ ADDBASE:        clc
 ; ---------------------------------------------------------------------------
 ; for.
 
+; STEP: a for's step: a statement (not one ending with a block), or
+; nothing before the ')'.
+STEP:           lda     TOK
+                cmp     #T_RP
+                beq     @done
+                jsr     STMT
+                bcs     SYN2
+@done:          rts
+
 ; FOR: for (init; cond; step) block, or for (name in coll) block, at the
 ; for.  The init statement is run (or checked) first; if it was a bare
 ; name or "let name" followed by in, it is the second kind (FORIN).
@@ -588,16 +595,6 @@ FOR:            jsr     NEXTLP          ; past "for ("
                 pla
                 pla
                 rts
-
-; STEP: a for's step: a statement (not one ending with a block), or
-; nothing before the ')'.
-STEP:           lda     TOK
-                cmp     #T_RP
-                beq     @done
-                jsr     STMT
-                bcs     @syn
-@done:          rts
-@syn:           jmp     SYNERR
 
 ; FORIN: for (name in coll) block.  The name is on the value stack (as a
 ; TG_NAME value, pushed by POSTFIX or by STMT's let), and the current

@@ -46,9 +46,7 @@ LISTFROM:       stz     T3              ; nonzero after an operand
 ; Literals: N_INT to N_GR.
 @1:             cmp     #N_LITEND       ; (a literal or a name after an
                 bcs     @notlit         ; operand: after a for's ")" in
-                pha                     ; a list literal)
-                jsr     @sp
-                pla
+                jsr     @sp             ; a list literal)
                 jsr     @lit
 @operand:       lda     #1              ; what follows comes after an
                 sta     T3              ; operand
@@ -139,25 +137,24 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 bra     @last
 @nosp:          stz     T3
                 jmp     @loop
-@sp:            lda     T3              ; a space after an operand
-                beq     @nosp2
-                jmp     PRSP
+@sp:            ldx     T3              ; a space after an operand
+                beq     @nosp2          ; (keeps A)
+                pha
+                jsr     PRSP
+                pla
 @nosp2:         rts
 @kws:           cmp     #T_BLOCK        ; keywords, a block's braces,
                 beq     @block          ; and functions
                 cmp     #T_ENDBLK
                 beq     @endblk
                 cmp     #T_ARROW
-                bne     @notarr
-                bra     @spaced         ; " => "
-@notarr:        cmp     #T_FUNC         ; a function's ( (its operands
+                beq     @spaced         ; " => "
+                cmp     #T_FUNC         ; a function's ( (its operands
                 bne     @kw             ; were skipped by RDTOK)
                 lda     #T_LP
                 bra     @plain
-@kw:            pha                     ; a keyword: let if else for in
-                jsr     @sp             ; break continue return
-                pla
-                jsr     PRKW
+@kw:            jsr     @sp             ; a keyword: let if else for in
+                jsr     PRKW            ; break continue return
                 bra     @sep            ; a space after it, mostly
 @block:         jsr     @sp             ; a block's "{ "
                 lda     #'{'

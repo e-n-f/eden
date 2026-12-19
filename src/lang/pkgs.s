@@ -147,20 +147,19 @@ NEWENV:         jsr     NEWDICT
 ; (until one was removed: DDEL); to.keys(): of the global dict, so the
 ; names of the global variables, as strings, in the order they were
 ; declared.  The keys are every other value of the dict's entries block,
-; copied from there (PTR2) to the new list's block (SB).  SA keeps the
-; first key's place while NEWLIST allocates (the collector moves it with
-; the block).  Nothing allocates while they are copied.
+; copied from there (SA) to the new list's block (PTR2).  SA is a view,
+; so it keeps the first key's place while NEWLIST allocates (the
+; collector moves it with the block).  Nothing allocates while they are
+; copied.
 TKEYS:          jsr     TKARG           ; R0 = the global dict, or d
                 beq     @dict
                 jmp     TYPERR          ; (d isn't a dict)
 @dict:          jsr     LISTINFO        ; LEN = 2 * the number of keys
-                stz     IDX             ; SA = key 0 (PTR2)
-                stz     IDX + 1
-                jsr     ELEMAT
-                lda     PTR2
+                jsr     BLKPTR          ; SA = key 0 (meaningless, but
+                ldx     #PTR1 - 1       ; never read, with no block)
+                jsr     PAYLD
                 sta     SA
-                lda     PTR2 + 1
-                sta     SA + 1
+                sty     SA + 1
                 lda     LEN + 1         ; CNT = LEN / 2
                 lsr     a
                 sta     CNT + 1
@@ -168,11 +167,8 @@ TKEYS:          jsr     TKARG           ; R0 = the global dict, or d
                 ror     a
                 sta     CNT
                 jsr     NEWLIST         ; R0 = the list: LEN = CNT, PTR2
-                lda     PTR2            ; its first element (none: LEN
-                sta     SB              ; is already 0)
-                lda     PTR2 + 1
-                sta     SB + 1
-                jmp     TKEND
+                jmp     GLOBKEY         ; its first element (none: LEN
+                                        ; is already 0)
         .segment "LANGC8"               ; (the rest, where there is room)
 ; R0 = to.keys's dict: the global dict, or the argument.  Z set if it
 ; is a dict.
@@ -183,29 +179,23 @@ TKARG:          jsr     ENVTOR0
                 lda     R0
                 cmp     #TG_DICT
 @rts:           rts
-        .segment "LANGCE"
-TKEND:          lda     SA              ; PTR2 = key 0 again
-                sta     PTR2
-                lda     SA + 1
-                sta     PTR2 + 1
-                jmp     GLOBKEY
         .segment "LANGCX"
 GLOBKEY:        lda     LEN             ; one key for each element
                 ora     LEN + 1
                 beq     @done
                 ldy     #2
-@copy:          lda     (PTR2),y        ; key, to element
-                sta     (SB),y
+@copy:          lda     (SA),y          ; key, to element
+                sta     (PTR2),y
                 dey
                 bpl     @copy
-                lda     #6              ; the next key: past its value
+                lda     #3              ; the next element
                 jsr     ADDP2
-                lda     SB              ; the next element
+                lda     SA              ; the next key: past its value
                 clc
-                adc     #3
-                sta     SB
+                adc     #6
+                sta     SA
                 bcc     @1
-                inc     SB + 1
+                inc     SA + 1
 @1:             lda     LEN
                 bne     @2
                 dec     LEN + 1
@@ -234,11 +224,12 @@ CWRITE:         lda     #0
 ; the characters' top bits.
 CINPUT:         jsr     GETLN1
                 jsr     STRIP
-                stx     SAL             ; (X: the length)
-                stz     SAL + 1
-; R0 = a string of the first SAL characters of IN.  (IN is $0200, a page
+                txa                     ; (X: the length)
+; R0 = a string of the first A characters of IN.  (IN is $0200, a page
 ; start.)  MKSTR copies them to the heap, or inline.
-INSTR:          stz     SA              ; R0 = the string in IN
+INSTR:          sta     SAL
+                stz     SAL + 1
+                stz     SA              ; R0 = the string in IN
                 lda     #>IN
                 sta     SA + 1
                 jmp     MKSTR
@@ -304,8 +295,6 @@ TSTR:           jsr     ARG0R0
                 jsr     PRVAL
                 jsr     OUTRST
                 lda     CAPN            ; R0 = the CAPN characters in IN
-                sta     SAL
-                stz     SAL + 1
                 jmp     INSTR
 
 ; Output while to.str captures it (from COUT): keeps X and Y.

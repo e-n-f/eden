@@ -72,9 +72,8 @@
 ;
 ; Its zero page (zp.s) is GV, GP (A1L), GE (A2L), GF (A4L), GR, GQ, GTAG,
 ; NEWA, GSP and GOVF, which hold nothing from one collection to the
-; next.  Its other variables (GS, GVEC, WVEC, GT, GEND, GREG,
-; DSLOT, DOFLO, DOFHI) are at $1180-$1198, next to the mark
-; stack.
+; next.  Its other variables (GS, GVEC, WVEC, GT, DSLOT, DOFLO,
+; DOFHI) are at $1180-$1196, next to the mark stack.
 ;
 ; The code is spread over the free blocks of the internal ROM (lang.cfg):
 ; LANGCX ($C4C8), LANGC8A ($C800), LANGC8 ($C9A8), LANGCF ($CF37) and
@@ -309,13 +308,12 @@ GSIZE:          ldy     #1
                 sta     GS + 1
                 rts
 
-; Call (WVEC), A (low) X (high), with GV at each object in the heap.
-; The routine may clobber A, X, Y, GS and
-; anything but GV.
+; Call (WVEC), A (low) X (high), with GV at each object in the heap, up
+; to HEAPNX.  The routine may clobber A, X, Y, GS and anything but GV.
 ;
-; Only RESCAN uses this, in the mark phase.  START2 sets the bounds that
-; ATEND2 goes by (GEND, GREG) as well as GV: without them, the walk went
-; by the bounds the last collection's pass 2 left, and stopped at once.
+; RESCAN uses this, in the mark phase, and EDEN.SYSTEM's SHMOVE.  START2
+; sets GV to the heap's start: without it, the walk went from where the
+; last collection's pass 2 left it, and stopped at once.
 WALK:           sta     WVEC
                 stx     WVEC + 1
                 jsr     START2          ; GV = the start of the heap
@@ -609,16 +607,11 @@ ROOTS:          sta     GVEC
                 lda     #FR_FENV        ; and environment
                 jsr     @at
                 lda     (GV)            ; past the frame: GV += n + 1
-                sec
-                adc     GV
-                sta     GV
-                bcc     @stack
-                inc     GV + 1
-                bra     @stack
+                bra     @past
 @value:         lda     #0              ; a value
                 jsr     @at
-                lda     #3
-                clc
+                lda     #2              ; past it: GV += 3
+@past:          sec                     ; (GV += A + 1)
                 adc     GV
                 sta     GV
                 bcc     @stack
@@ -636,25 +629,22 @@ ROOTS:          sta     GVEC
 
         .segment "LANGCX"
 
-; GV and GF to the start of the heap, and GEND to its end (HEAPNX).
+; GV and GF to the start of the heap.
 START2:         stz     GV              ; (HEAPLO is a page start)
                 stz     GF
                 lda     #>HEAPLO
                 sta     GV + 1
                 sta     GF + 1
-                lda     HEAPNX
-                sta     GEND
-                lda     HEAPNX + 1
-                sta     GEND + 1
                 rts
 
         .segment "LANGCF"
 
-; C set if GV is at the end of the heap (GEND).
+; C set if GV is at the end of the heap, HEAPNX.  (Nothing changes
+; HEAPNX until the passes are done: PLACEHK only moves GF.)
 ATEND2:         lda     GV
-                cmp     GEND
+                cmp     HEAPNX
                 lda     GV + 1
-                sbc     GEND + 1
+                sbc     HEAPNX + 1
                 rts
 
         .segment "LANGCE"

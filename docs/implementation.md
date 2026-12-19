@@ -127,9 +127,9 @@ not. `src/lang/zp.s` has every address, with comments.
 | $1000–$117F | The parser's tables: where each local's name is in the code (`SCOPES`) and where each nested function's names start (`FBASE`) |
 | $1180–$11FF | The collector's variables |
 | $1200–$1EFF | The collector's mark stack: 1,664 object addresses |
-| $1F00–$BFFF | The heap, growing up from $1F00 (`HEAPLO`), and the value stack, growing down from `VSTOPH` × 256: $C000, or $9D00 with EDEN.SYSTEM, whose memory is $9D00–$BEFF. With EDEN.SYSTEM, memory blocks (a page `gr` draws on, or a file `os.bload` loaded) may be anywhere from $2000 up, and the heap goes round them |
+| $1F00–$BFFF | The heap, growing up from $1F00 (`HEAPLO`), and the value stack, growing down from `VSTOPH` × 256: $C000, or $9E00 with EDEN.SYSTEM, whose memory is $9E00–$BEFF. With EDEN.SYSTEM, memory blocks (a page `gr` draws on, or a file `os.bload` loaded) may be anywhere from $2000 up, and the heap goes round them |
 
-So the heap is about 40K in Eden and 31.5K in Extended Eden, less
+So the heap is about 40K in Eden and 31.75K in Extended Eden, less
 8K for each hi-res page `gr` has. Aux
 memory (another 46K or so) would need the bank switched around the
 roughly 130 places that read or write heap objects, which there has
@@ -535,12 +535,12 @@ turns ld65's label file into equates), and `tools/prodos.py` makes a
 and the Eden code in `disk/`. ProDOS loads EDEN.SYSTEM at $2000 and runs
 it. It checks that the ROM's $E000 jumps to the `COLD` it was built with
 (otherwise it says so and quits), copies its resident part to
-$A300–$BEFF, puts its own package tables in `PKGRAM` with `VSTOPH` $9D
+$A400–$BEFF, puts its own package tables in `PKGRAM` with `VSTOPH` $9E
 (the value stack starts below its memory) and its hooks (below), and
 starts the language at `COLDOS`, which makes the heap, empty, over the
-loader. Its memory, from $9D00: a block for `os.cat`'s directory or
-`os.save`'s output ($9D00–$9EFF), ProDOS's buffer for the open file
-($9F00–$A2FF), and its code ($A300–$BEFF;
+loader. Its memory, from $9E00: a block for `os.cat`'s directory or
+`os.save`'s output ($9E00–$9FFF), ProDOS's buffer for the open file
+($A000–$A3FF), and its code ($A400–$BEFF;
 `RUN`, the lowest page it fits below, sets the rest). These pages
 aren't marked in ProDOS's memory map, since ProDOS refuses buffers in
 marked pages.

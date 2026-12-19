@@ -57,9 +57,10 @@ EP      = $C7                           ; os.cat: an entry in DBUF
 MP      = $88                           ; a memory block, or the heap walk
 HP      = $8A                           ; the heap's hooks' pointer
 
-RUN     = $A300
+RUN     = $A400
 DBUF    = RUN - $600
 FBUF    = RUN - $400
+                .assert <DBUF = 0 && <IN = 0, error, "DBUF, IN"
 RUNEND  = $BF00                         ; (ProDOS's global page)
 
 ; MLI call numbers
@@ -135,18 +136,11 @@ LOADER:          bit     $C082           ; (the ROM)
                 lda     $E002
                 cmp     #>COLD
                 bne     WRONG
-                lda     #<RESSRC        ; the resident part, to RUN
-                sta     A1L             ; (MOVE: A1 the first byte, A2
-                lda     #>RESSRC        ; the last, A4 the destination)
-                sta     A1L + 1
-                lda     #<(RESSRC + RESLEN - 1)
-                sta     A2L
-                lda     #>(RESSRC + RESLEN - 1)
-                sta     A2L + 1
-                lda     #<RUN
-                sta     A4L
-                lda     #>RUN
-                sta     A4L + 1
+                ldx     #MOVELEN - 1    ; the resident part, to RUN
+@mv:            lda     MOVEP,x         ; (MOVE: A1 the first byte, A2
+                sta     A1L,x           ; the last, A4 the destination)
+                dex
+                bpl     @mv
                 ldy     #0
                 jsr     MOVE
                 ldx     #PKGLEN - 1     ; the package tables, VSTOPH
@@ -170,6 +164,11 @@ WRONG:          ldx     #0
 ; QUIT's parameters: 4 of them, the standard quit (0) and three unused.
 QUITP0:         .byte   4, 0, 0, 0, 0, 0, 0
 
+; MOVE's A1, A2, A3 (unused) and A4, for the loader.
+MOVEP:          .word   RESSRC, RESSRC + RESLEN - 1, 0, RUN
+MOVELEN         = * - MOVEP
+                .assert A4L = A1L + 6, error, "MOVEP"
+
 WRONGMSG:       .byte   $0D, "EDEN.SYSTEM WAS BUILT FOR ANOTHER ROM", $0D, 0
 
 ; For PKGRAM (defs.s): the tables, gr to con, then the value stack's top,
@@ -192,7 +191,7 @@ PKGLEN          = * - PKGINIT
 RESSRC:
 
 ; ---------------------------------------------------------------------------
-; The resident part.  Assembled to run at RUN ($A300), up to RUNEND.
+; The resident part.  Assembled to run at RUN ($A400), up to RUNEND.
 
         .org    RUN
 
@@ -238,6 +237,8 @@ OSTAB:          .byte   4, "read", 1, 2
 ; result and clears OSERR itself.
 
 ; Success: true.  os.error() becomes 0, and any file is closed.
+; (OKFAIL: OTRUE if C is clear, FAIL with ProDOS error A if it is set.)
+OKFAIL:         bcs     FAIL
 OTRUE:          stz     OSERR
                 jsr     CLOSEALL
                 lda     #C_TRUE
@@ -362,17 +363,18 @@ OREAD:          jsr     SLOTARG
                 sty     KSW + 1
                 ply
                 sty     KSW
-                jsr     STRIP           ; as con.input does
-                stx     SAL
-                stz     SAL + 1
                 stz     OSERR
+                jsr     STRIP           ; as con.input does
+                txa                     ; (the length, for INSTR)
                 jmp     INSTR
-@file:          lda     #1              ; (where the fallback would be)
+; os.read(path), and os.load's file (OREADF: always a path).
+@file:
+OREADF:         lda     #1              ; (where the fallback would be)
                 sta     OBASE
                 jsr     READF           ; R0 = the contents
                 JCS     FAIL
                 stz     OSERR
-                rts
+ORTS:           rts
 
 ; os.load(path): to.val of the file's contents.
 ; os.load(path, f): the same, or f if ProDOS fails (but a syntax error in
@@ -380,18 +382,16 @@ OREAD:          jsr     SLOTARG
 ; The string replaces argument 0 on the value stack, so TVAL, which reads
 ; its string from argument 0, parses the file; and on the stack the
 ; collector sees the string while TVAL works.
-OLOAD:          lda     #1
-                sta     OBASE
-                jsr     READF           ; R0 = the contents
-                JCS     FAIL
-                stz     OSERR
+OLOAD:          jsr     OREADF          ; R0 = the contents (a path, never
+                                        ; a slot)
+                lda     OSERR           ; (failed: R0 is the fallback)
+                bne     ORTS
                 lda     NARGS           ; in place of the path, for TVAL
-                dec     a               ; (argument 0 is NARGS - 1 values
-                sta     T0              ; from the top, as GETARG finds
-                asl     a               ; it: Y = 3 (NARGS - 1) + 2, its
-                adc     T0              ; last byte)
-                adc     #2
-                tay
+                sta     T0              ; (argument 0 is NARGS - 1 values
+                asl     a               ; from the top, as GETARG finds
+                adc     T0              ; it: Y = 3 (NARGS - 1) + 2, its
+                tay                     ; last byte, = 3 NARGS - 1)
+                dey
                 ldx     #2
 @arg:           lda     R0,x            ; copy R0's 3 bytes over it,
                 sta     (VSP),y         ; last first
@@ -431,12 +431,10 @@ OBLOAD:         lda     #2              ; (the fallback is always third)
                 sta     RS
                 lda     R1 + 2
                 sta     RS + 1
-                jsr     CLOSEALL
                 jsr     GETPATH
                 JCS     FAIL
                 bra     @open
-@file:          jsr     CLOSEALL        ; the file's own address
-                jsr     GETPATH
+@file:          jsr     GETPATH         ; the file's own address
                 JCS     FAIL
                 MLICALL M_GETINFO, INFOP
                 JCS     FAIL
@@ -478,7 +476,6 @@ OBINTO:         lda     #2
                 sta     OBASE
                 lda     #0
                 jsr     MEMARG          ; RS, RL = b
-                jsr     CLOSEALL
                 lda     #1
                 jsr     GETPATHA
                 JCS     FAIL
@@ -498,8 +495,7 @@ OBINTO:         lda     #2
                 lda     EOF + 1
                 sta     RL + 1
                 jsr     RDBLK
-                JCS     FAIL
-                jmp     OTRUE
+                jmp     OKFAIL
 
 ; os.bsave(b, path): the file is block b's bytes, a binary file (type
 ; $06) whose aux type is the block's address, as BSAVE writes (so
@@ -511,7 +507,6 @@ OBSAVE:         lda     #2
                 sta     OBASE
                 lda     #0
                 jsr     MEMARG          ; RS, RL = b
-                jsr     CLOSEALL
                 lda     #1
                 jsr     GETPATHA
                 JCS     FAIL
@@ -527,11 +522,11 @@ OBSAVE:         lda     #2
                 JCS     FAIL
                 jsr     OPENF
                 JCS     FAIL
-                jsr     RWBLK           ; RWBUF, RWCNT = the block
-                JEQ     OTRUE           ; (no bytes: the file stays empty)
-                jsr     WRITEBUF
-                JCS     FAIL
-                jmp     OTRUE
+; Write RL bytes from RS to the open file, and OTRUE, or FAIL.
+WRBLK:          jsr     RWBLK           ; RWBUF, RWCNT = the block
+                beq     @ok             ; (no bytes: the file stays empty;
+                jsr     WRITEBUF        ; C clear from RWBLK)
+@ok:            jmp     OKFAIL
 
 ; os.addr(b): block b's address.  os.length(b): its length in bytes.
 ; b that isn't a block is a type error.
@@ -553,17 +548,16 @@ RDBLK:          jsr     RWBLK
                 jmp     READBUF
 @rts:           rts
 ; RWBUF = RS, RWCNT = RL.  Z set if RL is 0.  C clear.
-RWBLK:          lda     RS
-                sta     RWBUF
-                lda     RS + 1
-                sta     RWBUF + 1
+RWBLK:          ldx     #3
+@copy:          lda     RS,x
+                sta     RWBUF,x
+                dex
+                bpl     @copy
                 lda     RL
-                sta     RWCNT
-                lda     RL + 1
-                sta     RWCNT + 1
-                ora     RWCNT
+                ora     RL + 1
                 clc
                 rts
+                .assert RL = RS + 2 && RWCNT = RWBUF + 2, error, "RS, RWBUF"
 
 ; os.write(path, s): the file is s (a text file, if it is new).
 ; os.write(path, s, f): the same, or f if ProDOS fails.  Gives true.
@@ -602,19 +596,13 @@ OWRITE:         jsr     SLOTARG
                 jmp     TYPERR          ; (not a string)
 @str:           jsr     CREATEF         ; open the file, emptied
                 JCS     FAIL
-                lda     SB              ; write SBL bytes from SB
-                sta     RWBUF
-                lda     SB + 1
-                sta     RWBUF + 1
-                lda     SBL
-                sta     RWCNT
-                lda     SBL + 1
-                sta     RWCNT + 1
-                ora     RWCNT
-                JEQ     OTRUE           ; ("": the file stays empty)
-                jsr     WRITEBUF
-                JCS     FAIL
-                jmp     OTRUE
+                ldx     #3              ; write SBL bytes from SB, as
+@rs:            lda     SB,x            ; a block's (RS, RL)
+                sta     RS,x
+                dex
+                bpl     @rs
+                jmp     WRBLK
+                .assert SBL = SB + 2, error, "SB"
 
 ; os.save(path, x): the file is x as to.str would write it (to.val, or
 ; os.load, reads it back), with a row broken after a ", ", "; " or "{ "
@@ -656,19 +644,17 @@ OSAVE:          lda     #2
                 beq     @done           ; file
                 jsr     WFLUSH
 @done:          lda     OSERR           ; a write failed?
-                JNE     FAIL
-                jmp     OTRUE
+                cmp     #1              ; (C set if so)
+                jmp     OKFAIL
 
 ; os.delete(path): the file is removed.
 ; os.delete(path, f): the same, or f if ProDOS fails.  Gives true.
 ODELETE:        lda     #1
                 sta     OBASE
-                jsr     CLOSEALL
                 jsr     GETPATH
                 JCS     FAIL
                 MLICALL M_DESTROY, PATHP
-                JCS     FAIL
-                jmp     OTRUE
+                jmp     OKFAIL
 
 ; os.prefix(): the prefix, as "/VOLUME/DIR/".  os.prefix(path): set it.
 ; os.prefix(path, f): set it, or f if ProDOS fails.  Setting it gives
@@ -691,8 +677,7 @@ OPREFIX:        lda     #1              ; (setting it: os.prefix(path, f);
 @set:           jsr     GETPATH
                 JCS     FAIL
                 MLICALL M_SETPFX, PATHP
-                JCS     FAIL
-                jmp     OTRUE
+                jmp     OKFAIL
 
 ; os.error(): the last os function's ProDOS error, or 0.
 OERROR:         lda     OSERR
@@ -729,8 +714,8 @@ OCAT:           stz     OBASE
                 stz     CNT + 1
                 jsr     NEWLIST         ; R0 = a new, empty list
                 jsr     PUSH            ; (where the collector sees it)
-                lda     #<DBUF          ; read 512 bytes into DBUF at a
-                sta     RWBUF           ; time
+                stz     RWBUF           ; read 512 bytes into DBUF at a
+                                        ; time (<DBUF is 0)
                 lda     #>DBUF
                 sta     RWBUF + 1
                 stz     RWCNT
@@ -1718,8 +1703,7 @@ PRNUM:          stz     IV              ; IV = it as an integer value (tag
 ; read straight into a new heap string (NEWSTR).  A file of 64K or more is
 ; a "string too long" error (LONGERR), even with a fallback.  The file is
 ; closed on success; on a failure FAIL closes it.
-READF:          jsr     CLOSEALL
-                jsr     GETPATH
+READF:          jsr     GETPATH
                 bcs     @rts
                 jsr     OPENF
                 bcs     @rts
@@ -1738,8 +1722,7 @@ READF:          jsr     CLOSEALL
                 sta     SAL             ; string
                 stz     SAL + 1
                 beq     @in             ; (nothing to read)
-                lda     #<IN
-                sta     RWBUF
+                stz     RWBUF           ; (<IN is 0)
                 lda     #>IN
                 sta     RWBUF + 1
                 jsr     READBUF
@@ -1766,8 +1749,8 @@ READF:          jsr     CLOSEALL
 @long:          jsr     CLOSEALL
                 jmp     LONGERR
 
-; Argument 0, a string, as a ProDOS pathname in PATH (in capitals).  C
-; set, with ProDOS error A, if it is too long.
+; Close every file, then argument 0, a string, as a ProDOS pathname in
+; PATH (in capitals).  C set, with ProDOS error A, if it is too long.
 ; (GETPATHA: argument A.)
 ; A path that isn't a string is a type error.  PATH is a length, then
 ; up to 64 characters (ProDOS's limit), with the high bit clear and
@@ -1775,7 +1758,10 @@ READF:          jsr     CLOSEALL
 ; else ProDOS doesn't accept it reports itself (bad path name).
 ; Leaves R0 and SA the path, and R1 too (GETARG).
 GETPATH:        lda     #0
-GETPATHA:       jsr     ARGR0           ; R0, SA = the argument
+GETPATHA:       pha
+                jsr     CLOSEALL
+                pla
+                jsr     ARGR0           ; R0, SA = the argument
                 jsr     R0STR
                 bcc     @str
                 jmp     TYPERR
@@ -1807,8 +1793,7 @@ GETPATHA:       jsr     ARGR0           ; R0, SA = the argument
 ; Create the file named by argument 0 (as a text file) if it isn't there,
 ; open it and empty it.  C set, with ProDOS error A, if it can't.
 ; A file that is there keeps its type.
-CREATEF:        jsr     CLOSEALL
-                jsr     GETPATH
+CREATEF:        jsr     GETPATH
                 bcs     @rts
                 MLICALL M_CREATE, CREATEP
                 bcc     @open
@@ -1924,8 +1909,7 @@ WFLUSH:         lda     WPOS            ; RWCNT = WPOS, or 256 for 0
                 bne     @1
                 inc     RWCNT + 1
 @1:             stz     WPOS
-                lda     #<DBUF
-                sta     RWBUF
+                stz     RWBUF           ; (<DBUF is 0)
                 lda     #>DBUF
                 sta     RWBUF + 1
                 lda     OSERR

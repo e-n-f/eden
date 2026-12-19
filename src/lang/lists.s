@@ -118,12 +118,11 @@ GETP2:          ldy     #2
 ; the block's size wouldn't fit in 16 bits.
 NEWLIST:        lda     #TG_LIST
                 jsr     NEWOBJ          ; length 0, block null
-                lda     CNT
-                ora     CNT + 1
-                beq     @done
                 lda     CNT + 1
                 cmp     #$40            ; 3 * $4000 + 3 is past 64K
                 bcs     @mem
+                ora     CNT
+                beq     @done
                 lda     CNT
                 sta     IDX
                 sta     LEN
@@ -562,11 +561,10 @@ MLENGTH:        lda     LEN
 
 ; a.pop(): the last element, removed; null if there are none.  (The
 ; value stays in the block, past the new length.)
-LPOP:           lda     LEN
-                ora     LEN + 1
-                beq     @empty
-                lda     LEN             ; LEN - 1
+LPOP:           lda     LEN             ; LEN - 1, if it isn't 0
                 bne     @1
+                lda     LEN + 1
+                beq     @empty
                 dec     LEN + 1
 @1:             dec     LEN
                 jsr     SETLEN
@@ -666,42 +664,37 @@ GROW:           jsr     TIMES3V         ; (IDX = LEN) bytes to copy
 @mem:           jmp     MEMERR
 
 
-; slice(start, end): START (and IDX) and CNT, as in JavaScript.  Both
-; are optional, and negative ones count from the end.  Each is brought
-; into 0..LEN (CLAMP), and CNT is end - start, or 0 if end is before
-; start.
-SLICEARGS:      stz     IDX             ; start: 0 if not given
+; slice(start, end): IDX = start and CNT, as in JavaScript.  Both are
+; optional, and negative ones count from the end.  Each is brought into
+; 0..LEN (CLAMP), and CNT is end - start, or 0 if end is before start.
+; (The end is found first, into CNT, so that the start is left in IDX.)
+SLICEARGS:      jsr     LENIDX          ; end: LEN if not given
+                lda     #1
+                cmp     NARGS
+                bcs     @end            ; (NARGS 0 or 1)
+                jsr     GETARG
+                jsr     CLAMPR1
+@end:           lda     IDX
+                sta     CNT
+                lda     IDX + 1
+                sta     CNT + 1
+                stz     IDX             ; start: 0 if not given
                 stz     IDX + 1
                 lda     NARGS
                 beq     @start
                 jsr     GETARG0
                 jsr     CLAMPR1
-@start:         lda     IDX
-                sta     START
-                lda     IDX + 1
-                sta     START + 1
-                jsr     LENIDX          ; end: LEN if not given
-                lda     NARGS
-                cmp     #2
-                bcc     @end
-                lda     #1
-                jsr     GETARG
-                jsr     CLAMPR1
-@end:           lda     IDX             ; count = end - start, or 0
+@start:         lda     CNT             ; count = end - start, or 0
                 sec
-                sbc     START
+                sbc     IDX
                 sta     CNT
-                lda     IDX + 1
-                sbc     START + 1
+                lda     CNT + 1
+                sbc     IDX + 1
                 sta     CNT + 1
                 bcs     @ok
                 stz     CNT
                 stz     CNT + 1
-@ok:            lda     START
-                sta     IDX
-                lda     START + 1
-                sta     IDX + 1
-                rts
+@ok:            rts
 
         .pushseg
         .segment "LANGC8"               ; (for room: these two are only
@@ -737,15 +730,9 @@ SSLICE:         jsr     SLICEARGS
 
 ; a.indexOf(x): the index of the first element equal to x, or -1.
 ; (Equal as for ==.)
-; (In the internal ROM, for room: so jumps, not branches.)
-        .pushseg
-        .segment "LANGCF"
 LINDEXOF:       jsr     GETARG0         ; R1 = x
                 jsr     LFIND
-                bcs     @found
-                jmp     MINUS1
-@found:         jmp     RETIDX
-        .popseg
+                bcc     MINUS1          ; (C set: found at IDX)
 
 ; R0 = IDX.
 RETIDX:         lda     IDX

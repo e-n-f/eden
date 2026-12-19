@@ -91,6 +91,25 @@ STFT:           ldx     #<FT            ; FT = FAC
 LDFX:           lda     #<FX            ; FAC = FX
                 ldy     #>FX
                 jmp     MOVFM
+ARG1FAC:        lda     #1              ; FAC = argument 1 (in R1; a type
+                jsr     GETARG          ; error if it isn't a number)
+                ldx     #R1
+                jmp     VAL2FAC
+
+; FAC = (FAC - 1) / (FX + (A,Y)), for atn and log.  Uses FT.
+RATIO:          pha
+                phy
+                lda     #<MONE
+                ldy     #>MONE
+                jsr     FADDAY          ; FAC - 1
+                jsr     STFT
+                jsr     LDFX
+                ply
+                pla
+                jsr     FADDAY          ; FX + (A,Y)
+                lda     #<FT
+                ldy     #>FT
+                jmp     FDIVAY          ; FT / that
 
 ; FAC = x P(x^2), x the FAC, P's X coefficients at (A,Y), highest first.
 ; (For the odd functions: sin, atan, and log's ln((1+z)/(1-z)).)  FX
@@ -99,16 +118,14 @@ ODDPOLY:        pha
                 phy
                 phx
                 jsr     STFX            ; FX = x
-                lda     #<FX
-                ldy     #>FX
-                jsr     FMULAY          ; x^2
+                jsr     FMULFX          ; x^2
                 plx
                 ply
                 pla
                 jsr     POLY            ; P(x^2)
-                lda     #<FX
-                ldy     #>FX
-                jmp     FMULAY          ; x P(x^2)
+FMULFX:         lda     #<FX            ; x P(x^2)
+                ldy     #>FX            ; (FMULFX: FAC = FX * FAC)
+                jmp     FMULAY
 ; FAC = P(w), w the FAC, P's X coefficients at (A,Y), highest first.
 ; By Horner's rule: FAC = c(0), then FAC = FAC w + c(i) for each next one.
 ; FW is w; PP walks the coefficients (4 bytes each), and PN counts them.
@@ -172,20 +189,18 @@ MSIN:           clc
                 jmp     FAC2VAL
 ; tan x = sin x / cos x; an x whose cos comes out as exactly 0 is an
 ; illegal quantity error.
-MTAN:           sec                     ; cos
+MTAN:           clc                     ; sin
+                jsr     SINCOS
+                ldx     #<FC
+                ldy     #>FC
+                jsr     MOVMF           ; FC = sin x
+                sec                     ; cos
                 jsr     SINCOS
                 lda     X1
                 beq     MFCERR          ; (cos is 0)
-                ldx     #<FC
+                lda     #<FC            ; sin / cos
                 ldy     #>FC
-                jsr     MOVMF           ; FC = cos x
-                clc                     ; sin / cos
-                jsr     SINCOS
-                lda     #<FC
-                ldy     #>FC
-                jsr     ARGAY           ; (ARG / FAC: swap them)
-                jsr     WSWAP           ; (ARG = sin, FAC = cos)
-                jsr     DIVIDE
+                jsr     FDIVAY
                 jmp     FAC2VAL
 ; FAC = sin of the first argument, or cos if C is set.  x / (2 pi) is
 ; reduced to u, from -1/4 to 1/4, by whole turns and sin(1/2 - u) = sin u.
@@ -276,17 +291,9 @@ MATN:           jsr     NUMARG
                 lda     #<SQRT3
                 ldy     #>SQRT3
                 jsr     FMULAY
-                lda     #<MONE
-                ldy     #>MONE
-                jsr     FADDAY          ; x sqrt 3 - 1
-                jsr     STFT
-                jsr     LDFX
-                lda     #<SQRT3
+                lda     #<SQRT3         ; (x sqrt 3 - 1) / (x + sqrt 3)
                 ldy     #>SQRT3
-                jsr     FADDAY          ; x + sqrt 3
-                lda     #<FT
-                ldy     #>FT
-                jsr     FDIVAY          ; FT / that
+                jsr     RATIO
 @poly:          lda     #<ATNC
                 ldy     #>ATNC
                 ldx     #NATNC
@@ -336,17 +343,9 @@ LOGF:           lda     M1
                 dec     X1              ; (m / 2, and e + 1)
                 inc     MEXPN
 @z:             jsr     STFX            ; FX = m
-                lda     #<MONE
-                ldy     #>MONE
-                jsr     FADDAY          ; m - 1
-                jsr     STFT
-                jsr     LDFX
-                lda     #<ONE
+                lda     #<ONE           ; z = (m - 1) / (m + 1)
                 ldy     #>ONE
-                jsr     FADDAY          ; m + 1
-                lda     #<FT
-                ldy     #>FT
-                jsr     FDIVAY          ; z
+                jsr     RATIO
                 lda     #<LOGC
                 ldy     #>LOGC
                 ldx     #NLOGC
@@ -439,11 +438,8 @@ MFCERR2:        jmp     FCERR           ; (for branches)
 ; ROM: switched in around it.)  Uses FX and FT.
 MMOD:           jsr     NUMARG          ; FX = a
                 jsr     STFX
-                lda     #1              ; FT = b
-                jsr     GETARG
-                ldx     #R1
-                jsr     VAL2FAC         ; (a type error if b isn't a
-                jsr     STFT            ; number)
+                jsr     ARG1FAC         ; FT = b
+                jsr     STFT
                 lda     #<FX            ; a / b
                 ldy     #>FX
                 jsr     FDIVAY
@@ -480,21 +476,15 @@ MPOW:           lda     #1
                 jsr     NUMARG          ; x
                 lda     X1
                 bne     @log            ; (x isn't 0)
-                lda     #1              ; 0 to a positive y is 0
-                jsr     GETARG
-                ldx     #R1
-                jsr     VAL2FAC
+                jsr     ARG1FAC         ; 0 to a positive y is 0
                 lda     M1
                 bmi     MFCERR2         ; (y < 0)
                 jsr     ZEROF
                 jmp     FAC2VAL
 @log:           jsr     LOGF            ; ln x (x > 0)
                 jsr     STFT
-                lda     #1
-                jsr     GETARG
-                ldx     #R1
-                jsr     VAL2FAC         ; y (a type error if it isn't a
-                lda     #<FT            ; number)
+                jsr     ARG1FAC         ; y
+                lda     #<FT
                 ldy     #>FT
                 jsr     FMULAY          ; y ln x
                 jsr     EXPF
@@ -528,9 +518,7 @@ MPOW:           lda     #1
                 ror     PN + 1          ; lowest: FT *= FX if it is set,
                 ror     PN
                 bcc     @sq             ; then FX *= FX if there are more
-                lda     #<FX
-                ldy     #>FX
-                jsr     MOVFM
+                jsr     LDFX
                 lda     #<FT
                 ldy     #>FT
                 jsr     FMULAY
@@ -540,9 +528,7 @@ MPOW:           lda     #1
                 ora     PN + 2
                 beq     @done           ; (no more bits)
                 jsr     LDFX
-                lda     #<FX
-                ldy     #>FX
-                jsr     FMULAY
+                jsr     FMULFX
                 jsr     STFX
                 bra     @bit
 @done:          lda     #<FT
@@ -614,7 +600,7 @@ NEXPC           = (ONE - EXPC) / 4
 FX:             .res    4               ; x
 FT:             .res    4               ; scratch
 FW:             .res    4               ; POLY's variable
-FC:             .res    4               ; tan: cos x
+FC:             .res    4               ; tan: sin x
 PP:             .word   0               ; POLY: the next coefficient,
 PN:             .res    3               ; and how many are left (pow: |y|,
                                         ; 3 bytes)

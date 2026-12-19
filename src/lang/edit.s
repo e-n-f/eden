@@ -571,12 +571,9 @@ EKRETX:         jsr     ELASTNS         ; the end of the text after the
                 bcs     EBEEPX          ; no room
                 sta     ER
                 ldy     EF
-                jsr     EPTR            ; BAS2 = there, less column EF
-                lda     CV              ; BASL = the row being split
-                dec     a
-                jsr     BASCALC
-                ldy     EF
-                jsr     ECOPY           ; move the text
+                ldx     CV              ; from the row being split
+                dex
+                jsr     EMOVE           ; move the text
 ; The cursor to column ER, and go on editing (EJOIN ends here too).
 ERCH:           lda     ER
                 sta     CH
@@ -641,11 +638,8 @@ EJOIN:          cmp     #$FF
                 bcs     EBEEPX
                 lda     ER
                 ldy     EQ
-                jsr     EPTR            ; BAS2: column EQ there is ER
-                lda     CV
-                jsr     BASCALC         ; BASL: this row again
-                ldy     EQ
-                jsr     ECOPY
+                ldx     CV              ; from this row
+                jsr     EMOVE
                 ldx     CV              ; take the row out: the rows below
 @up:            cpx     ELAST           ; move up
                 bcs     @clr
@@ -684,11 +678,12 @@ EFIRST:         cpy     ELEND
                 bra     EFIRST
 @rts:           rts
 
-; BAS2 = BASL + A - Y.
-; (So that (BAS2),Y is column A of row BASL: ECOPY then moves column Y
-; of one row to column A of another, BAS2 having been set from the
-; destination row.)
-EPTR:           clc
+; Move columns Y to ELEND - 1 of row X to row BASL, from column A on,
+; leaving spaces.  BASL is row X after.
+; (BAS2 = BASL + A - Y first, so that (BAS2),Y is column A of the
+; destination row, then BASL = row X.)
+EMOVE:          phy
+                clc
                 adc     BASL
                 sta     BAS2L
                 lda     BASH
@@ -699,20 +694,19 @@ EPTR:           clc
                 sec
                 adc     BAS2L
                 sta     BAS2L
-                bcs     @rts            ; (no borrow)
+                bcs     @row            ; (no borrow)
                 dec     BAS2H
-@rts:           rts
-
-; Move columns Y to ELEND - 1 of row BASL to the same columns at BAS2,
-; leaving spaces.
-ECOPY:          cpy     ELEND
+@row:           txa
+                jsr     BASCALC
+                ply
+@c:             cpy     ELEND
                 bcs     @rts
                 lda     (BASL),y
                 sta     (BAS2L),y
                 lda     #SP
                 sta     (BASL),y
                 iny
-                bra     ECOPY
+                bra     @c
 @rts:           rts
 
 ; A = the column for text moved to a new row (EKRETX): two for each
