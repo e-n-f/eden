@@ -747,10 +747,14 @@ BIG6:           lda     M1 + 2
 ; (The FAC is lost, and the ARG may be.)
 ;
 ; For the 6 digits: FD, the power of ten of the first digit, is first
-; estimated from the exponent; the number is scaled by 10^(6 - FD) and
-; made a whole number, which should then have 7 digits; if not, FD was
-; off by one and it tries again.  The 7 digits are rounded to 6, and
-; trailing zeros left off (NK is how many are left).  Then, by FD:
+; estimated from the exponent, never too big and at most one too small;
+; the number is scaled by 10^(5 - FD) and made a whole number, which then
+; has 6 digits, or 7 if FD was one too small.  Either way it is made 7
+; digits and rounded to 6, once, and trailing zeros left off (NK is how
+; many are left).  (The estimate that can only be off one way, and the
+; one rounding at the end, are from Russ Cox's "Floating-Point Printing
+; and Parsing Can Be Simple And Fast", research.swtch.com/fp.)  Then, by
+; FD:
 ;
 ;       0 to 5          digits, the point after digit FD: 1.5, 120000
 ;       -1 to -4        "0.", -FD - 1 zeros, digits: 0.0015
@@ -780,14 +784,20 @@ FOUT:           stz     FBI
 @int:           lda     #7              ; the rest of the 7 digits
                 sta     NK
                 jmp     DIGS
-; Estimate the power of ten, from the power of two: X1 - $80 times 77/256
-; (log10 2 is about 0.301), rounded down.
+; Estimate the power of ten, from the power of two: X1 - $81 times
+; 77/256 (log10 2 is about 0.301), rounded down.  That is the exponent
+; times 77/256, less 77/256: 77/256 alone is a little small, so for a few
+; exponents (+-103, +-113, +-123) it would be one too small or, when the
+; exponent is negative, one too big; less 77/256 it is never too big.
+; With it, the FAC times 10^(5 - FD) is from 293,873 to 6,646,140, for
+; any exponent: 6 or 7 digits, and under 2^23, with room to spare for
+; SCALE's small errors.
 ; (A 16-bit signed shift-and-add multiply, SL, SH by MK = 77, into RL,
 ; RH; RH is the product / 256, rounded down even when it is negative.)
 @gen:           jsr     RESTF
                 lda     X1
                 sec
-                sbc     #$80
+                sbc     #$81
                 sta     SL
                 ldx     #0
                 bcs     @ext            ; (positive)
@@ -812,37 +822,25 @@ FOUT:           stz     FBI
                 bne     @mul
                 lda     RH
                 sta     FD
-; Scale to 7 digits (1000000-9999999) and round; try again with the next
-; power of ten if it isn't in that range.  Then round that to 6 digits,
-; which hides the small errors of truncating arithmetic.
-@try:           jsr     RESTF
-                lda     #6
+; Scale to 6 or 7 digits and take the whole number, its fraction in E.
+; With 7, FD was one too small.  With 6, it is made 7: times 10, plus 5
+; if the fraction is 1/2 or more, so that rounding the 7 digits to 6
+; rounds it as ROUNDE would.  (The 7 are not rounded before that, so
+; there is only the one rounding.)
+                lda     #5
                 sec
                 sbc     FD
                 jsr     SCALE
-                lda     X1              ; 2^23 to 2^24: make it a 24-bit
-                cmp     #$97            ; integer by hand
-                bne     @toint          ; (positive, so the sign bit can
-                dec     X1              ; be used; it has no fraction)
-                asl     M1 + 2
-                rol     M1 + 1
-                rol     M1
-@toint:         jsr     TOINT
-                bcs     @up             ; (2^24 or more: too big)
-                jsr     ROUNDE          ; round
-                lda     M1 + 2          ; 10,000,000 ($989680) or more?
-                cmp     #$80
-                lda     M1 + 1
-                sbc     #$96
-                lda     M1
-                sbc     #$98
-                bcs     @up
+                jsr     TOINT
                 jsr     BIG6            ; 1,000,000 or more?
-                bcs     @fit
-                dec     FD              ; (too small)
-                bra     @try
-@up:            inc     FD
-                bra     @try
+                bcc     @six7
+                inc     FD              ; 7 digits
+                bra     @fit
+@six7:          lda     #0              ; 6 digits: the 7th, 0 or 5
+                bit     E
+                bpl     @x10
+                lda     #5
+@x10:           jsr     MUL10
 @fit:           jsr     DIGITS
                 lda     DIGBUF + 6      ; round the 7 digits to 6
                 cmp     #'5'
