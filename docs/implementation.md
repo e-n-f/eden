@@ -91,11 +91,11 @@ From the linker's map (`build/eden.map`):
 
 | Where | Used | Free |
 |---|---|---|
-| $D000–$F7FF (with the entry points at $E000) | 10,026 | 214 |
-| The internal $Cxxx ROM: the collector, most of `math`, `length`, `pop` | 1,277 | 27 (6 of them at $C84A) |
+| $D000–$F7FF (with the entry points at $E000) | 10,233 | 7 |
+| The internal $Cxxx ROM: the collector, most of `math`, `length`, `pop` | 1,245 | 59 (6 of them at $C84A) |
 | The disassembler's space: the editor | 402 | 0 |
 | The Monitor's free blocks and `L` | 98 | 2 |
-| **All** | **11,802** | **244** |
+| **All** | **11,978** | **68** |
 
 The floating point is about 2,400 bytes of it. `docs/reference.md`
 ("What each feature costs") estimates what each feature costs, and
@@ -180,6 +180,11 @@ Ctrl-Reset comes back to. An entry goes through it like this:
    if brackets are still open, the editor gets the entry back with a new
    row (`EMORE`). So a syntax error is found before anything runs, and
    `ERROR` puts the editor's cursor where it was found (`EDERR`).
+   An entry that checks is added to the history (`HSAVE`): its rows,
+   `>` and `+` included, as one string, with a Return between rows, at
+   the end of a list of the last 16 (`HIST`, one of the collector's
+   roots). Up arrow in an empty entry prints one back (`ERECALL`) and
+   edits it as Ctrl-E's listing is edited (`EPROWS`).
 3. **Running.** `PEND` clears `PARSING` and `SKIPN` and points `CODEP`
    at the start of the tokens. If the entry makes a function, `CODERUN`
    first copies the tokens to the heap, as a block of bytes, for the

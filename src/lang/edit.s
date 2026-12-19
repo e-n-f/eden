@@ -164,7 +164,7 @@ ENEWR2:         jsr     ENEWROW
 ; end of its text (EKEND).  The column stays.
 EKUP:           lda     CV
                 cmp     ETOPR
-                beq     EBEEP           ; on the first row
+                beq     EKREC           ; on the first row: history
                 dec     CV
                 bra     EDLOOPB
 EKDOWN:         lda     CV
@@ -201,6 +201,7 @@ EKLEFT:         ldy     CH
 EBEEP:          jsr     BELL
                 bra     EDLOOPB
 EKJOIN:         jmp     EJOIN           ; (trampolines, for reach)
+EKREC:          jmp     ERECALL
 
         .segment "LANGM5"
 
@@ -405,7 +406,16 @@ EDERR:          bit     PARSING
                 stx     CH              ; at the token it was found at
                 jmp     EDLOOP
 
+        .segment "LANG2"
+
         .segment "LANG"
+
+; OBJ, LEN = the history list.  (OBJ is a root, kept by a collection.)
+HISTOBJ:        lda     HIST + 1
+                sta     OBJ
+                lda     HIST + 2
+                sta     OBJ + 1
+                jmp     OBJLEN
 
 ; Ctrl-X: abandon the entry.  The next prompt goes below it, or below
 ; the message of a syntax error in it (EEND, from EDERR).
@@ -438,7 +448,9 @@ EPRE:           dec     CV              ; (it printed nothing: ERUNIT)
                 jsr     PRCHSP
                 inc     EDITF           ; ($43: '+' after a break)
                 jsr     PRVAL           ; the value (ops.s)
-                ldx     CV              ; keep the bottom row empty
+; EPROWS: the rows printed, from the '>' row down to the cursor's, are
+; the entry (ERECALL too).
+EPROWS:         ldx     CV              ; keep the bottom row empty
                 cpx     #23
                 bcc     @rows
                 jsr     SCROLL
@@ -758,3 +770,121 @@ EINDENT:        jsr     EDEPTH          ; X = the depth
 INSDS1:         ldx     PCL
                 ldy     PCH
                 jmp     PRYX2
+
+; ---------------------------------------------------------------------------
+; History.  HIST is a list of the last HMAX entries run, oldest first,
+; each a string of its rows as they are on the screen (column 0, '>' or
+; '+', to the last character), with a Return between rows.  LOOP saves
+; each entry that parses (HSAVE), unless it is too long for IN.  HIST is
+; a root of the collector (gc.s); COLD makes it.
+;
+; Up arrow on an entry's first row (ERECALL): if the entry is empty, it
+; becomes the newest one in the history; if it is the one up arrow
+; showed last (HIDX), unchanged, the one before that.  Anything else, or
+; no more history, beeps: an entry that was typed or edited is never
+; lost to the history.
+HMAX    = 16
+
+; Save the entry (ETOPR to ELAST) at the end of the history, dropping
+; the oldest if there are HMAX.  BASL is the cursor's row after.
+HSAVE:          jsr     EGATH           ; IN, SAL = its text
+                bcs     @rts            ; (too long)
+                jsr     INSTR           ; R0 = it as a string (pkgs.s)
+                jsr     HISTOBJ         ; OBJ, LEN = the history
+                lda     LEN
+                cmp     #HMAX
+                bcc     @add
+                stz     IDX             ; full: values 1 to HMAX - 1 move
+                stz     IDX + 1         ; down one, over the oldest
+                jsr     ELEMAT          ; (PTR2 = value 0)
+                ldy     #3
+@move:          lda     (PTR2),y
+                dey
+                dey
+                dey
+                sta     (PTR2),y
+                iny
+                iny
+                iny
+                iny
+                cpy     #HMAX * 3
+                bne     @move
+                dec     LEN             ; (APPEND puts it back)
+@add:           jsr     APPEND
+@rts:           jmp     VTAB
+
+; Up arrow on the entry's first row: bring back an entry from the
+; history in its place, or beep.
+ERECALL:        jsr     EGATH           ; the entry's text
+                bcs     @beep
+                jsr     HISTOBJ
+                lda     LEN             ; empty (just its '>'): from the
+                ldx     SAL             ; newest
+                dex
+                beq     @prev
+                lda     HIDX            ; is it the one shown last?
+                cmp     LEN
+                bcs     @beep           ; (HIDX isn't one)
+                jsr     @get            ; R1 = that one
+                jsr     R0TOR1
+                jsr     INSTR           ; R0 = the entry, as a string
+                jsr     EQUAL
+                bne     @beep
+                lda     HIDX
+@prev:          tax                     ; (Z for A)
+                beq     @beep           ; (no more)
+                dec     a
+                sta     HIDX
+                jsr     @get            ; R0 = the one before
+                jsr     R0STR           ; SA, SAL: its characters
+                lda     ETOPR           ; in place of the entry, with the
+                sta     CV              ; rest of the screen cleared
+                jsr     VTAB
+                stz     CH
+                jsr     CLREOP
+@ch:            jsr     GETCH0          ; print it
+                bcs     @end
+                cmp     #$0D            ; a Return, unless a full row
+                bne     @put            ; has already moved the cursor
+                ldx     CH              ; to the next
+                beq     @ch
+@put:           jsr     PRCH
+                bra     @ch
+@end:           jmp     EPROWS          ; (EPRE: the rows are the entry)
+@beep:          jmp     EBEEP
+; R0 = history entry A (OBJ: the history).
+@get:           sta     IDX
+                stz     IDX + 1
+                jmp     GETELEM
+
+; IN, SAL = the entry's text: each row's columns 0 to its last
+; character, with a Return between rows.  C set if it may not fit in IN
+; (255 characters): a row may take 40 bytes, with its Return.
+EGATH:          ldx     #0              ; X: the next byte of IN
+                lda     ETOPR           ; A: the row
+@row:           sta     ER
+                cpx     #256 - 40       ; (C set: too long)
+                bcs     @rts
+                jsr     BASCALC
+                jsr     ELASTNS         ; Y = its last character's column
+                sty     ETMP
+                ldy     #0
+@c:             lda     (BASL),y        ; columns 0 to ETMP
+                and     #$7F
+                sta     IN,x
+                inx
+                cpy     ETMP
+                iny
+                bcc     @c
+                lda     ER              ; the last row?
+                cmp     ELAST
+                bcs     @done
+                lda     #$0D            ; a Return between rows
+                sta     IN,x
+                inx
+                lda     ER
+                inc     a
+                bra     @row
+@done:          stx     SAL             ; (INSTR clears SAL + 1)
+                clc
+@rts:           rts
