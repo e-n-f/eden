@@ -160,11 +160,12 @@ ENEWR2:         jsr     ENEWROW
                 bra     EBEEP
 
 ; Up and down arrows.
-; Up beeps on the entry's first row; down on the last row moves to the
-; end of its text (EKEND).  The column stays.
+; Up on the entry's first row brings back an earlier entry (ERECALL);
+; down on the last row moves to the end of its text (EKEND).  The column
+; stays.
 EKUP:           lda     CV
                 cmp     ETOPR
-                beq     EBEEP           ; on the first row
+                beq     EKREC           ; on the first row
                 dec     CV
                 bra     EDLOOPB
 EKDOWN:         lda     CV
@@ -201,6 +202,7 @@ EKLEFT:         ldy     CH
 EBEEP:          jsr     BELL
                 bra     EDLOOPB
 EKJOIN:         jmp     EJOIN           ; (trampolines, for reach)
+EKREC:          jmp     ERECALL
 
         .segment "LANGM5"
 
@@ -758,3 +760,94 @@ EINDENT:        jsr     EDEPTH          ; X = the depth
 INSDS1:         ldx     PCL
                 ldy     PCH
                 jmp     PRYX2
+
+        .segment "LANG2"
+
+; ---------------------------------------------------------------------------
+; Recall.  The screen is the history: up arrow on the first row of an
+; empty entry copies the entry above it on the screen (the nearest row
+; with '>' in column 0, and the '+' rows under it) into the new entry,
+; with the cursor at its end.  Up arrow again on the first row, with the
+; entry unchanged (each of its rows still the same as the row ERD above
+; it), brings back the one above that instead.  Otherwise, or with no
+; '>' row left above, beep.
+; (ERD is how far above the new entry's first row the one brought back
+; starts, which a scroll doesn't change.  Output that starts with '>'
+; is taken for an entry.)
+ERECALL:        lda     ELAST
+                cmp     ETOPR
+                bne     @same           ; more than one row
+                jsr     ELASTNS         ; (BASL: the cursor's row)
+                bne     @same           ; something in it
+                ldx     ETOPR           ; empty: the nearest above
+                bra     @find
+@same:          lda     ERD             ; (0: never set)
+                beq     @beep
+                ldx     ETOPR           ; each row X of the entry the same
+@cmp:           txa                     ; as row X - ERD?
+                sec
+                sbc     ERD
+                bcc     @beep           ; (above the screen)
+                jsr     BASCALC         ; BAS2 = row X - ERD
+                lda     BASL
+                sta     BAS2L
+                lda     BASH
+                sta     BAS2H
+                txa
+                jsr     BASCALC         ; BASL = row X
+                ldy     #EMAXW
+@c:             lda     (BASL),y
+                cmp     (BAS2L),y
+                bne     @beep           ; changed
+                dey
+                bpl     @c
+                cpx     ELAST
+                inx
+                bcc     @cmp
+                lda     ETOPR           ; unchanged: from the one it
+                sec                     ; came from
+                sbc     ERD
+                tax
+@find:          jsr     EPROMPT
+                bmi     @beep           ; no entry above
+                txa                     ; ERD = ETOPR - X
+                eor     #$FF
+                sec
+                adc     ETOPR
+                sta     ERD
+                lda     ETOPR           ; clear the entry
+                sta     ELAST
+                sta     CV
+                jsr     VTAB
+                stz     CH
+                jsr     CLREOP
+@copy:          lda     CV              ; copy the rows, opening each
+                sec                     ; after the first
+                sbc     ERD
+                ldx     CV
+                jsr     ECPROW          ; its row over the cursor's
+                jsr     ECEND           ; the cursor at its end
+                lda     CV              ; another row of it?
+                sec
+                sbc     ERD
+                inc     a
+                cmp     ETOPR
+                bcs     @end            ; (the new entry itself)
+                jsr     BASCALC
+                lda     (BASL)
+                cmp     #'+' | $80
+                bne     @end
+                jsr     ENEWROW
+                bcc     @copy
+@end:           jmp     EDLOOP
+@beep:          jmp     EBEEP
+
+; X = the nearest row above row X with '>' in column 0 (N set if none).
+EPROMPT:        dex
+                bmi     @rts            ; above row 0: none
+                txa
+                jsr     BASCALC
+                lda     (BASL)
+                cmp     #'>' | $80
+                bne     EPROMPT
+@rts:           rts

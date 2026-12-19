@@ -175,6 +175,9 @@ FENV    = $80                           ; the running function's environment
                                         ; a block for an entry's locals)
 TOKF    = $50                           ; a float literal from the lexer
                                         ; (4 bytes, packed: fp.s)
+ERD     = $54                           ; the editor: how far above its first
+                                        ; row the entry up arrow brought
+                                        ; back is (edit.s: ERECALL)
 TMPF    = $55                           ; left operand of a float operation
                                         ; (4 bytes)
 NNAMES  = $5C                           ; parsing: names in SCOPES,
