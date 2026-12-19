@@ -69,13 +69,20 @@ $(SYS): $(BUILD)/system.o system.cfg
 DISKSRC := $(wildcard disk/*.eden)
 DISKTXT := $(patsubst disk/%.eden,$(BUILD)/disk/%,$(DISKSRC))
 
+DISKBINSRC := $(wildcard disk/*.bin)
+DISKBIN := $(patsubst disk/%.bin,$(BUILD)/disk/%,$(DISKBINSRC))
+
 $(BUILD)/disk/%: disk/%.eden
 	@mkdir -p $(dir $@)
 	tr '\n' '\r' < $< > $@
 
-$(DISK): $(SYS) tools/prodos.py $(DISKTXT) $(PRODOS)
+$(BUILD)/disk/%: disk/%.bin
+	@mkdir -p $(dir $@)
+	cat < $< > $@
+
+$(DISK): $(SYS) tools/prodos.py $(DISKTXT) $(DISKBIN) $(PRODOS)
 	$(PYTHON) tools/prodos.py new $@ EDEN --boot $(PRODOS) --copy PRODOS --add EDEN.SYSTEM=$(SYS),FF,2000 \
-	    $(foreach f,$(DISKTXT),--add $(shell echo $(notdir $(f)) | tr a-z A-Z)=$(f),04)
+	    $(foreach f,$(DISKTXT) $(DISKBIN),--add $(shell echo $(notdir $(f)) | tr a-z A-Z)=$(f),04)
 
 disk: $(DISK)
 
