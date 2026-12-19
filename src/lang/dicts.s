@@ -164,21 +164,34 @@ UNDEF:          jsr     R1TOR0          ; say which name, on a row of
                 ldx     #ERRUNDEF
                 jmp     ERROR
 
+; R2 = R0, the value; and for a dict (A isn't T_RB), R1 = the key, popped
+; from the value stack.  Keeps A.
+KEYPOP:         pha
+                jsr     R0TOR2          ; R2 = the value
+                pla
+                pha
+                cmp     #T_RB
+                beq     @list
+                jsr     POP
+                jsr     R0TOR1          ; R1 = the key
+@list:          pla
+                rts
+
 ; Add R0 to the list on top of the value stack (A is T_RB), or set the key
 ; on top of the value stack to R0 in the dict under it.
 ; (For list and dict literals, PRIMARY in expr.s: A is the literal's
 ; closing token.  As for any dict, a null value adds nothing.)
 ADDITEM:        jsr     IFRUN
-                pha
-                jsr     R0TOR2          ; R2 = the value
+                jsr     KEYPOP
+                ldy     #2              ; (the list or dict is on top)
+; R0 = the list or dict on the value stack whose last byte is Y from the
+; top (PEEKY), and add R2 to it (A is T_RB: a list) or set key R1 to R2
+; in it (a dict).  (BODY, stmt.s, too.)
+ITEMY:          pha
+                jsr     PEEKY
                 pla
                 cmp     #T_RB
-                beq     @list
-                jsr     POP
-                jsr     R0TOR1          ; R1 = the key
-                jsr     PEEK            ; R0 = the dict (left on the stack)
-                jmp     RDSET
-@list:          jsr     PEEK            ; R0 = the list (left on the stack)
+                bne     RDSET
 ; Add R2 to the list in R0.
 ADDLIST:        jsr     LISTINFO
                 jsr     R2TOR0
@@ -275,14 +288,9 @@ POPREF:         jsr     R0TOR2
 NAMEABS:        lda     R1
                 cmp     #TG_NAME
                 bne     NAMERTS
-                lda     R1 + 1
+                ldx     #R1 + 1         ; (C clear for ONEBASE: add)
                 clc
-                adc     CODEBLK
-                sta     R1 + 1
-                lda     R1 + 2
-                adc     CODEBLK + 1
-                sta     R1 + 2
-NAMERTS:        rts
+                jmp     ONEBASE
 
 ; NAMEOFS: if the value just pushed on the value stack (when running) is
 ; a name, a TG_NAME value, make its address there an offset in the
@@ -295,16 +303,15 @@ NAMEOFS:        lda     SKIPN           ; (nothing was pushed)
                 lda     (VSP)
                 cmp     #TG_NAME
                 bne     NAMERTS
-                ldy     #1
+                ldy     #1              ; (C set: it was TG_NAME)
                 lda     (VSP),y
-                sec
                 sbc     CODEBLK
                 sta     (VSP),y
                 iny
                 lda     (VSP),y
                 sbc     CODEBLK + 1
                 sta     (VSP),y
-                rts
+NAMERTS:        rts
 
 ; let name = value: name on the value stack, the value in R0.  The name
 ; mustn't be declared already, unless by this line, which a loop may run

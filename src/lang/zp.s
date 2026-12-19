@@ -256,8 +256,8 @@ DOFLO   = DSLOT + 9                     ; (the objects they point into)
 DOFHI   = DOFLO + 3                     ; and offsets into them;
 GS      = DOFHI + 3                     ; an object's size;
 GVEC    = GS + 2                        ; what to do with each value
-RVEC    = GVEC + 2                      ; of an object, of the roots,
-WVEC    = RVEC + 2                      ; and each object in the heap;
+                                        ; of an object or root,
+WVEC    = GVEC + 2                      ; and each object in the heap;
 GT      = WVEC + 2                      ; scratch (2 bytes);
 GEND    = GT + 2                        ; and the end of the heap walked
 HEAPLO  = $1F00                         ; the heap, upwards from here

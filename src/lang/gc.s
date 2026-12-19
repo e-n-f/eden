@@ -72,7 +72,7 @@
 ;
 ; Its zero page (zp.s) is GV, GP (A1L), GE (A2L), GF (A4L), GR, GQ, GTAG,
 ; NEWA, GSP and GOVF, which hold nothing from one collection to the
-; next.  Its other variables (GS, GVEC, RVEC, WVEC, GT, GEND, GREG,
+; next.  Its other variables (GS, GVEC, WVEC, GT, GEND, GREG,
 ; DSLOT, DOFLO, DOFHI) are at $1180-$119A, next to the mark
 ; stack.
 ;
@@ -123,20 +123,18 @@ GC:             ldx     #2              ; the raw pointers as values
                 dex
                 bpl     @der
 
-; Mark.  GSP = the mark stack, empty; each root is marked (MARKR) and the
-; objects it leads to with it (FIELDS calls GVEC, MARKV, for each value).
-                lda     #<MSTK
-                sta     GSP
+; Mark.  GSP = the mark stack, empty; each root is marked (ROOTS sets
+; GVEC to MARKV and calls it), and then the objects they lead to (DRAIN:
+; FIELDS calls GVEC, MARKV, for each value).
+                .assert <MSTK = 0, error, "MSTK at a page start"
+                stz     GSP
                 lda     #>MSTK
                 sta     GSP + 1
                 stz     GOVF
                 lda     #<MARKV
-                sta     GVEC
-                lda     #>MARKV
-                sta     GVEC + 1
-                lda     #<MARKR
-                ldx     #>MARKR
+                ldx     #>MARKV
                 jsr     ROOTS
+                jsr     DRAIN
 @again:         lda     GOVF            ; until the mark stack is enough,
                 beq     @pass1          ; look again at everything marked
                 stz     GOVF
@@ -148,10 +146,8 @@ GC:             ldx     #2              ; the raw pointers as values
 ; Pass 1: thread the roots; then for each live object, work out where it
 ; goes, point everything threaded to it so far there, and thread what it
 ; points to.
-@pass1:         lda     #<THREAD        ; GVEC = THREAD, for FIELDS, and
-                sta     GVEC            ; (with A and X still THREAD) for
-                ldx     #>THREAD        ; ROOTS too
-                stx     GVEC + 1
+@pass1:         lda     #<THREAD        ; GVEC = THREAD, for ROOTS and
+                ldx     #>THREAD        ; then FIELDS
                 jsr     ROOTS
                 jsr     START2          ; GV = GF = the start of the heap
 @p1:            jsr     ATEND2
@@ -159,19 +155,9 @@ GC:             ldx     #2              ; the raw pointers as values
                 jsr     UNTHR
                 jsr     LIVE
                 bcc     @next1          ; (garbage: it isn't kept)
-                lda     NEWA            ; GF = where the next one goes
-                clc
-                adc     GS
-                sta     GF
-                lda     NEWA + 1
-                adc     GS + 1
-                sta     GF + 1
-                lda     GV              ; and thread its values
-                sta     GP
-                lda     GV + 1
-                sta     GP + 1
-                jsr     SETGE
-                jsr     FIELDS
+                ldx     #GF             ; GF = where the next one goes
+                jsr     ADDGS           ; (NEWA + GS: UNTHR left NEWA = GF)
+                jsr     GVFLDS          ; and thread its values
 @next1:         jsr     NEXTGV
                 bra     @p1
 
@@ -193,13 +179,8 @@ GC:             ldx     #2              ; the raw pointers as values
                 lda     GF + 1
                 cmp     GV + 1
                 bne     @slide
-                lda     GF              ; GF past it
-                clc
-                adc     GS
-                sta     GF
-                lda     GF + 1
-                adc     GS + 1
-                sta     GF + 1
+                ldx     #GF             ; GF past it
+                jsr     ADDGS
 @next2:         jsr     NEXTGV
                 bra     @p2
 ; Slide it down with the Monitor's MOVE: A1 (GP) = GV, A2 (GE) = its
@@ -262,13 +243,15 @@ GC:             ldx     #2              ; the raw pointers as values
                 rts
 
 ; GV += GS: on to the next object.
-NEXTGV:         lda     GV
+; ADDGS: the same for the address at X (in page 0).  Keeps Y.
+NEXTGV:         ldx     #GV
+ADDGS:          lda     0,x
                 clc
                 adc     GS
-                sta     GV
-                lda     GV + 1
+                sta     0,x
+                lda     1,x
                 adc     GS + 1
-                sta     GV + 1
+                sta     1,x
                 rts
 
 ; For the object at GV: NEWA = where it goes, GF (the next free place),
@@ -343,6 +326,13 @@ WALK:           sta     WVEC
 ; one that holds values (lists, dicts, closures and blocks of values).
 ; GVEC is MARKV while marking and THREAD in pass 1.  The routine may
 ; clobber A, X, Y, GR and GTAG, but not GQ, GP or GE.
+; GVFLDS: the same for the object at GV (GP = GV); GPFLDS: at GP, first
+; working out GE (SETGE).
+GVFLDS:         lda     GV
+                sta     GP
+                lda     GV + 1
+                sta     GP + 1
+GPFLDS:         jsr     SETGE
 FIELDS:         lda     (GP)
                 cmp     #TG_LIST        ; floats and strings ($80-$93)
                 bcc     @rts            ; hold none,
@@ -404,9 +394,6 @@ HEAPV:          lda     (GQ)
 NOTIN:          clc
                 rts
 
-; Marking: a root, then everything it leads to.  (ROOTS calls this with
-; GQ at each root.)
-MARKR:          jsr     MARKV
 ; Mark everything the objects on the mark stack lead to: pop each, and
 ; mark its values (FIELDS, with GVEC = MARKV), which may push more.
 DRAIN:          lda     GSP             ; (MSTK is at a page start)
@@ -425,8 +412,7 @@ DRAIN:          lda     GSP             ; (MSTK is at a page start)
                 ldy     #1
                 lda     (GSP),y
                 sta     GP + 1
-                jsr     SETGE
-                jsr     FIELDS
+                jsr     GPFLDS
                 bra     DRAIN
 @rts:           rts
 
@@ -475,12 +461,7 @@ LIVE:           lda     (GV)
 RESCAN:         lda     (GV)
                 lsr     a
                 bcc     NOTIN           ; (not marked: nothing to do)
-                lda     GV
-                sta     GP
-                lda     GV + 1
-                sta     GP + 1
-                jsr     SETGE
-                jsr     FIELDS          ; (GVEC is MARKV)
+                jsr     GVFLDS          ; (GVEC is MARKV)
                 bra     DRAIN
 
 ; Thread the value at GQ, if it points into the heap: swap it with the
@@ -535,32 +516,34 @@ ROOTHI:         .byte   0, 0, 0, 0, 0, 0
         .segment "LANGCX"               ; (for room)
 ; C set if GR points into a heap object, then at GV; C clear if it isn't
 ; in the heap.  This walks the heap from its start, object by object, to
-; the last one that starts at or below GR.  Clobbers A, X, Y, GS, GT.
+; the last one that starts at or below GR.  Clobbers A, X, Y, GS.
 FINDOBJ:        jsr     INHEAP
                 bcc     @rts
                 stz     GV              ; GV = HEAPLO (a page start)
                 lda     #>HEAPLO
                 sta     GV + 1
-@loop:          lda     GV              ; GT = this object
-                sta     GT
+@loop:          jsr     GSIZE           ; YX = the next object (GV + GS)
+                lda     GV
+                clc
+                adc     GS
+                tax
                 lda     GV + 1
-                sta     GT + 1
-                jsr     GSIZE
-                jsr     NEXTGV          ; GV = the next
-                lda     GR              ; until the next is past GR
-                cmp     GV
-                lda     GR + 1
-                sbc     GV + 1
-                bcs     @loop
-                lda     GT              ; back to where GR is
-                sta     GV
-                lda     GT + 1
-                sta     GV + 1
-                sec
+                adc     GS + 1
+                tay
+                clc                     ; C set if it is past GR (YX - GR
+                txa                     ; - 1 is 0 or more): GR is in the
+                sbc     GR              ; one at GV
+                tya
+                sbc     GR + 1
+                bcs     @rts
+                stx     GV              ; GV = the next
+                sty     GV + 1
+                bra     @loop
 @rts:           rts
 
         .segment "LANGC8"
-; Call (RVEC), A (low) X (high), with GQ at each root.  The routine may
+; GVEC = A (low) X (high), and call (GVEC) with GQ at each root (so it
+; is left for FIELDS, which calls it too).  The routine may
 ; clobber A, X, Y, GQ, GR and GTAG, but not GV or GT.
 ;
 ; First the roots in memory (ROOTLO, ROOTHI).  Then the value stack, from
@@ -578,8 +561,8 @@ FINDOBJ:        jsr     INHEAP
 ; In a frame, only the code block and FENV are values; the rest are
 ; offsets, raw addresses into the value stack or the ROM, or counts.  At
 ; the prompt FRAMEV is VSTOP, which isn't reached.
-ROOTS:          sta     RVEC
-                stx     RVEC + 1
+ROOTS:          sta     GVEC
+                stx     GVEC + 1
                 ldx     #NROOTS - 1
 @mem:           lda     ROOTLO,x
                 sta     GQ
@@ -639,7 +622,7 @@ ROOTS:          sta     RVEC
                 lda     GV + 1
                 adc     #0
                 sta     GQ + 1
-@call:          jmp     (RVEC)          ; (and call the routine)
+@call:          jmp     (GVEC)          ; (and call the routine)
 @rts:           rts
 
 

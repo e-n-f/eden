@@ -76,14 +76,11 @@ ISARROW:        ldy     LEXP
                 iny
                 cmp     #' '
                 beq     @close
-                cmp     #'='
-                bne     @no
+                eor     #'='            ; (A is 0 only for "=>")
+                bne     @ne
                 lda     IN,y
-                cmp     #'>'
-                beq     @yes
-@no:            sec
-                rts
-@yes:           clc
+                eor     #'>'
+@ne:            cmp     #1              ; C clear only for 0
                 rts
 
 ; FUNCDEF: (params) => body, while parsing: TOK is the (.  Make it T_FUNC,
@@ -639,7 +636,8 @@ LOCAL:          jsr     NAMEPOS
                 ldx     T0
                 inx
                 stx     IDX
-                lda     ENV + 1         ; OBJ = the global dict
+; ENVELEM: PTR2 = element IDX of the global dict (OBJ), and C clear.
+ENVELEM:        lda     ENV + 1         ; OBJ = the global dict
                 sta     OBJ
                 lda     ENV + 2
                 sta     OBJ + 1

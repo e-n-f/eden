@@ -253,19 +253,22 @@ COLLECT:        ldx     #3              ; save T0-T3 on the 6502 stack
 
 ; UNBASE: CODEP and TOKP as offsets in the running code (less CODEBLK,
 ; SUBBASE, stmt.s); REBASE: as addresses again (ADDBASE).  Keep T0-T3.
-UNBASE:         ldx     #CODEP
-                jsr     @one
+; (C set for UNBASE, clear for REBASE: @one keeps it for the second.)
+UNBASE:         sec
+                .byte   $24             ; (skip the CLC: a BIT of $18)
+REBASE:         clc
+                ldx     #CODEP
+                jsr     ONEBASE
                 ldx     #TOKP
-@one:           lda     0,x
+; ONEBASE: the same for the address at X (in page 0) alone.
+ONEBASE:        php
+                lda     0,x
                 ldy     1,x
+                bcc     @add
                 jsr     SUBBASE
-                bra     PUTXY
-REBASE:         ldx     #CODEP
-                jsr     @one
-                ldx     #TOKP
-@one:           lda     0,x
-                ldy     1,x
-                jsr     ADDBASE
+                bra     @put
+@add:           jsr     ADDBASE
+@put:           plp
 PUTXY:          sta     0,x
                 sty     1,x
                 rts
@@ -300,12 +303,11 @@ BOOLR0:         lda     R0
 ; The register at X must be an integer; make it the unsigned 16-bit
 ; integer with the same low 16 bits (so -1 becomes 65535), for an address
 ; or a count (ARGINT, pkgs.s; gr.s).  A float is a type error.
-INTX:           lda     0,x             ; the tag: 0 is already unsigned
-                beq     @ok
-                cmp     #$FF            ; negative: drop the top byte
-                bne     TYPERR2
+INTX:           lda     0,x             ; the tag: 0 or $FF (negative:
+                jsr     ISINT           ; drop the top byte)
+                bcs     TYPERR2
                 stz     0,x
-@ok:            rts
+                rts
 TYPERR2:        jmp     TYPERR
 
 ; C clear if both R0 and R1 are integers.
@@ -344,13 +346,11 @@ BOTHNUM:        lda     R0
 ; R0 holds a 24-bit result; if it is outside the integer range (its top
 ; byte isn't $00 or $FF), make it a float.
 INTCHK:         lda     R0
-                beq     @ok
-                cmp     #$FF
-                beq     @ok
+                jsr     ISINT
+                bcc     ISRTS
                 ldx     #R0
                 jsr     INT2FAC         ; (any 24-bit integer is exact)
                 bra     FAC2VAL
-@ok:            rts
 
 ; Load the number in the register at X (R0 or R1) into the FAC.  A type
 ; error if it isn't a number.
