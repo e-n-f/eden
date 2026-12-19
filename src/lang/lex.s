@@ -179,6 +179,61 @@ SKIPA:          clc
 @1:             rts
 
 ; ---------------------------------------------------------------------------
+; The kinds of token, from LEX.  Each starts with Y at the token's first
+; character in IN, and leaves TOK, and LEXP after the token.  NUMBER
+; and STRING are here, before LEX, and IDENT just after it, so that LEX's
+; branches reach them.
+
+; A number starting at Y: FIN reads it straight from IN.  N_INT if it is
+; a whole number from 0 to 65535, otherwise N_FLOAT.
+; N_INT: TOKV holds the value.  N_FLOAT: TOKF holds it, 4 bytes.  (So
+; 70000 is a float, while 1.0 and 1e2 are whole and become N_INT 1 and
+; 100, and list as 1 and 100.)
+NUMBER:         jsr     FIN             ; into the FAC; Y past it
+                sty     LEXP
+                jsr     FACINT          ; a whole number that fits?
+                bcc     @isfloat
+                lda     IV              ; (FIN's result is never negative)
+                bne     @isfloat        ; (IV: 0 or $FF, then low, high)
+                lda     IV + 1
+                sta     TOKV
+                lda     IV + 2
+                sta     TOKV + 1
+                lda     #N_INT
+                sta     TOK
+                rts
+@isfloat:       jsr     NORM            ; (FIN may leave a whole number
+                ldx     #TOKF           ; unnormalized) the FAC, packed,
+                jsr     MOVMFZ          ; at TOKF
+                lda     #N_FLOAT
+                sta     TOK
+                rts
+
+; A string: '"' ... '"'.  EMITSTR decodes the escapes; here
+; we only find the end.  TOKV is where the characters start.
+; A backslash makes the next character part of the string (so \" doesn't
+; end it).  The end of the row before the closing quote is a syntax
+; error: a string can't go on to another row.
+STRING:         iny                     ; past the opening quote
+                sty     TOKV
+@loop:          lda     IN,y
+                beq     @syn            ; no closing quote
+                iny
+                cmp     #'"'
+                beq     @end
+                cmp     #'\'
+                bne     @loop
+                lda     IN,y            ; skip the escaped character
+                beq     @syn
+                iny
+                bra     @loop
+@end:           sty     LEXP            ; past the closing quote
+                lda     #N_STR
+                sta     TOK
+                rts
+@syn:           jmp     SYNERR
+
+; ---------------------------------------------------------------------------
 ; The lexer: LEX reads the next token from the row in IN, starting at
 ; LEXP, and leaves it in TOK, with LEXP after it.  What else it leaves
 ; depends on the token: TOKV (an integer's value, or where the text of a
@@ -191,7 +246,6 @@ SKIPA:          clc
 ; (NEXTL, pkgs.s: the editor's next row, or to.val's string's), or, when
 ; there are no more, gives T_EOF.  Errors: a character that starts no
 ; token, or a string with no closing quote, is a syntax error (SYNERR).
-
 LEX:            ldy     LEXP
 @space:         lda     IN,y            ; skip spaces
                 cmp     #' '
@@ -199,7 +253,7 @@ LEX:            ldy     LEXP
                 iny
                 bra     @space
 @start:         sty     TOKS
-                cmp     #0              ; the end of the row?
+                tax                     ; the end of the row?
                 bne     @1
                 jsr     SEMIQ           ; the end of the line: a ;?
                 bcs     @semi
@@ -215,20 +269,16 @@ LEX:            ldy     LEXP
                 sty     LEXP
                 rts
 ; Which kind of token does this character start?
-@1:             jsr     ISDIGIT
-                bcc     @num            ; a digit: a number
-                cmp     #'.'
-                bne     @notdot
-                lda     IN + 1,y        ; ".5" is a number
-                jsr     ISDIGIT
-                bcs     @ops            ; otherwise '.'
-@num:           jmp     NUMBER
-@notdot:        cmp     #'"'
-                bne     @notstr
-                jmp     STRING
-@notstr:        jsr     ISALPHA         ; a letter or _: a name or keyword
-                bcs     @ops            ; (otherwise an operator)
-                jmp     IDENT
+@1:             cmp     #'.'            ; ".5" is a number too: for a '.',
+                bne     @digit          ; look at the character after it
+                lda     IN + 1,y
+@digit:         jsr     ISDIGIT
+                bcc     NUMBER          ; a digit: a number
+                lda     IN,y            ; (the '.' again)
+                cmp     #'"'
+                beq     STRING
+                jsr     ISALPHA         ; a letter or _: a name or keyword
+                bcc     IDENT           ; (otherwise an operator, or '.')
 ; Operators: search LEXOPS for the character, and the one after it for the
 ; two-character operators (which come first in the table).  Each entry is
 ; 3 bytes: the first character, the second (0 for a one-character
@@ -298,6 +348,75 @@ LEX:            ldy     LEXP
                 rts
 
 @syn:           jmp     SYNERR
+
+; A name: a keyword (KWTAB: true, false, null, the packages and the
+; statements' keywords), or T_NAME, with its text from TOKV to LEXP.
+; Keywords must match exactly (in small letters).
+IDENT:          iny                     ; to the end of the name
+                lda     IN,y
+                jsr     ISALNUM
+                bcc     IDENT
+                sty     LEXP
+                ldx     #0              ; search KWTAB
+@kw:            lda     KWTAB,x         ; length
+                beq     @name           ; (0: the end of the table)
+                sta     T0
+                tya                     ; the same length as the name?
+                sec
+                sbc     TOKS
+                cmp     T0
+                bne     @next
+                phy
+                ldy     TOKS
+@cmp:           lda     IN,y            ; compare the characters
+                cmp     KWTAB + 1,x
+                bne     @no
+                inx
+                iny
+                dec     T0
+                bne     @cmp
+                ply                     ; all matched: X + 1 is the token
+                lda     KWTAB + 1,x
+                sta     TOK
+                rts
+@no:            ply
+@next:          txa                     ; skip length, chars and token
+                sec                     ; (X has moved past some chars,
+                adc     T0              ; and T0 counts those left)
+                tax
+                inx
+                bra     @kw
+@name:          lda     TOKS            ; the text: TOKV to LEXP
+                sta     TOKV
+                lda     #T_NAME
+                sta     TOK
+                rts
+
+; The keywords: a length, the characters, then the token.  A zero length
+; ends the table.  The lister prints keywords from here too (PRKW,
+; listing.s).
+KWTAB:          .byte   4, "true", N_TRUE
+                .byte   5, "false", N_FALSE
+                .byte   4, "null", N_NULL
+                .byte   3, "con", N_CON
+                .byte   2, "hw", N_HW
+                .byte   2, "to", N_TO
+                .byte   4, "math", N_MATH
+                .byte   2, "os", N_OS
+                .byte   2, "gr", N_GR
+                .byte   3, "let", T_LET
+                .byte   2, "if", T_IF
+                .byte   4, "else", T_ELSE
+                .byte   3, "for", T_FOR
+                .byte   2, "in", T_IN
+                .byte   5, "break", T_BREAK
+                .byte   8, "continue", T_CONTINUE
+                .byte   6, "return", T_RETURN
+; The 0 that ends KWTAB.  As a table of names, it is an empty one: the
+; package table of a package that has no functions (PKGTABS, pkgs.s, for
+; os and gr without EDEN.SYSTEM); and as a name, the empty name that
+; SCOPEOUT (stmt.s) points a hidden local at, so that it can't be found.
+NOTAB:          .byte   0               ; (also an empty package table)
 
 
 ; SEMIQ: at the end of a row: C set if a ; ends a statement here, because
@@ -392,128 +511,6 @@ ISALPHA:        cmp     #'_'
 ISARTS:         rts
 
 ; ---------------------------------------------------------------------------
-; The kinds of token, from LEX.  Each starts with Y at the token's first
-; character in IN, and leaves TOK, and LEXP after the token.
-
-; A number starting at Y: FIN reads it straight from IN.  N_INT if it is
-; a whole number from 0 to 65535, otherwise N_FLOAT.
-; N_INT: TOKV holds the value.  N_FLOAT: TOKF holds it, 4 bytes.  (So
-; 70000 is a float, while 1.0 and 1e2 are whole and become N_INT 1 and
-; 100, and list as 1 and 100.)
-NUMBER:         jsr     FIN             ; into the FAC; Y past it
-                sty     LEXP
-                jsr     FACINT          ; a whole number that fits?
-                bcc     @isfloat
-                lda     IV              ; (FIN's result is never negative)
-                bne     @isfloat        ; (IV: 0 or $FF, then low, high)
-                lda     IV + 1
-                sta     TOKV
-                lda     IV + 2
-                sta     TOKV + 1
-                lda     #N_INT
-                sta     TOK
-                rts
-@isfloat:       jsr     NORM            ; (FIN may leave a whole number
-                ldx     #TOKF           ; unnormalized) the FAC, packed,
-                jsr     MOVMFZ          ; at TOKF
-                lda     #N_FLOAT
-                sta     TOK
-                rts
-
-; A string: '"' ... '"'.  EMITSTR decodes the escapes; here
-; we only find the end.  TOKV is where the characters start.
-; A backslash makes the next character part of the string (so \" doesn't
-; end it).  The end of the row before the closing quote is a syntax
-; error: a string can't go on to another row.
-STRING:         iny                     ; past the opening quote
-                sty     TOKV
-@loop:          lda     IN,y
-                beq     @syn            ; no closing quote
-                iny
-                cmp     #'"'
-                beq     @end
-                cmp     #'\'
-                bne     @loop
-                lda     IN,y            ; skip the escaped character
-                beq     @syn
-                iny
-                bra     @loop
-@end:           sty     LEXP            ; past the closing quote
-                lda     #N_STR
-                sta     TOK
-                rts
-@syn:           jmp     SYNERR
-
-; A name: a keyword (KWTAB: true, false, null, the packages and the
-; statements' keywords), or T_NAME, with its text from TOKV to LEXP.
-; Keywords must match exactly (in small letters).
-IDENT:          iny                     ; to the end of the name
-                lda     IN,y
-                jsr     ISALNUM
-                bcc     IDENT
-                sty     LEXP
-                ldx     #0              ; search KWTAB
-@kw:            lda     KWTAB,x         ; length
-                beq     @name           ; (0: the end of the table)
-                sta     T0
-                tya                     ; the same length as the name?
-                sec
-                sbc     TOKS
-                cmp     T0
-                bne     @next
-                phy
-                ldy     TOKS
-@cmp:           lda     IN,y            ; compare the characters
-                cmp     KWTAB + 1,x
-                bne     @no
-                inx
-                iny
-                dec     T0
-                bne     @cmp
-                ply                     ; all matched: X + 1 is the token
-                lda     KWTAB + 1,x
-                sta     TOK
-                rts
-@no:            ply
-@next:          txa                     ; skip length, chars and token
-                sec                     ; (X has moved past some chars,
-                adc     T0              ; and T0 counts those left)
-                tax
-                inx
-                bra     @kw
-@name:          lda     TOKS            ; the text: TOKV to LEXP
-                sta     TOKV
-                lda     #T_NAME
-                sta     TOK
-                rts
-
-; The keywords: a length, the characters, then the token.  A zero length
-; ends the table.  The lister prints keywords from here too (PRKW,
-; listing.s).
-KWTAB:          .byte   4, "true", N_TRUE
-                .byte   5, "false", N_FALSE
-                .byte   4, "null", N_NULL
-                .byte   3, "con", N_CON
-                .byte   2, "hw", N_HW
-                .byte   2, "to", N_TO
-                .byte   4, "math", N_MATH
-                .byte   2, "os", N_OS
-                .byte   2, "gr", N_GR
-                .byte   3, "let", T_LET
-                .byte   2, "if", T_IF
-                .byte   4, "else", T_ELSE
-                .byte   3, "for", T_FOR
-                .byte   2, "in", T_IN
-                .byte   5, "break", T_BREAK
-                .byte   8, "continue", T_CONTINUE
-                .byte   6, "return", T_RETURN
-; The 0 that ends KWTAB.  As a table of names, it is an empty one: the
-; package table of a package that has no functions (PKGTABS, pkgs.s, for
-; os and gr without EDEN.SYSTEM); and as a name, the empty name that
-; SCOPEOUT (stmt.s) points a hidden local at, so that it can't be found.
-NOTAB:          .byte   0               ; (also an empty package table)
-
-; ---------------------------------------------------------------------------
 ; Writing the code.
 
 ; EMIT: add byte A to the code at CODEW, and move CODEW on.  Keeps A, X
@@ -534,15 +531,12 @@ EMIT:           sta     (CODEW)
 ; Add a string literal's length and characters to the code, decoding the
 ; escapes.  The characters start at TOKV in IN.
 ; (STRING has already checked that the closing quote is there.)  The
-; length byte is written first as a placeholder (PTR1 remembers where)
-; and filled in at the end.  Escapes: those in ESCTAB (pkgs.s), and \xHH;
-; any other is a syntax error.  More than 255 characters is a "string too
-; long" error.  Clobbers A, X, Y, T1, T2, PTR1.
-EMITSTR:        lda     CODEW           ; where the length goes
-                sta     PTR1
-                lda     CODEW + 1
-                sta     PTR1 + 1
-                jsr     EMIT            ; (room for it)
+; length byte is written first as a placeholder and filled in at the end:
+; it is at TOKP, which NEXT has just pointed at the operands.  Escapes:
+; those in ESCTAB (pkgs.s), and \xHH; any other is a syntax error.  More
+; than 255 characters is a "string too long" error.  Clobbers A, X, Y,
+; T1, T2.
+EMITSTR:        jsr     EMIT            ; (room for the length)
                 stz     T1              ; length
                 ldy     TOKV
 @loop:          lda     IN,y
@@ -578,7 +572,7 @@ EMITSTR:        lda     CODEW           ; where the length goes
                 bne     @loop
                 jmp     LONGERR         ; (256 characters)
 @end:           lda     T1
-                sta     (PTR1)
+                sta     (TOKP)
                 rts
 @syn:
 ESSYN:          jmp     SYNERR
