@@ -95,7 +95,7 @@ DIGBUF  = $0119                         ; and the digits here (7, and
 ; Several of them fall into one another, so their order matters: MD1 into
 ; ABSWAP into WSWAP; WFSUB into WFADD; RNDE into ADDEND; NORM into
 ; NORME; RTAR into RTLOG into RTLOG1; MDEND into NORMX into FCOMPL, which
-; goes back to ADDEND.
+; goes back to ADDEND; WFMUL into MNORM into MROUND.
 
 ; M1 = M1 + M2
 ; (The mantissas only.  C and V are those of the high byte's addition:
@@ -234,24 +234,6 @@ DIVIDE:         lda     X1
 ; ?overflow error.  (Woz's code had a BRK here.)
 OVFL:           ldx     #ERROV
                 jmp     ERROR
-; FAC = ARG * FAC
-; Shift and add, 24 times: the product builds up in M1 (MD2 clears it),
-; and the multiplier, |FAC|'s mantissa, is in E.  Each RTLOG1 shifts the
-; product and the multiplier right together, so the multiplier's next
-; bit comes out in C (the first, after a CLC, from E + 2), and the
-; product's low bits go into E as the multiplier's leave it; when the bit
-; is 1, the multiplicand, |ARG|'s mantissa, is added.  Y counts from 23
-; down to 0.  The 48-bit product is then in M1 (high) and E (low).
-WFMUL:          jsr     MD1
-                adc     X1
-                jsr     MD2
-                clc
-MUL1:           jsr     RTLOG1
-                bcc     MUL2
-                jsr     WADD
-MUL2:           dey
-                bpl     MUL1
-                bra     MNORM           ; (not Woz's: see below)
 ; The sign of a product or quotient: negate it if WSIGN's low bit is set
 ; (NORMX: if C is), otherwise normalize it.
 MDEND:          lsr     WSIGN
@@ -266,7 +248,7 @@ COMPL1:         lda     #0
                 sta     X1,x
                 dex
                 bne     COMPL1
-                beq     ADDEND
+                jmp     ADDEND
 ; FAC = ARG / FAC
 ; Long division, restoring, 24 times (not Woz's 23): the dividend (and
 ; then what is left of it) is in M2, the divisor, |FAC|'s mantissa, in
@@ -339,13 +321,33 @@ MD3:            eor     #$80
                 rts
 OVCHK:          bpl     MD3
                 jmp     OVFL
-
+; FAC = ARG * FAC
+; Shift and add, 24 times: the product builds up in M1 (MD2 clears it),
+; and the multiplier, |FAC|'s mantissa, is in E.  Each RTLOG1 shifts the
+; product and the multiplier right together, so the multiplier's next
+; bit comes out in C, and the product's low bits go into E as the
+; multiplier's leave it; when the bit is 1, the multiplicand, |ARG|'s mantissa, is added.  Y counts from 23
+; down to 0.  The 48-bit product is then in M1 (high) and E (low).
+WFMUL:          jsr     MD1
+                adc     X1
+                jsr     MD2
+@zero:          lsr     E               ; (not Woz's: while the product
+                ror     E + 1           ; is 0, only the multiplier needs
+                ror     E + 2           ; shifting: a whole number's
+                bcs     MUL3            ; mantissa ends in 0s)
+                dey
+                bpl     @zero
+                bra     MNORM
+MUL1:           jsr     RTLOG1
+                bcc     MUL2
+MUL3:           jsr     WADD
+MUL2:           dey
+                bpl     MUL1
 ; (Not Woz's: normalize with the low half of the product, in E, and
 ; round, instead of truncating.  WFDIV comes in at MROUND.)
 MNORM:          jsr     NORME
 MROUND:         jsr     RNDE
                 jmp     MDEND
-
 
 ; ---------------------------------------------------------------------------
 ; The language's entries.
@@ -588,7 +590,10 @@ SHL1:           asl     M1 + 2
 ; any others are dropped.  FD counts the power of ten it must be
 ; multiplied by: down one for each digit kept after the point, up one for
 ; each digit dropped before it, and then plus the exponent.  At the end
-; M1 is made a float (X1 = $96, NORM) and multiplied by 10^FD (SCALE).
+; M1 is made a float (X1 = $96, NORM) and multiplied by 10^FD (SCALE);
+; but if FD is 0, M1 is left as the integer, with X1 = $96 and not
+; normalized.  The lexer (NUMBER) then has FACINT take it as an integer
+; at once, with no shifting, or normalizes it if it isn't one.
 ;
 ; FD is a signed byte.  Counting digits, it stops at -128 and 127 rather
 ; than wrapping round (130 zeros after the point were an overflow, and
@@ -690,65 +695,40 @@ FIN:            jsr     ZEROF
 @end:           phy
                 lda     #$96            ; M1 as a float
                 sta     X1
+                ldx     FD              ; (10^0: left as the integer)
+                beq     @int
                 jsr     NORM
-                lda     FD
+                txa
                 jsr     SCALE
-                ply
+@int:           ply
                 rts
 
 ; The 8 digits of the 24-bit integer in M1 (unsigned, under 10^8) to
 ; DIGBUF - 1 to DIGBUF + 6, the highest first, as numbers 0 to 9 (PUTD
 ; prints one).
-; (In the 65C02's decimal mode, E is 8 BCD digits, 2 a byte: for each of
-; M1's 24 bits, highest first, E = E + E + the bit, from the first 1
-; bit.  Then each byte's two digits go to DIGBUF, from the lowest.
-; Clobbers M1, E, A, X, Y.)
-DIGITS:         ldx     #3
-@z:             stz     E,x
+; (For each of M1's 24 bits, highest first, the digits are doubled with
+; the bit coming in at the lowest: a digit that gets to 10 or more has
+; 10 taken off and carries 1 into the next.  CMP #10 sets C just when it
+; does, and SBC #10 leaves it set.  Clobbers M1, A, X, Y.)
+DIGITS:         ldx     #7
+@z:             stz     DIGBUF - 1,x
                 dex
                 bpl     @z
                 ldy     #24
-                sed
-@lead:          asl     M1 + 2          ; (leading 0 bits: E stays 0)
-                rol     M1 + 1
-                rol     M1
-                bcs     @add
-                dey
-                bne     @lead
-                beq     @end            ; (M1 was 0)
 @bit:           asl     M1 + 2
                 rol     M1 + 1
                 rol     M1
-@add:           lda     E + 3           ; (unrolled, for speed)
-                adc     E + 3
-                sta     E + 3
-                lda     E + 2
-                adc     E + 2
-                sta     E + 2
-                lda     E + 1
-                adc     E + 1
-                sta     E + 1
-                lda     E
-                adc     E
-                sta     E
+                ldx     #7              ; (from the lowest digit)
+@dig:           lda     DIGBUF - 1,x
+                rol     a
+                cmp     #10
+                bcc     @put
+                sbc     #10
+@put:           sta     DIGBUF - 1,x
+                dex
+                bpl     @dig
                 dey
                 bne     @bit
-@end:           cld
-                ldx     #3
-                ldy     #6
-@unp:           lda     E,x
-                and     #$0F
-                sta     DIGBUF,y
-                lda     E,x
-                lsr     a
-                lsr     a
-                lsr     a
-                lsr     a
-                sta     DIGBUF - 1,y
-                dey
-                dey
-                dex
-                bpl     @unp
                 rts
 
 ; Add character A to FBUFFR (PUTD: digit A, PUTCDOT: '.', PUTC0: '0').

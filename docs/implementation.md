@@ -488,11 +488,13 @@ the two up, so x - x wasn't always 0.)
 Decimal input (`FIN`) and output (`FOUT`) are new. `FIN` reads from `IN`
 at Y and scales by a table of powers of ten (multiplying, or dividing
 for a negative power, so 10^1 to 10^8 are exact), rounding on the first
-digit it drops; `FOUT` scales once to 6 or 7 digits (an estimate of the
+digit it drops, and leaves a whole number with no exponent as the
+integer it read, unnormalized, so the lexer takes it with no shifting;
+`FOUT` scales once to 6 or 7 digits (an estimate of the
 power of ten that can only be one too small, after Russ Cox's
 research.swtch.com/fp), rounds once to 6 digits by adding 5 in binary,
-and gets the digits with no table (doubling them in the 65C02's
-decimal mode for each bit). They are printed in plain form from
+and gets the digits with no table (doubling a buffer of decimal digits
+for each bit, small rather than fast: input matters more). They are printed in plain form from
 0.0001 to 999999 and as `d.dddddE±XX` otherwise, and whole numbers below
 2^23 in full. Overflow and division by zero are the language's errors;
 a result too small is 0.
