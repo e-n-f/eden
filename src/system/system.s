@@ -1140,13 +1140,9 @@ SHIFT:          ldx     RSP             ; the new block's pages: 2
 ; then the gaps' dead objects.
 SHMOVE:         jsr     UNBASE
                 sta     SETCXROM        ; (the collector's routines)
-                lda     #<SHVAL         ; the roots
-                ldx     #>SHVAL
+                lda     #<SHVAL         ; the roots (and GVEC = SHVAL
+                ldx     #>SHVAL         ; for each object's values)
                 jsr     ROOTS
-                lda     #<SHVAL         ; each object's values
-                sta     GVEC
-                lda     #>SHVAL
-                sta     GVEC + 1
                 lda     #<SHOBJ
                 ldx     #>SHOBJ
                 jsr     WALK

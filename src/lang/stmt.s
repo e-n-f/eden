@@ -415,39 +415,23 @@ BODY:           jsr     FIXBLK          ; (a block, not a dict)
                 beq     BODYBLK
                 ldx     LISTV + 1       ; (not in a list: it needs a
                 beq     SYN2            ; block)
-                lda     LISTK
-                cmp     #T_RB
-                beq     @value
-; A dict's key: precedence 2, above ?:, so that the ':' after it isn't
-; taken as part of a ?:.  It waits on the value stack.
-                lda     #2              ; a dict's key (above ?:)
-                jsr     EXPR
-                jsr     PUSHV
-                jsr     EXPCOL
-@value:         jsr     EXPR1
+                lda     LISTK           ; key: value, or a value
+                jsr     KEYVAL          ; (expr.s)
                 jsr     IFRUN           ; skipping: return from BODY
-                jsr     R0TOR2          ; R2 = the value
-                lda     LISTK
-                cmp     #T_RB
-                beq     @at
-                jsr     POP             ; R1 = the key
-                jsr     R0TOR1
+                lda     LISTK           ; R2 = the value, R1 = the key
+                jsr     KEYPOP          ; (dicts.s)
 ; R0 = the list or dict: LISTV is its address on the value stack, so
 ; LISTV - VSP + 2 is the offset of its last byte from the top, for PEEKY.
 ; (Only the low bytes: the loop's own values above it are far fewer than
 ; 256 bytes.)
-@at:            lda     LISTV           ; R0 = the list or dict
+                lda     LISTV           ; R0 = the list or dict
                 sec
                 sbc     VSP
                 tay
                 iny
                 iny
-                jsr     PEEKY
-                lda     LISTK
-                cmp     #T_RB
-                bne     @dict
-                jmp     ADDLIST         ; append R2 to the list R0
-@dict:          jmp     RDSET           ; set key R1 to R2 in the dict R0
+                lda     LISTK           ; append R2 to the list R0, or set
+                jmp     ITEMY           ; key R1 to R2 in the dict R0
 SYN2:           jmp     SYNERR
 BODYBLK:        jmp     BLOCK
 
@@ -462,23 +446,6 @@ RUNBODY:        jsr     CHKBRK
                 cmp     #T_BREAK
                 rts
 
-; CHKBRK: a Ctrl-C waiting at the keyboard is a "break" error, which
-; stops the program and goes back to the editor as any error does.
-;
-; A program that runs for ever loops or recurses, so this is checked on
-; each pass of a loop (RUNBODY) and in each call (CALL, funcs.s).  With
-; no key waiting it costs 19 cycles with the JSR and RTS, against thousands
-; for a pass or a call.  Another key is left waiting, for the editor or
-; con.input to read, and the Ctrl-C itself is taken, so that the editor
-; doesn't see it.  Uses A.
-CHKBRK:         lda     KBD
-                bpl     @no             ; no key waiting
-                cmp     #$83            ; Ctrl-C (bit 7 set)
-                bne     @no             ; (another: leave it)
-                sta     KBDSTRB         ; take it
-                ldx     #ERRBRK
-                jmp     ERROR
-@no:            rts
 
 ; ---------------------------------------------------------------------------
 ; Positions in the code, for loops.
@@ -496,14 +463,9 @@ CHKBRK:         lda     KBD
 ; where the token after the ';' starts.
 SEMIHERE:       jsr     EXPSEMI
 HERE:           lda     TOKP            ; (TOKP - CODEBLK - 1: C clear
-                clc                     ; for the - 1)
-                sbc     CODEBLK
-                pha
-                lda     TOKP + 1
-                sbc     CODEBLK + 1
-                tay
-                pla
-                rts
+                ldy     TOKP + 1        ; for the - 1)
+                clc
+                .byte   $24             ; (skip the SEC: a BIT of $38)
 ; A, Y -= CODEBLK: an address in the running code as an offset.  Keeps X.
 SUBBASE:        sec
                 sbc     CODEBLK

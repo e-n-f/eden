@@ -40,6 +40,16 @@ PRECTAB:        .byte   11, 11, 12, 12          ; + - * /
 ; is then the first one after it.  EXPR1: any expression (precedence 1
 ; or more).  The minimum precedence stays on the 6502 stack ($0101,X
 ; after TSX in @loop) while the loop runs.
+; KEYVAL: for a dict (A, the closing token, isn't T_RB) a key, which
+; waits on the value stack, a ':' and the value; for a list just the
+; value (EXPR1).  The key is read at precedence 2, above ?:, so that the
+; ':' after it isn't taken as part of a ?:.  (BODY, stmt.s, too.)
+KEYVAL:         cmp     #T_RB
+                beq     EXPR1
+                lda     #2              ; a dict's key (above ?:)
+                jsr     EXPR
+                jsr     PUSHV
+                jsr     EXPCOL
 EXPR1:          lda     #1
 EXPR:           pha                     ; the minimum precedence
                 jsr     UNARY           ; the left operand
@@ -538,13 +548,7 @@ PRIMARY:        lda     TOK
                 jsr     LFOR
                 bra     @more
 @nofor:         lda     $0101,x
-                cmp     #T_RB
-                beq     @value
-@key:           lda     #2              ; a dict's key (above ?:)
-                jsr     EXPR
-                jsr     PUSHV
-                jsr     EXPCOL
-@value:         jsr     EXPR1
+                jsr     KEYVAL          ; key: value, or a value
                 pla
                 pha
                 jsr     ADDITEM         ; (dicts.s; A = the closing token)

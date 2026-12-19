@@ -273,10 +273,7 @@ DMCALL:         stz     COL             ; no class yet
 @look:          jsr     R0TOR2          ; R2 = the dict to look in
                 jsr     MNAMER1         ; R1 = the name
                 jsr     GETC            ; R0 = its field f
-                lda     R0
-                cmp     #TG_CONST
-                bne     @found
-                lda     R0 + 1          ; (C_NULL is 0)
+                jsr     NULLR0
                 bne     @found
                 jsr     R2TOR0          ; null: R0 = its field "class"
                 lda     #<(CLASSN - HDRLEN)
@@ -289,9 +286,7 @@ DMCALL:         stz     COL             ; no class yet
                 bne     @other
                 dec     COL             ; a dict: look in it
                 bra     @look
-@other:         cmp     #TG_CONST       ; anything else: as a package
-                bne     CLSCALL
-                lda     R0 + 1
+@other:         jsr     NULLR0          ; anything else: as a package
                 bne     CLSCALL
                 jmp     UNKNOWN         ; no class either
 @found:         lda     COL
@@ -304,17 +299,20 @@ DMCALL:         stz     COL             ; no class yet
                 inc     a
                 jmp     CALL
 
+; Z set if R0 is null: tag TG_CONST and payload C_NULL (0).
+NULLR0:         lda     R0
+                eor     #TG_CONST
+                ora     R0 + 1
+                rts
+
 ; Call method MNAME of the class R0 with the object (under the NARGS
 ; arguments) as its first argument: R0 goes under the object, and
 ; DOMCALL starts again with it as the object.  (DMCALL's class that
 ; isn't a dict, and MEMCLS.)
 ; A memory block's (EDEN.SYSTEM's) methods are os's functions, with the
 ; block first: b.addr() is os.addr(b), b.bsave(name) os.bsave(b, name).
-MEMCLS:         lda     #C_OS
-                sta     R0 + 1
-                lda     #TG_CONST
-                sta     R0
-                stz     R0 + 2
+MEMCLS:         lda     #C_OS           ; R0 = os
+                jsr     ECONST
 CLSCALL:        jsr     INSERT          ; class.f(d, args), from the top
                 lda     MNAME           ; (MNAME back to the length)
                 bne     @back
@@ -322,7 +320,7 @@ CLSCALL:        jsr     INSERT          ; class.f(d, args), from the top
 @back:          dec     MNAME
                 lda     NARGS           ; DOMCALL counts the object too
                 inc     a
-                jmp     DOMCALL
+                bra     DOMCALL
 
 ; obj.name(args): the object and the arguments, A values in all, are on
 ; the value stack, and MNAME points at the name (a length, then the
@@ -356,8 +354,7 @@ DOMCALL:        jsr     IFRUN
 @nm:            jsr     PEEKN           ; the object, below the arguments
                 lda     R0              ; which column of METHTAB
                 cmp     #TG_DICT
-                bne     @notdict
-                jmp     DMCALL
+                beq     DMCALL
 @notdict:       cmp     #TG_LIST
                 bne     @notlist
                 jsr     LISTINFO        ; OBJ and LEN for the handler
@@ -373,7 +370,7 @@ DOMCALL:        jsr     IFRUN
                 beq     @pkgc
                 cmp     #TG_MEM         ; a memory block: as if its class
                 beq     MEMCLS          ; were os
-                jmp     NOMETH
+                bra     NOMETH
 @pkgc:          lda     R0 + 1
                 sec
                 sbc     #C_GR
@@ -564,15 +561,15 @@ LPOP:           lda     LEN
                 jmp     GETELEM
 @empty:         jmp     ENULL
 
-        .segment "LANG2"
+        .segment "LANGC8"               ; (for room)
 
 ; a.push(x): returns the new length.
 LPUSH:          jsr     GETARG0          ; R1 = x
                 jsr     R1TOR0
                 jsr     APPEND
-                lda     LEN
-                ldx     LEN + 1
-                jmp     SETINT
+                jmp     MLENGTH         ; (R0 = LEN)
+
+        .segment "LANG2"
 
 ; Add R0 at the end of the list at OBJ, LEN long (or of a dict's entries).
 ; LEN and the list's length go up by one.  May allocate (GROW), which may
@@ -721,9 +718,15 @@ SSLICE:         jsr     SLICEARGS
 
 ; a.indexOf(x): the index of the first element equal to x, or -1.
 ; (Equal as for ==.)
+; (In the internal ROM, for room: so jumps, not branches.)
+        .pushseg
+        .segment "LANGCF"
 LINDEXOF:       jsr     GETARG0         ; R1 = x
                 jsr     LFIND
-                bcc     MINUS1
+                bcs     @found
+                jmp     MINUS1
+@found:         jmp     RETIDX
+        .popseg
 
 ; R0 = IDX.
 RETIDX:         lda     IDX

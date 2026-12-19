@@ -148,13 +148,11 @@ LOOP:           ldx     #$FF            ; drop whatever was on the 6502
 @print:
                 lda     QUIET           ; (an assignment, a let, a loop...)
                 bne     @quiet
-                lda     R0              ; null isn't printed either
-                eor     #TG_CONST       ; (zero only for tag TG_CONST and
-                ora     R0 + 1          ; payload C_NULL)
-                beq     @quiet
+                jsr     NULLR0          ; null isn't printed either
+                beq     @quiet          ; (lists.s)
                 jsr     PRVAL           ; print the value (ops.s)
                 jsr     CROUT
-@quiet:         jmp     LOOP
+@quiet:         bra     LOOP
 
 ; ---------------------------------------------------------------------------
 ; Parse (PARSING = A) to code at CODEW, which is to run from CODEP: the
@@ -337,7 +335,24 @@ ERROR:          cld
 STKCHK:         tsx
                 cpx     #$40 - 2        ; (with this call's return address)
                 bcc     CPXERR          ; under $40 free: too deep
-                rts
+STKRTS:         rts
+
+; CHKBRK: a Ctrl-C waiting at the keyboard is a "break" error, which
+; stops the program and goes back to the editor as any error does.
+;
+; A program that runs for ever loops or recurses, so this is checked on
+; each pass of a loop (RUNBODY) and in each call (CALL, funcs.s).  With
+; no key waiting it costs 19 cycles with the JSR and RTS, against thousands
+; for a pass or a call.  Another key is left waiting, for the editor or
+; con.input to read, and the Ctrl-C itself is taken, so that the editor
+; doesn't see it.  Uses A.
+CHKBRK:         lda     KBD
+                bpl     STKRTS          ; no key waiting
+                cmp     #$83            ; Ctrl-C (bit 7 set)
+                bne     STKRTS          ; (another: leave it)
+                sta     KBDSTRB         ; take it
+                ldx     #ERRBRK
+                .byte   $2C             ; (skip the LDX)
 
 ; Errors raised by the floating-point code.
 ; (Each $2C skips the next LDX, as a BIT of an address in pages 0-12.)

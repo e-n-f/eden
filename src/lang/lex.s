@@ -63,7 +63,7 @@ PUSHNX:         ldx     SKIPN
 ; X and Y.
 NEXT:           lda     PARSING
                 bne     @lex
-                jmp     RDTOK           ; running: read it from the code
+                bra     RDTOK           ; running: read it from the code
 ; Parsing: lex it from IN, and write it to the code.
 @lex:           jsr     LEX
                 lda     TOK

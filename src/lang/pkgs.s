@@ -149,13 +149,9 @@ CGLOBS:         jsr     ENVTOR0         ; LEN = 2 * the number of globals
                 sta     SB              ; is already 0)
                 lda     PTR2 + 1
                 sta     SB + 1
-                lda     ENV + 1         ; PTR2 = the global dict's key 0
-                sta     OBJ
-                lda     ENV + 2
-                sta     OBJ + 1
-                stz     IDX
+                stz     IDX             ; PTR2 = the global dict's key 0
                 stz     IDX + 1
-                jsr     ELEMAT
+                jsr     ENVELEM         ; (funcs.s)
                 jmp     GLOBKEY
         .segment "LANGCX"               ; (the rest, where there is room)
 GLOBKEY:        lda     LEN             ; one key for each element
@@ -438,12 +434,6 @@ MCALL:          lda     MH + 1
 @in:            rts
 @direct:        jmp     (MH)
 
-; to.code(s): the code of the first character of s ("" is an error).
-TCODE:          jsr     STRARG0
-                jsr     GETCH0
-                bcs     FCERR1          ; ("": illegal quantity)
-                bra     BYTER0
-
 ; ---------------------------------------------------------------------------
 ; hw
 
@@ -478,6 +468,29 @@ HCALL:          jsr     ARGINT0
 @go:            jmp     (R1 + 1)
         .segment "LANG2"
 
+; ---------------------------------------------------------------------------
+; math (and to.chr, to.code), in the internal $Cxxx ROM: MCALL, called by
+; DOMCALL, switches it in for handlers in $C000-$CFFF, and ERROR switches
+; it out.
+
+        .segment "LANGCX"
+
+; to.chr(code): the 1-character string.  (Here for room.)
+; The code must be 0 to 255 (a negative one is 16 bits unsigned, over
+; 255): otherwise an illegal quantity error.
+TCHR:           jsr     ARGINT0
+                lda     R1 + 2
+                bne     CXFCERR
+                lda     R1 + 1
+                jmp     CHR1
+
+; to.code(s): the code of the first character of s ("" is an error).
+; (Here for room.)
+TCODE:          jsr     STRARG0
+                jsr     GETCH0
+                bcs     CXFCERR         ; ("": illegal quantity)
+                jmp     BYTER0
+CXFCERR:        jmp     FCERR
 
 ; math.sqrt(x), by Newton's method: g = (g + x / g) / 2, five times,
 ; starting from x with its exponent halved.
@@ -487,9 +500,10 @@ HCALL:          jsr     ARGINT0
 ; is (X1 + $80) / 2, with the carry of the addition as a ninth bit.  Five
 ; steps are enough from a first guess within a factor of 2 or so; as
 ; division rounds, the root of a perfect square comes out exact.
+; (In the internal ROM, as the rest of math, for room.)
 MSQRT:          jsr     NUMARG
                 lda     M1              ; (negative)
-                bmi     FCERR1
+                bmi     CXFCERR
                 lda     X1
                 beq     @rts            ; (0)
                 ldx     #TMPF           ; x
@@ -515,23 +529,6 @@ MSQRT:          jsr     NUMARG
                 bne     @loop
                 jmp     FAC2VAL
 @rts:           rts
-
-; ---------------------------------------------------------------------------
-; math (and to.chr), in the internal $Cxxx ROM: MCALL, called by
-; DOMCALL, switches it in for handlers in $C000-$CFFF, and ERROR switches
-; it out.
-
-        .segment "LANGCX"
-
-; to.chr(code): the 1-character string.  (Here for room.)
-; The code must be 0 to 255 (a negative one is 16 bits unsigned, over
-; 255): otherwise an illegal quantity error.
-TCHR:           jsr     ARGINT0
-                lda     R1 + 2
-                beq     @ok
-                jmp     FCERR
-@ok:            lda     R1 + 1
-                jmp     CHR1
 
 
 
