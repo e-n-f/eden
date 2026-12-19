@@ -345,9 +345,10 @@ BOTHNUM:        lda     R0
 
 ; R0 holds a 24-bit result; if it is outside the integer range (its top
 ; byte isn't $00 or $FF), make it a float.
-INTCHK:         lda     R0
-                jsr     ISINT
-                bcc     ISRTS
+INTCHK:         lda     R0              ; (not ISINT: this is on every
+                beq     ISRTS           ; integer result's path)
+                cmp     #$FF
+                beq     ISRTS
                 ldx     #R0
                 jsr     INT2FAC         ; (any 24-bit integer is exact)
                 bra     FAC2VAL

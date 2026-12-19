@@ -288,9 +288,14 @@ POPREF:         jsr     R0TOR2
 NAMEABS:        lda     R1
                 cmp     #TG_NAME
                 bne     NAMERTS
-                ldx     #R1 + 1         ; (C clear for ONEBASE: add)
-                clc
-                jmp     ONEBASE
+                lda     R1 + 1          ; (inline, not ONEBASE: this is
+                clc                     ; on every assignment's path)
+                adc     CODEBLK
+                sta     R1 + 1
+                lda     R1 + 2
+                adc     CODEBLK + 1
+                sta     R1 + 2
+                rts
 
 ; NAMEOFS: if the value just pushed on the value stack (when running) is
 ; a name, a TG_NAME value, make its address there an offset in the

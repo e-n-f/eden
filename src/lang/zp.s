@@ -226,7 +226,7 @@ NEWA    = $4C                           ; where the object at GV goes
 ;   $0800-$0FFF  CODEBUF: the tokens of the entry being typed and run
 ;   $1000-$10FF  SCOPES: while parsing, the names of the locals
 ;   $1100-$110F  FBASE: while parsing, where each function's names start
-;   $1180-$119A  the collector's variables (DSLOT to GEND)
+;   $1180-$1198  the collector's variables (DSLOT to GEND)
 ;   $1200-$1EFF  MSTK: the collector's mark stack
 ;   $1F00-...    HEAPLO: the heap, growing up, and
 ;   ...-$BFFF    the value stack, growing down from VSTOPH's page

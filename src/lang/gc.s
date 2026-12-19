@@ -73,7 +73,7 @@
 ; Its zero page (zp.s) is GV, GP (A1L), GE (A2L), GF (A4L), GR, GQ, GTAG,
 ; NEWA, GSP and GOVF, which hold nothing from one collection to the
 ; next.  Its other variables (GS, GVEC, WVEC, GT, GEND, GREG,
-; DSLOT, DOFLO, DOFHI) are at $1180-$119A, next to the mark
+; DSLOT, DOFLO, DOFHI) are at $1180-$1198, next to the mark
 ; stack.
 ;
 ; The code is spread over the free blocks of the internal ROM (lang.cfg):
