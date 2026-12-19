@@ -15,11 +15,15 @@
 --   EDEN_AFTER  seconds to run after typing finishes (default 2)
 --   EDEN_PEEK   optional hex range (e.g. 6000-603F) to dump after the
 --                 screen
+--   EDEN_TRACE  optional file: trace every instruction the CPU runs from
+--                 the last key to the end into it (MAME must be run with
+--                 -debug; scripts/profile.sh does this)
 
 local wait  = tonumber(os.getenv("EDEN_WAIT") or "3")
 local text  = os.getenv("EDEN_TYPE") or ""
 local after = tonumber(os.getenv("EDEN_AFTER") or "2")
 local peek  = os.getenv("EDEN_PEEK")
+local trace = os.getenv("EDEN_TRACE")
 
 local machine = manager.machine
 local mem = machine.devices[":maincpu"].spaces["program"]
@@ -127,6 +131,7 @@ local i = 0             -- current action
 local state = "boot"
 local t_next = wait
 local done = false
+if trace then machine.debugger.execution_state = "run" end
 
 local function tick()
     if done then return end
@@ -138,6 +143,9 @@ local function tick()
         local a = actions[i]
         if not a then
             state = "after"; t_next = t + after
+            if trace then
+                machine.debugger:command("trace " .. trace .. ",maincpu,noloop")
+            end
             return
         end
         if a.kind == "text" then
@@ -156,6 +164,7 @@ local function tick()
         state = "next"; t_next = t + 0.05
     elseif state == "after" then
         done = true
+        if trace then machine.debugger:command("trace off") end
         print("----- screen -----")
         dump()
         print("------------------")

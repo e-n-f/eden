@@ -210,6 +210,9 @@ ADDLIST:        jsr     LISTINFO
 ; (In the code a name is T_NAME, its length, its characters, then two
 ; bytes saying where the variable is, which LOCAL and GLOBAL read and
 ; write; TOKP points at the length.)
+; HOT: 2% of the time in qsort, and 1% or more in 11 of the 12
+; benchmarks.  Measure before making it slower (docs/implementation.md,
+; "Speed").
 NAMER0:         jsr     IFRUN           ; (not when skipping: R0 may
                 lda     #TG_NAME        ; be the result)
                 sta     R0
@@ -223,6 +226,9 @@ NAMER0:         jsr     IFRUN           ; (not when skipping: R0 may
                 rts
 
 ; Make reference A into a value in R0.
+; HOT: 2% of the time in qsort, and 1% or more in 11 of the 12
+; benchmarks.  Measure before making it slower (docs/implementation.md,
+; "Speed").
 FETCH:          jsr     IFRUN
                 cmp     #1
                 bcc     GDONE           ; 0: already a value
