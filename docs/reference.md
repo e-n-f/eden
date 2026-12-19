@@ -303,13 +303,14 @@ package doesn't have (`math.foo()`); either prints the name first, as for a vari
 | `con.print(a, b, …)` | prints each value with nothing between, then a Return; strings without quotes, anything else as the prompt prints it; gives null |
 | `con.write(a, b, …)` | the same without the Return |
 | `con.input()` | reads a line from the keyboard and gives it as a string (print a prompt first with `con.write`) |
-| `con.globals()` | a list of the names of the global variables, as strings, in the order they were declared |
 | `con.clear()` | forgets every global variable and goes straight back to the prompt: the rest of the entry isn't run, and what only the globals held is freed (memory blocks too) |
 | `hw.peek(address)` | the byte at that address |
 | `hw.poke(address, byte)` | stores the byte; a value over 255 is an bad quantity error |
 | `hw.call(address)` | runs the machine code there (`JSR`); gives null |
 | `to.str(x)` | `x` as the prompt would print it, so a string is quoted; functions are printed as their code. At most 255 characters |
 | `to.val(s)` | the value of the expression written in `s`, as `to.str` writes it: `to.val(to.str(x))` is a copy of `x`. `s` may have several rows, each ending with a Return (`to.chr(13)`); names in it are globals. A statement, or anything after the expression, is a syntax error. A function's copy has lost what it captured (see below) |
+| `to.keys(d)` | a list of the dict `d`'s keys, in the order they were added (until a key is removed: the last key takes its place). Anything but a dict is a type error |
+| `to.keys()` | a list of the names of the global variables, as strings, in the order they were declared |
 | `to.chr(code)` | the one-character string with that code (0–255) |
 | `to.code(s)` | the code of the first character of `s`; `""` is an bad quantity error |
 | `math.floor(x)`, `math.ceil(x)` | the whole number at or below `x`, or at or above it (there is no `to.int`: for rounding towards zero, `floor` a positive number and `ceil` a negative one) |

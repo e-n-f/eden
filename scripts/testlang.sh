@@ -349,33 +349,65 @@ check "dict errors" '{LBRACE}"a": 1{RBRACE}\n{^X}[1].x\n{LBRACE}{RBRACE}.f()\n{^
 f
 ?unknown name error'
 
-# con.globals: the globals' names; con.clear forgets them all, and the
+# to.keys(): the globals' names; con.clear forgets them all, and the
 # rest of its entry, and a function that used a global doesn't come back.
-check "globals" 'con.globals()
+check "globals" 'to.keys()
 let a = 1; let b = "x"
 let f = () => a
-f(); con.globals()
+f(); to.keys()
 con.clear(); 5
 a
-con.globals()
+to.keys()
 let a = 2; let f = 3
-[a, f, con.globals()]
+[a, f, to.keys()]
 ' \
-'>con.globals()
+'>to.keys()
 []
 >let a = 1; let b = "x"
 >let f = () => a
->f(); con.globals()
+>f(); to.keys()
 ["a", "b", "f"]
 >con.clear(); 5
 >a
 a
 ?unknown name error
->con.globals()
+>to.keys()
 []
 >let a = 2; let f = 3
->[a, f, con.globals()]
+>[a, f, to.keys()]
 [2, 3, ["a", "f"]]'
+
+# to.keys(d): a dict's keys, in the order they were added (a removed
+# key's place is taken by the last); not a dict is a type error.  The
+# loop makes about 75K, so it collects, some of the time while to.keys
+# makes its list, and the keys still come out right.
+check "to.keys" 'let d = {LBRACE}"x": 1, "y": 2, "z": [3]{RBRACE}
+to.keys(d)
+d.w = 4; d.x = null; to.keys(d)
+to.keys({LBRACE}{RBRACE})
+to.keys(d, 1)
+to.keys([1, 2])
+let k = 0
+for (let i = 0; i < 1000; i += 1) {LBRACE}
+k = [to.keys(d), to.str(d), i] {RBRACE}
+{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}[k[0], k[2]]
+' \
+'>let d = {"x": 1, "y": 2, "z": [3]}
+>to.keys(d)
+["x", "y", "z"]
+>d.w = 4; d.x = null; to.keys(d)
+["w", "y", "z"]
+>to.keys({})
+[]
+>to.keys(d, 1)
+?arg count error
+>to.keys([1, 2])
+?type error
+>let k = 0
+>for (let i = 0; i < 1000; i += 1) {
++  k = [to.keys(d), to.str(d), i] }
+>[k[0], k[2]]
+[["w", "y", "z"], 999]'
 
 # Classes: a missing field's call goes to the dict's "class", with the
 # dict first; a class's class is tried next; a package can be a class.
