@@ -18,8 +18,8 @@ A program that uses only the first works in both. In plain Eden, a function of `
 `gr`, or of `math` beyond the ROM's, is an unknown name error.
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
-what to cut. The ROM language is about 11,900 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 292 bytes are free, in pieces (268 of them in
+what to cut. The ROM language is about 12,100 bytes, in $D000–$F7FF, the internal $Cxxx
+ROM and the Monitor's free blocks; about 75 bytes are free, in pieces (51 of them in
 $D000–$F7FF). EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
@@ -304,9 +304,16 @@ package doesn't have (`math.foo()`); either prints the name first, as for a vari
 | `con.write(a, b, …)` | the same without the Return |
 | `con.input()` | reads a line from the keyboard and gives it as a string (print a prompt first with `con.write`) |
 | `con.clear()` | forgets every global variable and goes straight back to the prompt: the rest of the entry isn't run, and what only the globals held is freed (memory blocks too) |
+| `con.at(x, y)`, `con.at(x)` | moves the cursor to column `x` (0–39) of row `y` (0–23), or of its own row, for what is printed next (HTAB and VTAB, counting from 0); gives null. Either out of range is a bad quantity error, and the cursor stays put |
+| `con.at()` | where the cursor is, as a list `[x, y]` (POS, and the row too) |
+| `con.home()` | clears the screen, with the cursor at the top left (HOME); gives null |
+| `con.text()` | text on the whole screen, after graphics, with the cursor on the bottom row (TEXT); gives null |
+| `con.get()` | waits for one key and gives it as a one-character string, without showing it or waiting for Return (GET). Return is `to.chr(13)`, the arrows 8, 21, 10 and 11, Delete 127; Ctrl-C stops the program, as it does anywhere |
+| `con.inverse(b)` | prints in inverse text from now on if `b` is true, normal if false (INVERSE, NORMAL); gives null. Every prompt and error message goes back to normal |
 | `hw.peek(address)` | the byte at that address |
 | `hw.poke(address, byte)` | stores the byte; a value over 255 is an bad quantity error |
 | `hw.call(address)` | runs the machine code there (`JSR`); gives null |
+| `hw.pdl(n)` | paddle `n` (0–3), 0–255 (PDL). Read two paddles straight after each other and the second may be off: the timers need a moment to run down |
 | `to.str(x)` | `x` as the prompt would print it, so a string is quoted; functions are printed as their code. At most 255 characters |
 | `to.val(s)` | the value of the expression written in `s`, as `to.str` writes it: `to.val(to.str(x))` is a copy of `x`. `s` may have several rows, each ending with a Return (`to.chr(13)`); names in it are globals. A statement, or anything after the expression, is a syntax error. A function's copy has lost what it captured (see below) |
 | `to.keys(d)` | a list of the dict `d`'s keys, in the order they were added (until a key is removed: the last key takes its place). Anything but a dict is a type error |
@@ -319,6 +326,12 @@ package doesn't have (`math.foo()`); either prints the name first, as for a vari
 
 Addresses and bytes are integers; a negative address counts as its low 16 bits
 (`-1` is 65535).
+
+`con.inverse(true)` switches the //e's alternate character set on, for inverse small
+letters, and leaves it on. That set has no flashing characters, so there is no FLASH.
+It also has MouseText where the other set flashes, and a checkerboard cursor. Text
+printed in inverse is still inverse on the screen after the program ends, but the
+editor can't read inverse capitals back if you move up into them.
 
 `to.str` and `to.val` are a text form for saving values: lists, dicts, strings,
 numbers, constants and functions. What the text can't hold: a function's captured
@@ -344,8 +357,8 @@ of memory). When a new value doesn't fit, a garbage collector tidies the heap, w
 pause of about 2 seconds:
 
 - **Eden:** about 40K: $1F00 up to the value stack, which grows down from $C000.
-- **Extended Eden:** 31.75K: $1F00 up to the value stack, which grows down from $9E00,
-  less any memory blocks (below). EDEN.SYSTEM takes $9E00–$BEFF (its code, a file
+- **Extended Eden:** 31.5K: $1F00 up to the value stack, which grows down from $9D00,
+  less any memory blocks (below). EDEN.SYSTEM takes $9D00–$BEFF (its code, a file
   buffer and a directory block) and ProDOS $BF00 up.
 
 **Memory blocks** (Extended Eden). A memory block is memory at a fixed address that a
@@ -381,7 +394,7 @@ is smaller (see "Memory").
 |---|---|
 | `os` | files: read, write, save and load values, load and save memory blocks, delete, list a directory, the prefix, quit to ProDOS |
 | `math` | `sin`, `cos`, `tan`, `atn`, `log`, `exp`, `pow`, `mod`, `abs` and `pi`, next to the ROM's `floor`, `ceil`, `rnd` and `sqrt` |
-| `gr` | Applesoft's graphics: hi-res pages as graphics contexts, hi-res and lo-res plotting and lines, shape tables, colours, text and mixed screens |
+| `gr` | Applesoft's graphics: hi-res pages as graphics contexts, hi-res and lo-res plotting and lines, shape tables, colours, and mixed screens (`con.text()` goes back to text) |
 
 The disk also holds Eden code, as text files that `os.load` reads: each is one value,
 usually a function. They come from `disk/*.eden` in the source (`disk/qsort.eden` is
@@ -431,9 +444,18 @@ of the wrong type (type error).
 | `b.addr()`, `b.length()` (or `os.addr(b)`, `os.length(b)`) | block `b`'s address, and its length in bytes | |
 | `os.delete(name)` | removes the file; true | `os.delete(name, f)` |
 | `os.cat()` | a list of the names of the files (and subdirectories) in the prefix's directory | `os.cat(f)` |
+| `os.read(slot)` | a line read from the card in that slot (1–7, but not 3), as IN# reads one: what comes is shown on the screen, and the line is given without its Return | |
+| `os.write(slot, x)` | prints `x` to the card in that slot (1–7, but not 3), as PR# would and as `con.write` prints it; add `"\n"` (a Return) for a new line. True | |
 | `os.prefix()`, `os.prefix(name)` | the prefix, as `"/EDEN/"` (`""` if none is set); or sets it (true) | `os.prefix(name, f)` (getting it has none) |
 | `os.error()` | the last `os` function's ProDOS error, or 0 if it worked (70 is "file not found"); 224 or 225 for a memory block's failure | |
 | `os.quit()` | leaves the language, for ProDOS's launcher | |
+
+A slot is only used for that call: `os.read(2)` and `os.write(1, x)` start the card's
+firmware afresh each time, and the keyboard and screen are back as soon as they
+return. What else happens is the card's firmware's, as under PR# and IN#: a Super
+Serial Card in slot 2 echoes what it sends on the screen, and while `os.read(2)` waits
+it takes keys typed at the keyboard as well as from the line. Slot 3 is the //e's 80-column firmware, which would take the screen from the
+editor, so it is a bad quantity error, as are 0 and 8 up. Neither has a fallback.
 
 `os.bload`'s fallback is always its third argument, as its second can be left out;
 to give one for a file's own address, pass `true` as the second. Machine code loaded
@@ -497,14 +519,13 @@ Each function but `page`, `scrn` and the shapes gives null.
 | `gr.clear(g)`, `gr.clear(g, c)` | `g`'s page to black, or to colour `c` |
 | `gr.hplot(g, x, y, x2, y2, …)` | a dot at (x, y), 0–279 and 0–191, then lines to each point after it (HPLOT x,y TO x2,y2 …); the last becomes `g.x`, `g.y` |
 | `gr.hto(g, x, y, …)` | lines from `g`'s last point to each point (HPLOT TO x,y …) |
-| `gr.draw(g, table, n)`, `gr.draw(g, table, n, x, y)`, `gr.draw(g, table, n, x, y, rot, scale)` | DRAW: shape `n` of a shape table at (x, y), or at `g`'s last point if they are left out (DRAW n, DRAW n AT x,y). The point where the shape ends, after its last move, becomes `g`'s last point, so shapes drawn one after another follow on. The table is Applesoft's (the number of shapes, a byte that isn't used, then each shape's offset from the table's start, 2 bytes, low first; each shape ends with a 0), as a string (`os.read(name)`, or built with `\x` escapes) or a memory block. `n` must be 1 to the number of shapes. `rot` 0–63 turns it (16 is a quarter turn clockwise; 0 if none), `scale` 1–255 (0 is 256; 1 if none); to give them, give x and y too (`g.x`, `g.y` for the last point). Gives Applesoft's collision count: the dots that were already that colour |
+| `gr.draw(g, table, n)`, `gr.draw(g, table, n, x, y)`, `gr.draw(g, table, n, x, y, rot, scale)` | DRAW: shape `n` of a shape table at (x, y), or at `g`'s last point if they are left out (DRAW n, DRAW n AT x,y). The point where the shape ends, after its last move, becomes `g`'s last point, so shapes drawn one after another follow on. The table is Applesoft's (the number of shapes, a byte that isn't used, then each shape's offset from the table's start, 2 bytes, low first; each shape ends with a 0), as a string (`os.read(name)`, or built with `\x` escapes) or a memory block. `n` must be 1 to the number of shapes. `rot` 0–63 turns it (16 is a quarter turn clockwise; 0 if none), `scale` 1–255 (0 is 256); to give them, give x and y too (`g.x`, `g.y` for the last point). Left out, they are `g.rot` and `g.scale` if the context has them, so `g.rot = 16` and `g.scale = 2` last from one draw to the next (ROT= and SCALE=), or else 0 and 1. Gives Applesoft's collision count: the dots that were already that colour |
 | `gr.xdraw(…)` | XDRAW: the same, but each dot inverts the screen's, so drawing it twice at the same point removes it. Its collision count (Applesoft's) is the dots it turned on |
 | `gr.lores()` | lo-res with four rows of text below, the graphics cleared to black (Applesoft's GR: `gr` itself is the package's name) |
 | `gr.color(c)` | the lo-res colour, 0–15 (COLOR=) |
 | `gr.plot(x, y)` | a lo-res block, x 0–39 and y 0–47 (rows 40–47 are the text rows, in mixed mode) |
 | `gr.hlin(x1, x2, y)`, `gr.vlin(y1, y2, x)` | a lo-res row or column (HLIN x1,x2 AT y; VLIN y1,y2 AT x), either way round |
 | `gr.scrn(x, y)` | the lo-res colour there (SCRN) |
-| `gr.text()` | text, the whole screen; the cursor goes to the bottom (TEXT) |
 | `gr.mix(b)` | four rows of text below the graphics if `b` is true, else graphics on the whole screen |
 
 ```
@@ -516,11 +537,11 @@ g.hcolor = 1
 let shapes = os.read("SHAPES")
 g.xdraw(shapes, 3, 50, 50)           → shape 3 of the table at (50, 50)
 g.xdraw(shapes, 3)                   → and again, where that one ended
-gr.text()
+con.text()
 ```
 
 Lo-res and text share memory: text typed or printed on the top 20 rows (after
-`gr.text()`) draws over the lo-res picture, and plotting rows 40–47 over the text.
+`con.text()`) draws over the lo-res picture, and plotting rows 40–47 over the text.
 
 ## What each feature costs
 
@@ -534,7 +555,7 @@ there:
 
 | Where | Used | Free | What can go there |
 |---|---|---|---|
-| $D000–$F7FF | 9,972 | 268 | anything |
+| $D000–$F7FF | 10,189 | 51 | anything |
 | The internal $Cxxx ROM | 1,282 | 22 | the collector, and what `MCALL` switches it in for: methods and package functions |
 | The Monitor's and the disassembler's free blocks | 512 | 2 | small pieces at fixed addresses, mostly the editor |
 
@@ -574,6 +595,12 @@ These are the parts that could go, with the ROM they would free and what would b
 | `math.sqrt` | 58 | $Cxxx | |
 | `to.keys` and `con.clear` | 124 | mostly $Cxxx | no way to list a dict's keys, or to list or forget the globals but a cold start |
 | `to.str` (with output capture) | ~80 | $D000 | |
+| `con.at` (and the range check `hw.pdl` shares) | 80 | $D000 | no HTAB, VTAB or POS but `hw.poke` and `hw.peek` of 36 and 37 (`con.at(x, y)` also sets the row's address) |
+| `con.inverse` (with lowercase in `PRCH`, and the resets) | 55 | $D000 | no inverse text |
+| `con.get` | 23 | $D000 | `hw.peek(49152)` and `hw.poke(49168, 0)` |
+| `hw.pdl` | 21 | $D000 | |
+| `con.home` | 15 | $D000 | `hw.call(64600)` |
+| `con.text` | 18 | $D000 | `hw.peek(49236)` and `hw.call(64313)` |
 | `for` in list and dict literals | 78 | $D000 | `push` in a loop, or setting keys in a loop |
 | Classes (`"class"` in `d.f(x)`) | 74 | $D000 | `gr.hplot(g, …)` only; a dict's functions aren't passed the dict |
 | `hw` | 71 | $D000 | no way to reach the machine without EDEN.SYSTEM |

@@ -57,7 +57,7 @@ EP      = $C7                           ; os.cat: an entry in DBUF
 MP      = $88                           ; a memory block, or the heap walk
 HP      = $8A                           ; the heap's hooks' pointer
 
-RUN     = $A400
+RUN     = $A300
 DBUF    = RUN - $600
 FBUF    = RUN - $400
 RUNEND  = $BF00                         ; (ProDOS's global page)
@@ -192,7 +192,7 @@ PKGLEN          = * - PKGINIT
 RESSRC:
 
 ; ---------------------------------------------------------------------------
-; The resident part.  Assembled to run at RUN ($A400), up to RUNEND.
+; The resident part.  Assembled to run at RUN ($A300), up to RUNEND.
 
         .org    RUN
 
@@ -323,9 +323,51 @@ PROMSG:         .byte   "ProDOS ", 0
 ; arguments are on the value stack, NARGS of them, and the result goes
 ; in R0.
 
+; SLOTARG: for os.read and os.write, whose argument 0 may be a slot, 1 to
+; 7, in place of a path.  C clear and A = $Cn for slot n; C set if
+; argument 0 isn't an integer.  Slot 0, 3 (the //e's 80-column
+; firmware, which would take the screen from the editor) or more than 7
+; is an illegal quantity error.
+SLOTARG:        lda     #0
+                jsr     GETARG          ; R1 = argument 0
+                lda     R1
+                jsr     ISINT
+                bcs     @rts            ; a path
+                ldx     #8
+                jsr     ARGLT0          ; A = n, 0 to 7
+                beq     @fc
+                cmp     #3
+                beq     @fc
+                ora     #$C0            ; $Cn
+                clc
+@rts:           rts
+@fc:            jmp     FCERR
+
 ; os.read(path): the file's contents as a string.
 ; os.read(path, f): the same, or f if ProDOS fails.
-OREAD:          lda     #1              ; (where the fallback would be)
+; os.read(slot): a line read from the card in slot 1 to 7 (as IN# reads
+; from one): KSW, the Monitor's input hook, points at $Cn00 while GETLN
+; reads the line (shown on the screen as it comes), then goes back, so
+; the card's firmware starts afresh each time.  Without the Return.
+OREAD:          jsr     SLOTARG
+                bcs     @file
+                ldx     KSW             ; (keep the keyboard's hook)
+                phx
+                ldx     KSW + 1
+                phx
+                stz     KSW
+                sta     KSW + 1
+                jsr     GETLN1          ; (no error can come while the
+                ply                     ; slot has KSW)
+                sty     KSW + 1
+                ply
+                sty     KSW
+                jsr     STRIP           ; as con.input does
+                stx     SAL
+                stz     SAL + 1
+                stz     OSERR
+                jmp     INSTR
+@file:          lda     #1              ; (where the fallback would be)
                 sta     OBASE
                 jsr     READF           ; R0 = the contents
                 JCS     FAIL
@@ -525,13 +567,28 @@ RWBLK:          lda     RS
 
 ; os.write(path, s): the file is s (a text file, if it is new).
 ; os.write(path, s, f): the same, or f if ProDOS fails.  Gives true.
+; os.write(slot, s): s printed to the card in slot 1 to 7 (as PR# would
+; print it, and as con.write prints any value).  Gives true.
 ; s that isn't a string is a type error, even with a fallback (checked
 ; first, so that the file is left alone).
 ; s is viewed in a copy in R2: CREATEF's GETPATH fetches the path with
 ; GETARG into R1, and a string of 1 or 2 characters is kept inside the
 ; value itself, so a view of it in R1 would then see the path (VIEW,
 ; value.s).  CREATEF leaves R2 alone.  (The fix is PR #3's.)
-OWRITE:         lda     #2
+OWRITE:         jsr     SLOTARG
+                bcs     @file
+                ldx     CSW             ; print into the slot: CSW at
+                stx     SAVCSW          ; $Cn00, so that the card's
+                ldx     CSW + 1         ; firmware starts afresh, as PR#
+                stx     SAVCSW + 1      ; does (ERROR puts CSW back, as
+                stz     CSW             ; for to.str)
+                sta     CSW + 1
+                lda     #1
+                jsr     ARGR0           ; R0 = s
+                jsr     PRRAW           ; (as con.write prints it)
+                jsr     OUTRST          ; CSW back
+                jmp     OTRUE
+@file:          lda     #2
                 sta     OBASE
                 lda     #1
                 jsr     GETARG          ; R1 = s

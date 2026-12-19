@@ -117,8 +117,6 @@ GRTAB:          .byte   4, "page", 1, 2
                 .word   GVLIN
                 .byte   4, "scrn", 2, 2
                 .word   GSCRN
-                .byte   4, "text", 0, 0
-                .word   GTEXT
                 .byte   3, "mix", 1, 1
                 .word   GMIX
                 .byte   0               ; (the end of the table)
@@ -265,6 +263,8 @@ NMEM:           .byte   3, "mem"
 NHCOLOR:        .byte   6, "hcolor"
 NX:             .byte   1, "x"
 NY:             .byte   1, "y"
+NROT:           .byte   3, "rot"
+NSCALE:         .byte   5, "scale"
 
 ; The context's last point, g.x and g.y, as GXY gives a point (A = y,
 ; X = x low, Y = x high); an illegal quantity error if it is off the
@@ -446,6 +446,33 @@ GLINES:         sta     GNEXT
                 bra     GLINES
 @done:          jmp     GSAVE
 
+; A = draw's argument X, a byte, if the call gives it; otherwise g's
+; field named at A (low), Y (high), as GFIELD takes it, if g has one (so
+; g.rot and g.scale are kept from draw to draw, as ROT= and SCALE= are
+; in Applesoft).  C clear: A is it; C set: neither.
+GOPT:           cpx     NARGS
+                bcs     @field          ; (not given)
+                txa
+                ldx     #0
+                jsr     GBYTE
+                bra     @ok
+@field:         pha
+                phy
+                jsr     ARG0R0          ; g
+                ply
+                pla
+                jsr     GFIELD          ; R0 = the field, or null
+                lda     R0
+                cmp     #TG_CONST
+                bne     @byte
+                lda     R0 + 1
+                sec
+                beq     @rts            ; (null: C_NULL is 0)
+@byte:          ldx     #0
+                jsr     GBYTER0
+@ok:            clc
+@rts:           rts
+
 ; gr.draw(g, table, n, x, y, rot, scale): shape n of the shape table at
 ; (x, y) on g's page in g.hcolor, as DRAW n AT x,y does; gr.draw(g,
 ; table, n) draws it at g's last point (g.x, g.y), as DRAW n does at
@@ -455,7 +482,9 @@ GLINES:         sta     GNEXT
 ; bytes, low first), shape 1 first; each shape's bytes end with a 0.  It
 ; may be a string (as os.read or os.bload(path, null) give) or a block
 ; (os.bload).  rot is 0-63 (0 if none, 16 a quarter turn clockwise) and
-; scale 1-255 (1 if none; 0 is 256): to give them, give x and y too.
+; scale 1-255 (0 is 256): to give them, give x and y too.  Without them
+; they are g.rot and g.scale, if g has them (as ROT= and SCALE= are kept
+; in Applesoft: g.rot = 16), or 0 and 1.
 ; Gives the number of dots that were already on (Applesoft's collision
 ; count).
 ; n must be 1 to the number of shapes, and its offset within the table,
@@ -475,21 +504,19 @@ GXDRAW:         sec
                 cmp     #4
                 JEQ     GARGERR
                 jsr     GCTX
-                lda     #0              ; rot
-                ldx     #5              ; (argument 5, if NARGS > 5)
-                cpx     NARGS
-                bcs     @rot
-                txa
-                ldx     #0
-                jsr     GBYTE
+                lda     #<(NROT - HDRLEN)
+                ldy     #>(NROT - HDRLEN)
+                ldx     #5              ; rot: argument 5, or g.rot
+                jsr     GOPT
+                bcc     @rot
+                lda     #0              ; (neither: 0)
 @rot:           sta     GROT
-                lda     #1              ; scale
-                ldx     #6              ; (argument 6, if NARGS > 6)
-                cpx     NARGS
-                bcs     @scale
-                txa
-                ldx     #0
-                jsr     GBYTE
+                lda     #<(NSCALE - HDRLEN)
+                ldy     #>(NSCALE - HDRLEN)
+                ldx     #6              ; scale: argument 6, or g.scale
+                jsr     GOPT
+                bcc     @scale
+                lda     #1              ; (neither: 1)
 @scale:         sta     HSCALE
                 lda     #2              ; n
                 ldx     #0
@@ -661,12 +688,6 @@ GLORES:         bit     LOPAGE
 ; then null.
 GWND:           jsr     SETWND
                 jmp     ENULL
-
-; gr.text(): text, the whole screen.
-GTEXT:          bit     TXTSET
-                bit     LOPAGE
-                lda     #0              ; (the window: all 24 rows)
-                bra     GWND
 
 ; gr.mix(b): four rows of text below the graphics (true), or none.
 ; (Anything but true is none.)
