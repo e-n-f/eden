@@ -735,7 +735,7 @@ The routines that took the most:
 | `RDTOK` (reading a token from the code) | 7–15% | every program |
 | `POSTFIX` (a name, a call, an index, an assignment) | 5–12% | every program |
 | `CALL` | 22% | `fib` |
-| `RTLOG1` (shifting a float right), `TOINT`, `LOADF`, `MOVMF` | 13%, 6%, 3%, 2% | float additions (on main before e-n-f/eden#22: 5% and 6% after its byte-at-a-time `TOINT`) |
+| `RTLOG1` (shifting a float right), `TOINT`, `LOADF`, `MOVMF` | 13%, 6%, 3%, 2% (`RTLOG1` 5% once `TOINT` moved whole bytes) | float additions |
 | `LOCAL`, `EXPR` | 2–6% | every program |
 | `DOMCALL` | 5% | method calls |
 | `VIEW`, `GETCH`, `STRCMP` (comparing a name with a dict's keys) | 4%, 3%, 2% | dict fields |
