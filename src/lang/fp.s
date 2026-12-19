@@ -73,10 +73,12 @@ E       = $99                           ; scratch (4 bytes)
 FD      = $9D                           ; a power of ten
 DPF     = $9E                           ; FIN: after the point
 FBI     = $9F                           ; FOUT: where the next character goes
+EXN     = $9F                           ; FIN: a digit was dropped; the
+                                        ; exponent's size (FBI's byte, as
+                                        ; FIN and FOUT never overlap)
 SN2     = $A1                           ; SCALE: what is left of the power
 NK      = $A3                           ; FOUT: the significant digits
-ESG     = $A4                           ; FIN: the exponent's sign,
-EXN     = $A5                           ; and its size
+ESG     = $A4                           ; FIN: the exponent's sign
 FSAVE   = $A6                           ; a saved FAC (4 bytes)
 RL      = $AC                           ; FOUT: X1 times 77, its low byte
 SDV     = $AD                           ; SCALE: $FF to divide
@@ -401,16 +403,17 @@ RESTF:          lda     #FSAVE
                 ldy     #0
                 bra     MOVFM
 
-; FAC = 0.
-ZEROF:          stz     X1
-                stz     M1
-                stz     M1 + 1
-                stz     M1 + 2
+; FAC = 0.  Clobbers X.
+ZEROF:          ldx     #EXN - X1       ; (and E, FD, DPF and EXN, for
+@z:             stz     X1,x            ; FIN)
+                dex
+                bpl     @z
                 rts
 
 ; Shift the FAC right until it is a 24-bit integer in M1 (X1 = $96), with
 ; the fraction in E (Z set if it is 0).  C set, and the FAC as it was, if it
-; is less than 1/2 in size or more than 24 bits.
+; is less than 1/2 in size or more than 24 bits.  0 is left as it is,
+; whole (M1 0, but X1 0 rather than $96).
 ; (The shifts are arithmetic, so a negative number comes out rounded
 ; down, with the fraction it lost in E.  X1 = $7F is from 1/2 up to 1 in
 ; size: the only whole number there is -1.0 ($7F $800000), which comes
@@ -421,6 +424,7 @@ TOINT:          stz     E
                 stz     E + 1
                 stz     E + 2
                 lda     X1
+                beq     @ok             ; (0 is whole)
                 cmp     #$7F
                 bcc     @bad
 @loop:          lda     X1
@@ -468,8 +472,6 @@ FACINT:         lda     X1              ; (for speed: most floats have a
                 lda     M1 + 2
                 bne     @frac
 @try:           jsr     SAVEF
-                lda     X1              ; zero?
-                beq     @ok
                 jsr     TOINT
                 bcs     @no
                 bne     @no             ; (a fraction)
@@ -511,8 +513,7 @@ INT2FAC:        lda     0,x
 ; is multiplied by that power of ten from POW10 (X stepping 4 bytes at a
 ; time), or divided by it if A is negative: each step is one rounding,
 ; and 10^1 to 10^8 are exact.  Clobbers the ARG, X and Y.
-SCALE:          stz     SDV
-                ora     #0
+SCALE:          stz     SDV             ; (N already as A)
                 bpl     @pos
                 eor     #$FF            ; (A = -A)
                 inc     a
@@ -619,10 +620,7 @@ SHL1:           asl     M1 + 2
 ; range whatever the digits (SCALE overflows from 10^64 and gives 0 from
 ; 10^-64), so it counts as 99, and adding it to FD stops at -128 or 127
 ; rather than wrapping round: 1e150 is an overflow and 1e-150 is 0.
-FIN:            jsr     ZEROF
-                stz     FD
-                stz     DPF
-                stz     EXN             ; (a digit has been dropped)
+FIN:            jsr     ZEROF           ; (FD, DPF and EXN too)
 @dig:           lda     IN,y
                 cmp     #'.'
                 bne     @notdp
@@ -781,11 +779,7 @@ PUTC:           ldy     FBI
 ;       -1 to -4        "0.", -FD - 1 zeros, digits: 0.0015
 ;       otherwise       d.ddddd, 'E', the sign, 2 digits: 1.5E+20, 1E-05
 FOUT:           stz     FBI
-                lda     X1
-                bne     @nz
-                jsr     PUTC0           ; "0"
-                jmp     FOUTEND
-@nz:            lda     M1
+                lda     M1              ; (0 is a whole number, below)
                 bpl     @pos
                 lda     #'-'            ; '-', then the size
                 jsr     PUTC
@@ -899,29 +893,20 @@ FOUT:           stz     FBI
                 jsr     FRAC1
                 lda     #'E'
                 jsr     PUTC
-                lda     FD
                 ldx     #'+'
-                bit     FD
+                lda     FD
                 bpl     @eplus
                 ldx     #'-'
                 eor     #$FF            ; (A = -FD)
                 inc     a
-@eplus:         pha
+@eplus:         sta     M1 + 2          ; (DIGITS left M1 0)
                 txa
                 jsr     PUTC
-                pla
-                ldx     #0              ; X = the tens digit
-@tens:          cmp     #10
-                bcc     @units
-                sbc     #10
-                inx
-                bra     @tens
-@units:         pha
-                txa
-                jsr     PUTD
-                pla
-                jsr     PUTD
-                bra     FOUTEND
+                jsr     DIGITS          ; its 2 digits, the last of 8
+                ldx     #5
+                lda     #7
+                sta     NK
+                bra     DIGS
 
 ; FOUT's ending: '.' and digits X to NK - 1, if there are any.
 FRAC:           jsr     FRAC1
