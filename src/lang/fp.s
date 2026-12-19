@@ -859,9 +859,7 @@ FOUT:           stz     FBI
                 inx
                 cpx     #6              ; (but at least the last digit)
                 bne     @lz
-@int:           lda     #7              ; the rest of the 7 digits
-                sta     NK
-                jmp     DIGS
+@int:           jmp     DIGS7           ; the rest of the 7 digits
 ; Estimate the power of ten, from the power of two: X1 - $81 times
 ; 77/256 (log10 2 is about 0.301), rounded down.  That is the exponent
 ; times 77/256, less 77/256: 77/256 alone is a little small, so for a few
@@ -947,10 +945,9 @@ FOUT:           stz     FBI
                 jsr     PUTCDOT
                 ldx     FD
 @zero:          inx                     ; -FD - 1 zeros
-                beq     @frac0
+                beq     DIGS            ; (X = 0: all NK digits)
                 jsr     PUTC0
                 bra     @zero
-@frac0:         bra     DIGS            ; (X = 0: all NK digits)
 @expo:          lda     DIGBUF          ; 1.5E+20
                 jsr     PUTD
                 ldx     #1
@@ -968,9 +965,7 @@ FOUT:           stz     FBI
                 jsr     PUTC
                 jsr     DIGITS          ; its 2 digits, the last of 8
                 ldx     #5
-                lda     #7
-                sta     NK
-                bra     DIGS
+                bra     DIGS7
 
 ; FOUT's ending: '.' and digits X to NK - 1, if there are any.
 FRAC:           jsr     FRAC1
@@ -984,7 +979,9 @@ FRAC1D:         lda     DIGBUF,x        ; (digits X to NK - 1)
                 cpx     NK
                 bcc     FRAC1D
 FRTS:           rts
-; Digits X to NK - 1, and the end.
+; Digits X to NK - 1, and the end (DIGS7: X to 6).
+DIGS7:          lda     #7
+                sta     NK
 DIGS:           jsr     FRAC1D
 ; The zero at the end, and A (low), Y = FBUFFR.
 FOUTEND:        lda     #0
