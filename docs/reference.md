@@ -522,41 +522,73 @@ Lo-res and text share memory: text typed or printed on the top 20 rows (after
 ## What each feature costs
 
 This is the ROM, Eden itself; Extended Eden's packages are in RAM and cost none of it.
-Some features can't be cut without cutting the language: the lexer, expressions,
-values, lists, dicts (globals are a dict), functions and the collector. These are the
-parts that could go, with the ROM they would free and what would be lost.
+The figures were measured from the build (each routine runs from its label to the
+next); those marked ~ are features that are part of routines shared with others, and
+are estimates.
 
-| Feature | Bytes | Without it |
-|---|---|---|
-| Packages: the mechanism and tables | ~130 | |
-| `to.str` (with output capture) | ~95 | |
-| `to.val` | ~130 | no way to read back what `to.str` writes |
-| `con.input` | ~30 | |
-| `con.globals` and `con.clear` | ~115, most in the $Cxxx ROM | no way to list or forget the globals but a cold start |
-| Classes (`"class"` in `d.f(x)`) | ~110 | `gr.hplot(g, …)` only; a dict's functions aren't passed the dict |
-| `hw` | ~55 | |
-| `math` (`floor`, `ceil`, `rnd`, `sqrt`) | ~200, mostly in the $Cxxx ROM | |
-| `math.sqrt` | ~75 | |
-| Floats (Wozniak's arithmetic, plus input, output and conversions) | ~1,330 | integers only; `/` would divide whole numbers |
-| Function printing (listing.s) | ~500 | functions would print as a placeholder |
-| Ctrl-E, and breaking a function's rows to fit | ~150 | no way to edit a function but typing it again |
-| Methods: the dispatcher and its table | ~300 | (needed for any method) |
-| `slice` | ~175 | |
-| `for (x in c)` | ~165 | only the counting `for` |
-| `for` in a list literal | ~90 | `push` in a loop (`%` went for it) |
-| `for` in a dict literal | 47 | setting keys in a loop |
-| Error message text | 122 | numbered errors |
-| Ctrl-C (`CHKBRK`, and the checks in loops and calls) | 24 | only Ctrl-Reset to stop a program |
-| Passing over a string statement (`STMTS`) | 31 | a string used as a comment is made on the heap each time it runs |
-| Bitwise `& \| ^ ~` | ~82 | (`<<` and `>>` went, for block scope; multiply or divide by a power of 2) |
-| `indexOf` on lists | ~50 | (a string's `indexOf` is Extended Eden's, in RAM) |
-| Hex literals (`$C000`) | ~120 | taken out to scope blocks at the prompt: decimal only (`\xHH` escapes stay) |
-| Quoted strings in printing (`PRQSTR`) | 79 | strings print raw, ambiguous in lists |
-| `push` and `pop` | ~50 | lists only grow by literals |
-| Compound assignment `op=` | ~45 | `x = x + 1` |
-| `?:` | ~30 | `if`/`else` |
-| Negative indexes | ~20 | |
-| `??` | ~22 | taken out to skip blocks faster: `a == null ? b : a` |
+The ROM has three places for code, and space freed in one only helps code that can go
+there:
 
-The counts are approximate where a feature shares code or table entries with others.
-Removing one also removes its keyword or operator from the lexer, a few bytes more.
+| Where | Used | Free | What can go there |
+|---|---|---|---|
+| $D000–$F7FF | 10,004 | 236 | anything |
+| The internal $Cxxx ROM | 1,243 | 61 | the collector, and what `MCALL` switches it in for: methods and package functions |
+| The Monitor's and the disassembler's free blocks | 512 | 2 | small pieces at fixed addresses, mostly the editor |
+
+Some features can't be cut without cutting the language:
+
+| Part | Bytes |
+|---|---|
+| The lexer | ~860 |
+| Statements (`if`, `for`, blocks, `let`, `return`) | ~690 |
+| Expressions | ~820 |
+| Values, strings and allocation | 785 |
+| Operators, and printing values | ~400 |
+| Dicts and variables (globals are a dict) | ~445 |
+| Lists and indexing | ~480 |
+| Functions and closures | 969 |
+| The prompt loop, cold start and errors | ~450 |
+| The editor's basics (429 of them in the Monitor's free blocks) | ~494 |
+| The collector (in the $Cxxx ROM) | 876 |
+
+These are the parts that could go, with the ROM they would free and what would be lost:
+
+| Feature | Bytes | Where | Without it |
+|---|---|---|---|
+| Floats (`fp.s`, and conversions) | ~1,380 | $D000 | integers only; `/` would divide whole numbers, and printing and reading integers would need about 80 back |
+| Function printing (`listing.s`, `PRFN`) | 528 | $D000 | functions would print as a placeholder, and Ctrl-E couldn't list them |
+| Splitting and joining rows, and indenting them (`EJOIN`, `EKRETX`, `EDEPTH`, `EINDENT`) | 378 | $D000 | Return only runs the entry or adds a row; Delete doesn't join rows |
+| Methods: the dispatcher and its table | 366 | $D000 | (needed for any method or class) |
+| `for (x in c)` | ~180 | $D000 | only the counting `for` |
+| Error message text | 162 | $D000 | numbered errors (about 20 to print the number) |
+| `to.val` | ~145 | $D000 | no way to read back what `to.str` writes |
+| `con` (`print`, `write`, `input`) | 117 | $D000 | |
+| `slice` | 115 | 67 in $D000, the rest $Cxxx | |
+| Ctrl-E | 110 | $D000 | no way to edit a function but typing it again |
+| Packages: the mechanism and argument checks | 97 | $D000 | (needed for any package) |
+| `math` (`floor`, `ceil`, `rnd`, `sqrt`) | 242 | 85 in $D000, the rest $Cxxx | |
+| `math.rnd` | 87 | 48 in $D000 | |
+| `math.sqrt` | 58 | $Cxxx | |
+| `con.globals` and `con.clear` | 85 | mostly $Cxxx | no way to list or forget the globals but a cold start |
+| `to.str` (with output capture) | ~80 | $D000 | |
+| `for` in list and dict literals | 78 | $D000 | `push` in a loop, or setting keys in a loop |
+| Classes (`"class"` in `d.f(x)`) | 74 | $D000 | `gr.hplot(g, …)` only; a dict's functions aren't passed the dict |
+| `hw` | 71 | $D000 | no way to reach the machine without EDEN.SYSTEM |
+| Quoted strings in printing (`PRQSTR`) | 69 | $D000 | strings print raw, ambiguous in lists |
+| Bitwise `& \| ^ ~` | ~55 | $D000 | (`<<` and `>>` went, for block scope; multiply or divide by a power of 2) |
+| Compound assignment `op=` | ~50 | $D000 | `x = x + 1` |
+| Escapes in strings (`\x` is 29 of them) | 45 | $D000 | |
+| A key set to null is removed (`DDEL`) | 41 | $D000 | keys can't be removed from a dict |
+| Comparing strings with `<` and `>` (`STRCMP`) | 35 | $D000 | only `==` and `!=` on strings |
+| Passing over a string statement (`STMTS`) | ~31 | $D000 | a string used as a comment is made on the heap each time it runs |
+| `?:` | ~30 | $D000 | `if`/`else` |
+| `pop`, `push`, `length`, `indexOf` on lists | 26, 12, 7, 14 | $Cxxx | (a string's `indexOf` is Extended Eden's, in RAM) |
+| Ctrl-C (`CHKBRK`, and the checks in loops and calls) | ~24 | $D000 | only Ctrl-Reset to stop a program |
+| `to.chr` and `to.code` | 23 | $Cxxx | |
+| Negative indexes | ~20 | $D000 | |
+
+Gone already, for room: hex literals (about 120; `\x` escapes stay), `??` (22) and
+`<<` and `>>`. Removing a feature also removes its keyword or operator from the lexer, a
+few bytes more. A feature that isn't needed without the disk could also move to
+EDEN.SYSTEM through a hook in page 3, as a string's `indexOf` did: it would then work
+only with the disk.
