@@ -132,14 +132,7 @@ FUNCDEF:        ldx     #T_LP
                 lda     #T_ARROW
                 jsr     EXPECT
                 jsr     FBODY
-                jsr     NLOCAL          ; the end of the scope
-                sta     T0              ; (T0 = all its locals)
-                ldx     FDEPTH          ; forget its names
-                lda     FBASE,x
-                sta     NNAMES
-                dec     FDEPTH
-                pla                     ; the operands: locals,
-                sta     T1
+                plx                     ; (X = the parameters)
                 pla
                 sta     BBASE
                 pla
@@ -148,11 +141,14 @@ FUNCDEF:        ldx     #T_LP
                 sta     PTR2
                 pla
                 sta     LOOPD
-                lda     T0
-                sta     (PTR2)
-                ldy     #1              ; parameters,
-                lda     T1
+                txa                     ; the operands: parameters,
+                ldy     #1
                 sta     (PTR2),y
+                jsr     NLOCAL          ; locals (all of them, at the end
+                sta     (PTR2)          ; of the scope),
+                lda     FBASE,x         ; (and forget its names: X is
+                sta     NNAMES          ; FDEPTH)
+                dec     FDEPTH
                 jsr     HERE            ; and the length from here
                 sec                     ; (to the token after the
                 sbc     PTR2            ; function, which is the current
@@ -243,20 +239,15 @@ RESOLVE:        lda     PARSING
                 bcc     WHERERTS        ; a global
 ; Name X belongs to the innermost function Y whose names start at or
 ; before it.
-                ldy     FDEPTH          ; which function has it?
-@out:           txa
-                cmp     FBASE,y
+                txa                     ; which function has it?
+                ldy     FDEPTH
+                ldx     #0              ; (X: how many functions out)
+@out:           cmp     FBASE,y
                 bcs     @found
                 dey
+                inx
                 bra     @out
 @found:         sbc     FBASE,y         ; the slot (C is set)
-                pha
-                sty     T0
-                lda     FDEPTH
-                sec
-                sbc     T0
-                tax                     ; how many functions out
-                pla
 ; SETWHERE: note slot A, depth X for the name at TOKP, in the two bytes
 ; after its characters (TOKP points at its length byte).
 SETWHERE:       pha
@@ -729,7 +720,7 @@ PRFN:           jsr     HERE
                 sec                     ; (+ 1)
                 adc     CODEP
                 sta     LEND
-                ldy     #4
+                iny
                 lda     (CODEP),y
                 adc     CODEP + 1
                 sta     LEND + 1
