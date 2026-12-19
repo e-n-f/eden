@@ -2,9 +2,10 @@
 # Download MAME's apple2ee ROM set: the stock Enhanced //e ROM (CD and EF
 # chips), which the build lays Eden over (roms/stock/apple2e-enhanced.rom),
 # and the rest of the set that MAME needs (character generator, keyboard
-# encoder, Disk II boot and sequencer ROMs, Mockingboard speech ROM), into
-# roms/.  These are Apple's copyrighted binaries, so they are not committed;
-# roms/ is in .gitignore.  Also downloads a ProDOS 2.4.3 boot disk, for
+# encoder, Disk II boot and sequencer ROMs, Mockingboard speech ROM, and
+# the Super Serial Card's firmware, which the test of os.write to a slot
+# uses), into roms/.  These are Apple's copyrighted binaries, so they are
+# not committed; roms/ is in .gitignore.  Also downloads a ProDOS 2.4.3 boot disk, for
 # Extended Eden's disk and the tests.
 #
 # Source: the BIOS bundle the Internet Archive uses for its in-browser MAME.
@@ -15,7 +16,8 @@ mkdir -p roms/apple2ee
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 curl -fsSL -o "$tmp/apple2e.zip" "$URL"
-for f in 342-0265-a.chr 341-0132-d.e12 341-0027-a.p5 341-0028-a.rom sc01a.bin; do
+for f in 342-0265-a.chr 341-0132-d.e12 341-0027-a.p5 341-0028-a.rom sc01a.bin \
+         341-0065-a.bin; do
     unzip -o -q -j "$tmp/apple2e.zip" "$f" -d roms/apple2ee
 done
 # The stock CD/EF chips, which the Makefile patches (tools/overlay.py checks

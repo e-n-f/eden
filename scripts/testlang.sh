@@ -2158,6 +2158,40 @@ true
 >[d, gr.page(2).mem]
 [<3 bytes at 8300>, <8192 bytes at 16384
 >]' 6
+
+# os.write to a slot, through a card's own firmware: a Super Serial Card
+# in slot 2 (its ROM from scripts/fetch-support-roms.sh), with a null
+# modem whose other end is a file.  The card gets the characters with
+# bit 7 set, as PR#2 sends them, and echoes them on the screen (in
+# capitals, as its firmware does); the screen is the editor's again
+# after.
+if [ -f roms/apple2ee/341-0065-a.bin ]; then
+sscscreen() {
+    cp "$DISK" build/test.po
+    rm -f build/ssc.out
+    EDEN_MAMEDIR=build/mame EDEN_WAIT=10 EDEN_AFTER=${2:-2} \
+    EDEN_TYPE="$1" scripts/mame.sh -flop1 build/test.po -sl2 ssc \
+        -sl2:ssc:rs232 null_modem -bitb build/ssc.out -video none \
+        -sound none -nothrottle -autoboot_script scripts/screen.lua 2>/dev/null
+}
+SCREEN=sscscreen
+check "os.write to a slot" 'os.write(2,"Hi, 2\{n}")
+con.print("back")
+' \
+'>os.write(2,"Hi, 2\n")
+HI, 2
+true
+>con.print("back")
+back' 4
+got=$(od -An -tx1 build/ssc.out | tr -s ' \n' ' ')
+if [ "$got" = " c8 e9 ac a0 b2 8d " ]; then
+    echo "PASS: what the slot got"
+else
+    echo "FAIL: what the slot got: $got"; fail=1
+fi
+else
+    echo "SKIP: os.write to a slot (no Super Serial Card ROM: scripts/fetch-support-roms.sh)"
+fi
 SCREEN=screen
 else
     echo "SKIP: os on a disk ($DISK not built: make disk)"

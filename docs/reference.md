@@ -448,7 +448,9 @@ of the wrong type (type error).
 
 A slot is only used for that call: `os.read(2)` and `os.write(1, x)` start the card's
 firmware afresh each time, and the keyboard and screen are back as soon as they
-return. Slot 3 is the //e's 80-column firmware, which would take the screen from the
+return. What else happens is the card's firmware's, as under PR# and IN#: a Super
+Serial Card in slot 2 echoes what it sends on the screen, and while `os.read(2)` waits
+it takes keys typed at the keyboard as well as from the line. Slot 3 is the //e's 80-column firmware, which would take the screen from the
 editor, so it is a bad quantity error, as are 0 and 8 up. Neither has a fallback.
 
 `os.bload`'s fallback is always its third argument, as its second can be left out;
