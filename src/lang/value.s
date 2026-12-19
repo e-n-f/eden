@@ -244,7 +244,7 @@ FITS:           lda     HEAPNX
 ; visible while SETCXROM is on; the switch is put back as it was, since a
 ; caller (a math handler, through MCALL) may already be running there.
 COLLECT:        ldx     #3              ; save T0-T3 on the 6502 stack
-@save:          lda     T0,x
+@save:          lda     T0,x            ; (T3 first: T0 is on top)
                 pha
                 dex
                 bpl     @save
@@ -256,11 +256,11 @@ COLLECT:        ldx     #3              ; save T0-T3 on the 6502 stack
                 pla
                 bmi     @in             ; it was in already: leave it
                 sta     CLRCXROM        ; (any write flips the switch)
-@in:            ldx     #0              ; restore T0-T3
-@rest:          pla
-                sta     T0,x
+                .assert T0 + 4 < $100, error, "COLLECT: T0 + 4,x in page 0"
+@in:            ldx     #<-4            ; restore T0-T3: X = $FC up to
+@rest:          pla                     ; $FF, and T0 + 4 + X wraps round
+                sta     T0 + 4,x        ; page 0 to T0 up to T3
                 inx
-                cpx     #4
                 bne     @rest
                 jsr     REBASE
                 jmp     (GCHOOK)        ; (an RTS, or EDEN.SYSTEM's
@@ -382,16 +382,14 @@ VAL2FAC:        lda     0,x
 
 ; A (low), Y = where the payload of the object that the register at X
 ; points to starts, after its header.  (X may be any zero-page address
-; whose next two bytes are the pointer: GROW passes PTR1 - 1.)
-PAYLD:          lda     1,x
+; whose next two bytes are the pointer: GROW passes PTR1 - 1.)  Keeps X.
+PAYLD:          ldy     2,x
+                lda     1,x
                 clc
                 adc     #HDRLEN
-                pha
-                lda     2,x
-                adc     #0
-                tay
-                pla
-                rts
+                bcc     @1
+                iny
+@1:             rts
 
 ; Make the FAC a value in R0: an integer if it is a whole number in the
 ; integer range, otherwise a new float on the heap (which may collect:
