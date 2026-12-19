@@ -392,7 +392,7 @@ address: read one with `os.read`, or load it with `os.bload(name, address)`.
 | File | Load it with | Is |
 |---|---|---|
 | `QSORT` | `let qsort = os.load("QSORT")` | `qsort(a, lo, hi)`: sorts list `a` from `lo` up to but not including `hi` in place, by quicksort; numbers or strings. `qsort(a, 0, a.length())` sorts it all |
-| `GARAMOND` | `let font = os.read("GARAMOND")` | a shape-table font, Garamond, of 100 characters: shape `to.code(c) - 31` is character `c`, from space (shape 1) through all of printable ASCII. Each character ends where the next begins, so `g.xdraw(font, n)` one after another writes a line |
+| `GARAMOND` | `let font = os.read("GARAMOND")` | a shape-table font, Garamond, of 100 characters: shape `to.code(c) - 31` is character `c`, from space (shape 1) through all of printable ASCII, each in a cell 7 dots high from the pen down. A character leaves the pen 7 dots below the line, at its right edge; shape 97, which draws nothing, moves it 1 right and 7 up, to where the next character starts. So `g.xdraw(font, to.code(c) - 31)` then `g.xdraw(font, 97)` for each character writes a line |
 | `DRAW` | `os.load("DRAW")()` | a demonstration: writes "Hello world" in `GARAMOND` on hi-res page 1, which it clears and shows (`gr.text()` for text again) |
 
 ### os
