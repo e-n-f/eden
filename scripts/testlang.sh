@@ -1470,6 +1470,76 @@ true
 >1 + 1
 2' 4
 
+# con.at moves the cursor (both checked before it moves); con.at()
+# gives [x, y].  con.get gives one key without a Return (the q, then an
+# empty entry for the Return typed after it); Ctrl-C at con.get stops
+# the program (and the Return after it is an empty entry too).  hw.pdl(0) with no paddles reads 255.
+check "cursor, keys and paddles" 'con.at(5);con.write("x");con.at()
+con.at(40,0)
+con.at(0,24)
+con.at(-1)
+con.print(to.code(con.get()))
+q
+con.get()
+{^C}
+[hw.pdl(0), hw.pdl(3) < 256]
+hw.pdl(4)
+' \
+'>con.at(5);con.write("x");con.at()
+     x[6, 3]
+>con.at(40,0)
+?bad quantity error
+>con.at(0,24)
+?bad quantity error
+>con.at(-1)
+?bad quantity error
+>con.print(to.code(con.get()))
+113
+>
+>con.get()
+?break error
+>
+>[hw.pdl(0), hw.pdl(3) < 256]
+[255, true]
+>hw.pdl(4)
+?bad quantity error'
+
+# con.inverse: inverse uppercase is $00-$3F, and lowercase $60-$7F in
+# the alternate character set, which it switches on (bit 7 of $C01E).
+# It lasts until the prompt (the Q after it is normal, $D1), and an
+# error message is normal text.
+# con.home clears the screen.
+checktail "inverse and home" 'let c=con
+let s="Ab1"
+c.home();c.inverse(true);c.write(s)
+let p=(a)=>hw.peek(a)
+[p(1024),p(1025),p(1026),p(49182)>127]
+c.write("Q");p(p(40)+256*p(41))
+c.inverse(true);c.at(99)
+c.inverse(1)
+' \
+'Ab1
+>let p=(a)=>hw.peek(a)
+>[p(1024),p(1025),p(1026),p(49182)>127]
+[1, 98, 49, true]
+>c.write("Q");p(p(40)+256*p(41))
+Q209
+>c.inverse(true);c.at(99)
+?bad quantity error
+>c.inverse(1)
+?type error'
+
+# con.text: graphics off (49232 is TXTCLR; 49178 reads bit 7 set for
+# text), and the cursor on the bottom row (so [0, 23] is printed there,
+# away from its entry).
+checktail "con.text" 'hw.poke(49232,0)
+con.text();con.at()
+hw.peek(49178)>127
+' \
+'[0, 23]
+>hw.peek(49178)>127
+true'
+
 check "os without a disk" '[os, con]
 os.read("x")
 ' \
@@ -1772,7 +1842,7 @@ gr.vlin(3,39,39)
 p.push(gr.scrn(5,37))
 p.push(gr.scrn(39,3))
 p.push(gr.scrn(4,37))
-gr.text()
+con.text()
 p
 gr.plot(40,0)
 gr.hplot(g,0,0,1)
@@ -1940,6 +2010,42 @@ gr.draw(g,d,1,5)
 >gr.draw(g,d,1,5)
 ?arg count error' 6
 
+# g.rot and g.scale are used when draw isn't given rot and scale (as
+# ROT= and SCALE= are kept); given, the arguments win.  os.read and
+# os.write take a slot, 1 to 7 but 3, in place of a path.
+check "draw's rot and scale, and slots" 'let g=gr.page(1)
+{WAIT6}let d="\x02\x00\x06\x00\x08\x00"
+d+="\x12\x00\x09\x00"
+gr.draw(g,d,1,50,50);[g.x,g.y]
+g.rot=16;g.scale=2
+gr.draw(g,d,1,50,50);[g.x,g.y]
+gr.draw(g,d,1,50,50,0,1);[g.x,g.y]
+g.scale=300
+gr.draw(g,d,1,50,50)
+os.write(3,"x")
+os.read(0)
+os.write(8,"x")
+' \
+'>let g=gr.page(1)
+>let d="\x02\x00\x06\x00\x08\x00"
+>d+="\x12\x00\x09\x00"
+>gr.draw(g,d,1,50,50);[g.x,g.y]
+[50, 52]
+>g.rot=16;g.scale=2
+>gr.draw(g,d,1,50,50);[g.x,g.y]
+[46, 50]
+>gr.draw(g,d,1,50,50,0,1);[g.x,g.y]
+[50, 52]
+>g.scale=300
+>gr.draw(g,d,1,50,50)
+?bad quantity error
+>os.write(3,"x")
+?bad quantity error
+>os.read(0)
+?bad quantity error
+>os.write(8,"x")
+?bad quantity error' 6
+
 # Two blocks can't share a page.
 # Memory blocks in the heap's memory: the heap goes round them.  p(133)
 # is HEAPLIM (the page before the next block above the heap's end),
@@ -1981,7 +2087,7 @@ let h = gr.page(2)
 >for (let i = 0; i < 400; i += 1) {
 +  j = [i, i, i, i, i] }
 >[k[49], p(243), k.length()]
-[[199, "t199"], 151, 50]
+[[199, "t199"], 152, 50]
 >g = null; t = null
 >let h = gr.page(2)
 >[p(133), p(134), p(243), k[0]]
@@ -2063,6 +2169,40 @@ true
 >[d, gr.page(2).mem]
 [<3 bytes at 8300>, <8192 bytes at 16384
 >]' 6
+
+# os.write to a slot, through a card's own firmware: a Super Serial Card
+# in slot 2 (its ROM from scripts/fetch-support-roms.sh), with a null
+# modem whose other end is a file.  The card gets the characters with
+# bit 7 set, as PR#2 sends them, and echoes them on the screen (in
+# capitals, as its firmware does); the screen is the editor's again
+# after.
+if [ -f roms/apple2ee/341-0065-a.bin ]; then
+sscscreen() {
+    cp "$DISK" build/test.po
+    rm -f build/ssc.out
+    EDEN_MAMEDIR=build/mame EDEN_WAIT=10 EDEN_AFTER=${2:-2} \
+    EDEN_TYPE="$1" scripts/mame.sh -flop1 build/test.po -sl2 ssc \
+        -sl2:ssc:rs232 null_modem -bitb build/ssc.out -video none \
+        -sound none -nothrottle -autoboot_script scripts/screen.lua 2>/dev/null
+}
+SCREEN=sscscreen
+check "os.write to a slot" 'os.write(2,"Hi, 2\{n}")
+con.print("back")
+' \
+'>os.write(2,"Hi, 2\n")
+HI, 2
+true
+>con.print("back")
+back' 4
+got=$(od -An -tx1 build/ssc.out | tr -s ' \n' ' ')
+if [ "$got" = " c8 e9 ac a0 b2 8d " ]; then
+    echo "PASS: what the slot got"
+else
+    echo "FAIL: what the slot got: $got"; fail=1
+fi
+else
+    echo "SKIP: os.write to a slot (no Super Serial Card ROM: scripts/fetch-support-roms.sh)"
+fi
 SCREEN=screen
 else
     echo "SKIP: os on a disk ($DISK not built: make disk)"

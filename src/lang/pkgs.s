@@ -21,7 +21,6 @@
 ; in $E000-$F7FF (LANG2), floor, ceil and rnd in the internal $Cxxx ROM,
 ; and a few small routines in the Monitor's free blocks.
 
-GETLN1  = $FD6F                         ; GETLN without the prompt
 RNDS    = $034B                         ; math.rnd's state (2 bytes)
 RNDL    = $4E                           ; counted by the Monitor's KEYIN
                                         ; (RNDL, RNDH: it counts up while
@@ -40,6 +39,16 @@ CONTAB:         .byte   5, "print", 0, 255
                 .word   CINPUT
                 .byte   5, "clear", 0, 0
                 .word   CCLEAR
+                .byte   2, "at", 0, 2
+                .word   CAT
+                .byte   4, "home", 0, 0
+                .word   CHOME
+                .byte   3, "get", 0, 0
+                .word   CGET
+                .byte   7, "inverse", 1, 1
+                .word   CINV
+                .byte   4, "text", 0, 0
+                .word   CTEXT
                 .byte   0
 HWTAB:          .byte   4, "peek", 1, 1
                 .word   HPEEK
@@ -47,6 +56,8 @@ HWTAB:          .byte   4, "peek", 1, 1
                 .word   HPOKE
                 .byte   4, "call", 1, 1
                 .word   HCALL
+                .byte   3, "pdl", 1, 1
+                .word   HPDL
                 .byte   0
 TOTAB:          .byte   3, "str", 1, 1
                 .word   TSTR
@@ -314,6 +325,11 @@ CAPT:           phx
 @long:
 LONGERR2:       jmp     LONGERR
 
+; NORMAL: text back to normal (con.inverse(false)), at each prompt (LOOP)
+; and for each error message, which would be garbled otherwise; then
+; OUTRST.
+NORMAL:         lda     #$FF
+                sta     INVFLG
 ; Put output back where it was, if to.str was capturing it (and an error
 ; may have stopped it).  SAVCSW's high byte is 0 when nothing is captured
 ; (no output routine is in page 0).  Keeps X and Y.
@@ -425,6 +441,91 @@ TVAL:           jsr     STRARG0
                 lda     #T_EOF
                 jmp     EXPECT
 
+; ---------------------------------------------------------------------------
+; The screen and keyboard: con.at, con.home, con.get, con.inverse.
+
+; A = argument A, which must be an integer from 0 to X - 1 (an illegal
+; quantity error if not).  ARGLT0: the first argument.
+ARGLT0:         lda     #0
+ARGLT:          phx
+                jsr     ARGINT          ; R1 + 1, R1 + 2: 16 bits unsigned
+                pla
+                ldx     R1 + 2
+                bne     FCERR1
+                cmp     R1 + 1          ; C clear or Z: X <= the argument
+                beq     FCERR1
+                bcc     FCERR1
+                lda     R1 + 1
+                rts
+
+; con.at(x, y): the cursor to column x (0 to 39) of row y (0 to 23), for
+; the next output; con.at(x): to column x of its row.  Gives null.
+; con.at(): where the cursor is, as a list [x, y].
+; (Both are checked before the cursor moves.)
+CAT:            lda     NARGS
+                beq     @pos
+                ldx     #40
+                jsr     ARGLT0          ; x
+                pha
+                lda     NARGS
+                dec     a
+                beq     @x              ; only x
+                lda     #1
+                ldx     #24
+                jsr     ARGLT
+                sta     CV
+                jsr     VTAB            ; (BASL for the row)
+@x:             pla
+                sta     CH
+                jmp     ENULL
+@pos:           lda     #2              ; a list of two integers (0 until
+                sta     CNT             ; set: tag 0 and a 0 payload)
+                stz     CNT + 1
+                jsr     NEWLIST
+                lda     CH
+                ldy     #1              ; element 0's low byte
+                sta     (PTR2),y
+                lda     CV
+                ldy     #4              ; element 1's
+                sta     (PTR2),y
+                rts
+
+; con.home(): clear the screen, with the cursor at the top left.  Gives
+; null.
+CHOME:          jsr     HOME
+                jmp     ENULL
+
+; con.text(): text on the whole screen, page 1, with the cursor on the
+; bottom row (Applesoft's TEXT, after gr's graphics).  Gives null.
+CTEXT:          bit     LOWSCR
+                jsr     SETTXT          ; (the window: all 24 rows)
+                jmp     ENULL
+
+; con.get(): the next key, as a 1-character string, without waiting for
+; a Return or showing it.  Ctrl-C stops the program, as it does while
+; one runs (CHKBRK).
+CGET:           jsr     RDKEY           ; (with the cursor shown)
+                cmp     #$83            ; Ctrl-C (bit 7 set)
+                bne     @key
+                jmp     BRKERR
+@key:           and     #$7F
+                jmp     CHR1
+
+; con.inverse(b): print what follows in inverse (true) or normal (false)
+; text.  Gives null.  Inverse switches the //e's alternate character set
+; on (ALTCHARSET), which has inverse lowercase where the primary set has
+; flashing characters (PRCH, main.s, prints lowercase so); it stays on.
+; NORMAL puts INVFLG back at each prompt.
+CINV:           jsr     ARG0R0
+                jsr     BOOLR0          ; C_FALSE or C_TRUE
+                ldx     #$FF            ; normal
+                cmp     #C_TRUE
+                bne     @set
+                sta     SETALT
+                ldx     #$3F            ; inverse
+@set:           stx     INVFLG
+                jmp     ENULL
+
 FCERR1:         jmp     FCERR
 
 ; The first argument, which must be a string, in R0, and its view SA.
@@ -483,7 +584,15 @@ HPOKE:          lda     #1
                 sta     (R1 + 1)
                 jmp     ENULL
 
-        .segment "LANG"                 ; (for room)
+; hw.pdl(n): paddle n (0 to 3), 0 to 255.  (Reading one right after
+; another, the second may need a moment for the timer to run down.)
+HPDL:           ldx     #4
+                jsr     ARGLT0
+                tax
+                jsr     PREAD           ; Y = the paddle
+                tya
+                jmp     BYTER0
+
 ; hw.call(address): JSR there.  Gives null.
 ; (@go jumps through the address in R1 + 1, so the machine code's RTS
 ; comes back after the JSR @go.)
@@ -491,7 +600,6 @@ HCALL:          jsr     ARGINT0
                 jsr     @go
                 jmp     ENULL
 @go:            jmp     (R1 + 1)
-        .segment "LANG2"
 
 ; ---------------------------------------------------------------------------
 ; math (and to.chr, to.code), in the internal $Cxxx ROM: MCALL, called by
