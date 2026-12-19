@@ -113,7 +113,8 @@ not. `src/lang/zp.s` has every address, with comments.
 | $15–$1F | EDEN.SYSTEM's `gr` |
 | $20–$4F | The Monitor. ProDOS uses $3A–$4F as scratch, so nothing kept between calls may be there. The collector borrows A1–A4 ($3C–$43) and $4C–$4D, and `gr` uses $26–$27 as Applesoft does |
 | $50–$87 | The interpreter (Applesoft's old zero page): `ENV`, `FENV`, the method and loop state, `HEAPLIM` and `VSFLR` ($85, $86: the heap's and the value stack's limits at memory blocks), `LISTV` and `LISTK`; the running code (`CODEBV`, `CODEBLK`, `FRAMEV`) at $60–$62 and $65–$66; the collector's `GTAG` and `GQ` at $67–$69 and `fp.s`'s `INDEX` at $5E. EDEN.SYSTEM's `MP` (a memory block, or its heap walk) and `HP` (its hooks' pointer) at $88–$8B. A few bytes are free ($54, $59–$5B, $63–$64, $8E–$8F, and $0C–$0D and $EA–$EB elsewhere; EDEN.SYSTEM uses $8C–$8D) |
-| $90–$B0 | The floating point (`fp.s`) |
+| $90–$AD | The floating point (`fp.s`); $A0, $A2, $AA and $AB in it are free |
+| $AE–$B0 | Free |
 | $B1–$C6 | The parser's brackets, the editor, the lister and `to.val` |
 | $C7–$CF | EDEN.SYSTEM: `os.cat`'s entry, `gr`'s point, colour and shape state |
 | $D0–$FF | The interpreter: pointers, string views, the value stack pointer, the heap's next free byte, the lexer, scratch; `GOVF` at $FF |
@@ -485,10 +486,13 @@ bit when under 1, and his subtraction shifted one number before lining
 the two up, so x - x wasn't always 0.)
 
 Decimal input (`FIN`) and output (`FOUT`) are new. `FIN` reads from `IN`
-at Y and scales by tables of powers of ten, rounding on the first digit
-it drops; `FOUT` scales once to 6 or 7 digits (an estimate of the
+at Y and scales by a table of powers of ten (multiplying, or dividing
+for a negative power, so 10^1 to 10^8 are exact), rounding on the first
+digit it drops; `FOUT` scales once to 6 or 7 digits (an estimate of the
 power of ten that can only be one too small, after Russ Cox's
-research.swtch.com/fp) and rounds once to 6 digits, printed in plain form from
+research.swtch.com/fp), rounds once to 6 digits by adding 5 in binary,
+and gets the digits with no table (doubling them in decimal for each
+bit). They are printed in plain form from
 0.0001 to 999999 and as `d.dddddE±XX` otherwise, and whole numbers below
 2^23 in full. Overflow and division by zero are the language's errors;
 a result too small is 0.
