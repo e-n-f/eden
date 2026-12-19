@@ -265,9 +265,8 @@ PRVAL:          tsx                     ; lists in lists
                 jsr     VAL2FAC
                 jmp     LFOUT
 @notnum:        jsr     VIEWR0
-                bcs     @notstr
-                bra     PRQSTR
-@notstr:        lda     R0
+                bcc     PRQSTR          ; a string
+                lda     R0
                 cmp     #TG_CONST
                 bne     @other
 ; A constant's payload, XORed with N_NULL ^ C_NULL, is its keyword's
