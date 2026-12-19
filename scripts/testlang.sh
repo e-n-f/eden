@@ -1529,6 +1529,17 @@ Q209
 >c.inverse(1)
 ?type error'
 
+# con.text: graphics off (49232 is TXTCLR; 49178 reads bit 7 set for
+# text), and the cursor on the bottom row (so [0, 23] is printed there,
+# away from its entry).
+checktail "con.text" 'hw.poke(49232,0)
+con.text();con.at()
+hw.peek(49178)>127
+' \
+'[0, 23]
+>hw.peek(49178)>127
+true'
+
 check "os without a disk" '[os, con]
 os.read("x")
 ' \
@@ -1831,7 +1842,7 @@ gr.vlin(3,39,39)
 p.push(gr.scrn(5,37))
 p.push(gr.scrn(39,3))
 p.push(gr.scrn(4,37))
-gr.text()
+con.text()
 p
 gr.plot(40,0)
 gr.hplot(g,0,0,1)

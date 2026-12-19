@@ -429,9 +429,9 @@ is an unknown name error. A string's `indexOf` is EDEN.SYSTEM's too, for room:
 `METHTAB` names `SIDXHK`, 3 bytes in `PKGRAM` that are a jump to the no
 method error until EDEN.SYSTEM puts a jump to its `SINDEXOF` there.
 
-**The screen and keyboard** (`con.at`, `con.home`, `con.get`,
-`con.inverse`, `hw.pdl`) are the Monitor's: `CH` and `CV` and `VTAB`,
-`HOME`, `RDKEY` and `PREAD`. Inverse is the Monitor's `INVFLG` ($32),
+**The screen and keyboard** (`con.at`, `con.home`, `con.text`,
+`con.get`, `con.inverse`, `hw.pdl`) are the Monitor's: `CH` and `CV`
+and `VTAB`, `HOME`, `SETTXT`, `RDKEY` and `PREAD`. Inverse is the Monitor's `INVFLG` ($32),
 the mask `COUT1` puts each character through: $3F for inverse. That
 leaves small letters as the primary character set's inverse symbols,
 so `con.inverse(true)` switches the alternate set on (`ALTCHARSET`,
@@ -657,7 +657,7 @@ only, so its x and y at the end are worked out from those (`HWHERE`,
 the inverse of `HPOSN`). The keys
 are looked up with `GETC`, the names being kept in EDEN.SYSTEM as the
 code keeps them, as `TG_NAME` values. `gr.show()` for page 1,
-`gr.lores()` and `gr.text()` set the text window as Applesoft does and
+`gr.lores()` and `con.text()` (in the ROM: the Monitor's `SETTXT`) set the text window as Applesoft does and
 put the cursor on the bottom row, so the editor works in the four rows
 of text. A shape is found in its table in place, a string or a block,
 after the arguments that could allocate (and so move a string) are

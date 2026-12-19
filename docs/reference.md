@@ -19,7 +19,7 @@ A program that uses only the first works in both. In plain Eden, a function of `
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
 what to cut. The ROM language is about 12,100 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 93 bytes are free, in pieces (69 of them in
+ROM and the Monitor's free blocks; about 75 bytes are free, in pieces (51 of them in
 $D000–$F7FF). EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
@@ -307,6 +307,7 @@ package doesn't have (`math.foo()`); either prints the name first, as for a vari
 | `con.at(x, y)`, `con.at(x)` | moves the cursor to column `x` (0–39) of row `y` (0–23), or of its own row, for what is printed next (HTAB and VTAB, counting from 0); gives null. Either out of range is a bad quantity error, and the cursor stays put |
 | `con.at()` | where the cursor is, as a list `[x, y]` (POS, and the row too) |
 | `con.home()` | clears the screen, with the cursor at the top left (HOME); gives null |
+| `con.text()` | text on the whole screen, after graphics, with the cursor on the bottom row (TEXT); gives null |
 | `con.get()` | waits for one key and gives it as a one-character string, without showing it or waiting for Return (GET). Return is `to.chr(13)`, the arrows 8, 21, 10 and 11, Delete 127; Ctrl-C stops the program, as it does anywhere |
 | `con.inverse(b)` | prints in inverse text from now on if `b` is true, normal if false (INVERSE, NORMAL); gives null. Every prompt and error message goes back to normal |
 | `hw.peek(address)` | the byte at that address |
@@ -393,7 +394,7 @@ is smaller (see "Memory").
 |---|---|
 | `os` | files: read, write, save and load values, load and save memory blocks, delete, list a directory, the prefix, quit to ProDOS |
 | `math` | `sin`, `cos`, `tan`, `atn`, `log`, `exp`, `pow`, `mod`, `abs` and `pi`, next to the ROM's `floor`, `ceil`, `rnd` and `sqrt` |
-| `gr` | Applesoft's graphics: hi-res pages as graphics contexts, hi-res and lo-res plotting and lines, shape tables, colours, text and mixed screens |
+| `gr` | Applesoft's graphics: hi-res pages as graphics contexts, hi-res and lo-res plotting and lines, shape tables, colours, and mixed screens (`con.text()` goes back to text) |
 
 The disk also holds Eden code, as text files that `os.load` reads: each is one value,
 usually a function. They come from `disk/*.eden` in the source (`disk/qsort.eden` is
@@ -522,7 +523,6 @@ Each function but `page`, `scrn` and the shapes gives null.
 | `gr.plot(x, y)` | a lo-res block, x 0–39 and y 0–47 (rows 40–47 are the text rows, in mixed mode) |
 | `gr.hlin(x1, x2, y)`, `gr.vlin(y1, y2, x)` | a lo-res row or column (HLIN x1,x2 AT y; VLIN y1,y2 AT x), either way round |
 | `gr.scrn(x, y)` | the lo-res colour there (SCRN) |
-| `gr.text()` | text, the whole screen; the cursor goes to the bottom (TEXT) |
 | `gr.mix(b)` | four rows of text below the graphics if `b` is true, else graphics on the whole screen |
 
 ```
@@ -534,11 +534,11 @@ g.hcolor = 1
 let shapes = os.read("SHAPES")
 g.xdraw(shapes, 3, 50, 50)           → shape 3 of the table at (50, 50)
 g.xdraw(shapes, 3)                   → and again, where that one ended
-gr.text()
+con.text()
 ```
 
 Lo-res and text share memory: text typed or printed on the top 20 rows (after
-`gr.text()`) draws over the lo-res picture, and plotting rows 40–47 over the text.
+`con.text()`) draws over the lo-res picture, and plotting rows 40–47 over the text.
 
 ## What each feature costs
 
@@ -552,7 +552,7 @@ there:
 
 | Where | Used | Free | What can go there |
 |---|---|---|---|
-| $D000–$F7FF | 10,171 | 69 | anything |
+| $D000–$F7FF | 10,189 | 51 | anything |
 | The internal $Cxxx ROM | 1,282 | 22 | the collector, and what `MCALL` switches it in for: methods and package functions |
 | The Monitor's and the disassembler's free blocks | 512 | 2 | small pieces at fixed addresses, mostly the editor |
 
@@ -597,6 +597,7 @@ These are the parts that could go, with the ROM they would free and what would b
 | `con.get` | 23 | $D000 | `hw.peek(49152)` and `hw.poke(49168, 0)` |
 | `hw.pdl` | 21 | $D000 | |
 | `con.home` | 15 | $D000 | `hw.call(64600)` |
+| `con.text` | 18 | $D000 | `hw.peek(49236)` and `hw.call(64313)` |
 | `for` in list and dict literals | 78 | $D000 | `push` in a loop, or setting keys in a loop |
 | Classes (`"class"` in `d.f(x)`) | 74 | $D000 | `gr.hplot(g, …)` only; a dict's functions aren't passed the dict |
 | `hw` | 71 | $D000 | no way to reach the machine without EDEN.SYSTEM |

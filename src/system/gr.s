@@ -117,8 +117,6 @@ GRTAB:          .byte   4, "page", 1, 2
                 .word   GVLIN
                 .byte   4, "scrn", 2, 2
                 .word   GSCRN
-                .byte   4, "text", 0, 0
-                .word   GTEXT
                 .byte   3, "mix", 1, 1
                 .word   GMIX
                 .byte   0               ; (the end of the table)
@@ -690,12 +688,6 @@ GLORES:         bit     LOPAGE
 ; then null.
 GWND:           jsr     SETWND
                 jmp     ENULL
-
-; gr.text(): text, the whole screen.
-GTEXT:          bit     TXTSET
-                bit     LOPAGE
-                lda     #0              ; (the window: all 24 rows)
-                bra     GWND
 
 ; gr.mix(b): four rows of text below the graphics (true), or none.
 ; (Anything but true is none.)

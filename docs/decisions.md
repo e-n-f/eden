@@ -346,7 +346,9 @@ functions stay as they were.
 
 *Done.* Applesoft's HTAB, VTAB, POS, HOME, GET, PDL and INVERSE/NORMAL
 are in the ROM's `con` and `hw` (`con.at`, `con.home`, `con.get`,
-`con.inverse`, `hw.pdl`), 199 bytes. PR#, IN#, ROT= and SCALE= are
+`con.inverse`, `hw.pdl`), 199 bytes. TEXT moved there too, from
+`gr.text()` to `con.text()` (18 bytes), as it is about the screen,
+and a program that leaves graphics on can be undone without the disk. PR#, IN#, ROT= and SCALE= are
 EDEN.SYSTEM's, which moved its code down a page, to $A300, for room
 (Extended Eden's heap is 31.5K).
 

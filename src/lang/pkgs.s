@@ -47,6 +47,8 @@ CONTAB:         .byte   5, "print", 0, 255
                 .word   CGET
                 .byte   7, "inverse", 1, 1
                 .word   CINV
+                .byte   4, "text", 0, 0
+                .word   CTEXT
                 .byte   0
 HWTAB:          .byte   4, "peek", 1, 1
                 .word   HPEEK
@@ -493,6 +495,12 @@ CAT:            lda     NARGS
 CHOME:          jsr     HOME
                 jmp     ENULL
 
+; con.text(): text on the whole screen, page 1, with the cursor on the
+; bottom row (Applesoft's TEXT, after gr's graphics).  Gives null.
+CTEXT:          bit     LOWSCR
+                jsr     SETTXT          ; (the window: all 24 rows)
+                jmp     ENULL
+
 ; con.get(): the next key, as a 1-character string, without waiting for
 ; a Return or showing it.  Ctrl-C stops the program, as it does while
 ; one runs (CHKBRK).
@@ -585,7 +593,6 @@ HPDL:           ldx     #4
                 tya
                 jmp     BYTER0
 
-        .segment "LANG"                 ; (for room)
 ; hw.call(address): JSR there.  Gives null.
 ; (@go jumps through the address in R1 + 1, so the machine code's RTS
 ; comes back after the JSR @go.)
@@ -593,7 +600,6 @@ HCALL:          jsr     ARGINT0
                 jsr     @go
                 jmp     ENULL
 @go:            jmp     (R1 + 1)
-        .segment "LANG2"
 
 ; ---------------------------------------------------------------------------
 ; math (and to.chr, to.code), in the internal $Cxxx ROM: MCALL, called by

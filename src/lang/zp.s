@@ -48,6 +48,9 @@ IN      = $0200                         ; GETLN's input buffer: the row
                                         ; being lexed, zero-terminated
 
 HOME    = $FC58                         ; clear the screen, cursor top left
+SETTXT  = $FB39                         ; text, the whole screen as the
+                                        ; window, the cursor on the bottom
+LOWSCR  = $C054                         ; text or graphics page 1
 PREAD   = $FB1E                         ; Y = paddle X (0 to 255)
 SETALT  = $C00F                         ; the alternate character set:
                                         ; inverse lowercase, not flashing
