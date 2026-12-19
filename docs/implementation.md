@@ -491,8 +491,8 @@ for a negative power, so 10^1 to 10^8 are exact), rounding on the first
 digit it drops; `FOUT` scales once to 6 or 7 digits (an estimate of the
 power of ten that can only be one too small, after Russ Cox's
 research.swtch.com/fp), rounds once to 6 digits by adding 5 in binary,
-and gets the digits with no table (doubling them in decimal for each
-bit). They are printed in plain form from
+and gets the digits with no table (doubling them in the 65C02's
+decimal mode for each bit). They are printed in plain form from
 0.0001 to 999999 and as `d.dddddE±XX` otherwise, and whole numbers below
 2^23 in full. Overflow and division by zero are the language's errors;
 a result too small is 0.

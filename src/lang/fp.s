@@ -268,31 +268,34 @@ COMPL1:         lda     #0
                 bne     COMPL1
                 beq     ADDEND
 ; FAC = ARG / FAC
-; Long division, restoring, 24 times (not Woz's 23): the dividend (and then what is left
-; of it) is in M2, the divisor, |FAC|'s mantissa, in E, and the quotient
-; builds up from the right in M1.  Each time, try M2 - E (the difference
-; on the 6502 stack); if it didn't borrow (C set), it becomes M2.  C, the
-; quotient's next bit, goes into M1, and M2 is doubled; a carry out of
-; M2 can only be from a divisor that wasn't normalized: overflow.  Y
+; Long division, restoring, 24 times (not Woz's 23): the dividend (and
+; then what is left of it) is in M2, the divisor, |FAC|'s mantissa, in
+; E, and the quotient builds up from the right in M1.  Each time, try
+; M2 - E; if it didn't borrow (C set), it becomes M2.  C, the quotient's
+; next bit, goes into M1, and M2 is doubled; a carry out of M2 can only
+; be from a divisor that wasn't normalized: overflow.  Y
 ; counts from 23 down to 0.  The 24th bit is for rounding: it is shifted
 ; out of M1 into the top of E at the end, for RNDE.  (E's other bits,
 ; from the divisor, are never all 0, so a half rounds up.)
 WFDIV:          jsr     MD1
                 sbc     X1
                 jsr     MD2
-DIV1:           sec
-                ldx     #2
-DIV2:           lda     M2,x
-                sbc     E,x
+DIV1:           sec                     ; (not Woz's: M2 - E kept in A,
+                lda     M2 + 2          ; X and on the stack, instead of
+                sbc     E + 2           ; all on the stack, for speed)
                 pha
-                dex
-                bpl     DIV2
-                ldx     #$FD            ; (M2 + 3 + X: M2, M2 + 1, M2 + 2,
-DIV3:           pla                     ; in the order they come off the
-                bcc     DIV4            ; stack)
-                sta     M2 + 3,x
-DIV4:           inx
-                bne     DIV3
+                lda     M2 + 1
+                sbc     E + 1
+                tax
+                lda     M2
+                sbc     E
+                bcc     DIV3            ; (borrowed: M2 stays)
+                sta     M2
+                stx     M2 + 1
+                pla
+                sta     M2 + 2
+                .byte   $24             ; (skip the PLA: BIT of a zero
+DIV3:           pla                     ; page byte, which keeps C)
                 rol     M1 + 2
                 rol     M1 + 1
                 rol     M1
@@ -696,29 +699,56 @@ FIN:            jsr     ZEROF
 ; The 8 digits of the 24-bit integer in M1 (unsigned, under 10^8) to
 ; DIGBUF - 1 to DIGBUF + 6, the highest first, as numbers 0 to 9 (PUTD
 ; prints one).
-; (For each of M1's 24 bits, highest first, the digits are doubled with
-; the bit coming in at the lowest: a digit that gets to 10 or more has
-; 10 taken off and carries 1 into the next.  CMP #10 sets C just when it
-; does, and SBC #10 leaves it set.  Clobbers M1, A, X, Y.)
-DIGITS:         ldx     #7
-@z:             stz     DIGBUF - 1,x
+; (In the 65C02's decimal mode, E is 8 BCD digits, 2 a byte: for each of
+; M1's 24 bits, highest first, E = E + E + the bit, from the first 1
+; bit.  Then each byte's two digits go to DIGBUF, from the lowest.
+; Clobbers M1, E, A, X, Y.)
+DIGITS:         ldx     #3
+@z:             stz     E,x
                 dex
                 bpl     @z
                 ldy     #24
+                sed
+@lead:          asl     M1 + 2          ; (leading 0 bits: E stays 0)
+                rol     M1 + 1
+                rol     M1
+                bcs     @add
+                dey
+                bne     @lead
+                beq     @end            ; (M1 was 0)
 @bit:           asl     M1 + 2
                 rol     M1 + 1
                 rol     M1
-                ldx     #7              ; (from the lowest digit)
-@dig:           lda     DIGBUF - 1,x
-                rol     a
-                cmp     #10
-                bcc     @put
-                sbc     #10
-@put:           sta     DIGBUF - 1,x
-                dex
-                bpl     @dig
+@add:           lda     E + 3           ; (unrolled, for speed)
+                adc     E + 3
+                sta     E + 3
+                lda     E + 2
+                adc     E + 2
+                sta     E + 2
+                lda     E + 1
+                adc     E + 1
+                sta     E + 1
+                lda     E
+                adc     E
+                sta     E
                 dey
                 bne     @bit
+@end:           cld
+                ldx     #3
+                ldy     #6
+@unp:           lda     E,x
+                and     #$0F
+                sta     DIGBUF,y
+                lda     E,x
+                lsr     a
+                lsr     a
+                lsr     a
+                lsr     a
+                sta     DIGBUF - 1,y
+                dey
+                dey
+                dex
+                bpl     @unp
                 rts
 
 ; Add character A to FBUFFR (PUTD: digit A, PUTCDOT: '.', PUTC0: '0').
