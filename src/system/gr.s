@@ -3,11 +3,11 @@
 ; Hi-res is Woz's "Apple-II Hi-Resolution Graphics Subroutines" (9/13/77),
 ; as listed in the Programmer's Aid #1 manual (Appendix I, pages 66-75),
 ; with these changes: lines are centred (HLHALF); clearing works out the
-; odd bytes' colour once (BKGND); DRAW and XDRAW share their start
-; (ROTSET); the zero page differs (below); and the page is a variable,
-; HPAGV, as in Applesoft.  The page is a graphics context's (gr.page):
-; each hi-res function takes one first, and draws on its page in its
-; colour.  A page is a fixed memory block (system.s, MKBLOCK), which the
+; odd bytes' colour once (BKGND); DRAW and XDRAW are one routine
+; (DRAW1, with GXOR); the zero page differs (below); and the page is a
+; variable, HPAGV, as in Applesoft.  The page is a graphics context's
+; (gr.page): each hi-res function takes one first, and draws on its page
+; in its colour.  A page is a fixed memory block (system.s, MKBLOCK), which the
 ; heap goes round for as long as the block is kept.
 ; Lo-res is the Monitor's PLOT, HLINE, VLINE and SCRN.
 ;
@@ -61,7 +61,7 @@ HNDX    = $CD                           ; the byte in the row
 HSCALE   = $CE
 COLLSN  = $CF                           ; dots a shape drew over
 ; (DXL/DXH and DY are also a shape's rotation: its cosine and sine, from
-; ROTSET.  QDRNT is a line's directions, or a shape's rotation quadrant.
+; DRAW1.  QDRNT is a line's directions, or a shape's rotation quadrant.
 ; SHAPEL/SHAPEH is also BKGND's pointer.  EL/EH are also DRAW's two
 ; step accumulators.  COUNTH is the high byte of a line's dot count.
 ; HSCALE is a shape's scale.)
@@ -126,6 +126,12 @@ GRTAB:          .byte   4, "page", 1, 2
 ; ---------------------------------------------------------------------------
 ; Arguments.
 
+; A = argument X as a byte (GBYTE with no limit), or A if there are no
+; more than X arguments.
+GOPT:           cpx     NARGS
+                bcs     GRTS
+                txa
+                ldx     #0
 ; A = argument A as an integer 0-255 below X (any byte if X is 0; a float
 ; is floored), or a range error.  (GBYTER0: R0 rather than an argument.)
 ; (The range error is "illegal quantity", FCERR: a negative number is
@@ -138,10 +144,10 @@ GBYTER0:        stx     GLIM
                 jsr     GINTR0
 GBYTE1:         bne     GFCERR          ; (256 or more)
                 ldx     GLIM
-                beq     @rts            ; (no limit)
+                beq     GRTS            ; (no limit)
                 cmp     GLIM
                 bcs     GFCERR          ; (the limit or more)
-@rts:           rts
+GRTS:           rts
 
 ; A (low), X (high) = argument A as an unsigned integer (a float is
 ; floored, a negative number is 65536 more).  Z set if X is 0.
@@ -162,12 +168,13 @@ GFCERR:         jmp     FCERR           ; (for branches)
 
 ; Arguments A and A + 1 as a hi-res point: A = y, X = x low, Y = x high.
 ; x must be 0-279 and y 0-191, or it is an illegal quantity error.
-GXY:            sta     GARG
+GXY:            pha
                 inc     a
                 ldx     #192
                 jsr     GBYTE           ; y, 0-191
+                plx
                 pha
-                lda     GARG
+                txa
                 jsr     GINT            ; x
 ; (GLAST: the same, from x in A, X, with y pushed.)
 GXCHK:          beq     @ok             ; x < 280
@@ -175,22 +182,21 @@ GXCHK:          beq     @ok             ; x < 280
                 bne     GFCERR          ; a low byte below 24)
                 cmp     #280 - 256
                 bcs     GFCERR
-@ok:            tay                     ; (X = 0 or 1)
-                txa                     ; (A, X = x low, high: to X, Y)
-                sty     GTMP
-                tay
-                ldx     GTMP
+@ok:            phx                     ; (X = 0 or 1)
+                tax                     ; (A, X = x low, high: to X, Y)
+                ply
                 pla                     ; A = y
                 rts
 
 ; Arguments A and A + 1 as a lo-res point: A = y, Y = x.
 ; x must be 0-39 and y 0-47, or it is an illegal quantity error.
-GLXY:           sta     GARG
+GLXY:           pha
                 inc     a
                 ldx     #48
                 jsr     GBYTE           ; y
+                plx
                 pha
-                lda     GARG
+                txa
                 ldx     #40
                 jsr     GBYTE           ; x
                 tay
@@ -220,7 +226,8 @@ GCTX:           jsr     GCTXP
                 lda     #<(NHCOLOR - HDRLEN)
                 ldy     #>(NHCOLOR - HDRLEN)
                 jsr     GFIELD          ; R0 = g.hcolor
-                ldx     #8
+; HCOLOR and A = the pattern of colour R0, 0-7.
+GHCOL:          ldx     #8
                 jsr     GBYTER0         ; 0-7
                 tax
                 lda     COLRTAB,x       ; its pattern
@@ -388,10 +395,7 @@ GSHOW:          jsr     GCTXP
                 lda     HPAGV
                 cmp     #$40
                 beq     @two
-                bit     LOPAGE
-                bit     MIXSET
-                lda     #20             ; text below the graphics
-                jmp     GWND
+                jmp     GMIXED          ; text below the graphics
 @two:           bit     HIPAGE
                 bit     FULSET
                 jmp     ENULL
@@ -403,10 +407,8 @@ GCLEAR:         jsr     GCTXP
                 cpx     #2
                 bcc     @clr
                 lda     #1
-                ldx     #8
-                jsr     GBYTE           ; c, 0-7
-                tax
-                lda     COLRTAB,x
+                jsr     ARGR0
+                jsr     GHCOL           ; c, 0-7 (HCOLOR too: no matter)
 @clr:           sta     HCOLOR1
                 jsr     BKGND
                 jmp     ENULL
@@ -435,10 +437,10 @@ GLINES:         sta     GNEXT
                 cmp     NARGS
                 beq     @done           ; (no more points)
                 jsr     GXY
-                sty     GTMP            ; HILIN: A = x low, X = x high,
+                phy                     ; HILIN: A = x low, X = x high,
                 tay                     ; Y = y
                 txa
-                ldx     GTMP
+                plx
                 jsr     HILIN
                 lda     GNEXT           ; the next pair
                 inc     a
@@ -475,27 +477,19 @@ GXDRAW:         sec
                 cmp     #4
                 JEQ     GARGERR
                 jsr     GCTX
-                lda     #0              ; rot
+                lda     #0              ; rot (in QDRNT till DRAW1)
                 ldx     #5              ; (argument 5, if NARGS > 5)
-                cpx     NARGS
-                bcs     @rot
-                txa
-                ldx     #0
-                jsr     GBYTE
-@rot:           sta     GROT
+                jsr     GOPT
+                sta     QDRNT
                 lda     #1              ; scale
                 ldx     #6              ; (argument 6, if NARGS > 6)
-                cpx     NARGS
-                bcs     @scale
-                txa
-                ldx     #0
-                jsr     GBYTE
-@scale:         sta     HSCALE
+                jsr     GOPT
+                sta     HSCALE
                 lda     #2              ; n
                 ldx     #0
                 jsr     GBYTE
                 cmp     #0
-                JEQ     FCERR           ; (0)
+                beq     @fcerr          ; (0)
                 sta     GSHAPE
                 lda     NARGS           ; (x, y), or g's last point
                 cmp     #5
@@ -505,9 +499,9 @@ GXDRAW:         sec
                 bra     @pt
 @fcerr:         jmp     FCERR           ; (for branches)
 @last:          jsr     GLAST
-@pt:            sta     GPT             ; (y, x low, x high)
-                stx     GPT + 1
-                sty     GPT + 2
+@pt:            sta     Y0              ; (y, x low, x high, till HPOSN)
+                stx     X0L
+                sty     X0H
 ; The table last: anything before it could allocate (FLOOR makes a
 ; float), and the collector move a string.  SHAPEL/SHAPEH = the table,
 ; GTLEN its length.
@@ -574,34 +568,26 @@ GXDRAW:         sec
                 lda     (EL),y
                 adc     SHAPEH
                 sta     SHAPEH
-                lda     GPT
-                ldx     GPT + 1
-                ldy     GPT + 2
+                lda     Y0
+                ldx     X0L
+                ldy     X0H
                 jsr     HPOSN           ; the shape's start
-                lda     GROT
-                bit     GXOR
-                bmi     @xor
+                lda     QDRNT
                 jsr     DRAW1
-                bra     @done
-@xor:           jsr     XDRAW1
-@done:          jsr     HWHERE          ; where it ended: g's last point
+                jsr     HWHERE          ; where it ended: g's last point
                 jsr     GKEEP
                 lda     COLLSN          ; R0 = the collision count
-                ldx     #0
-                jmp     SETINT
+                jmp     BYTER0
 
 ; X0L/X0H, Y0 = the point of the current dot (HBASL/HBASH, HNDX, HMASK),
-; which DRAW1 and XDRAW1 move without keeping its x and y.  The inverse
+; which DRAW1 moves without keeping its x and y.  The inverse
 ; of HPOSN: HBASH and HBASL are page + (y & 7) * $400 + ((y >> 3) & 7)
 ; * $80 + (y >> 6) * 40, and x is HNDX * 7 + the dot's bit in HMASK.
-HWHERE:         lda     HBASH           ; (y >> 3) & 7: HBASH's bits 0-1
-                and     #3              ; and HBASL's bit 7
-                asl     a
-                sta     GTMP
-                lda     HBASL
-                asl     a               ; (C: bit 7)
-                lda     GTMP
-                adc     #0
+HWHERE:         lda     HBASL           ; (y >> 3) & 7: HBASH's bits 0-1
+                asl     a               ; and HBASL's bit 7 (C)
+                lda     HBASH
+                and     #3
+                rol     a
                 asl     a               ; * 8
                 asl     a
                 asl     a
@@ -631,19 +617,18 @@ HWHERE:         lda     HBASH           ; (y >> 3) & 7: HBASH's bits 0-1
 @bit:           inx
                 lsr     a
                 bne     @bit
-                stx     X0L
                 stz     X0H
+                txa
                 ldy     HNDX            ; plus 7 for each byte before it
 @byte:          dey
                 bmi     @x
-                lda     X0L
                 clc
                 adc     #7
-                sta     X0L
                 bcc     @byte
                 inc     X0H
                 bra     @byte
-@x:             rts
+@x:             sta     X0L
+                rts
 
 ; ---------------------------------------------------------------------------
 ; Lo-res and text.
@@ -651,16 +636,18 @@ HWHERE:         lda     HBASH           ; (y >> 3) & 7: HBASH's bits 0-1
 ; gr.lores(): lo-res (Applesoft's GR) with four rows of text, cleared to
 ; black.
 ; The text window becomes rows 20-23, with the cursor on the bottom one.
-GLORES:         bit     LOPAGE
-                bit     MIXSET
-                bit     LORES
+GLORES:         bit     LORES
                 bit     TXTCLR
                 jsr     CLRTOP
+; Page 1 with four rows of text below the graphics (the text window rows
+; 20-23); then null.
+GMIXED:         bit     LOPAGE
+                bit     MIXSET
                 lda     #20
 ; The text window from row A to the bottom, the cursor on the bottom row;
 ; then null.
 GWND:           jsr     SETWND
-                jmp     ENULL
+GNULL:          jmp     ENULL
 
 ; gr.text(): text, the whole screen.
 GTEXT:          bit     TXTSET
@@ -671,29 +658,29 @@ GTEXT:          bit     TXTSET
 ; gr.mix(b): four rows of text below the graphics (true), or none.
 ; (Anything but true is none.)
 GMIX:           jsr     ARG0R0
+                ldx     #0              ; (FULSET)
                 lda     R0
                 cmp     #TG_CONST
                 bne     @f
                 lda     R0 + 1
                 cmp     #C_TRUE
                 bne     @f
-                bit     MIXSET
-                jmp     ENULL
-@f:             bit     FULSET
-                jmp     ENULL
+                inx                     ; (MIXSET)
+@f:             bit     FULSET,x
+                bra     GNULL
 
 ; gr.color(c): the lo-res colour, 0-15.
 GCOLOR1:        lda     #0
                 ldx     #16
                 jsr     GBYTE
                 jsr     SETCOL
-                jmp     ENULL
+                bra     GNULL
 
 ; gr.plot(x, y): a lo-res block (x 0-39, y 0-47).
 GPLOT:          lda     #0
                 jsr     GLXY
                 jsr     PLOT
-                jmp     ENULL
+                bra     GNULL
 
 ; gr.hlin(x1, x2, y): a lo-res row from x1 to x2.
 ; (Either way round: HLINE wants the left end in Y and the right in H2.)
@@ -712,7 +699,7 @@ GHLIN:          lda     #1              ; x2, y
 @1:             tay
                 pla                     ; A = y
                 jsr     HLINE
-                jmp     ENULL
+                bra     GNULL
 
 ; gr.vlin(y1, y2, x): a lo-res column from y1 to y2.
 ; (Either way round: VLINE wants the top in A and the bottom in V2.)
@@ -734,14 +721,13 @@ GVLIN:          lda     #1              ; y2, x
                 sta     V2
                 txa
 @1:             jsr     VLINE
-                jmp     ENULL
+                bra     GNULL
 
 ; gr.scrn(x, y): the lo-res colour there.
 GSCRN:          lda     #0
                 jsr     GLXY
                 jsr     SCRN
-                ldx     #0
-                jmp     SETINT          ; R0 = it, 0-15
+                jmp     BYTER0          ; R0 = it, 0-15
 
 ; ---------------------------------------------------------------------------
 ; Woz's hi-res routines (Programmer's Aid #1), with the page in HPAGV
@@ -871,18 +857,14 @@ RIGHT:          lda     HMASK
                 ldy     #0              ; (40: back to 0)
                 bcs     NEWNDX
 
-; A shape's step (DRAW1, XDRAW1).  SHAPEX's low 3 bits are the vector:
+; A shape's step (DRAW1).  SHAPEX's low 3 bits are the vector:
 ; bits 0-1 a direction (0 up, 1 right, 2 down, 3 left), bit 2 whether to
 ; plot before moving.  QDRNT (the rotation's quadrant) is added to the
 ; direction, and C: a step along the rotated vector's sine is a quarter
-; turn more (LRUD2, LRUDX2 with C set).
-; LRUDX1, LRUDX2: XDRAW's, which inverts the dot, and counts in COLLSN
-; the dots it turns on.
-LRUDX1:         clc
-LRUDX2:         lda     SHAPEX
-                and     #4
-                beq     LRUD4           ; (no plot)
-                lda     #$7F
+; turn more (LRUD2 with C set).
+; LRUDX: XDRAW's plot (GXOR's bit 7 set), which inverts the dot, and
+; counts in COLLSN the dots it turns on.
+LRUDX:          lda     #$7F
                 and     HMASK
                 and     (HBASL),y
                 bne     LRUD3           ; (on: turn it off)
@@ -891,11 +873,13 @@ LRUDX2:         lda     SHAPEX
                 and     HMASK
                 bpl     LRUD3           ; (always: bit 7 is clear)
 ; LRUD1, LRUD2: DRAW's, which plots in HCOLOR1 and counts in COLLSN the
-; dots that were that colour already.
+; dots that were that colour already (or XDRAW's, LRUDX).
 LRUD1:          clc
 LRUD2:          lda     SHAPEX
                 and     #4
                 beq     LRUD4           ; (no plot)
+                bit     GXOR
+                bmi     LRUDX           ; (xdraw)
                 lda     (HBASL),y
                 eor     HCOLOR1
                 and     HMASK
@@ -1051,18 +1035,42 @@ HILIN:          pha
 MSKTBL:         .byte   $81, $82, $84, $88, $90, $A0, $C0
 EQ1C:           .byte   $1C             ; (for BIT: HBASH's y & 7 bits)
 ; 255 cos(i pi / 32) for i = 0-16, a sixteenth of a quarter turn apart
-; (ROTSET); the last is $FF, so that with 1 added it is 0.
+; (DRAW1); the last is $FF, so that with 1 added it is 0.
 COSTABL:        .byte   $FF, $FE, $FA, $F4, $EC, $E1, $D4, $C5
                 .byte   $B4, $A1, $8D, $78, $61, $49, $31, $18, $FF
 
-; Draw the shape at (SHAPEL), rotation A, from the position (HPOSN).
+; Draw the shape at (SHAPEL), rotation A, from the position (HPOSN):
+; XDRAW if GXOR's bit 7 is set (LRUD2), inverting the screen's dots.
 ; Each byte of the shape holds up to three vectors, in bits 0-2, 3-5 and
 ; 6-7 (the last can't plot), taken from the lowest; the rest of a byte
 ; that is 0 is skipped, and a 0 byte ends the shape.  Each vector is
 ; HSCALE steps long, each step split into a part along it and a part
 ; across it (the rotation's cosine and sine, DXL and DY) by two
 ; accumulators, EL and EH, which start at a half.
-DRAW1:          jsr     ROTSET
+; First the quadrant and the sine and cosine for rotation A, and the
+; shape's first byte, with X = 0 and Y = HNDX: QDRNT = A / 16 (bits 4-5
+; count: the step code ANDs with 3); with i = A & 15, DXL = COSTABL(i)
+; and DY = COSTABL(16 - i) + 1.  COLLSN = 0.
+DRAW1:          tax
+                lsr     a
+                lsr     a
+                lsr     a
+                lsr     a
+                sta     QDRNT
+                txa
+                and     #$F
+                tax
+                ldy     COSTABL,x
+                sty     DXL
+                eor     #$F
+                tax
+                ldy     COSTABL + 1,x
+                iny
+                sty     DY
+                ldy     HNDX
+                ldx     #0
+                stx     COLLSN
+                lda     (SHAPEL,x)
 @draw3:         sta     SHAPEX          ; the next vectors
                 ldx     #$80
                 stx     EL
@@ -1094,77 +1102,14 @@ DRAW1:          jsr     ROTSET
                 bne     @draw3
                 rts
 
-; The same, inverting the screen's dots.
-XDRAW1:         jsr     ROTSET
-@xdraw3:        sta     SHAPEX
-                ldx     #$80
-                stx     EL
-                stx     EH
-                ldx     HSCALE
-@xdraw4:        lda     EL
-                sec
-                adc     DXL
-                sta     EL
-                bcc     @xdraw5
-                jsr     LRUDX1
-                clc
-@xdraw5:        lda     EH
-                adc     DY
-                sta     EH
-                bcc     @xdraw6
-                jsr     LRUDX2
-@xdraw6:        dex
-                bne     @xdraw4
-                lda     SHAPEX
-                lsr     a
-                lsr     a
-                lsr     a
-                bne     @xdraw3
-                inc     SHAPEL
-                bne     @xdraw7
-                inc     SHAPEH
-@xdraw7:        lda     (SHAPEL,x)
-                bne     @xdraw3
-                rts
-
-; DRAW's and XDRAW's start (the same in each): the quadrant and the
-; sine and cosine for rotation A, and the shape's first byte, with X = 0
-; and Y = HNDX.
-; QDRNT = A / 16 (bits 4-5 count: the step code ANDs with 3); with i =
-; A & 15, DXL = COSTABL(i) and DY = COSTABL(16 - i) + 1.  COLLSN = 0.
-ROTSET:         tax
-                lsr     a
-                lsr     a
-                lsr     a
-                lsr     a
-                sta     QDRNT
-                txa
-                and     #$F
-                tax
-                ldy     COSTABL,x
-                sty     DXL
-                eor     #$F
-                tax
-                ldy     COSTABL + 1,x
-                iny
-                sty     DY
-                ldy     HNDX
-                ldx     #0
-                stx     COLLSN
-                lda     (SHAPEL,x)
-                rts
-
 ; A context's hcolor colours, 0-7, as byte patterns: black, green, violet,
 ; white, then the same with bit 7 set: black, orange, blue, white.
 COLRTAB:        .byte   0, $2A, $55, $7F, $80, $AA, $D5, $FF
 
 GLIM:           .byte   0               ; GBYTE's limit
-GARG:           .byte   0               ; GXY's argument
 GTMP:           .byte   0               ; scratch
 GNEXT:          .byte   0               ; hplot and hto: the next point
 GXOR:           .byte   0               ; bit 7: xdraw
-GROT:           .byte   0               ; draw's rotation,
-GPT:            .byte   0, 0, 0         ; position,
-GSHAPE:         .byte   0               ; shape,
+GSHAPE:         .byte   0               ; draw's shape,
 GTLEN:          .word   0               ; and table's length
 HPAGV:          .byte   $20             ; the page: $20 or $40 (GCTXP)
