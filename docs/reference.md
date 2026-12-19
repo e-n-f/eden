@@ -386,11 +386,14 @@ is smaller (see "Memory").
 The disk also holds Eden code, as text files that `os.load` reads: each is one value,
 usually a function. They come from `disk/*.eden` in the source (`disk/qsort.eden` is
 the file `QSORT`). A function that calls itself by a global name needs to be loaded
-into that name:
+into that name. Binary data comes from `disk/*.bin`, as binary files without a load
+address: read one with `os.read`, or load it with `os.bload(name, address)`.
 
 | File | Load it with | Is |
 |---|---|---|
 | `QSORT` | `let qsort = os.load("QSORT")` | `qsort(a, lo, hi)`: sorts list `a` from `lo` up to but not including `hi` in place, by quicksort; numbers or strings. `qsort(a, 0, a.length())` sorts it all |
+| `GARAMOND` | `let font = os.read("GARAMOND")` | a shape-table font, Garamond, of 100 characters: shape `to.code(c) - 31` is character `c`, from space (shape 1) through all of printable ASCII. Each character ends where the next begins, so `g.xdraw(font, n)` one after another writes a line |
+| `DRAW` | `os.load("DRAW")()` | a demonstration: writes "Hello world" in `GARAMOND` on hi-res page 1, which it clears and shows (`gr.text()` for text again) |
 
 ### os
 
