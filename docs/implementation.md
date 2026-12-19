@@ -486,7 +486,7 @@ bit when under 1, and his subtraction shifted one number before lining
 the two up, so x - x wasn't always 0.)  Every float result is checked
 for being a whole number in the integer range (`FACINT`); most have a
 fraction bit in M1's low byte, so that is looked at first, before
-`TOINT` shifts the fraction out a bit at a time.
+`TOINT` shifts the fraction out, a byte at a time while it can.
 
 Decimal input (`FIN`) and output (`FOUT`) are new. `FIN` reads from `IN`
 at Y and scales by a table of powers of ten (multiplying, or dividing
@@ -735,7 +735,7 @@ The routines that took the most:
 | `RDTOK` (reading a token from the code) | 7–15% | every program |
 | `POSTFIX` (a name, a call, an index, an assignment) | 5–12% | every program |
 | `CALL` | 22% | `fib` |
-| `RTLOG1` (shifting a float right), `TOINT`, `LOADF`, `MOVMF` | 13%, 6%, 3%, 2% | float additions |
+| `RTLOG1` (shifting a float right), `TOINT`, `LOADF`, `MOVMF` | 13%, 6%, 3%, 2% | float additions (on main before e-n-f/eden#22: 5% and 6% after its byte-at-a-time `TOINT`) |
 | `LOCAL`, `EXPR` | 2–6% | every program |
 | `DOMCALL` | 5% | method calls |
 | `VIEW`, `GETCH`, `STRCMP` (comparing a name with a dict's keys) | 4%, 3%, 2% | dict fields |

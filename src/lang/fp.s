@@ -225,8 +225,9 @@ RTLOG:          inc     X1
                 beq     OVFL
 ; Shift M1 and E right one place, as a 6-byte number: C goes in at the
 ; top of M1, and the bottom bit of E + 2 comes out in C.
-; HOT: 13% of the time in float additions.  Measure before making it
-; slower (docs/implementation.md, "Speed").
+; HOT: 5% of the time in float additions (13% before TOINT shifted a
+; byte at a time).  Measure before making it slower
+; (docs/implementation.md, "Speed").
 RTLOG1:         ror     M1              ; 6 bytes: M1 and E.  (Woz
                 ror     M1 + 1          ; simulated ROR, which the first
                 ror     M1 + 2          ; 6502s didn't have.)
@@ -418,8 +419,9 @@ ZEROF:          ldx     #EXN - X1       ; (and E, FD, DPF and EXN, for
 ; down, with the fraction it lost in E.  X1 = $7F is from 1/2 up to 1 in
 ; size: the only whole number there is -1.0 ($7F $800000), which comes
 ; out as -1; the others come out as 0 or -1 with a fraction.)
-; HOT: 6% of the time in float additions.  Measure before making it
-; slower (docs/implementation.md, "Speed").
+; HOT: 6% of the time in float additions (x += 1.5), with RTLOG1 5%
+; more.  (Before the byte step, 6% with RTLOG1 12%.)  Measure before
+; making it slower (docs/implementation.md, "Speed").
 TOINT:          stz     E
                 stz     E + 1
                 stz     E + 2
@@ -431,7 +433,22 @@ TOINT:          stz     E
                 cmp     #$96
                 beq     @ok
                 bcs     @bad            ; (only at first: X1 only goes up
-                jsr     RTAR            ; to $96)
+                cmp     #$8F            ; to $96)
+                bcs     @bit
+                adc     #8              ; 8 places or more: a byte at a
+                sta     X1              ; time, M1 and E right by a byte
+                ldx     #5
+@byte:          lda     M1 - 1,x
+                sta     M1,x
+                dex
+                bne     @byte
+                asl     a               ; (A is M1: its sign fills M1)
+                lda     #0
+                adc     #$FF
+                eor     #$FF
+                sta     M1
+                bra     @loop
+@bit:           jsr     RTAR
                 bra     @loop
 @ok:            lda     E               ; Z set if there is no fraction
                 ora     E + 1
