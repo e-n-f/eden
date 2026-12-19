@@ -217,14 +217,6 @@ DECLARE:        lda     PARSING
 @dup:           jmp     DUPERR
 @done:          rts
 
-; INFN: C set if parsing a function (for return, in STMT).  C clear at
-; run time.
-INFN:           lda     PARSING
-                beq     @no
-                lda     FDEPTH
-@no:            cmp     #1
-                rts
-
 ; RESOLVE: a name used as a variable, while parsing (from POSTFIX): if it
 ; is a local of this function or one it is in, or of the entry, note its
 ; slot and how many functions out (the entry's are FDEPTH out: FBASE is

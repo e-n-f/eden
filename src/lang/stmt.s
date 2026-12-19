@@ -151,8 +151,8 @@ STMT:           jsr     STKCHK          ; leave room on the 6502 stack
 ; either leaves the function or, when skipping, returns from STMT.
 @ret:           lda     PARSING         ; (at run time, not checked again)
                 beq     @return
-                jsr     INFN            ; only in a function
-                bcc     SYN
+                lda     FDEPTH          ; only in a function
+                beq     SYN
 @return:        jmp     RETURN
 ; break or continue (A is the token): only allowed in a loop body.
 ; Unless skipping, LOOPF = the token, and SKIPN is raised so that the
