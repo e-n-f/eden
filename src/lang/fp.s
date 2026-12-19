@@ -196,6 +196,9 @@ ADDEND:         bvc     NORM
 NORM:           stz     E
                 stz     E + 1
                 stz     E + 2
+; HOT: 6% of the time in to.str of integers (3% in con.print of them),
+; normalizing each integer as a float before it is printed.  Measure
+; before making it slower (docs/implementation.md, "Speed").
 NORME:          lda     M1
                 asl     a
                 eor     M1
@@ -748,11 +751,24 @@ FIN:            jsr     ZEROF           ; (FD, DPF and EXN too)
 ; the bit coming in at the lowest: a digit that gets to 10 or more has
 ; 10 taken off and carries 1 into the next.  CMP #10 sets C just when it
 ; does, and SBC #10 leaves it set.  Clobbers M1, A, X, Y.)
+; (M1's leading zero bits are shifted out first, without doubling: a
+; small number such as an integer pays only for the bits it has.)
+; HOT: 14% of the time in to.str of integers (6% in con.print of them;
+; 28% and 15% before the leading zeros were skipped).  Measure before
+; making it slower (docs/implementation.md, "Speed").
 DIGITS:         ldx     #7
 @z:             stz     DIGBUF - 1,x
                 dex
                 bpl     @z
                 ldy     #24
+@lz:            bit     M1              ; a leading zero bit: no doubling
+                bmi     @bit
+                asl     M1 + 2
+                rol     M1 + 1
+                rol     M1
+                dey
+                bne     @lz
+                rts                     ; (M1 was 0)
 @bit:           asl     M1 + 2
                 rol     M1 + 1
                 rol     M1

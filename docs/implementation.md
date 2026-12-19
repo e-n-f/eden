@@ -720,13 +720,16 @@ that took the most cycles (`tools/profile.py`). For example:
 scripts/profile.sh 2 'for (let i = 0; i < 1000; i += 1) {LBRACE}{RBRACE}\n'
 ```
 
-Twelve programs were profiled this way:
+Fourteen programs were profiled this way:
 - a counting loop, and one on a global;
 - a loop in a function;
 - `fib(15)` and `qsort`;
 - float additions;
 - list indexing, dict fields, `push` and `pop`, and slicing strings;
-- making garbage, with nothing live and with 300 lists live.
+- making garbage, with nothing live and with 300 lists live;
+- printing integers, with `to.str(i)` and with `con.print(i)` (where
+  half the time is the 80-column firmware putting characters on the
+  screen).
 
 The routines that took the most:
 
@@ -740,11 +743,12 @@ The routines that took the most:
 | `DOMCALL` | 5% | method calls |
 | `VIEW`, `GETCH`, `STRCMP` (comparing a name with a dict's keys) | 4%, 3%, 2% | dict fields |
 | `ALLOCH`, `APPEND`, `ROOM` | 2–4% | making garbage |
+| `DIGITS` (the digits of the number in M1), `NORME` | 14%, 6% | `to.str(i)` |
 | `PUSH`, `PEEKY`, `MOVR`, `IFRUN`, `GETP2` | 1–4% | every program |
 | The collector (`FIELDS`, `GSIZE`, `UNTHR`, `GC`, `FINDOBJ`, `ADDGS`), and the Monitor's `MOVE` it slides objects with | about 12% together | with 300 lists live; 3% with nothing live |
 
 Every routine that took 1.5% or more of any of these programs has a
-`HOT:` comment above it in the source, saying how much and where: 45 of
+`HOT:` comment above it in the source, saying how much and where: 47 of
 them. Check with `scripts/profile.sh` before making one slower, even by
 a cycle or two, and say what it costs in the pull request. Some hot
 paths already have code copied in for speed rather than shared:
