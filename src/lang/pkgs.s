@@ -199,10 +199,11 @@ CWRITE:         lda     #0
 CINPUT:         jsr     GETLN1
                 jsr     STRIP
                 stx     SAL             ; (X: the length)
-                stz     SAL + 1
-; R0 = a string of the first SAL characters of IN.  (IN is $0200, a page
-; start.)  MKSTR copies them to the heap, or inline.
-INSTR:          stz     SA              ; R0 = the string in IN
+; R0 = a string of the first SAL characters of IN (SAL + 1 is cleared:
+; fewer than 256).  (IN is $0200, a page start.)  MKSTR copies them to
+; the heap, or inline.
+INSTR:          stz     SAL + 1
+                stz     SA              ; R0 = the string in IN
                 lda     #>IN
                 sta     SA + 1
                 jmp     MKSTR

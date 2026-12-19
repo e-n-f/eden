@@ -55,8 +55,11 @@ In the editor:
   bracket. With nothing after the cursor, that is a new empty row.
 - A syntax error shows its message and puts the cursor where the error was found, to
   fix it and press Return at the end of the last row again.
-- Up arrow on an entry's first row only beeps: there is no recall of earlier entries
-  (Ctrl-E, below, brings back a function to edit).
+- Up arrow on the first row of an empty entry brings back the last entry run, to edit
+  and run again; up arrow again, before changing it, brings back the one before, and so
+  on. The last 16 entries are kept (not ones of more than about 210 characters, or
+  ones with a syntax error). Up arrow on the first row of any other entry, or past
+  the oldest, beeps. Ctrl-E, below, brings back a function to edit.
 - Ctrl-E, when the entry is one row holding only a name or names joined by `.` (`f`,
   `d.f`), runs it, then puts ` = ` and its value after it, to edit and run again: type a
   function's name and press Ctrl-E, and the entry becomes `f = (x) => …`, with

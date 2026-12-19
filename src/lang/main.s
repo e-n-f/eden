@@ -73,7 +73,14 @@ COLDOS:         cld
                 lda     #$FF            ; (EDEN.SYSTEM keeps them after)
                 sta     HEAPLIM
                 stz     VSFLR
-                jsr     NEWENV          ; and the global environment
+                jsr     NEWENV          ; and the global environment,
+                lda     #TG_LIST        ; and an empty history (edit.s)
+                jsr     NEWOBJ
+                ldx     #2
+@hist:          lda     R0,x
+                sta     HIST,x
+                dex
+                bpl     @hist
                 jsr     CROUT           ; the banner: "EDEN" on a row of
                 ldx     #MSGBANNER      ; its own
                 jsr     PRMSG
@@ -132,6 +139,7 @@ LOOP:           ldx     #$FF            ; drop whatever was on the 6502
                 jsr     PSTART
                 beq     LOOP            ; nothing on the line
                 jsr     LINE            ; check all of it (SKIPN = 1)
+                jsr     HSAVE           ; it is right: into the history
                 ldy     #L_LEN + 1      ; what let may set again
                 lda     (ENV + 1),y     ; LETBASE = the global dict's
                 sta     LETBASE         ; count (its L_LEN value's low and

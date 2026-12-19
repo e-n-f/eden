@@ -27,7 +27,8 @@ LISTINFO:       lda     R0 + 1
                 sta     OBJ
                 lda     R0 + 2
                 sta     OBJ + 1
-                ldy     #L_LEN + 1      ; the length's payload
+; OBJLEN: LEN = the length of the list at OBJ.
+OBJLEN:         ldy     #L_LEN + 1      ; the length's payload
                 lda     (OBJ),y
                 sta     LEN
                 iny

@@ -497,14 +497,14 @@ DTAB:           .byte   OBJ, SA, SB
 ; The roots in memory: value registers and environments, then DSLOT.
 ; The address of root X (0 to NROOTS - 1) is ROOTHI,X * 256 + ROOTLO,X:
 ; R0, R1, R2 (the value registers), ENV (the global environment), FENV
-; (the running function's environment, or null), and the three values in
-; DSLOT.  (The two halves are in different blocks of the ROM, for room.)
+; (the running function's environment, or null), the three values in
+; DSLOT, and the editor's history list (HIST).  (The two halves are in different blocks of the ROM, for room.)
 ROOTLO:         .byte   R0, R1, R2, ENV, FENV, CODEBV
-                .byte   <DSLOT, <(DSLOT + 3), <(DSLOT + 6)
-NROOTS          = 9
+                .byte   <DSLOT, <(DSLOT + 3), <(DSLOT + 6), <HIST
+NROOTS          = 10
         .segment "LANGCF"
 ROOTHI:         .byte   0, 0, 0, 0, 0, 0
-                .byte   >DSLOT, >(DSLOT + 3), >(DSLOT + 6)
+                .byte   >DSLOT, >(DSLOT + 3), >(DSLOT + 6), >HIST
         .segment "LANGC8"
 
 ; ---------------------------------------------------------------------------

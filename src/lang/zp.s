@@ -227,6 +227,7 @@ NEWA    = $4C                           ; where the object at GV goes
 ;   $1000-$10FF  SCOPES: while parsing, the names of the locals
 ;   $1100-$110F  FBASE: while parsing, where each function's names start
 ;   $1180-$1198  the collector's variables (DSLOT to GEND)
+;   $1199-$119C  the editor's history (HIST, HIDX)
 ;   $1200-$1EFF  MSTK: the collector's mark stack
 ;   $1F00-...    HEAPLO: the heap, growing up, and
 ;   ...-$BFFF    the value stack, growing down from VSTOPH's page
@@ -260,6 +261,9 @@ GVEC    = GS + 2                        ; what to do with each value
 WVEC    = GVEC + 2                      ; and each object in the heap;
 GT      = WVEC + 2                      ; scratch (2 bytes);
 GEND    = GT + 2                        ; and the end of the heap walked
+HIST    = GEND + 2                      ; the history: a list of the last
+                                        ; entries run, as strings (a root)
+HIDX    = HIST + 3                      ; the entry up arrow showed last
 HEAPLO  = $1F00                         ; the heap, upwards from here
 VSTOP   = $C000                         ; value stack, downwards from here
                                         ; (VSTOPH: under the .system file)

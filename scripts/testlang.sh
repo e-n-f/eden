@@ -1325,15 +1325,26 @@ check "editor, limits" '"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx{DEL}"\n[1, "("
 ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbb
 bb"]'
 
-# Up arrow on an entry's first row beeps and stays (there is no recall).
-check "editor, up arrow" '[1,\n2]\n{UP}7\nx{UP}{DEL}8\n' \
+# Up arrow on an empty entry's first row recalls the last entry run; on
+# an unchanged recall, the one before.  On anything else it beeps and
+# stays.  (A recall of more than one row ends on its last row.)
+check "editor, up arrow" '[1,\n2]\n{UP}{WAIT1}\n{WAIT1}7\nx{UP}{DEL}8\n{UP}{UP}\n{UP}{UP}{DEL}9\n{UP}x{UP}{DEL}\n' \
 '>[1,
++  2]
+[1, 2]
+>[1,
 +  2]
 [1, 2]
 >7
 7
 >8
-8'
+8
+>7
+7
+>9
+9
+>9
+9'
 
 check "editor, ctrl-e" 'let g = (x) => {LBRACE}
 if (x > 255) {LBRACE}
@@ -1934,7 +1945,7 @@ let h = gr.page(2)
 >for (let i = 0; i < 200; i += 1) {
 +  k.push([i, "t" + to.str(i)]) }
 >[k[199], p(243)]
-[[199, "t199"], 130]
+[[199, "t199"], 131]
 >gr.page(2)
 ?memory in use error
 >k = k.slice(150)
@@ -1942,11 +1953,11 @@ let h = gr.page(2)
 >for (let i = 0; i < 400; i += 1) {
 +  j = [i, i, i, i, i] }
 >[k[49], p(243), k.length()]
-[[199, "t199"], 151, 50]
+[[199, "t199"], 154, 50]
 >g = null; t = null
 >let h = gr.page(2)
 >[p(133), p(134), p(243), k[0]]
-[63, 96, 39, [150, "t150"]]' 6
+[63, 96, 41, [150, "t150"]]' 6
 
 # Objects in the way of a block move up past it, and everything that
 # points to them with them: lists, strings, closures and their code.
