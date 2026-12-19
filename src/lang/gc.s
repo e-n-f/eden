@@ -89,6 +89,8 @@
 ; value pointing to that object (Y = 6, 3, 0: 3 bytes each), and DOFLO,
 ; DOFHI the offset into it; if not, DSLOT gets an integer, which no pass
 ; looks at.
+; HOT: 1.7% of the time in collecting with live data.  Measure before
+; making it slower (docs/implementation.md, "Speed").
 GC:             ldx     #2              ; the raw pointers as values
                 ldy     #6
 @der:           phx
@@ -263,6 +265,8 @@ ADDGS:          lda     0,x
 ; back into the object; the value gets its tag back and NEWA as its
 ; address.  The chain ends when the header's first byte has its top bit
 ; set: a type, not a thread.  Clobbers A, X, Y, GQ.
+; HOT: 1.8% of the time in collecting with live data.  Measure before
+; making it slower (docs/implementation.md, "Speed").
 UNTHR:          jsr     PLACEHK
                 lda     GF              ; where it goes: the next free
                 sta     NEWA            ; place
@@ -295,6 +299,8 @@ UNTHR:          jsr     PLACEHK
 
 ; GS = the size of the object at GV.  The header must not be threaded.
 ; Clobbers A, Y.
+; HOT: 1.8% of the time in collecting with live data.  Measure before
+; making it slower (docs/implementation.md, "Speed").
 GSIZE:          ldy     #1
                 lda     (GV),y
                 sta     GS
@@ -333,6 +339,8 @@ GVFLDS:         lda     GV
                 lda     GV + 1
                 sta     GP + 1
 GPFLDS:         jsr     SETGE
+; HOT: 2% of the time in collecting with live data.  Measure before
+; making it slower (docs/implementation.md, "Speed").
 FIELDS:         lda     (GP)
                 cmp     #TG_LIST        ; floats and strings ($80-$93)
                 bcc     @rts            ; hold none,

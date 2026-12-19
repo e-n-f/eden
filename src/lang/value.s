@@ -45,6 +45,9 @@
 
 ; Push R0 on the value stack.  Out of memory if the stack would run into
 ; the heap.  Keeps X.
+; HOT: 4% of the time in list indexing, and 1% or more in every
+; benchmark profiled.  Measure before making it slower
+; (docs/implementation.md, "Speed").
 PUSH:           lda     #3
                 jsr     VALLOC
                 ldy     #2              ; copy tag, low and high
@@ -58,6 +61,9 @@ PUSH:           lda     #3
 ; memory error if VSP is then below HEAPNX (the stack has run into the
 ; heap) or below page VSFLR (into a memory block).  The new bytes are not
 ; cleared.  Keeps X and Y.
+; HOT: 3% of the time in list indexing, and 1% or more in 10 of the 12
+; benchmarks.  Measure before making it slower (docs/implementation.md,
+; "Speed").
 VALLOC:         eor     #$FF            ; VSP - A
                 sec                     ; (VSP + ~A + 1 is VSP - A)
                 adc     VSP
@@ -104,6 +110,9 @@ NARGY:          lda     NARGS
 ; byte is Y bytes from the top (Y = 3 * N + 2 for the value N down).
 ; The stack is not changed.  Uses X and Y.
 PEEK:           ldy     #2
+; HOT: 4% of the time in list indexing, and 2% or more in every
+; benchmark profiled.  Measure before making it slower
+; (docs/implementation.md, "Speed").
 PEEKY:          ldx     #2              ; copy the high byte first, down
 @copy:          lda     (VSP),y         ; to the tag
                 sta     R0,x
@@ -131,6 +140,9 @@ R1TOR0:         ldx     #R1
                 ldy     #R0
 ; There is no STA zp,Y, so the stores use absolute,Y addressing ("a:")
 ; on the zero-page address.
+; HOT: 4% of the time in making garbage, and 1% or more in every
+; benchmark profiled.  Measure before making it slower
+; (docs/implementation.md, "Speed").
 MOVR:           lda     0,x
                 sta     a:0,y
                 lda     1,x
@@ -157,6 +169,9 @@ RESERVE         = $100                  ; kept free for the value stack
 ; It tries at HEAPNX (past memory blocks it doesn't fit below: @try); if
 ; there is no room it collects and tries again, and if there is still no
 ; room it is an out of memory error.
+; HOT: 4% of the time in making garbage (4% in collecting with live
+; data).  Measure before making it slower (docs/implementation.md,
+; "Speed").
 ALLOCH:         pha                     ; save the type
                 jsr     @try
                 bcc     @fits
@@ -437,6 +452,8 @@ LEFTRIGHT:      ldx     #R0
 ; a heap string.
 VIEWR0:         ldx     #R0
                 ldy     #0
+; HOT: 4% of the time in dict fields (2% in slicing strings).  Measure
+; before making it slower (docs/implementation.md, "Speed").
 VIEW:           lda     0,x
                 cmp     #TG_STR0        ; below $04: not a string
                 bcc     @no
@@ -490,6 +507,8 @@ VIEW:           lda     0,x
 ; The next character of view X (0 for SA, 4 for SB) in A, moving the view
 ; on.  C set if there are none left.  Keeps X.  (GETCH0: view SA.)
 GETCH0:         ldx     #0
+; HOT: 3% of the time in dict fields (2% in making garbage).  Measure
+; before making it slower (docs/implementation.md, "Speed").
 GETCH:          lda     SAL,x           ; length 0: the end
                 ora     SAL + 1,x
                 sec
@@ -591,6 +610,9 @@ NEWSTR:         ldy     #TG_STR
                 ldx     PTR1 + 1
                 stx     PTR2 + 1
 ; Add A to PTR2.
+; HOT: 2% of the time in making garbage (2% in collecting with live
+; data).  Measure before making it slower (docs/implementation.md,
+; "Speed").
 ADDP2:          clc
                 adc     PTR2
                 sta     PTR2

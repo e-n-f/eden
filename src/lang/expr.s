@@ -51,6 +51,9 @@ KEYVAL:         cmp     #T_RB
                 jsr     PUSHV
                 jsr     EXPCOL
 EXPR1:          lda     #1
+; HOT: 5% of the time in a counting loop, and 2% or more in every
+; benchmark profiled.  Measure before making it slower
+; (docs/implementation.md, "Speed").
 EXPR:           pha                     ; the minimum precedence
                 jsr     UNARY           ; the left operand
 @loop:          lda     TOK             ; A = the next operator's
@@ -162,6 +165,9 @@ TRUTH:          lda     SKIPN
 ; IFRUN: return from the caller too, unless evaluating (SKIPN 0): the
 ; PLA PLA throws away the return address into the caller, so the RTS
 ; goes back to the caller's caller.  Keeps A, Y and C (X is changed).
+; HOT: 3% of the time in a counting loop, and 1% or more in every
+; benchmark profiled.  Measure before making it slower
+; (docs/implementation.md, "Speed").
 IFRUN:          ldx     SKIPN
                 beq     @run
                 pla
@@ -177,6 +183,8 @@ PUSHV:          jsr     IFRUN
 ; the left operand in R0 and the right in R1, and X = its offset in
 ; OPTAB (OPBIT tells & | ^ apart by it); it leaves the result in R0.
 ; && and || never come here (EXPR's @short).
+; HOT: 1.5% of the time in a counting loop (2% in a loop in a function).
+; Measure before making it slower (docs/implementation.md, "Speed").
 APPLY:          jsr     IFRUN
                 asl     a               ; X = 2 * (A - N_ADD)
                 sec
@@ -226,6 +234,9 @@ EXPECT:         cmp     TOK
 ; operators bind tighter (-a[0] is -(a[0])), and unary ones tighter
 ; than any binary one.  The 6502 stack is checked here, as this is where
 ; expressions recurse.
+; HOT: 2% of the time in a counting loop, and 1% or more in every
+; benchmark profiled.  Measure before making it slower
+; (docs/implementation.md, "Speed").
 UNARY:          jsr     STKCHK          ; leave room on the 6502 stack
                 lda     TOK
                 cmp     #N_SUB
@@ -282,6 +293,9 @@ BNOTR0:         lda     #$FF            ; R1 = -1: all three bytes $FF
 ;
 ; In a for's header, "name in" leaves the name on the value stack and
 ; returns with STMTOK set again, so that FOR knows to go to FORIN.
+; HOT: 12% of the time in a counting loop, and 5% or more in every
+; benchmark profiled.  Measure before making it slower
+; (docs/implementation.md, "Speed").
 POSTFIX:        lda     STMTOK          ; may this be assigned to?
                 stz     STMTOK
                 pha
@@ -475,6 +489,9 @@ ECONST:         sta     R0 + 1
 ; PRIMARY: a literal, a list or dict literal, a function, or a
 ; parenthesized expression; R0 = its value (unless skipping), and the
 ; current token is the one after it.  (A name is handled by POSTFIX.)
+; HOT: 3% of the time in making garbage, and 1% or more in 11 of the 12
+; benchmarks.  Measure before making it slower (docs/implementation.md,
+; "Speed").
 PRIMARY:        lda     TOK
                 cmp     #T_LP
                 beq     @paren

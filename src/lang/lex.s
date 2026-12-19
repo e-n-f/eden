@@ -61,6 +61,9 @@ PUSHNX:         ldx     SKIPN
 ; parsing, Z is set if it is T_EOF (PSTART relies on that); when reading
 ; the code, the flags are those of the last compare, so test A.  Clobbers
 ; X and Y.
+; HOT: 2% of the time in a counting loop, and 1% or more in every
+; benchmark profiled.  Measure before making it slower
+; (docs/implementation.md, "Speed").
 NEXT:           lda     PARSING
                 bne     @lex
                 bra     RDTOK           ; running: read it from the code
@@ -118,6 +121,9 @@ NEXT:           lda     PARSING
 ; RDTOK: read the token at CODEP into TOK (and A), point TOKP at its
 ; operands, and move CODEP past them to the next token.  Z is set only
 ; for T_EOF.  Keeps Y; clobbers X.
+; HOT: 15% of the time in qsort, and 7% or more in every benchmark
+; profiled.  Measure before making it slower (docs/implementation.md,
+; "Speed").
 RDTOK:          lda     (CODEP)         ; (GETB, here for speed)
                 inc     CODEP
                 bne     @1
@@ -162,6 +168,9 @@ GETB:           lda     (CODEP)
 @1:             rts
 
 ; SKIPA: move CODEP on by A bytes.  Keeps X and Y.
+; HOT: 2% of the time in a counting loop, and 1% or more in every
+; benchmark profiled.  Measure before making it slower
+; (docs/implementation.md, "Speed").
 SKIPA:          clc
                 adc     CODEP
                 sta     CODEP

@@ -52,6 +52,8 @@ LINE:           lda     #T_EOF
 ; allowed but not needed), or comes last.  QUIET is set if the last
 ; statement has nothing to print.  Keeps A (the closing token).
 ; The closing token is kept on the 6502 stack, where @atend finds it.
+; HOT: 2% of the time in qsort.  Measure before making it slower
+; (docs/implementation.md, "Speed").
 STMTS:          pha
 @loop:          jsr     @atend          ; (A = TOK)
                 beq     @end            ; Z: at the closing token
@@ -109,6 +111,9 @@ SYN:            jmp     SYNERR
 ; expression statement leaves its value in R0 for the prompt to print.
 ; Also forgets the raw pointers OBJ, SA and SB (FORGET, pkgs.s), which
 ; must not keep objects alive from one statement to the next.
+; HOT: 3% of the time in a loop in a function, and 1% or more in every
+; benchmark profiled.  Measure before making it slower
+; (docs/implementation.md, "Speed").
 STMT:           jsr     STKCHK          ; leave room on the 6502 stack
                 stz     QUIET
                 jsr     FORGET
@@ -220,6 +225,8 @@ FIXTOK:         cpx     TOK
 ; made here and they are filled in at the end.  A block skipped at run
 ; time is jumped over by SKIPQ.  The block's names are scoped
 ; (SCOPEIN, SCOPEOUT).  Ends past the T_ENDBLK.
+; HOT: 1.8% of the time in qsort (2% in a counting loop).  Measure
+; before making it slower (docs/implementation.md, "Speed").
 BLOCK:          jsr     SKIPQ           ; (skipping it while running: past
                 beq     @end            ; it at once)
                 ldx     CODEW + 1       ; where the length goes
@@ -524,6 +531,8 @@ ADDBASE:        clc
 ; then the condition.  When the loop ends (the condition is false, or
 ; break), the body has been read to its end, so the code goes on from
 ; after the loop.
+; HOT: 2% of the time in a counting loop (2% in a loop on a global).
+; Measure before making it slower (docs/implementation.md, "Speed").
 FOR:            jsr     NEXTLP          ; past "for ("
                 stz     STMTOK          ; set if init is "name" before in
                 lda     TOK

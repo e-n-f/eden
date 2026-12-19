@@ -380,6 +380,8 @@ DOFTAB:         .byte   FENV, FENV + 1, FENV + 2, CODEBV, CODEBLK, CODEBLK + 1
 ;               ...the caller's values...
 ;
 ; and the collector (ROOTS, gc.s) walks it that way.
+; HOT: 22% of the time in fib(15).  Measure before making it slower
+; (docs/implementation.md, "Speed").
 CALL:           jsr     IFRUN
                 dec     a
                 sta     NARGS
@@ -597,6 +599,9 @@ RETURN:         jsr     NEXT
 ; characters are the slot and how many functions out (a local),
 ; or the entry in the global dict, with $80 added to the high byte (a
 ; global found before), or $FF and 0 (not known: search for it; C set).
+; HOT: 6% of the time in a loop in a function, and 2% or more in every
+; benchmark profiled.  Measure before making it slower
+; (docs/implementation.md, "Speed").
 LOCAL:          jsr     NAMEPOS
                 lda     (R1 + 1),y      ; the slot
                 sta     T0
@@ -655,6 +660,8 @@ SLOTOF:         sta     T0
 
 ; NAMEPOS: Y = where the two bytes after the characters of the name R1
 ; are, from R1's pointer: HDRLEN + 1 + the length.
+; HOT: 1.5% of the time in a loop in a function.  Measure before making
+; it slower (docs/implementation.md, "Speed").
 NAMEPOS:        ldy     #HDRLEN         ; the length
                 lda     (R1 + 1),y
                 clc
