@@ -315,9 +315,9 @@ The bytes are written in the code block itself, so every later run of
 the code finds the global at once. `con.clear()` doesn't empty the
 dict: it makes a new one (`NEWENV`, as `COLD` does) and goes back to
 `LOOP`, so no code that knows the old entry numbers runs again (only
-the old globals held it). `con.globals()` copies the dict's keys into a
-new list; it never gives the dict itself, which a program could remove
-entries from.
+the old globals held it). `to.keys()` copies the dict's keys into a
+new list (`TKEYS`, which does the same for any dict); it never gives the
+dict itself, which a program could remove entries from.
 A `let` of a name that already existed when the entry started is a
 `dup name` error (`LETBASE`); one that the same entry runs again,
 in a loop, just sets it.

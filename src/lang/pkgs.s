@@ -38,8 +38,6 @@ CONTAB:         .byte   5, "print", 0, 255
                 .word   CWRITE
                 .byte   5, "input", 0, 0
                 .word   CINPUT
-                .byte   7, "globals", 0, 0
-                .word   CGLOBS
                 .byte   5, "clear", 0, 0
                 .word   CCLEAR
                 .byte   0
@@ -58,6 +56,8 @@ TOTAB:          .byte   3, "str", 1, 1
                 .word   TCODE
                 .byte   3, "val", 1, 1
                 .word   TVAL
+                .byte   4, "keys", 0, 1
+                .word   TKEYS
                 .byte   0
 
 ; The ROM's math: EDEN.SYSTEM's table (src/system/math.s) lists these
@@ -132,12 +132,24 @@ NEWENV:         jsr     NEWDICT
         .pushseg
         .segment "LANGCF"               ; (for room: a handler there runs
                                         ; with the $Cxxx ROM switched in)
-; con.globals(): a list of the global variables' names, as strings, in
-; the order they were declared: the global dict's keys, every other
-; value of its entries block, copied from there (PTR2) to the new list's
-; block (SB).  Nothing allocates while they are copied.
-CGLOBS:         jsr     ENVTOR0         ; LEN = 2 * the number of globals
-                jsr     LISTINFO
+; to.keys(d): a list of the dict d's keys, in the order they were added
+; (until one was removed: DDEL); to.keys(): of the global dict, so the
+; names of the global variables, as strings, in the order they were
+; declared.  The keys are every other value of the dict's entries block,
+; copied from there (PTR2) to the new list's block (SB).  SA keeps the
+; first key's place while NEWLIST allocates (the collector moves it with
+; the block).  Nothing allocates while they are copied.
+TKEYS:          jsr     TKARG           ; R0 = the global dict, or d
+                beq     @dict
+                jmp     TYPERR          ; (d isn't a dict)
+@dict:          jsr     LISTINFO        ; LEN = 2 * the number of keys
+                stz     IDX             ; SA = key 0 (PTR2)
+                stz     IDX + 1
+                jsr     ELEMAT
+                lda     PTR2
+                sta     SA
+                lda     PTR2 + 1
+                sta     SA + 1
                 lda     LEN + 1         ; CNT = LEN / 2
                 lsr     a
                 sta     CNT + 1
@@ -149,11 +161,24 @@ CGLOBS:         jsr     ENVTOR0         ; LEN = 2 * the number of globals
                 sta     SB              ; is already 0)
                 lda     PTR2 + 1
                 sta     SB + 1
-                stz     IDX             ; PTR2 = the global dict's key 0
-                stz     IDX + 1
-                jsr     ENVELEM         ; (funcs.s)
+                jmp     TKEND
+        .segment "LANGC8"               ; (the rest, where there is room)
+; R0 = to.keys's dict: the global dict, or the argument.  Z set if it
+; is a dict.
+TKARG:          jsr     ENVTOR0
+                lda     NARGS
+                beq     @rts            ; (Z set)
+                jsr     ARG0R0
+                lda     R0
+                cmp     #TG_DICT
+@rts:           rts
+        .segment "LANGCE"
+TKEND:          lda     SA              ; PTR2 = key 0 again
+                sta     PTR2
+                lda     SA + 1
+                sta     PTR2 + 1
                 jmp     GLOBKEY
-        .segment "LANGCX"               ; (the rest, where there is room)
+        .segment "LANGCX"
 GLOBKEY:        lda     LEN             ; one key for each element
                 ora     LEN + 1
                 beq     @done
