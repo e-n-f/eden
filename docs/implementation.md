@@ -478,8 +478,11 @@ also in the 1978 Apple II Reference Manual: add, subtract, multiply,
 divide, normalize, and conversion to and from integers. A number is 4
 bytes, an exponent and a 24-bit two's complement mantissa: about 6½
 significant digits, from about 1E-38 to 1E+38. The 6-byte right shift
-uses the 65C02's `ROR` on memory. Products and quotients are rounded,
-sums truncated.
+uses the 65C02's `ROR` on memory. Sums, differences, products and
+quotients are each the exact result rounded once (`RNDE`): half to even,
+but quotients half up. (Woz's sums were truncated, his quotients lost a
+bit when under 1, and his subtraction shifted one number before lining
+the two up, so x - x wasn't always 0.)
 
 Decimal input (`FIN`) and output (`FOUT`) are new. `FIN` reads from `IN`
 at Y and scales by tables of powers of ten, rounding on the first digit

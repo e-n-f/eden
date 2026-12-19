@@ -13,8 +13,13 @@
 ;
 ; * The 6-byte right shift (RTLOG1) uses the 65C02's ROR on memory.
 ; * Products are normalized with their low half and rounded (MNORM),
-;   and quotients are rounded too, instead of being truncated.  Sums are
-;   still truncated.
+;   and quotients are rounded too, instead of being truncated.  So are
+;   sums, with the bits lined up out of the smaller number (WFADD).
+;   Each is the exact result rounded (RNDE): sums and products half to
+;   even, quotients half up.
+; * A quotient under 1 gets one more bit (WFDIV), and WFSUB doesn't
+;   shift the FAC before lining the two up (Woz's SWPALG), which lost a
+;   bit: x - x was not always 0.
 ; * Overflow is the language's ?overflow error, and a result too small to
 ;   represent is zero.
 ;
@@ -90,11 +95,11 @@ DIGBUF  = $0118                         ; and the digits here (7)
 ; ---------------------------------------------------------------------------
 ; Wozniak's routines, as published but for the error exit, the names
 ; (W for those the rest of the language doesn't call directly), RTLOG1 and
-; the rounding of products.
+; the rounding.
 ;
 ; Several of them fall into one another, so their order matters: MD1 into
-; ABSWAP into WSWAP; NORM1 into NORM; WFSUB into SWPALG into WFADD into
-; ADDEND; RTAR into RTLOG into RTLOG1; MDEND into NORMX into FCOMPL, which
+; ABSWAP into WSWAP; WFSUB into WFADD; RNDE into ADDEND; NORM1 into
+; NORM; RTAR into RTLOG into RTLOG1; MDEND into NORMX into FCOMPL, which
 ; goes back to ADDEND.
 
 ; M1 = M1 + M2
@@ -136,6 +141,55 @@ WSWAP:          ldx     #4
                 dex
                 bne     @1
                 rts
+; FAC = ARG - FAC, as ARG + -FAC.
+WFSUB:          jsr     FCOMPL
+; FAC = ARG + FAC
+; (Not Woz's: rounded.)  The number with the smaller exponent is made the
+; FAC (WSWAP), and shifted right (RTAR) until the exponents are the
+; same, the bits it loses going into E, cleared first.  Then the
+; mantissas are added: M1 and E are then the exact sum, as the ARG has
+; no bits below M2.  That is normalized with E (NORME), or shifted right
+; if it overflowed, and rounded on E (RNDE).
+WFADD:          lda     X2
+                cmp     X1
+                bcs     @low            ; (the FAC's is the smaller)
+                jsr     WSWAP
+@low:           stz     E
+                stz     E + 1
+                stz     E + 2
+@line:          lda     X2
+                cmp     X1
+                beq     @add
+                jsr     RTAR
+                bra     @line
+@add:           jsr     WADD
+                bvs     @ovf
+                jsr     NORME
+                bra     RNDE
+@ovf:           jsr     RTLOG           ; (C, from WADD: the true sign)
+; Round M1 on E, the bits below it, half to even: up if E is more than
+; half, or just half and M1 is odd.  Adding the 1 can overflow (from
+; $7FFFFF) or leave a negative number unnormalized ($BFFFFF to $C00000):
+; ADDEND puts either right.
+RNDE:           asl     E               ; (E's top bit, the half, to C)
+                bcc     RTS1
+                lda     E               ; more than half?
+                ora     E + 1
+                ora     E + 2
+                bne     @up             ; (C still set)
+                lda     M1 + 2          ; just half: odd?
+                lsr     a
+                bcc     RTS1
+@up:            ldx     #2              ; M1 + C, which is 1
+@1:             lda     M1,x
+                adc     #0
+                sta     M1,x
+                dex
+                bpl     @1
+; After adding or negating: if it overflowed (V), shift M1 right with the
+; carry, the true sign, coming in at the top; otherwise normalize.
+ADDEND:         bvc     NORM
+                bvs     RTLOG
 ; One step of NORM: shift M1 left, one less in the exponent.
 NORM1:          dec     X1
                 asl     M1 + 2
@@ -153,30 +207,6 @@ NORM:           lda     M1
                 lda     X1
                 bne     NORM1
 RTS1:           rts
-; FAC = ARG - FAC
-; As -FAC + ARG.  Woz's notes say that FCOMPL leaves C clear (unless the
-; FAC is 0), so that ALGNSW swaps first.  Here NORM leaves C the sign of
-; -FAC, so when -FAC is negative, the FAC is shifted right a place first
-; instead; WFADD still lines the two up, so the difference is right,
-; though a bit of precision may be lost.
-WFSUB:          jsr     FCOMPL
-; Line the two up by one step (ALGNSW), then add them.
-SWPALG:         jsr     ALGNSW
-; FAC = ARG + FAC
-; Until the exponents are the same: if the ARG's is the smaller, swap
-; them (ALGNSW, C clear from the CMP), so that it is the FAC's; then shift
-; the FAC right one place (RTAR) and look again.  Then add the mantissas
-; (bits shifted out of the FAC are lost: sums are truncated).
-WFADD:          lda     X2
-                cmp     X1
-                bne     SWPALG
-                jsr     WADD
-; After adding or negating: if it overflowed (V), shift M1 right with the
-; carry, the true sign, coming in at the top; otherwise normalize.
-ADDEND:         bvc     NORM
-                bvs     RTLOG
-; C clear: swap the FAC and the ARG; C set: shift the FAC right.
-ALGNSW:         bcc     WSWAP
 ; Shift the FAC right (arithmetic), into E.
 ; (C = the sign, from bit 7 of M1, comes in at the top.)
 RTAR:           lda     M1
@@ -268,14 +298,23 @@ DIV4:           inx
                 bcs     OVFL
                 dey
                 bne     DIV1
-                ldx     #2              ; (not Woz's: round on the next
+                bit     M1              ; (not Woz's: a quotient under 1
+                bvs     @rnd0           ; has 0 for its first bit, so it
+                lda     X1              ; gets one bit more, and one less
+                beq     @rnd0           ; in the exponent)
+                dec     X1
+                iny
+                bra     DIV1
+@rnd0:          ldx     #2              ; (not Woz's: round on the next
                 sec                     ; bit of the quotient, whether
 @rnd:           lda     M2,x            ; the remainder is at least half
                 sbc     E,x             ; the divisor)
                 dex
                 bpl     @rnd
                 ror     E               ; (that bit to the top of E, for
-                bra     MROUND          ; ROUNDE)
+                bra     MROUND          ; RNDE; E's other bits, from the
+                                        ; divisor, are never all 0, so
+                                        ; a half rounds up)
 ; For multiplying and dividing, after MD1 and the exponents' sum or
 ; difference (A, with a ninth bit in C): clear M1 (X is 0 after MD1) for
 ; the result, and set X1 to the result's exponent, with the bias put
@@ -299,17 +338,19 @@ MD3:            eor     #$80
 OVCHK:          bpl     MD3
                 jmp     OVFL
 
-; (Not Woz's: normalize with the low half of the product, in E, and round,
-; instead of truncating.)
-; Shift M1 and E left together (6 bytes) until M1 is normalized, so that
-; the product's own low bits come in, not zeros (or until X1 is 0: then
-; it underflowed, and isn't rounded).  WFDIV comes in at MROUND.
-MNORM:          lda     M1
+; (Not Woz's: normalize with the low half of the product, in E, and
+; round, instead of truncating.  WFDIV comes in at MROUND.)
+MNORM:          jsr     NORME
+MROUND:         jsr     RNDE
+                jmp     MDEND
+; Normalize M1 and E together, as a 6-byte number, so that E's bits come
+; in instead of zeros (or until X1 is 0).
+NORME:          lda     M1
                 asl     a
                 eor     M1
-                bmi     MROUND
+                bmi     @rts
                 lda     X1
-                beq     MNEND
+                beq     @rts
                 dec     X1
                 asl     E + 2
                 rol     E + 1
@@ -317,15 +358,8 @@ MNORM:          lda     M1
                 rol     M1 + 2
                 rol     M1 + 1
                 rol     M1
-                bra     MNORM
-; Round M1 up on E's top bit.  The mantissa is positive here (MD1), so
-; only $7FFFFF can carry into the sign bit, giving $800000.
-MROUND:         jsr     ROUNDE
-                bit     M1
-                bpl     MNEND
-                lsr     M1              ; ($800000 is $400000, one place up)
-                inc     X1
-MNEND:           jmp     MDEND
+                bra     NORME
+@rts:           rts
 
 
 ; ---------------------------------------------------------------------------
@@ -545,11 +579,8 @@ MUL10:          pha
                 sta     M1 + 2
                 bcs     INCM1H
                 rts
-; Round M1 up if the bit below it (E's top bit) is set (ROUNDE), or add
-; 1 to it (INCM1).
-; (INCM1H: add 1 to its upper two bytes.  M1 as a 24-bit number.)
-ROUNDE:         bit     E
-                bpl     INCRTS
+; Add 1 to M1 (INCM1), or to its upper two bytes (INCM1H).
+; (M1 as a 24-bit number.)
 INCM1:          inc     M1 + 2
                 bne     INCRTS
 INCM1H:         inc     M1 + 1
@@ -577,7 +608,10 @@ SHL1:           asl     M1 + 2
 ; M1 is made a float (X1 = $96, NORM), multiplied by 10^FD (SCALE), and
 ; negated if there was a '-'.
 ;
-; FD is a signed byte.  An exponent of three digits or more is out of
+; FD is a signed byte.  Counting digits, it stops at -128 and 127 rather
+; than wrapping round (130 zeros after the point were an overflow, and
+; 140 before it 0); only with an exponent as well that brings it back
+; into range is a number that long read wrong.  An exponent of three digits or more is out of
 ; range whatever the digits (SCALE overflows from 10^64 and gives 0 from
 ; 10^-64), so it counts as 99, and adding it to FD stops at -128 or 127
 ; rather than wrapping round: 1e150 is an overflow and 1e-150 is 0.
@@ -614,7 +648,9 @@ FIN:            jsr     ZEROF
                 jsr     MUL10
                 lda     DPF
                 beq     @dig
-                dec     FD              ; after the point
+                dec     FD              ; after the point (down to -128)
+                bmi     @dig
+                inc     FD
                 bra     @dig
 @full:          lda     EXN             ; no room: round on the first
                 bne     @drop           ; digit dropped
@@ -624,7 +660,9 @@ FIN:            jsr     ZEROF
                 jsr     INCM1           ; (M1 is at most 8388599)
 @drop:          lda     DPF             ; (after the point: nothing to
                 bne     @dig            ; count)
-                inc     FD              ; before it
+                inc     FD              ; before it (up to 127)
+                bpl     @dig
+                dec     FD
                 bra     @dig
 @exp:           lda     IN,y
                 and     #$DF            ; (e as E)
@@ -825,7 +863,7 @@ FOUT:           stz     FBI
 ; Scale to 6 or 7 digits and take the whole number, its fraction in E.
 ; With 7, FD was one too small.  With 6, it is made 7: times 10, plus 5
 ; if the fraction is 1/2 or more, so that rounding the 7 digits to 6
-; rounds it as ROUNDE would.  (The 7 are not rounded before that, so
+; rounds it as E's top bit says.  (The 7 are not rounded before that, so
 ; there is only the one rounding.)
                 lda     #5
                 sec
