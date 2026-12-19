@@ -91,11 +91,11 @@ From the linker's map (`build/eden.map`):
 
 | Where | Used | Free |
 |---|---|---|
-| $D000–$F7FF (with the entry points at $E000) | 10,026 | 214 |
-| The internal $Cxxx ROM: the collector, most of `math`, `length`, `pop` | 1,277 | 27 (6 of them at $C84A) |
+| $D000–$F7FF (with the entry points at $E000) | 10,152 | 88 |
+| The internal $Cxxx ROM: the collector, most of `math`, `length`, `pop` | 1,243 | 61 (6 of them at $C84A) |
 | The disassembler's space: the editor | 402 | 0 |
 | The Monitor's free blocks and `L` | 98 | 2 |
-| **All** | **11,802** | **244** |
+| **All** | **11,895** | **151** |
 
 The floating point is about 2,400 bytes of it. `docs/reference.md`
 ("What each feature costs") estimates what each feature costs, and
@@ -180,6 +180,9 @@ Ctrl-Reset comes back to. An entry goes through it like this:
    if brackets are still open, the editor gets the entry back with a new
    row (`EMORE`). So a syntax error is found before anything runs, and
    `ERROR` puts the editor's cursor where it was found (`EDERR`).
+   The screen is also the history: up arrow in an empty entry copies
+   the nearest entry above it back in (`ERECALL`), and on an unchanged
+   recall the one above that, remembering how far up it is (`ERD`).
 3. **Running.** `PEND` clears `PARSING` and `SKIPN` and points `CODEP`
    at the start of the tokens. If the entry makes a function, `CODERUN`
    first copies the tokens to the heap, as a block of bytes, for the

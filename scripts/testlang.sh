@@ -1325,15 +1325,27 @@ check "editor, limits" '"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx{DEL}"\n[1, "("
 ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbb
 bb"]'
 
-# Up arrow on an entry's first row beeps and stays (there is no recall).
-check "editor, up arrow" '[1,\n2]\n{UP}7\nx{UP}{DEL}8\n' \
+# Up arrow on an empty entry's first row brings back the entry above it
+# on the screen; on an unchanged recall, the one above that.  On anything
+# else it beeps and stays.  (A recall of more than one row ends on its
+# last row.)
+check "editor, up arrow" '[1,\n2]\n{UP}{WAIT1}\n{WAIT1}7\nx{UP}{DEL}8\n{UP}{UP}\n{UP}{UP}{DEL}9\n{UP}x{UP}{DEL}\n' \
 '>[1,
++  2]
+[1, 2]
+>[1,
 +  2]
 [1, 2]
 >7
 7
 >8
-8'
+8
+>7
+7
+>9
+9
+>9
+9'
 
 check "editor, ctrl-e" 'let g = (x) => {LBRACE}
 if (x > 255) {LBRACE}

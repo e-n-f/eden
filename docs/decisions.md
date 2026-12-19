@@ -210,7 +210,12 @@ its copies too.
 **What went for room.** The search and copying cost about 300 bytes
 of the $D000 ROM, which had little free. To make room:
 - **Up-arrow recall** at a new prompt (about 80 bytes), which could
-  only bring back the entry just above.
+  only bring back the entry just above. It came back later, once the
+  code had been made smaller (about 150 bytes), going further up the
+  screen with each press. A history kept in the heap (a list of the
+  last 16 entries as strings, e-n-f/eden#18) was tried too: it reached
+  past the screen, but cost about 234 bytes and saved only entries
+  that checked.
 - **Shorter error messages** (35 bytes): `div by zero`, `bad quantity`,
   `too long`, `no method`, `arg count`, `unknown name`, `dup name`.
 - **A string's `indexOf`** moved to EDEN.SYSTEM (about 75 bytes), through
