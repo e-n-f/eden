@@ -119,7 +119,7 @@ not. `src/lang/zp.s` has every address, with comments.
 | $C7–$CF | EDEN.SYSTEM: `os.cat`'s entry, `gr`'s point, colour and shape state |
 | $D0–$FF | The interpreter: pointers, string views, the value stack pointer, the heap's next free byte, the lexer, scratch; `GOVF` at $FF |
 | $0100–$01FF | The 6502 stack. `FOUT` builds a number's text at its bottom. Nesting stops with `too complex` well before it fills |
-| $0200–$02FF | `IN`: the row being lexed, or a line `con.input` reads, or what `to.str` captures |
+| $0200–$02FF | `IN`: the row being lexed, or a line `con.input` or `os.read(slot)` reads, or what `to.str` captures |
 | $0340–$034E | `indexOf`'s saved views, `to.str`'s capture state, `math.rnd`'s state, the parser's `BBASE` and `SDEPTH` |
 | $0350–$0369 | `PKGRAM`: the six packages' tables, then `VSTOPH` and the hooks: `GCHOOK`, `PRHOOK`, `SIDXHK` (a string's `indexOf`), and the heap's for memory blocks, `HOLEHK` and `PLACEHK` (copied from the ROM by `COLD`, or put there by EDEN.SYSTEM) |
 | $0400–$07FF | Text page 1: the screen, which is also the editor's text |
@@ -388,7 +388,8 @@ so that a list that contains itself is `too complex`.
 ### Errors
 
 `ERROR` (`main.s`) takes the error number in X. It puts `CSW` back if
-`to.str` or `os.save` had pointed it elsewhere, switches the internal
+`to.str`, `os.save` or `os.write` to a slot had pointed it elsewhere, and
+text back to normal (`NORMAL`), switches the internal
 $Cxxx ROM out, prints `?`, the message and ` error`, resets the 6502
 stack and the value stack, and goes back to `LOOP`, so nothing has to
 unwind; variables stay as they were. A syntax error while parsing an
@@ -427,6 +428,20 @@ in `R0`. A package function isn't a value: `con.print` without a call
 is an unknown name error. A string's `indexOf` is EDEN.SYSTEM's too, for room:
 `METHTAB` names `SIDXHK`, 3 bytes in `PKGRAM` that are a jump to the no
 method error until EDEN.SYSTEM puts a jump to its `SINDEXOF` there.
+
+**The screen and keyboard** (`con.at`, `con.home`, `con.text`,
+`con.get`, `con.inverse`, `hw.pdl`) are the Monitor's: `CH` and `CV`
+and `VTAB`, `HOME`, `SETTXT`, `RDKEY` and `PREAD`. Inverse is the Monitor's `INVFLG` ($32),
+the mask `COUT1` puts each character through: $3F for inverse. That
+leaves small letters as the primary character set's inverse symbols,
+so `con.inverse(true)` switches the alternate set on (`ALTCHARSET`,
+$C00F), which has inverse small letters at $60–$7F, and `PRCH` prints
+a small letter in inverse with `INVFLG` $7F, which keeps bit 6 (as the
+80-column firmware does for PR#3). The alternate set has MouseText
+where the primary one flashes, so there is no FLASH. `NORMAL` puts
+`INVFLG` back at each prompt (`LOOP`) and in `ERROR`: the editor reads
+its rows back from the screen with the top bit cleared, and an error
+message in inverse is garbled.
 
 `to.str` points the Monitor's output hook (`CSW`) at a routine that
 stores into `IN`, and prints the value the usual way, so its result is
@@ -605,7 +620,11 @@ number. A block that can't be had (224, memory in use) or a file too
 long for one (225, file too big) is reported the same way. `os.bload`
 reads the file's type and aux type (`GET_FILE_INFO`) and length, makes
 the block and reads the file into it; `os.bsave` destroys any old file
-and creates a binary one with the block's address as its aux type. `os.save` points `CSW` at its own routine, as `to.str` does, and
+and creates a binary one with the block's address as its aux type. `os.write` to a slot points `CSW` at $Cn00, as PR# does, and `os.read`
+from one points `KSW` at it while `GETLN` reads a line, as IN# does;
+each puts the hook back before it returns, so the card's firmware
+starts afresh each time and the editor always has the keyboard and the
+40-column screen. `os.save` points `CSW` at its own routine, as `to.str` does, and
 writes 256 bytes at a time; it tracks strings and escapes so
 that it breaks a row only after a `, `, `; ` or `{ ` in code, none of
 which can end a statement. `os.load` reads the file, puts the string in
@@ -638,7 +657,7 @@ only, so its x and y at the end are worked out from those (`HWHERE`,
 the inverse of `HPOSN`). The keys
 are looked up with `GETC`, the names being kept in EDEN.SYSTEM as the
 code keeps them, as `TG_NAME` values. `gr.show()` for page 1,
-`gr.lores()` and `gr.text()` set the text window as Applesoft does and
+`gr.lores()` and `con.text()` (in the ROM: the Monitor's `SETTXT`) set the text window as Applesoft does and
 put the cursor on the bottom row, so the editor works in the four rows
 of text. A shape is found in its table in place, a string or a block,
 after the arguments that could allocate (and so move a string) are

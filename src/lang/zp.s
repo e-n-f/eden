@@ -35,6 +35,9 @@ INDEX   = $5E                           ; a pointer for the floating point
 ; Monitor locations.
 
 CH      = $24                           ; cursor column
+CV      = $25                           ; the cursor's row
+INVFLG  = $32                           ; COUT1's mask: $FF normal, $3F
+                                        ; inverse (con.inverse)
 PROMPT  = $33                           ; prompt character for GETLN
                                         ; (not used: the editor prints its
                                         ; own '>')
@@ -44,7 +47,15 @@ PWREDUP = $03F4                         ; Reset vector check byte: must be
 IN      = $0200                         ; GETLN's input buffer: the row
                                         ; being lexed, zero-terminated
 
+HOME    = $FC58                         ; clear the screen, cursor top left
+SETTXT  = $FB39                         ; text, the whole screen as the
+                                        ; window, the cursor on the bottom
+LOWSCR  = $C054                         ; text or graphics page 1
+PREAD   = $FB1E                         ; Y = paddle X (0 to 255)
+SETALT  = $C00F                         ; the alternate character set:
+                                        ; inverse lowercase, not flashing
 GETLN   = $FD6A                         ; read a line into IN (X: length)
+GETLN1  = $FD6F                         ; GETLN without the prompt
 COUT    = $FDED                         ; print A (high bit set), via CSW
 CROUT   = $FD8E                         ; print a Return
 PRBYTE  = $FDDA                         ; print A as two hex digits
@@ -130,6 +141,8 @@ ER      = $BD                           ; a row, or a column;
 EF      = $BE                           ; the first column to move
 CSW     = $36                           ; the output routine (the Monitor's
                                         ; output hook, 2 bytes)
+KSW     = $38                           ; the input routine (its input
+                                        ; hook: os.read from a slot)
 EDITF   = $BF                           ; Ctrl-E: $85, then halved by LOOP
                                         ; (so $42 while its entry runs,
                                         ; $43 while EPRE lists its value)

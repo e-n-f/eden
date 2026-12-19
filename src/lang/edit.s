@@ -47,7 +47,6 @@ BASL    = $28                           ; the Monitor's pointer to the
 BASH    = $29                           ; cursor's row in screen memory
 BAS2L   = $2A                           ; (a second row pointer, the
 BAS2H   = $2B                           ; Monitor's, for scrolling)
-CV      = $25                           ; the cursor's row (CH: column)
 BASCALC = $FBC1                         ; BASL for row A
 VTAB    = $FC22                         ; BASL for row CV
 RDKEY   = $FD0C                         ; wait for a key, with the cursor

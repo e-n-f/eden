@@ -341,3 +341,31 @@ dispatcher treats it as if its class were `os`: `b.addr()` is
 `os.addr(b)`, and so for every `os` function that takes a block first
 (`length`, `bsave`, `bload_into`). 17 bytes of the ROM; the `os`
 functions stay as they were.
+
+## The screen, keys and slots
+
+*Done.* Applesoft's HTAB, VTAB, POS, HOME, GET, PDL and INVERSE/NORMAL
+are in the ROM's `con` and `hw` (`con.at`, `con.home`, `con.get`,
+`con.inverse`, `hw.pdl`), 199 bytes. TEXT moved there too, from
+`gr.text()` to `con.text()` (18 bytes), as it is about the screen,
+and a program that leaves graphics on can be undone without the disk. PR#, IN#, ROT= and SCALE= are
+EDEN.SYSTEM's, which moved its code down a page, to $A300, for room
+(Extended Eden's heap was 31.5K), until PR #24's smaller code let it go
+back to $A400.
+
+**Inverse, not FLASH.** The Monitor's 40-column output only masks each
+character with `INVFLG`, which turns inverse small letters into
+symbols. The //e's alternate character set has inverse small letters,
+but in place of the flashing ones, so `con.inverse` switches it on and
+there is no FLASH. Inverse goes back to normal at each prompt, because
+the editor reads the screen as its buffer.
+
+**Slots for one call.** PR#n and IN#n point the output and input hooks
+at a card until told otherwise. Eden's editor needs the keyboard and the
+40-column screen, so `os.write(slot, x)` and `os.read(slot)` point a
+hook at the card only for the call. Slot 3, the 80-column firmware, is
+refused.
+
+**ROT= and SCALE= as fields.** A graphics context is a dict, so `g.rot`
+and `g.scale` are its state, as `g.hcolor` is; `gr.draw`'s own `rot` and
+`scale` arguments still win for that call.

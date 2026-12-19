@@ -94,6 +94,7 @@ LOOP:           ldx     #$FF            ; drop whatever was on the 6502
                 txs                     ; stack (an error may come here
                                         ; from deep in a call)
                 jsr     EMPTY           ; and on the value stack
+                jsr     NORMAL          ; (normal text, to the screen)
                 ldy     #LOOPZN - 1     ; the zero-page bytes in LOOPZ = 0
 @zero:          ldx     LOOPZ,y
                 stz     0,x
@@ -311,7 +312,8 @@ ERROR:          cld
                 sta     CLRCXROM        ; (a math handler may have been
                                         ; running from the $Cxxx ROM)
                 phx                     ; (keep the error number)
-                jsr     OUTRST          ; (to.str may have been printing)
+                jsr     NORMAL          ; (normal text; to.str may have
+                                        ; been printing)
                 lda     CH              ; start a new row if the cursor
                 beq     @col0           ; isn't at its start
                 jsr     CROUT
@@ -359,7 +361,7 @@ CHKBRK:         lda     KBD
                 cmp     #$83            ; Ctrl-C (bit 7 set)
                 bne     STKRTS          ; (another: leave it)
                 sta     KBDSTRB         ; take it
-                ldx     #ERRBRK
+BRKERR:         ldx     #ERRBRK
                 .byte   $2C             ; (skip the LDX)
 
 ; Errors raised by the floating-point code.
@@ -413,8 +415,22 @@ R0TOR1:         ldy     #R1
 ; to.str can capture what is printed.  Keeps X and Y, as COUT and every
 ; routine CSW is pointed at must (PRMSG and STROUT count on Y).
 PRSP:           lda     #' '
+; In inverse (INVFLG $3F: con.inverse, pkgs.s), lowercase goes out with
+; INVFLG $7F, which keeps bit 6: the alternate character set's inverse
+; lowercase ($60-$7F).  (The Monitor's COUT1 only masks with INVFLG, and
+; $3F would make it the primary set's inverse symbols.)  Uses ROL and LSR
+; so that A is kept.
 PRCH:           ora     #$80
-                jmp     COUT
+                cmp     #$E0            ; lowercase?
+                bcc     @out
+                bit     INVFLG
+                bmi     @out            ; (normal: $FF)
+                sec
+                rol     INVFLG          ; $3F to $7F
+                jsr     COUT
+                lsr     INVFLG          ; and back
+                rts
+@out:           jmp     COUT
 
 ; Print message X of MSGS.
 ;

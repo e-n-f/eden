@@ -69,13 +69,22 @@ $(SYS): $(BUILD)/system.o system.cfg
 DISKSRC := $(wildcard disk/*.eden)
 DISKTXT := $(patsubst disk/%.eden,$(BUILD)/disk/%,$(DISKSRC))
 
+# Binary data for the disk: disk/NAME.bin becomes the binary file NAME
+# (type $06), as it is.  Its aux type, a binary file's load address, is
+# 0, as these files' addresses aren't known: os.read("NAME") gives it as
+# a string, and os.bload("NAME", address) loads it where it is wanted
+# (os.bload("NAME") alone is a memory in use error, as $0000 isn't
+# free).
+DISKBIN := $(wildcard disk/*.bin)
+
 $(BUILD)/disk/%: disk/%.eden
 	@mkdir -p $(dir $@)
 	tr '\n' '\r' < $< > $@
 
-$(DISK): $(SYS) tools/prodos.py $(DISKTXT) $(PRODOS)
+$(DISK): $(SYS) tools/prodos.py $(DISKTXT) $(DISKBIN) $(PRODOS)
 	$(PYTHON) tools/prodos.py new $@ EDEN --boot $(PRODOS) --copy PRODOS --add EDEN.SYSTEM=$(SYS),FF,2000 \
-	    $(foreach f,$(DISKTXT),--add $(shell echo $(notdir $(f)) | tr a-z A-Z)=$(f),04)
+	    $(foreach f,$(DISKTXT),--add $(shell echo $(notdir $(f)) | tr a-z A-Z)=$(f),04) \
+	    $(foreach f,$(DISKBIN),--add $(shell echo $(basename $(notdir $(f))) | tr a-z A-Z)=$(f),06,0000)
 
 disk: $(DISK)
 
