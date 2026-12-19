@@ -511,6 +511,12 @@ FACINT:         lda     X1              ; (for speed: most floats have a
 ; Load the integer in the register at X into the FAC.
 ; (Any 24-bit value: tag, low, high, the tag being bits 23-16.  INTCHK,
 ; value.s, uses that for an integer result that is out of range.)
+; (Not done yet, for speed: when the tag only repeats the sign of the
+; high byte, as it does for anything from -32768 to 32767, load high and
+; low a byte up, with X1 = $8E, so that NORM has 8 fewer places to shift.
+; About 23 bytes, for 2-3% of a loop of float additions (x += 1.5),
+; where a sum that comes out whole becomes an integer and is converted
+; back for the next addition.)
 INT2FAC:        lda     0,x
                 sta     M1
                 lda     2,x
