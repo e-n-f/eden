@@ -479,17 +479,30 @@ CAT:            lda     NARGS
                 sta     (PTR2),y
                 rts
 
+        .pushseg
+        .segment "LANGCF"               ; (for room: a handler there runs
+                                        ; with the $Cxxx ROM switched in)
 ; con.home(): clear the screen, with the cursor at the top left.  Gives
 ; null.
 CHOME:          jsr     HOME
                 jmp     ENULL
 
+        .popseg
+
+        .pushseg
+        .segment "LANGC8"               ; (for room: a handler there runs
+                                        ; with the $Cxxx ROM switched in)
 ; con.text(): text on the whole screen, page 1, with the cursor on the
 ; bottom row (Applesoft's TEXT, after gr's graphics).  Gives null.
 CTEXT:          bit     LOWSCR
                 jsr     SETTXT          ; (the window: all 24 rows)
                 jmp     ENULL
 
+        .popseg
+
+        .pushseg
+        .segment "LANGCX"               ; (for room: a handler there runs
+                                        ; with the $Cxxx ROM switched in)
 ; con.get(): the next key, as a 1-character string, without waiting for
 ; a Return or showing it.  Ctrl-C stops the program, as it does while
 ; one runs (CHKBRK).
@@ -500,6 +513,11 @@ CGET:           jsr     RDKEY           ; (with the cursor shown)
 @key:           and     #$7F
                 jmp     CHR1
 
+        .popseg
+
+        .pushseg
+        .segment "LANGCF"               ; (for room: a handler there runs
+                                        ; with the $Cxxx ROM switched in)
 ; con.inverse(b): print what follows in inverse (true) or normal (false)
 ; text.  Gives null.  Inverse switches the //e's alternate character set
 ; on (ALTCHARSET), which has inverse lowercase where the primary set has
@@ -514,6 +532,8 @@ CINV:           jsr     ARG0R0
                 ldx     #$3F            ; inverse
 @set:           stx     INVFLG
                 jmp     ENULL
+
+        .popseg
 
 FCERR1:         jmp     FCERR
 
@@ -573,6 +593,9 @@ HPOKE:          lda     #1
                 sta     (R1 + 1)
                 jmp     ENULL
 
+        .pushseg
+        .segment "LANGCE"               ; (for room: a handler there runs
+                                        ; with the $Cxxx ROM switched in)
 ; hw.pdl(n): paddle n (0 to 3), 0 to 255.  (Reading one right after
 ; another, the second may need a moment for the timer to run down.)
 HPDL:           ldx     #4
@@ -581,6 +604,8 @@ HPDL:           ldx     #4
                 jsr     PREAD           ; Y = the paddle
                 tya
                 jmp     BYTER0
+
+        .popseg
 
 ; hw.call(address): JSR there.  Gives null.
 ; (@go jumps through the address in R1 + 1, so the machine code's RTS

@@ -103,6 +103,8 @@ OBJ     = $E4                           ; the list being worked on
                                         ; (OBJ, SA and SB may point into
                                         ; an object: the collector fixes
                                         ; them up, gc.s)
+ECV     = $EA                           ; the editor's EDEPTH: the cursor's
+                                        ; row, counted from the entry's first
 CNT     = $E6                           ; a count of elements or bytes
 TOKV    = $EC                           ; the token's value: an integer
                                         ; literal, or where a name's or
@@ -223,6 +225,9 @@ GR      = $40                           ; the object a value points to
 GF      = A4L                           ; where the next live object goes
 GTAG    = $67                           ; a thread: the tag, then
 GQ      = $68                           ; the value being looked at
+ENA     = $8E                           ; the editor (edit.s): how many of
+ENB     = $8F                           ; the entry's rows are above the
+                                        ; screen's, and how many below
 HEAPLIM = $85                           ; the heap's objects must end
                                         ; below this page: $FF, or the
                                         ; page before the next memory

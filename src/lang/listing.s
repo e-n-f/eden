@@ -208,14 +208,20 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                                         ; (on into LBREAK)
 
 ; End a row of a listing.  In a listing for the editor (EDITF is $43,
-; from EPRE), the next row starts with '+'.
+; from EPRE), the next row starts with '+', and a row that the Return
+; would scroll off the top is kept first (ESTASH).
 ; (So that the rows read back as one entry: ENEXTL, edit.s.)
-LBREAK:         jsr     CROUT
-                lda     EDITF
+LBREAK:         lda     EDITF
                 cmp     #$43
-                bne     ATRTS
+                bne     @cr
+                lda     CV
+                cmp     #23
+                bcc     @plus
+                jsr     ESTASH
+@plus:          jsr     CROUT
                 lda     #'+'
                 jmp     PRCH
+@cr:            jmp     CROUT
 
 ; C set if the lister has reached LEND.
 ; (CODEP >= LEND, as 16-bit addresses.)
