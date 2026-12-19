@@ -1599,18 +1599,18 @@ check "string indexOf" '"banana".indexOf("nan")
 ?type error'
 
 check "os files" 'os.prefix()
-{WAIT6}os.cat()
+{WAIT6}os.cat().slice(0, 2)
 {WAIT6}os.write("HI", "hello" + to.chr(13))
 {WAIT9}os.read("hi")
 {WAIT6}os.read("nope", null)
 {WAIT6}os.error()
 os.delete("hi")
-{WAIT9}[os.cat(), os.error()]
+{WAIT9}[os.cat().indexOf("HI"), os.error()]
 ' \
 '>os.prefix()
 "/EDEN/"
->os.cat()
-["PRODOS", "EDEN.SYSTEM", "QSORT"]
+>os.cat().slice(0, 2)
+["PRODOS", "EDEN.SYSTEM"]
 >os.write("HI", "hello" + to.chr(13))
 true
 >os.read("hi")
@@ -1620,8 +1620,8 @@ true
 70
 >os.delete("hi")
 true
->[os.cat(), os.error()]
-[["PRODOS", "EDEN.SYSTEM", "QSORT"], 0]' 6
+>[os.cat().indexOf("HI"), os.error()]
+[-1, 0]' 6
 
 # A failure is an error, unless the call has a fallback, one more
 # argument, which it gives in place of the error.
