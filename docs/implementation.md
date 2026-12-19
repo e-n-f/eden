@@ -113,7 +113,8 @@ not. `src/lang/zp.s` has every address, with comments.
 | $15–$1F | EDEN.SYSTEM's `gr` |
 | $20–$4F | The Monitor. ProDOS uses $3A–$4F as scratch, so nothing kept between calls may be there. The collector borrows A1–A4 ($3C–$43) and $4C–$4D, and `gr` uses $26–$27 as Applesoft does |
 | $50–$87 | The interpreter (Applesoft's old zero page): `ENV`, `FENV`, the method and loop state, `HEAPLIM` and `VSFLR` ($85, $86: the heap's and the value stack's limits at memory blocks), `LISTV` and `LISTK`; the running code (`CODEBV`, `CODEBLK`, `FRAMEV`) at $60–$62 and $65–$66; the collector's `GTAG` and `GQ` at $67–$69 and `fp.s`'s `INDEX` at $5E. EDEN.SYSTEM's `MP` (a memory block, or its heap walk) and `HP` (its hooks' pointer) at $88–$8B. A few bytes are free ($54, $59–$5B, $63–$64, $8E–$8F, and $0C–$0D and $EA–$EB elsewhere; EDEN.SYSTEM uses $8C–$8D) |
-| $90–$B0 | The floating point (`fp.s`) |
+| $90–$AD | The floating point (`fp.s`); $A0, $A2, $AA and $AB in it are free |
+| $AE–$B0 | Free |
 | $B1–$C6 | The parser's brackets, the editor, the lister and `to.val` |
 | $C7–$CF | EDEN.SYSTEM: `os.cat`'s entry, `gr`'s point, colour and shape state |
 | $D0–$FF | The interpreter: pointers, string views, the value stack pointer, the heap's next free byte, the lexer, scratch; `GOVF` at $FF |
@@ -478,12 +479,25 @@ also in the 1978 Apple II Reference Manual: add, subtract, multiply,
 divide, normalize, and conversion to and from integers. A number is 4
 bytes, an exponent and a 24-bit two's complement mantissa: about 6½
 significant digits, from about 1E-38 to 1E+38. The 6-byte right shift
-uses the 65C02's `ROR` on memory. Products and quotients are rounded,
-sums truncated.
+uses the 65C02's `ROR` on memory. Sums, differences, products and
+quotients are each the exact result rounded once (`RNDE`): half to even,
+but quotients half up. (Woz's sums were truncated, his quotients lost a
+bit when under 1, and his subtraction shifted one number before lining
+the two up, so x - x wasn't always 0.)  Every float result is checked
+for being a whole number in the integer range (`FACINT`); most have a
+fraction bit in M1's low byte, so that is looked at first, before
+`TOINT` shifts the fraction out, a byte at a time while it can.
 
 Decimal input (`FIN`) and output (`FOUT`) are new. `FIN` reads from `IN`
-at Y and scales by tables of powers of ten, rounding on the first digit
-it drops; `FOUT` prints 6 digits, rounding from 7, in plain form from
+at Y and scales by a table of powers of ten (multiplying, or dividing
+for a negative power, so 10^1 to 10^8 are exact), rounding on the first
+digit it drops, and leaves a whole number with no exponent as the
+integer it read, unnormalized, so the lexer takes it with no shifting;
+`FOUT` scales once to 6 or 7 digits (an estimate of the
+power of ten that can only be one too small, after Russ Cox's
+research.swtch.com/fp), rounds once to 6 digits by adding 5 in binary,
+and gets the digits with no table (doubling a buffer of decimal digits
+for each bit, small rather than fast: input matters more). They are printed in plain form from
 0.0001 to 999999 and as `d.dddddE±XX` otherwise, and whole numbers below
 2^23 in full. Overflow and division by zero are the language's errors;
 a result too small is 0.
@@ -706,13 +720,17 @@ that took the most cycles (`tools/profile.py`). For example:
 scripts/profile.sh 2 'for (let i = 0; i < 1000; i += 1) {LBRACE}{RBRACE}\n'
 ```
 
-Twelve programs were profiled this way:
+Sixteen programs were profiled this way:
 - a counting loop, and one on a global;
 - a loop in a function;
 - `fib(15)` and `qsort`;
-- float additions;
+- float additions, and dividing integers (`(i * 7) / 3`, and
+  `math.floor(i / 2)`, as `qsort` might find a middle);
 - list indexing, dict fields, `push` and `pop`, and slicing strings;
-- making garbage, with nothing live and with 300 lists live.
+- making garbage, with nothing live and with 300 lists live;
+- printing integers, with `to.str(i)` and with `con.print(i)` (where
+  half the time is the 80-column firmware putting characters on the
+  screen).
 
 The routines that took the most:
 
@@ -721,16 +739,18 @@ The routines that took the most:
 | `RDTOK` (reading a token from the code) | 7–15% | every program |
 | `POSTFIX` (a name, a call, an index, an assignment) | 5–12% | every program |
 | `CALL` | 22% | `fib` |
-| `RTLOG1` (shifting a float right), `TOINT`, `LOADF`, `MOVMF` | 13%, 6%, 3%, 2% | float additions |
+| `RTLOG1` (shifting a float right), `TOINT`, `LOADF`, `MOVMF` | 13%, 6%, 3%, 2% (`RTLOG1` 5% once `TOINT` moved whole bytes) | float additions |
 | `LOCAL`, `EXPR` | 2–6% | every program |
 | `DOMCALL` | 5% | method calls |
 | `VIEW`, `GETCH`, `STRCMP` (comparing a name with a dict's keys) | 4%, 3%, 2% | dict fields |
 | `ALLOCH`, `APPEND`, `ROOM` | 2–4% | making garbage |
+| `DIGITS` (the digits of the number in M1) | 14% | `to.str(i)` |
+| `NORME` (normalizing), `DIV3` and `DIV1` (dividing), `WFMUL`, `WSWAP` | 12%, 6%, 5%, 3%, 3% | `(i * 7) / 3` |
 | `PUSH`, `PEEKY`, `MOVR`, `IFRUN`, `GETP2` | 1–4% | every program |
 | The collector (`FIELDS`, `GSIZE`, `UNTHR`, `GC`, `FINDOBJ`, `ADDGS`), and the Monitor's `MOVE` it slides objects with | about 12% together | with 300 lists live; 3% with nothing live |
 
 Every routine that took 1.5% or more of any of these programs has a
-`HOT:` comment above it in the source, saying how much and where: 45 of
+`HOT:` comment above it in the source, saying how much and where: 51 of
 them. Check with `scripts/profile.sh` before making one slower, even by
 a cycle or two, and say what it costs in the pull request. Some hot
 paths already have code copied in for speed rather than shared:

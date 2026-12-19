@@ -413,8 +413,9 @@ NUMBER:         jsr     FIN             ; into the FAC; Y past it
                 lda     #N_INT
                 sta     TOK
                 rts
-@isfloat:       ldx     #TOKF           ; the FAC, packed, at TOKF
-                jsr     MOVMFZ
+@isfloat:       jsr     NORM            ; (FIN may leave a whole number
+                ldx     #TOKF           ; unnormalized) the FAC, packed,
+                jsr     MOVMFZ          ; at TOKF
                 lda     #N_FLOAT
                 sta     TOK
                 rts

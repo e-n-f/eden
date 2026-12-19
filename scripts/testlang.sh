@@ -67,6 +67,13 @@ check "arithmetic" '7/2\n100000\n2*-3\n1e3\n' \
 >1e3
 1000'
 
+# x - x was not always 0 (WFSUB shifted the FAC a place before lining
+# the two up, losing a bit), so a float could be unequal to itself.
+check "float self-compare" 'let a = 4194305/4194304\n[a == a, a - a, a < a, a > a]\n' \
+'>let a = 4194305/4194304
+>[a == a, a - a, a < a, a > a]
+[true, 0, false, false]'
+
 check "integer range" '65535+1\n65535 + 1 - 1\n-65536\n-65536 - 1\n-(-65536)\n6/2\n1e38*10\n' \
 '>65535+1
 65536
@@ -1726,11 +1733,11 @@ m.pow(-2,0.5)
 >[m.pi(),m.sin(1),m.cos(1),m.tan(1)]
 [3.14159, 0.841471, 0.540302, 1.55741]
 >[m.sin(-2),m.atn(1),m.atn(-1e6)]
-[-0.909297, 0.785398, -1.5708]
+[-0.909298, 0.785398, -1.5708]
 >[m.log(10),m.log(0.001),m.exp(-1)]
 [2.30259, -6.90776, 0.367879]
 >[m.exp(88),m.exp(-100),m.pow(2,10)]
-[1.65162E+38, 0, 1024]
+[1.65164E+38, 0, 1024]
 >[m.pow(2,-2),m.pow(-3,3),m.pow(2,0.5)]
 [0.25, -27, 1.41421]
 >[m.sqrt(2),m.floor(-2.5),m.abs(-3)]
