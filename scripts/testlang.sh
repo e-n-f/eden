@@ -1390,6 +1390,32 @@ checktail "editor, long entries, ctrl-e" 'let f = () => {LBRACE}\n{WAIT}let s = 
 '>f()
 120820' 4
 
+# Return in the middle of a full screen: the rows below move down (the
+# last goes below the screen), and the cursor's row stays where it is.
+checktail "editor, long entries, splitting" 'let s = 0\n{WAIT}{LBRACE} s += 100\n{WAIT}s += 1\n{WAIT}s += 2\n{WAIT}s += 3\n{WAIT}s += 4\n{WAIT}s += 5\n{WAIT}s += 6\n{WAIT}s += 7\n{WAIT}s += 8\n{WAIT}s += 9\n{WAIT}s += 10\n{WAIT}s += 11\n{WAIT}s += 12\n{WAIT}s += 13\n{WAIT}s += 14\n{WAIT}s += 15\n{WAIT}s += 16\n{WAIT}s += 17\n{WAIT}s += 18\n{WAIT}s += 19\n{WAIT}s += 20\n{WAIT}s += 21\n{WAIT}s += 22\n{WAIT}s += 23\n{WAIT}s += 24\n{WAIT}s += 25\n{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{LEFT}{LEFT}\n{WAIT}' \
+'+  s += 4
++  s += 5
++  s += 6
++  s += 7
++  s += 8
++  s += 9
++  s += 10
++  s += 11
++  s += 12
++  s += 13
++  s += 14
++  s += 15
++
++  s += 16
++  s += 17
++  s += 18
++  s += 19
++  s += 20
++  s += 21
++  s += 22
++  s += 23
++  s += 24' 3
+
 check "package errors" 'let con = 1
 {^X}to.foo(1)
 to.int(1)

@@ -91,9 +91,9 @@ From the linker's map (`build/eden.map`):
 
 | Where | Used | Free |
 |---|---|---|
-| $D000–$F7FF (with the entry points at $E000) | 10,238 | 2 |
+| $D000–$F7FF (with the entry points at $E000) | 10,236 | 4 |
 | The internal $Cxxx ROM: the collector, most of `math`, `length`, `pop`, and some package handlers | 1,288 | 16 |
-| The Monitor's and the disassembler's free blocks: the editor and more | 496 | 6 |
+| The Monitor's and the disassembler's free blocks: the editor and more | 498 | 4 |
 | **All** | **12,022** | **24** |
 
 The floating point is about 2,400 bytes of it. `docs/reference.md`

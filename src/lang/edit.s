@@ -272,15 +272,12 @@ ENEXTL:         lda     ELAST           ; (counted from the first row)
 ; The rows below the cursor's move down one, and the new row is cleared
 ; with '+' in column 0; ELAST and CV move down one, and BASL is the new
 ; row.  If the entry's last row is already row 22 (the bottom row, 23,
-; is kept empty), the screen scrolls up first, unless the entry starts
-; at the top: then there is no room.
+; is kept empty), it goes below the screen first, or the screen scrolls
+; up if the cursor is on it (EMKROOM).
 ENEWROW:        jsr     EROOM           ; (C set: no room for more rows)
                 bcs     @rts
-                lda     ELAST
-                cmp     #22
-                bcc     @room
-                jsr     ESCRUP          ; (low on the screen: scroll)
-@room:          ldx     ELAST           ; move the rows below down
+                jsr     EMKROOM
+          ldx     ELAST           ; move the rows below down
 @down:          cpx     CV              ; (from the last up)
                 beq     @new
                 txa
@@ -295,7 +292,14 @@ ENEWROW:        jsr     EROOM           ; (C set: no room for more rows)
                 ldx     #'+' | $80
                 jsr     ECLR
                 clc
-@rts:           rts                     ; (C set from the CMP #22)
+@rts:           rts                     ; (C set from EROOM)
+
+; A row was taken out (EJOIN): the last below the screen, if any, comes
+; back to fill the screen's rows again.
+EFILL:          lda     ENB
+                beq     @rts
+                jmp     EPULLDN
+@rts:           rts
 
         .segment "LANG2"                ; (for room)
 
@@ -932,13 +936,25 @@ ESTASH:         lda     ETOPR
 @up:            dec     ETOPR
                 rts
 
+; Room for a row below the cursor's (ENEWROW, EPULLUP): if the entry's
+; last row is row 22, it goes below the screen, or, if the cursor is on
+; it, the screen scrolls up (ESCRUP).  So the cursor's row stays where it
+; is unless it is at the bottom.
+EMKROOM:        lda     ELAST
+                cmp     #22
+                bcc     ESCRUR
+                cmp     CV
+                bne     EMKBEL
 ; Room for a row below: the screen scrolls up one, and the entry's first
 ; row goes above it if it was at the top.
 ESCRUP:         jsr     ESTASH
                 jsr     SCROLL
                 dec     ELAST
                 dec     CV
-                rts
+ESCRUR:         rts
+EMKBEL:         dec     ELAST           ; (A: row 22)
+                ldx     #1
+                jmp     EPUSH
 
 ; The last row above the screen comes back, above the screen's rows of
 ; the entry.  CV stays on its row.  If the entry starts at the top of the
@@ -946,12 +962,7 @@ ESCRUP:         jsr     ESTASH
 ; below the screen first).
 EPULLUP:        lda     ETOPR
                 bne     @room
-                lda     ELAST
-                cmp     #22
-                bcc     @down
-                ldx     #1
-                jsr     EPUSH
-                dec     ELAST
+                jsr     EMKROOM         ; (CV is 0)
 @down:          ldx     ELAST           ; (from the last up)
 @d:             txa
                 inx
@@ -973,15 +984,7 @@ EPULLUP:        lda     ETOPR
 EKDNX:          lda     ENB
                 bne     @pull
                 jmp     ECEND
-@pull:          jsr     EPULLDN
-                inc     CV
-                rts
-
-; A row was taken out (EJOIN): the last below the screen, if any, comes
-; back to fill the screen's rows again.
-EFILL:          lda     ENB
-                bne     EPULLDN
-                rts
+@pull:          inc     CV
 ; The last row below the screen comes back, below the screen's rows of
 ; the entry (which scroll up first if the last is row 22).
 EPULLDN:        lda     ELAST

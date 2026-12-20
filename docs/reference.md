@@ -19,7 +19,7 @@ A program that uses only the first works in both. In plain Eden, a function of `
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
 what to cut. The ROM language is about 11,800 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 24 bytes are free, in pieces (2 of them in
+ROM and the Monitor's free blocks; about 24 bytes are free, in pieces (4 of them in
 $D000–$F7FF). EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
@@ -52,7 +52,9 @@ In the editor:
 - Return anywhere else splits the row at the cursor: what is after the cursor goes on a
   new row below, indented two spaces for each bracket open before it (not counting
   brackets in strings), and one level less if it starts with a closing
-  bracket. With nothing after the cursor, that is a new empty row.
+  bracket. With nothing after the cursor, that is a new empty row. The rows below
+  move down (on a full screen, the last goes below it); only on the screen's bottom
+  row does the screen scroll up instead.
 - A syntax error shows its message and puts the cursor where the error was found, to
   fix it and press Return at the end of the last row again.
 - Up arrow on the screen's top row scrolls the entry down, to show the row above it
@@ -560,9 +562,9 @@ there:
 
 | Where | Used | Free | What can go there |
 |---|---|---|---|
-| $D000–$F7FF | 10,238 | 2 | anything |
+| $D000–$F7FF | 10,236 | 4 | anything |
 | The internal $Cxxx ROM | 1,288 | 16 | the collector, and what `MCALL` switches it in for: methods and package functions |
-| The Monitor's and the disassembler's free blocks | 496 | 6 | small pieces at fixed addresses, mostly the editor |
+| The Monitor's and the disassembler's free blocks | 498 | 4 | small pieces at fixed addresses, mostly the editor |
 
 Some features can't be cut without cutting the language:
 
