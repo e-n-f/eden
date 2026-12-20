@@ -18,8 +18,8 @@ A program that uses only the first works in both. In plain Eden, a function of `
 `gr`, or of `math` beyond the ROM's, is an unknown name error.
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
-what to cut. The ROM language is about 11,800 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 24 bytes are free, in pieces (4 of them in
+what to cut. The ROM language is about 11,750 bytes, in $D000–$F7FF, the internal $Cxxx
+ROM and the Monitor's free blocks; about 293 bytes are free, in pieces (249 of them in
 $D000–$F7FF). EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
@@ -562,9 +562,9 @@ there:
 
 | Where | Used | Free | What can go there |
 |---|---|---|---|
-| $D000–$F7FF | 10,236 | 4 | anything |
-| The internal $Cxxx ROM | 1,288 | 16 | the collector, and what `MCALL` switches it in for: methods and package functions |
-| The Monitor's and the disassembler's free blocks | 498 | 4 | small pieces at fixed addresses, mostly the editor |
+| $D000–$F7FF | 9,991 | 249 | anything |
+| The internal $Cxxx ROM | 1,263 | 41 | the collector, and what `MCALL` switches it in for: methods and package functions |
+| The Monitor's and the disassembler's free blocks | 499 | 3 | small pieces at fixed addresses, mostly the editor |
 
 Some features can't be cut without cutting the language:
 
