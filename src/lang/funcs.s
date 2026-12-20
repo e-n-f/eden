@@ -194,10 +194,10 @@ FBODY:          jsr     FIXBLK
 ; 128 names in SCOPES, or MAXLOC locals in one function, is too complex.
 ; Does nothing at run time.
 DECLARE:        lda     PARSING
-                beq     @done
+                beq     WHERERTS
                 lda     FDEPTH
                 ora     SDEPTH
-                beq     @done
+                beq     WHERERTS
                 lda     BBASE
                 jsr     FINDIN
                 bcs     @dup
@@ -215,7 +215,6 @@ DECLARE:        lda     PARSING
                 ldx     #0              ; in this function
                 bra     SETWHERE
 @dup:           jmp     DUPERR
-@done:          rts
 
 ; RESOLVE: a name used as a variable, while parsing (from POSTFIX): if it
 ; is a local of this function or one it is in, or of the entry, note its
@@ -276,9 +275,8 @@ FINDIN:         sta     T2
                 cmp     (TOKP),y
                 bne     @entry
                 dey
-                cpy     #$FF
+                cpy     #$FF            ; (C set when it is)
                 bne     @cmp
-                sec
                 rts
 @no:            clc
                 rts
