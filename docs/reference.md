@@ -558,8 +558,7 @@ Each function but `page`, `scrn` and the shapes gives null.
 | `gr.xdraw(…)` | XDRAW: the same, but each dot inverts the screen's, so drawing it twice at the same point removes it. Its collision count (Applesoft's) is the dots it turned on |
 | `gr.lores()` | lo-res with four rows of text below, the graphics cleared to black (Applesoft's GR: `gr` itself is the package's name) |
 | `gr.color(c)` | the lo-res colour, 0–15 (COLOR=) |
-| `gr.plot(x, y)` | a lo-res block, x 0–39 and y 0–47 (rows 40–47 are the text rows, in mixed mode) |
-| `gr.hlin(x1, x2, y)`, `gr.vlin(y1, y2, x)` | a lo-res row or column (HLIN x1,x2 AT y; VLIN y1,y2 AT x), either way round |
+| `gr.plot(x, y, x2, y2, …)` | a lo-res block at (x, y), x 0–39 and y 0–47 (rows 40–47 are the text rows, in mixed mode), then lines to each point after it, in any direction (PLOT, and HLIN and VLIN for rows and columns). A line has one block in each column or row along its length, with none at its corners |
 | `gr.scrn(x, y)` | the lo-res colour there (SCRN) |
 | `gr.mix(b)` | four rows of text below the graphics if `b` is true, else graphics on the whole screen |
 

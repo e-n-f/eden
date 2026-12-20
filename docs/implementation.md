@@ -658,8 +658,11 @@ can be.
 
 **`gr`** (`gr.s`): hi-res is Wozniak's routines from the Programmer's
 Aid #1 manual, with centred lines, a faster clear, and `DRAW` and
-`XDRAW` sharing their start; lo-res is the Monitor's `PLOT`, `HLINE`,
-`VLINE` and `SCRN`. Its zero page is $15–$1F and $C9–$CF. Its `HMASK` is not at $30, so lo-res
+`XDRAW` sharing their start; lo-res is the Monitor's `PLOT` and `SCRN`,
+and lines that start as hi-res lines do (`HLSET`: the deltas, the
+directions, the count and the error term), then step block by block
+(`LOLINE`), merging a step across and a step up or down into one
+diagonal step, so that there is no block at a corner. Its zero page is $15–$1F and $C9–$CF. Its `HMASK` is not at $30, so lo-res
 `COLOR` survives hi-res drawing. Each hi-res function starts by reading
 its graphics context (`GCTX`): the dict's `"mem"`, which must be a
 block of exactly page 1 or 2, sets the page the routines draw on
