@@ -91,10 +91,10 @@ From the linker's map (`build/eden.map`):
 
 | Where | Used | Free |
 |---|---|---|
-| $D000–$F7FF (with the entry points at $E000) | 10,002 | 238 |
+| $D000–$F7FF (with the entry points at $E000) | 10,118 | 122 |
 | The internal $Cxxx ROM: the collector, most of `math`, `length`, `pop`, and some package handlers | 1,263 | 41 |
 | The Monitor's and the disassembler's free blocks: the editor and more | 499 | 3 |
-| **All** | **11,764** | **282** |
+| **All** | **11,880** | **166** |
 
 The floating point is about 2,400 bytes of it. `docs/reference.md`
 ("What each feature costs") estimates what each feature costs, and
@@ -111,7 +111,7 @@ not. `src/lang/zp.s` has every address, with comments.
 | $02–$14 | The interpreter: the value registers `R0`–`R2`, `SKIPN`, `TOKP`, `IV`; the collector's `GV` |
 | $15–$1F | EDEN.SYSTEM's `gr` |
 | $20–$4F | The Monitor. ProDOS uses $3A–$4F as scratch, so nothing kept between calls may be there. The collector borrows A1–A4 ($3C–$43) and $4C–$4D, and `gr` uses $26–$27 as Applesoft does |
-| $50–$87 | The interpreter (Applesoft's old zero page): `ENV`, `FENV`, the method and loop state, `HEAPLIM` and `VSFLR` ($85, $86: the heap's and the value stack's limits at memory blocks), `LISTV` and `LISTK`; the running code (`CODEBV`, `CODEBLK`, `FRAMEV`) at $60–$62 and $65–$66; the collector's `GTAG` and `GQ` at $67–$69 and `fp.s`'s `INDEX` at $5E. EDEN.SYSTEM's `MP` (a memory block, or its heap walk) and `HP` (its hooks' pointer) at $88–$8B. The editor's `ENA` and `ENB` at $8E–$8F (and `ECV` at $EA). A few bytes are free ($54, $59–$5B, $63–$64, and $0C–$0D and $EB elsewhere; EDEN.SYSTEM uses $8C–$8D) |
+| $50–$87 | The interpreter (Applesoft's old zero page): `ENV`, `FENV`, the method and loop state, `HEAPLIM` and `VSFLR` ($85, $86: the heap's and the value stack's limits at memory blocks), `LISTV` and `LISTK`; the running code (`CODEBV`, `CODEBLK`, `FRAMEV`) at $60–$62 and $65–$66; the collector's `GTAG` and `GQ` at $67–$69 and `fp.s`'s `INDEX` at $5E. EDEN.SYSTEM's `MP` (a memory block, or its heap walk) and `HP` (its hooks' pointer) at $88–$8B. The editor's `ENA` and `ENB` at $8E–$8F (and `ECV` at $EA, and the lister's `LDEP` and `LBLK` at $EB–$EC). A few bytes are free ($54, $59–$5B, $63–$64, and $0C–$0D elsewhere; EDEN.SYSTEM uses $8C–$8D) |
 | $90–$AD | The floating point (`fp.s`); $A0, $A2, $AA and $AB in it are free |
 | $AE–$B0 | Free |
 | $B1–$C6 | The parser's brackets, the editor, the lister and `to.val` |
@@ -466,11 +466,16 @@ globals, whatever function calls it.
 quotes with their escapes (`PRQSTR`), lists and dicts with their
 contents, functions as their code. The lister (`listing.s`) prints a
 function by reading its tokens back with `RDTOK` and adding spaces
-between them. It breaks rows only after a token that can't end a
-statement (`ENDQ`, shared with the lexer), so that what it prints reads
-back as the same code: at each such place it measures what comes before
-the next one by listing it with `CSW` pointing at a counter (`LCOUNT`),
-and starts a new row if that doesn't fit.
+between them. It starts a new row after a block's `{` and in place of a
+`;` whose innermost bracket is a block's (the end of the row then ends
+the statement, as the lexer reads it back), indenting each row two
+spaces for each bracket open (`LNEST` counts them in `LDEP`, with a bit
+for each in `LBLK`: 1 for a block). Otherwise it breaks rows only after
+a token that can't end a statement (`ENDQ`, shared with the lexer), so
+that what it prints reads back as the same code: at each such place it
+measures what comes before the next one by listing it with `CSW`
+pointing at a counter (`LCOUNT`), and starts a new row if that doesn't
+fit.
 
 ### The collector
 

@@ -6,11 +6,16 @@
 ; (So do => and the op= operators; a : in a dict has a space only after
 ; it.  A , or ; has a space after it, unless what follows is ) ] } ; or
 ; the end.  Keywords have a space after them, and a space before them
-; after an operand.  The lister doesn't indent.)
+; after an operand.)
 ;
-; A row is broken only after a token that can't end a statement, so that
-; the lexer puts no ; there when the text is read back (edit.s), and only
-; when what comes before the next such place doesn't fit in it.
+; A new row starts after a block's { (unless the block is empty) and in
+; place of a ; between a block's statements, where the end of the row
+; ends the statement as the ; did.  Otherwise a row is broken only after
+; a token that can't end a statement, so that the lexer puts no ; there
+; when the text is read back (edit.s), and only when what comes before
+; the next such place doesn't fit in it.  Each row after the first is
+; indented two spaces for each bracket open, as the editor indents (LDEP,
+; with LBLK a stack of bits, 1 for a block's {).
 ;
 ; Used to print a function as its own text (PRFN, funcs.s, for PRVAL,
 ; and so for the prompt, con.write and con.print, to.str, Ctrl-E's EPRE
@@ -21,7 +26,8 @@
 ; The lister reads the code with RDTOK, so it moves CODEP, TOK and TOKP:
 ; PRFN puts them back afterwards (GOTO).  Its state: LTOK, the last token
 ; listed; LMEAS, $FF while measuring; LCOL, the column measured to; T3,
-; nonzero after an operand; T2, a stack of bits for ? and a dict's {.
+; nonzero after an operand; T2, a stack of bits for ? and a dict's {;
+; LDEP and LBLK, the brackets open (LNEST).
 
 ; LISTFROM: list from CODEP up to LEND.  LTOK is the token taken as coming
 ; before (it is not set here: it is the last token of the last listing),
@@ -29,6 +35,8 @@
 ; T0, T2, T3, R0 and the FAC (for numbers).
 LISTFROM:       stz     T3              ; nonzero after an operand
                 stz     T2              ; a bit for each ? and {
+                stz     LDEP            ; no brackets open
+                stz     LBLK
 @loop:          jsr     ATEND
                 bcs     @done
                 lda     LTOK
@@ -43,8 +51,9 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 sta     LTOK
                 bne     @1
 @done:          rts                     ; T_EOF, the end, or measured
+@1:             jsr     LNEST           ; (count the brackets; keeps A)
 ; Literals: N_INT to N_GR.
-@1:             cmp     #N_LITEND       ; (a literal or a name after an
+                cmp     #N_LITEND       ; (a literal or a name after an
                 bcs     @notlit         ; operand: after a for's ")" in
                 jsr     @sp             ; a list literal)
                 jsr     @lit
@@ -89,7 +98,7 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 cmp     #T_COMMA
                 beq     @comma
                 cmp     #T_SEMI
-                beq     @comma
+                beq     @semi
                 cmp     #T_RBRACE       ; (in the code, only a dict's {
                 beq     @rbrace         ; and } are T_LBRACE and T_RBRACE)
                 cmp     #T_LET
@@ -122,6 +131,19 @@ LISTFROM:       stz     T3              ; nonzero after an operand
 @sp1:           lda     #' '
 @last:          jsr     PRCH            ; print A, then as after an
                 bra     @nosp           ; operator
+; A ; between a block's statements: a new row instead.  (Not a for's,
+; inside its (; nor one before the block's } or at the end.)
+@semi:          jsr     ATEND
+                bcs     @semi1
+                lda     (CODEP)         ; (the next token, not read yet)
+                cmp     #T_ENDBLK
+                beq     @semi1
+                lda     LBLK            ; the innermost bracket a block's?
+                lsr     a
+                bcc     @semi1
+                jsr     LBRK
+                bra     @nosp
+@semi1:         lda     #T_SEMI
 @comma:         jsr     PROP            ; ", " and "; ", but no space
 @sep:           jsr     ATEND           ; before ] ) } ; or the end
                 bcs     @nosp
@@ -150,19 +172,22 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 cmp     #T_FUNC         ; a function's ( (its operands
                 bne     @kw             ; were skipped by RDTOK)
                 lda     #T_LP
-                bra     @plain
+                jmp     @plain
 @kw:            jsr     @sp             ; a keyword: let if else for in
                 jsr     PRKW            ; break continue return
                 bra     @sep            ; a space after it, mostly
-@block:         jsr     @sp             ; a block's "{ "
-                lda     #'{'
+@block:         jsr     @sp             ; a block's "{", and a new row,
+                lda     #'{'            ; or "{ " if it is empty
                 jsr     PRCH
-                lda     #' '
-                bra     @last
-@endblk:        jsr     @sp             ; a block's "}"
-                lda     #'}'
+                lda     (CODEP)         ; (the next token, not read yet)
+                cmp     #T_ENDBLK
+                beq     @sp1
+                jsr     LBRK
+                bra     @nosp
+@endblk:        jsr     @sp             ; a block's "}": then as after
+                lda     #'}'            ; an operand ("} else", "}, 3")
                 jsr     PRCH
-                bra     @sep
+                jmp     @operand
 ; Measure what comes before the next place to break, by listing it with
 ; COUT counting the characters, and break the row if it doesn't fit.
 ; CODEP, T2 and CSW are saved on the 6502 stack and put back, so the
@@ -175,6 +200,10 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 lda     CODEP
                 pha
                 lda     T2
+                pha
+                lda     LDEP
+                pha
+                lda     LBLK
                 pha
                 lda     CSW + 1
                 pha
@@ -195,6 +224,10 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 pla
                 sta     CSW + 1
                 pla
+                sta     LBLK
+                pla
+                sta     LDEP
+                pla
                 sta     T2
                 pla
                 sta     CODEP
@@ -202,13 +235,14 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 sta     CODEP + 1
                 lda     LCOL
                 cmp     #40             ; (EMAXW + 1)
-                bcc     @nosp2          ; it fits: on with this row
+                bcc     LBRTS           ; it fits: on with this row
                                         ; (on into LBREAK)
 
 ; End a row of a listing.  In a listing for the editor (EDITF is $43,
 ; from EPRE), the next row starts with '+', and a row that the Return
 ; would scroll off the top is kept first (ESTASH).
-; (So that the rows read back as one entry: ENEXTL, edit.s.)
+; (So that the rows read back as one entry: ENEXTL, edit.s.)  Then two
+; spaces for each bracket open (up to 30, as the editor cuts its indents).
 LBREAK:         lda     EDITF
                 cmp     #$43
                 bne     @cr
@@ -218,8 +252,55 @@ LBREAK:         lda     EDITF
                 jsr     ESTASH
 @plus:          jsr     CROUT
                 lda     #'+'
-                jmp     PRCH
-@cr:            jmp     CROUT
+                jsr     PRCH
+                bra     @ind
+@cr:            jsr     CROUT
+@ind:           lda     LDEP
+                asl     a
+                and     #$1E
+                beq     LBRTS
+                tax
+                jmp     PRBL2           ; (the Monitor's: X spaces)
+LBRTS:          rts
+
+        .pushseg
+        .segment "LANG2"                ; (for room)
+; A new row now (a block's {, or in place of a ;), unless measuring (the
+; measure stops there anyway: neither { nor ; can end a statement).  The
+; next token is then listed on it without measuring again (LTOK = T_EOF,
+; which can end a statement).
+LBRK:           bit     LMEAS
+                bmi     @rts
+                stz     LTOK
+                jmp     LBREAK
+@rts:           rts
+
+; Count the brackets open (LDEP), with a bit for each (LBLK, the
+; innermost bit 0): 1 for a block's {, 0 for ( [ a dict's { and a
+; function's (.  Each closing token is its opener + 1.  Keeps A; uses X.
+LNEST:          cmp     #T_FUNC
+                beq     @paren
+                ldx     #3
+@n:             cmp     LOPENS,x
+                beq     @open
+                dec     a               ; (a closer: A - 1 is its opener)
+                cmp     LOPENS,x
+                beq     @close
+                inc     a
+                dex
+                bpl     @n
+                rts
+@paren:         ldx     #0
+@open:          cpx     #3              ; (C set for a block's {)
+                rol     LBLK
+                inc     LDEP
+                rts
+@close:         inc     a
+                lsr     LBLK
+                dec     LDEP
+                rts
+LOPENS:         .byte   T_LP, T_LB, T_LBRACE, T_BLOCK
+        .popseg
 
 ; C set if the lister has reached LEND.
 ; (CODEP >= LEND, as 16-bit addresses.)

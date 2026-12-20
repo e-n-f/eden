@@ -685,8 +685,8 @@ g(["p"])
 '>let g = (l) => {
 +  return {for (let x in l) x: 1} }
 >g
-(l) => { return {for (let x in l) x:
-1} }
+(l) => {
+  return {for (let x in l) x: 1} }
 >g(["p"])
 {"p": 1}
 >let h = {"a": 1, for (let x in [1]) x}
@@ -953,7 +953,7 @@ f(300); c
 >let q = []; q.push(h(300)[9]); q
 ["s9"]
 >to.str(h).length()
-106' 30
+117' 30
 
 check "collector, more than 24K" 'let b2 = []\nfor (let j = 0; j < 1000; j += 1) {LBRACE}\nb2.push([j, "str" + "ing"]) {RBRACE}\n{WAIT60}[b2.length(), b2[999], b2[0]]
 ' \
@@ -1118,10 +1118,14 @@ f.a = null; f
 >[g(9), g(2), g(-1)]
 ["big", "small", "neg"]
 >g
-(n) => { if (n > 0) { if (n > 5) {
-return "big" } else {
-return "small" } } else { let h = (
-) => { return 1 }; return "neg" } }
+(n) => {
+  if (n > 0) {
+    if (n > 5) {
+      return "big" } else {
+      return "small" } } else {
+    let h = () => {
+      return 1 }
+    return "neg" } }
 >let f = {"a": 1, "b": 2, "c": 3}
 >f.a = null; f
 {"c": 3, "b": 2}'
@@ -1205,7 +1209,7 @@ $W9${W9}[s, l[1849], l[5]]
 >[s, l[1849], l[5]]
 [1710325, [1849], [5]]'
 
-check "multi-line" 'let sum = (l) => {LBRACE}
+checktail "multi-line" 'let sum = (l) => {LBRACE}
 "adds up l"
 let s = 0
 for (let x in l) {LBRACE} s += x {RBRACE}
@@ -1230,8 +1234,12 @@ d
 +    3])
 6
 >sum
-(l) => { "adds up l"; let s = 0; for (
-let x in l) { s += x }; return s; }
+(l) => {
+  "adds up l"
+  let s = 0
+  for (let x in l) {
+    s += x }
+  return s; }
 >let d = {
 +  "a": [1,
 +    2]
@@ -1241,6 +1249,25 @@ let x in l) { s += x }; return s; }
 
 # The editor: an error edits the entry again, at the error; arrows, DEL
 # and typing; Ctrl-X; let with no value.
+# Function listings: a row for each statement of a block, indented two
+# spaces for each bracket open (here a call's ( too); an empty block
+# stays "{ }"; a block's } is followed as an operand is ("}, 3").
+check "function listing" 'let k = () => m(() => {LBRACE}
+{WAIT}1; 2 {RBRACE}, 3)
+{WAIT}k
+let e = (x) => {LBRACE}{RBRACE}
+e
+' \
+'>let k = () => m(() => {
++    1; 2 }, 3)
+>k
+() => m(() => {
+    1
+    2 }, 3)
+>let e = (x) => {}
+>e
+(x) => { }'
+
 check "editor" 'let f = (x) => {LBRACE}
 return x +* 2
 {DEL}{RIGHT}{RIGHT}{RIGHT}
@@ -1356,9 +1383,12 @@ m{^E}{WAIT1}' \
 +    return {"a": x > 9 ? 1 : -2}
 +    } else {
 +    return [x, -1, "a long string"] }}
->g = (x) => { if (x > 255) { return {
-+"a": x > 9 ? 1 : -2}; } else {
-+return [x, -1, "a long string", 0] } }
+>g = (x) => {
++  if (x > 255) {
++    return {"a": x > 9 ? 1 : -2};
++    } else {
++    return [x, -1,
++      "a long string", 0] } }
 >[g(1), g(256)]
 [[1, -1, "a long string", 0], {"a": 1}]
 >let l = [1, "two", 3]
@@ -1690,7 +1720,7 @@ v()
 >let q = []; q.push(h(300)[9]); q
 ["s9"]
 >to.str(h).length()
-106' 30
+117' 30
 
 check "string indexOf" '"banana".indexOf("nan")
 "ab".indexOf("x")
@@ -1803,7 +1833,7 @@ return x {RBRACE}
 {WAIT6}[g(), os.read("F").length()]
 ' \
 '>[g(), os.read("F").length()]
-[36, 318]' 8
+[36, 357]' 8
 
 # Eden code on the disk (disk/*.eden).
 check "qsort from the disk" 'let qsort = os.load("QSORT")
