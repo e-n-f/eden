@@ -352,7 +352,8 @@ and a program that leaves graphics on can be undone without the disk. PR#, IN#, 
 EDEN.SYSTEM's, which moved its code down a page, to $A300, for room
 (Extended Eden's heap was 31.5K), until PR #24's smaller code let it go
 back to $A400. The ellipses (`gr.oval`, `gr.hoval`, `gr.xoval`,
-about 460 bytes) took it back down to $A300.
+about 460 bytes) took it back down to $A300, and colour lines on cells
+(about 160 bytes) to $A200, for a heap of 31.25K.
 
 **Inverse, not FLASH.** The Monitor's 40-column output only masks each
 character with `INVFLG`, which turns inverse small letters into
@@ -417,3 +418,30 @@ quoted, as `con.print` shows it: `con.print([1, "b"])` prints
 `[1, "b"]`, and so does `to.str([1, "b"], true)`. Plain text for a
 whole list would need a second printer; a `join` can loop over the
 elements instead.
+
+## Colour lines on cells, and a flood fill kept in history
+
+Green, violet, orange and blue light only one dot of each pair, so a
+line in one of them drawn on the 280 dots (as Applesoft draws it, through
+the colour's pattern) lights only the dots of its walk that happen to be
+the colour's: a steep green line at an even x has a gap as tall as the
+step. Lines and ovals in those colours are walked on the 140 colour
+cells (pairs of dots, 2k and 2k + 1) instead, lighting the colour's dot
+of each cell they pass through, so they are solid and one cell thick.
+
+This came from a flood fill, which needs it: a fill working on cells
+leaks through a colour line drawn on dots (a model of Eden's drawing,
+checked against it byte for byte, leaked out of about 95% of random
+colour polygons and ovals) and out of none drawn on cells. Plotting the
+colour's dot of each cell that the dot walk passes through closed the
+gaps too, but lights some cells on two rows, thickening lines up and
+down; walking the cells keeps them thin.
+
+**The fill itself was left out.** `gr.hfill(g, x, y)` and `gr.fill(x,
+y)` were built and tested (a span fill on the cells, about 730 bytes,
+2.5 seconds for a whole screen), but with no use for them yet they
+weren't worth 1K of the heap. They are commit 02d0c03, on the branch
+`e-n-f/fill`, to bring back if they are wanted (for pictures stored as
+drawing commands, say). Shape fills (an oval's or a convex polygon's
+rows, written a byte at a time) would be smaller and faster, but fill
+only shapes, not areas already on the screen.
