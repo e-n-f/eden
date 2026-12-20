@@ -191,8 +191,7 @@ GXCHK:          beq     @ok             ; x < 280
 ; gr.page(n, f): the same, or f if the page can't be had.
 ; The page isn't cleared or shown: gr.clear and gr.show do that.
 ; (Here, by GFCERR, for the branch.)
-GNEWPG:         lda     #1              ; (where the fallback would be)
-                sta     OBASE
+GNEWPG:         jsr     OBASE1          ; (where the fallback would be)
                 lda     #0
                 ldx     #3
                 jsr     GBYTE           ; n, 0-2
@@ -214,23 +213,19 @@ GNEWPG:         lda     #1              ; (where the fallback would be)
                 jsr     NEWDICT         ; R0 = {}
                 jsr     PUSH            ; (kept on the value stack)
                 lda     #<(NMEM - HDRLEN)
-                jsr     GSET            ; "mem": the block
-                jsr     PEEK            ; R0 = the dict again
+                jsr     GSET            ; "mem": the block (and R0 = the
+                                        ; dict again)
                 lda     #3              ; "hcolor": 3 (white)
                 sta     R2 + 1
                 stz     R2
                 stz     R2 + 2
                 lda     #<(NHCOLOR - HDRLEN)
                 jsr     GSET
-                jsr     PEEK
-                stz     R2 + 1          ; "x": 0
-                lda     #<(NX - HDRLEN)
+                stz     R2 + 1          ; "x" and "y": 0 (RDSET leaves R2
+                lda     #<(NX - HDRLEN) ; as it is)
                 jsr     GSET
-                jsr     PEEK
-                stz     R2 + 1          ; "y": 0
                 lda     #<(NY - HDRLEN)
                 jsr     GSET
-                jsr     PEEK
                 lda     #TG_CONST       ; "class": gr, so g.f(args) is
                 sta     R2              ; gr.f(g, args) (DMCALL)
                 lda     #C_GR
@@ -239,13 +234,15 @@ GNEWPG:         lda     #1              ; (where the fallback would be)
                 ldy     #>(CLASSN - HDRLEN)
                 jsr     GSETY
                 jmp     POP             ; R0 = the dict
-; Set the name at A (as for GFIELD; GSETY: at A, Y) to R2 in the dict R0.
+; Set the name at A (as for GFIELD; GSETY: at A, Y) to R2 in the dict R0;
+; then R0 = the value stack's top (PEEK: for gr.page, the dict again).
 GSET:           ldy     #NPAGE
 GSETY:          sta     R1 + 1
                 sty     R1 + 2
                 lda     #TG_NAME
                 sta     R1
-                jmp     RDSET
+                jsr     RDSET
+                jmp     PEEK
 
 ; Arguments A and A + 1 as a lo-res point: A = y, Y = x.
 ; x must be 0-39 and y 0-47, or it is an illegal quantity error.
