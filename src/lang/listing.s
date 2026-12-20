@@ -182,15 +182,24 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 jsr     PRKW            ; break continue return
                 bra     @sep            ; a space after it, mostly
 @block:         jsr     @sp             ; a block's "{", and a new row,
-                lda     #'{'            ; or "{ " if it is empty
+                lda     #'{'            ; or "{ }" if it is empty
                 jsr     PRCH
                 lda     (CODEP)         ; (the next token, not read yet)
                 cmp     #T_ENDBLK
-                beq     @sp1
+                beq     @empty
                 jsr     LBRK
                 bra     @nosp
-@endblk:        jsr     @sp             ; a block's "}": then as after
-                lda     #'}'            ; an operand ("} else", "}, 3")
+@empty:         jsr     RDTOK           ; (its }, here: no new row)
+                sta     LTOK
+                jsr     LNEST
+                jsr     PRSP
+                bra     @rbr
+; A block's "}", on a row of its own, indented as the row its { is on
+; (LNEST has counted it closed); then as after an operand ("} else",
+; "}, 3").  (Ending a statement there, the row before reads back with a
+; ; before the }, which the lister leaves out again.)
+@endblk:        jsr     LBRK
+@rbr:           lda     #'}'
                 jsr     PRCH
                 jmp     @operand
 ; Measure what comes before the next place to break, by listing it with
@@ -198,9 +207,8 @@ LISTFROM:       stz     T3              ; nonzero after an operand
 ; CODEP, T2, T3, LDEP, LBLK and CSW are saved on the 6502 stack and put
 ; back, so the same tokens are listed again for real afterwards.  LCOL
 ; starts at the cursor's column (CH) and LCOUNT adds one for each
-; character.  If it
-; reaches 40, the text would reach the last column of the screen (where
-; COUT would wrap it), so the row is broken first.
+; character.  If it reaches 40, the text would reach the last column of
+; the screen (where COUT would wrap it), so the row is broken first.
 @fit:           lda     CODEP + 1
                 pha
                 lda     CODEP
@@ -276,15 +284,18 @@ LBRTS:          rts
 
         .pushseg
         .segment "LANG2"                ; (for room)
-; A new row now (a block's {, or in place of a ;), unless measuring (the
-; measure stops there anyway: neither { nor ; can end a statement).  The
-; next token is then listed on it without measuring again (LTOK = T_EOF,
-; which can end a statement).
+; A new row now (a block's { or }, or in place of a ;).  The next token
+; is then listed on it without measuring again (LTOK = T_EOF, which can
+; end a statement).  When measuring, the measure stops here instead: what
+; follows is on another row.  (LBRK is called at the depth of @fit's
+; JSR @tok, from @semi, @block and @endblk, so it returns to @fit.)
 LBRK:           bit     LMEAS
-                bmi     @rts
+                bmi     @stop
                 stz     LTOK
                 jmp     LBREAK
-@rts:           rts
+@stop:          pla                     ; (the caller's return)
+                pla
+                rts
 
 ; Count the brackets open (LDEP), with a bit for each (LBLK, the
 ; innermost bit 0): 1 for a block's {, 0 for ( [ a dict's { and a

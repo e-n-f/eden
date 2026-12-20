@@ -91,10 +91,10 @@ From the linker's map (`build/eden.map`):
 
 | Where | Used | Free |
 |---|---|---|
-| $D000–$F7FF (with the entry points at $E000) | 10,131 | 109 |
+| $D000–$F7FF (with the entry points at $E000) | 10,146 | 94 |
 | The internal $Cxxx ROM: the collector, most of `math`, `length`, `pop`, and some package handlers | 1,263 | 41 |
 | The Monitor's and the disassembler's free blocks: the editor and more | 499 | 3 |
-| **All** | **11,893** | **153** |
+| **All** | **11,908** | **138** |
 
 The floating point is about 2,400 bytes of it. `docs/reference.md`
 ("What each feature costs") estimates what each feature costs, and
@@ -466,9 +466,9 @@ globals, whatever function calls it.
 quotes with their escapes (`PRQSTR`), lists and dicts with their
 contents, functions as their code. The lister (`listing.s`) prints a
 function by reading its tokens back with `RDTOK` and adding spaces
-between them. It starts a new row after a block's `{` and in place of a
-`;` whose innermost bracket is a block's (the end of the row then ends
-the statement, as the lexer reads it back), indenting each row two
+between them. It starts a new row after a block's `{`, before its `}`,
+and in place of a `;` whose innermost bracket is a block's (the end of
+the row then ends the statement, as the lexer reads it back), indenting each row two
 spaces for each bracket open (`LNEST` counts them in `LDEP`, with a bit
 for each in `LBLK`: 1 for a block). Otherwise it breaks rows only after
 a token that can't end a statement (`ENDQ`, shared with the lexer), so
