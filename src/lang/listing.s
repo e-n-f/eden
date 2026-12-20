@@ -132,18 +132,23 @@ LISTFROM:       stz     T3              ; nonzero after an operand
 @last:          jsr     PRCH            ; print A, then as after an
                 bra     @nosp           ; operator
 ; A ; between a block's statements: a new row instead.  (Not a for's,
-; inside its (; nor one before the block's } or at the end.)
+; inside its (; nor one at the end.)  One just before a block's } is left
+; out: a block has no value, so "return s; }" is "return s }" (and the
+; } then has a space before it, even after return or break).
 @semi:          jsr     ATEND
                 bcs     @semi1
                 lda     (CODEP)         ; (the next token, not read yet)
                 cmp     #T_ENDBLK
-                beq     @semi1
+                beq     @drop
                 lda     LBLK            ; the innermost bracket a block's?
                 lsr     a
                 bcc     @semi1
                 jsr     LBRK
                 bra     @nosp
 @semi1:         lda     #T_SEMI
+                bra     @comma
+@drop:          inc     T3              ; (as after an operand)
+                jmp     @loop
 @comma:         jsr     PROP            ; ", " and "; ", but no space
 @sep:           jsr     ATEND           ; before ] ) } ; or the end
                 bcs     @nosp
@@ -190,9 +195,10 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 jmp     @operand
 ; Measure what comes before the next place to break, by listing it with
 ; COUT counting the characters, and break the row if it doesn't fit.
-; CODEP, T2 and CSW are saved on the 6502 stack and put back, so the
-; same tokens are listed again for real afterwards.  LCOL starts at the
-; cursor's column (CH) and LCOUNT adds one for each character.  If it
+; CODEP, T2, T3, LDEP, LBLK and CSW are saved on the 6502 stack and put
+; back, so the same tokens are listed again for real afterwards.  LCOL
+; starts at the cursor's column (CH) and LCOUNT adds one for each
+; character.  If it
 ; reaches 40, the text would reach the last column of the screen (where
 ; COUT would wrap it), so the row is broken first.
 @fit:           lda     CODEP + 1
@@ -209,6 +215,8 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 pha
                 lda     CSW
                 pha
+                lda     T3              ; (after an operand?  Measuring
+                pha                     ; changes it)
                 lda     #<LCOUNT        ; output only counts
                 sta     CSW
                 lda     #>LCOUNT
@@ -218,7 +226,8 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 dec     LMEAS           ; ($FF: measuring)
                 jsr     @tok            ; list up to the next place
                 stz     LMEAS
-                stz     T3              ; (as at the place to break)
+                pla
+                sta     T3
                 pla
                 sta     CSW
                 pla
@@ -243,7 +252,9 @@ LISTFROM:       stz     T3              ; nonzero after an operand
 ; would scroll off the top is kept first (ESTASH).
 ; (So that the rows read back as one entry: ENEXTL, edit.s.)  Then two
 ; spaces for each bracket open (up to 30, as the editor cuts its indents).
-LBREAK:         lda     EDITF
+; What follows starts the row (T3 = 0: no space before it).
+LBREAK:         stz     T3
+                lda     EDITF
                 cmp     #$43
                 bne     @cr
                 lda     CV

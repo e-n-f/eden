@@ -1239,7 +1239,7 @@ d
   let s = 0
   for (let x in l) {
     s += x }
-  return s; }
+  return s }
 >let d = {
 +  "a": [1,
 +    2]
@@ -1368,7 +1368,7 @@ check "editor, up arrow" '[1,\n2]\n{UP}7\nx{UP}{DEL}8\n' \
 >8
 8'
 
-check "editor, ctrl-e" 'let g = (x) => {LBRACE}
+checktail "editor, ctrl-e" 'let g = (x) => {LBRACE}
 if (x > 255) {LBRACE}
 return {LBRACE}"a": x > 9 ? 1 : -2{RBRACE}
 {RBRACE} else {LBRACE}
@@ -1385,7 +1385,7 @@ m{^E}{WAIT1}' \
 +    return [x, -1, "a long string"] }}
 >g = (x) => {
 +  if (x > 255) {
-+    return {"a": x > 9 ? 1 : -2};
++    return {"a": x > 9 ? 1 : -2}
 +    } else {
 +    return [x, -1,
 +      "a long string", 0] } }
