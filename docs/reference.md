@@ -18,8 +18,8 @@ A program that uses only the first works in both. In plain Eden, a function of `
 `gr`, or of `math` beyond the ROM's, is an unknown name error.
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
-what to cut. The ROM language is about 11,750 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 152 bytes are free, in pieces (108 of them in
+what to cut. The ROM language is about 12,000 bytes, in $D000–$F7FF, the internal $Cxxx
+ROM and the Monitor's free blocks; about 54 bytes are free, in pieces (6 of them in
 $D000–$F7FF). EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
@@ -47,14 +47,19 @@ In the editor:
   fit in one row, it beeps. So Delete at the start of an empty row removes it.
 - Return with the cursor after the end of the last row runs the entry if its brackets
   are closed. If they aren't, it starts a new row, indented two spaces for each bracket
-  still open; to type a closing `}` at the left, press Delete twice first. Return on an
-  empty entry only gives a new prompt.
+  still open. Return on an empty entry only gives a new prompt.
 - Return anywhere else splits the row at the cursor: what is after the cursor goes on a
   new row below, indented two spaces for each bracket open before it (not counting
   brackets in strings), and one level less if it starts with a closing
   bracket. With nothing after the cursor, that is a new empty row. The rows below
   move down (on a full screen, the last goes below it); only on the screen's bottom
   row does the screen scroll up instead.
+- Tab indents the cursor's row as Return would have: two spaces for each bracket open
+  before it, one level less if it starts with a closing bracket. The cursor goes to the
+  start of its text.
+- `}` typed with only spaces before it in its row does the same, for the row it then
+  starts: so after Return, typing `}` moves it out a level. After other text, or in
+  the row's first column, `}` is typed as any character is.
 - A syntax error shows its message and puts the cursor where the error was found, to
   fix it and press Return at the end of the last row again.
 - Up arrow on the screen's top row scrolls the entry down, to show the row above it
@@ -585,9 +590,9 @@ there:
 
 | Where | Used | Free | What can go there |
 |---|---|---|---|
-| $D000–$F7FF | 10,132 | 108 | anything |
+| $D000–$F7FF | 10,234 | 6 | anything |
 | The internal $Cxxx ROM | 1,263 | 41 | the collector, and what `MCALL` switches it in for: methods and package functions |
-| The Monitor's and the disassembler's free blocks | 499 | 3 | small pieces at fixed addresses, mostly the editor |
+| The Monitor's and the disassembler's free blocks | 495 | 7 | small pieces at fixed addresses, mostly the editor |
 
 Some features can't be cut without cutting the language:
 
@@ -602,7 +607,7 @@ Some features can't be cut without cutting the language:
 | Lists and indexing | ~480 |
 | Functions and closures | 969 |
 | The prompt loop, cold start and errors | ~450 |
-| The editor's basics (429 of them in the Monitor's free blocks) | ~494 |
+| The editor's basics (425 of them in the Monitor's free blocks) | ~494 |
 | The collector (in the $Cxxx ROM) | 876 |
 
 These are the parts that could go, with the ROM they would free and what would be lost:
@@ -618,6 +623,7 @@ These are the parts that could go, with the ROM they would free and what would b
 | `con` (`print`, `write`, `input`) | 117 | $D000 | |
 | `slice` | 115 | 67 in $D000, the rest $Cxxx | |
 | Ctrl-E | 110 | $D000 | no way to edit a function but typing it again |
+| Tab, and `}` indenting its row (`ECLOSE`, `EREIND`, and `ECTRL` for the control keys) | 98 | $D000 | rows indented by hand: Delete and Space |
 | Packages: the mechanism and argument checks | 97 | $D000 | (needed for any package) |
 | `math` (`floor`, `ceil`, `rnd`, `sqrt`) | 242 | 85 in $D000, the rest $Cxxx | |
 | `math.rnd` | 87 | 48 in $D000 | |

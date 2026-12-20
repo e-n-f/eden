@@ -301,7 +301,7 @@ for (let i = 0; i < n; i += 1) {LBRACE}
 +  "counts to n"
 +  for (let i = 0; i < n; i += 1) {
 +    "a comment in a loop body" }
-+  }
++}
 >let a = h(); f(50); h() - a < 100
 true
 >"a note"; 1
@@ -1202,7 +1202,7 @@ $W9${W9}[s, l[1849], l[5]]
 '>let l = []
 >for (let i = 0; i < 1850; i += 1) {
 +  l.push([i].slice())
-+  }
++}
 >for (let j = 0; j < 3000; j += 1) {
 +  [j] }
 >let s = 0
@@ -1366,6 +1366,41 @@ check "editor, up arrow" '[1,\n2]\n{UP}7\nx{UP}{DEL}8\n' \
 >8
 8'
 
+# Tab indents the cursor's row as Return would have; a } typed with only
+# spaces before it does too (one level less), but not one after text.
+check "editor, tab and }" 'let f = (x) => {LBRACE}
+if (x > 1) {LBRACE}
+return 1
+}
+}{WAIT}
+f(2)
+let g = [1,
+      2,{TAB}{DOWN}
+3]
+g
+let d = {LBRACE}
+"a": 1 }{DEL}
+}
+   d{TAB}{DOWN}
+' \
+'>let f = (x) => {
++  if (x > 1) {
++    return 1
++  }
++}
+>f(2)
+1
+>let g = [1,
++  2,
++  3]
+>g
+[1, 2, 3]
+>let d = {
++  "a": 1
++}
+>d
+{"a": 1}'
+
 checktail "editor, ctrl-e" 'let g = (x) => {LBRACE}
 if (x > 255) {LBRACE}
 return {LBRACE}"a": x > 9 ? 1 : -2{RBRACE}
@@ -1379,7 +1414,7 @@ m{^E}{WAIT1}' \
 '>let g = (x) => {
 +  if (x > 255) {
 +    return {"a": x > 9 ? 1 : -2}
-+    } else {
++  } else {
 +    return [x, -1, "a long string"] }}
 >g = (x) => {
 +  if (x > 255) {
@@ -1421,7 +1456,7 @@ q r{^E}{^X}d.f{^E}{WAIT1}{RET}{WAIT1}d.f(1)
 # down; a syntax error above the screen, which scrolls back to it; and
 # Ctrl-E on a function longer than the screen, run again.
 checktail "editor, long entries" 'let s = 0\n{WAIT}{LBRACE} s += 100\n{WAIT}s += 1\n{WAIT}s += 2\n{WAIT}s += 3\n{WAIT}s += 4\n{WAIT}s += 5\n{WAIT}s += 6\n{WAIT}s += 7\n{WAIT}s += 8\n{WAIT}s += 9\n{WAIT}s += 10\n{WAIT}s += 11\n{WAIT}s += 12\n{WAIT}s += 13\n{WAIT}s += 14\n{WAIT}s += 15\n{WAIT}s += 16\n{WAIT}s += 17\n{WAIT}s += 18\n{WAIT}s += 19\n{WAIT}s += 20\n{WAIT}s += 21\n{WAIT}s += 22\n{WAIT}s += 23\n{WAIT}s += 24\n{WAIT}s += 25\n{WAIT}s += 26\n{WAIT}s += 27\n{WAIT}s += 28\n{WAIT}s += 29\n{WAIT}s += 30\n{WAIT}{RBRACE}\n{WAIT9}s\n{WAIT}' \
-'+  }
+'+}
 >s
 565' 4
 
