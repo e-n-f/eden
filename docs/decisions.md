@@ -351,8 +351,8 @@ are in the ROM's `con` and `hw` (`con.at`, `con.home`, `con.get`,
 and a program that leaves graphics on can be undone without the disk. PR#, IN#, ROT= and SCALE= are
 EDEN.SYSTEM's, which moved its code down a page, to $A300, for room
 (Extended Eden's heap was 31.5K), until PR #24's smaller code let it go
-back to $A400. The ellipses (`gr.ellipse`, `gr.hellipse`, `gr.xellipse`,
-about 480 bytes) took it back down to $A300.
+back to $A400. The ellipses (`gr.oval`, `gr.hoval`, `gr.xoval`,
+about 460 bytes) took it back down to $A300.
 
 **Inverse, not FLASH.** The Monitor's 40-column output only masks each
 character with `INVFLG`, which turns inverse small letters into

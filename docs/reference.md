@@ -556,14 +556,14 @@ Each function but `page`, `scrn` and the shapes gives null.
 | `gr.hplot(g, x, y, x2, y2, …)` | a dot at (x, y), 0–279 and 0–191, then lines to each point after it (HPLOT x,y TO x2,y2 …); the last becomes `g.x`, `g.y` |
 | `gr.hto(g, x, y, …)` | lines from `g`'s last point to each point (HPLOT TO x,y …) |
 | `gr.xplot(g, x, y, x2, y2, …)` | as `gr.hplot`, but each dot inverts the screen's, so drawing the same again removes it. A point where two lines meet is inverted once |
-| `gr.hellipse(g, x, y, rx, ry)` | an ellipse centred at (x, y), which must be on the screen, with radii `rx` and `ry`, 0–255 (a circle if they are the same, in dots: hi-res dots are a little taller than wide). Dots off the screen aren't drawn. `g.x` and `g.y` stay as they are |
-| `gr.xellipse(g, x, y, rx, ry)` | as `gr.hellipse`, but each dot inverts the screen's, once |
+| `gr.hoval(g, x, y, rx, ry)` | an ellipse centred at (x, y), which must be on the screen, with radii `rx` and `ry`, 0–255 (a circle if they are the same, in dots: hi-res dots are a little taller than wide). Dots off the screen aren't drawn. `g.x` and `g.y` stay as they are |
+| `gr.xoval(g, x, y, rx, ry)` | as `gr.hoval`, but each dot inverts the screen's, once |
 | `gr.draw(g, table, n)`, `gr.draw(g, table, n, x, y)`, `gr.draw(g, table, n, x, y, rot, scale)` | DRAW: shape `n` of a shape table at (x, y), or at `g`'s last point if they are left out (DRAW n, DRAW n AT x,y). The point where the shape ends, after its last move, becomes `g`'s last point, so shapes drawn one after another follow on. The table is Applesoft's (the number of shapes, a byte that isn't used, then each shape's offset from the table's start, 2 bytes, low first; each shape ends with a 0), as a string (`os.read(name)`, or built with `\x` escapes) or a memory block. `n` must be 1 to the number of shapes. `rot` 0–63 turns it (16 is a quarter turn clockwise; 0 if none), `scale` 1–255 (0 is 256); to give them, give x and y too (`g.x`, `g.y` for the last point). Left out, they are `g.rot` and `g.scale` if the context has them, so `g.rot = 16` and `g.scale = 2` last from one draw to the next (ROT= and SCALE=), or else 0 and 1. Gives Applesoft's collision count: the dots that were already that colour |
 | `gr.xdraw(…)` | XDRAW: the same, but each dot inverts the screen's, so drawing it twice at the same point removes it. Its collision count (Applesoft's) is the dots it turned on |
 | `gr.lores()` | lo-res with four rows of text below, the graphics cleared to black (Applesoft's GR: `gr` itself is the package's name) |
 | `gr.color(c)` | the lo-res colour, 0–15 (COLOR=) |
 | `gr.plot(x, y, x2, y2, …)` | a lo-res block at (x, y), x 0–39 and y 0–47 (rows 40–47 are the text rows, in mixed mode), then lines to each point after it, in any direction, drawn as hi-res lines are (PLOT, and HLIN and VLIN for rows and columns) |
-| `gr.ellipse(x, y, rx, ry)` | a lo-res ellipse, as `gr.hellipse` draws them |
+| `gr.oval(x, y, rx, ry)` | a lo-res ellipse, as `gr.hoval` draws them |
 | `gr.scrn(x, y)` | the lo-res colour there (SCRN) |
 | `gr.mix(b)` | four rows of text below the graphics if `b` is true, else graphics on the whole screen |
 

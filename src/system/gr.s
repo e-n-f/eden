@@ -106,9 +106,9 @@ GRTAB:          .byte   4, "page", 1, 2
                 .word   GHTO
                 .byte   5, "xplot", 3, 255
                 .word   GXPLOT
-                .byte   8, "hellipse", 5, 5
+                .byte   5, "hoval", 5, 5
                 .word   GHELL
-                .byte   8, "xellipse", 5, 5
+                .byte   5, "xoval", 5, 5
                 .word   GXELL
                 .byte   4, "draw", 3, 7
                 .word   GDRAW
@@ -120,7 +120,7 @@ GRTAB:          .byte   4, "page", 1, 2
                 .word   GCOLOR1
                 .byte   4, "plot", 2, 255
                 .word   GPLOT
-                .byte   7, "ellipse", 4, 4
+                .byte   4, "oval", 4, 4
                 .word   GELL
                 .byte   4, "scrn", 2, 2
                 .word   GSCRN
@@ -318,17 +318,8 @@ GFIELD:         pha
                 bne     GTYPE0
                 jmp     GETC            ; R0 = R0[R1]
 
-; The keys gr.page gives a context, and GCTX reads: a length, then the
-; characters, as a name is in the code.  All in one page, NPAGE (GFIELD,
-; GSET), HDRLEN bytes after its start or more.
-NMEM:           .byte   3, "mem"
-NHCOLOR:        .byte   6, "hcolor"
-NX:             .byte   1, "x"
-NY:             .byte   1, "y"
-NROT:           .byte   3, "rot"
-NSCALE:         .byte   5, "scale"
-NPAGE           = >(NMEM - HDRLEN)
-                .assert >(* - 1) = NPAGE, error, "NPAGE"
+; (The keys gr.page gives a context, NMEM to NSCALE, are in math.s, in
+; FPAGE: they must be in one page, NPAGE.)
 
 ; The context's last point, g.x and g.y, as GXY gives a point (A = y,
 ; X = x low, Y = x high); an illegal quantity error if it is off the
@@ -752,9 +743,9 @@ EREP    = EV + 44                       ; ELLIPSE's count and step
 EIDX    = EV + 45
                 .assert EV + 46 <= FBUF, error, "EV"
 
-; gr.hellipse(g, x, y, rx, ry): an ellipse on g's page in g.hcolor,
-; centred at (x, y), with radii rx and ry, 0-255; gr.xellipse inverts its
-; dots instead.  gr.ellipse(x, y, rx, ry): the same in lo-res blocks.
+; gr.hoval(g, x, y, rx, ry): an ellipse on g's page in g.hcolor,
+; centred at (x, y), with radii rx and ry, 0-255; gr.xoval inverts its
+; dots instead.  gr.oval(x, y, rx, ry): the same in lo-res blocks.
 ; The centre must be on the screen; dots off it aren't drawn.  (g.x and
 ; g.y stay as they are.)
 GXELL:          lda     #$80
@@ -1179,7 +1170,7 @@ GLINE:          pha
 ; from a down to 0 and y from 0 up to b, each step moving u, or y, or
 ; both, from an error term; each point of the walk is plotted in the four
 ; quarters (EDOT4), but once only where u or y is 0, so that
-; gr.xellipse inverts each dot once.  The error term and its steps are
+; gr.xoval inverts each dot once.  The error term and its steps are
 ; 32 bits (EV, in DBUF, os.cat's buffer: free while gr draws):
 ;   ERR  the error term, at first (1 - 2a) b^2 + a^2
 ;   SX   (1 - 2a) b^2 at first, and DSX = 2 b^2 more for each move of u

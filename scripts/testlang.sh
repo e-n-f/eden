@@ -1992,7 +1992,7 @@ m.pow(-2,0.5)
 ?bad quantity error' 3
 
 # gr: a centred line, with diagonal steps, and the same drawn back; xplot
-# inverting it (its start once) and back; an ellipse, and xellipse
+# inverting it (its start once) and back; an ellipse, and xoval
 # taking it off (its top once); clearing to a colour; xdraw's
 # collision counts (as Applesoft's) for a shape from a table; lo-res
 # lines (a row, a column, and a diagonal with no block at its corners),
@@ -2009,9 +2009,9 @@ let q=[hw.peek(8192),hw.peek(9216)]
 gr.xplot(g,0,0,10,1)
 q.push(hw.peek(8192))
 q.push(hw.peek(9216))
-gr.hellipse(g,140,96,100,50)
+gr.hoval(g,140,96,100,50)
 {WAIT}q.push(hw.peek(14996))
-gr.xellipse(g,140,96,100,50)
+gr.xoval(g,140,96,100,50)
 {WAIT}q.push(hw.peek(14996))
 gr.clear(g,1)
 p.push(hw.peek(8193))
@@ -2029,7 +2029,7 @@ p.push(gr.scrn(4,37))
 gr.plot(0,0,9,3)
 p.push(gr.scrn(1,0))
 p.push(gr.scrn(2,0))
-gr.ellipse(20,20,3,2)
+gr.oval(20,20,3,2)
 {WAIT}let z=[gr.scrn(23,20),gr.scrn(17,20)]
 z.push(gr.scrn(20,18))
 z.push(gr.scrn(20,20))
