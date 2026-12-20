@@ -35,19 +35,17 @@ ADDINT:         clc
 ; Not two integers: two strings are joined, anything else must be two
 ; numbers.
 ADDSTR:         jsr     VIEW2           ; two strings?
-                bcs     @num
+                ldx     #0              ; (if not, FLOATOP's +)
+                bcs     NUMOP
                 jmp     CONCAT
-@num:           ldx     #0              ; FLOATOP's +
-                bra     NUMOP
 
 ; a - b: integers as a + -b, anything else in floating point.
 OPSUB:          jsr     BOTHINT
-                bcs     @notint
+                ldx     #2              ; (if not, FLOATOP's -)
+                bcs     NUMOP
                 ldx     #R1             ; a + -b (in 24 bits, -b fits)
                 jsr     NEG24
                 bra     ADDINT
-@notint:        ldx     #2              ; FLOATOP's -
-                bra     NUMOP
 
 ; a * b and a / b: always in floating point (FAC2VAL makes a whole
 ; result an integer again, so 6 / 2 is 3).
@@ -56,9 +54,7 @@ OPMUL:          ldx     #4
 OPDIV:          ldx     #6
 
 ; A floating-point operation (X as for FLOATOP), if both are numbers.
-NUMOP:          phx
-                jsr     BOTHNUM
-                plx
+NUMOP:          jsr     BOTHNUM         ; (keeps X)
                 bcs     @bad
                 jmp     FLOATOP
 @bad:
@@ -132,23 +128,19 @@ COMPARE:        jsr     BOTHINT
                 sta     T0              ; T0 = low | high
                 lda     R0              ; the top byte: its sign
                 sbc     R1
-                bmi     @less
+                bmi     CMPLT
                 ora     T0
-                beq     @done           ; all zero: equal
-                lda     #1
-@done:          rts
-@less:          lda     #$FF
-                rts
+                beq     CMPEQ           ; all zero: equal
+                bne     CMPGT
 @notint:        jsr     BOTHNUM
                 bcs     @strings
                 jsr     LEFTRIGHT       ; floats
                 jsr     WFSUB           ; left - right
                 lda     X1              ; exponent 0: the FAC is 0
-                beq     @done           ; (A = 0)
+                beq     CMPEQ           ; (A = 0)
                 lda     M1              ; the sign of the mantissa
-                bmi     @less
-                lda     #1
-                rts
+                bmi     CMPLT
+                bpl     CMPGT
 @strings:       jsr     VIEW2
                 bcc     STRCMP
                 bra     TYPERR3
@@ -162,26 +154,27 @@ VIEW2:          jsr     VIEWR0
 @rts:           rts
 
 ; Compare the strings at SA and SB, giving A as for COMPARE.  Uses up
-; the views (and T0).
+; the views (and T0).  (COMPARE shares its endings: CMPGT, CMPLT and
+; CMPEQ give A = 1, $FF and A as it is.)
 ; HOT: 1.7% of the time in dict fields.  Measure before making it slower
 ; (docs/implementation.md, "Speed").
 STRCMP:         jsr     GETCH0          ; the next character of a
-                bcs     @aend
+                bcs     STRAEND
                 sta     T0
                 ldx     #SB - SA        ; and of b
                 jsr     GETCH
-                bcs     @more           ; b ended first: a > b
+                bcs     CMPGT           ; b ended first: a > b
                 cmp     T0
                 beq     STRCMP
-                bcs     @less           ; b's character is higher
-@more:          lda     #1
+                bcs     CMPLT           ; b's character is higher
+CMPGT:          lda     #1
                 rts
-@aend:          ldx     #SB - SA        ; a ended: equal if b did too,
+STRAEND:        ldx     #SB - SA        ; a ended: equal if b did too,
                 jsr     GETCH           ; else a < b
                 lda     #0
-                bcs     @done           ; both ended: equal
-@less:          lda     #$FF
-@done:          rts
+                bcs     CMPEQ           ; both ended: equal
+CMPLT:          lda     #$FF
+CMPEQ:          rts
 
 ; Z set if R0 equals R1 for == and !=.  Numbers and strings compare by
 ; value.  Anything else is equal only to itself.  Values of different
@@ -274,9 +267,8 @@ PRVAL:          tsx                     ; lists in lists
                 lda     R0 + 1          ; as its keyword
                 eor     #N_NULL ^ C_NULL
                 jmp     PRKW
-@other:         cmp     #TG_LIST
-                beq     PRLIST
-                cmp     #TG_DICT
+@other:         and     #$FF ^ TG_LIST ^ TG_DICT ; a list or a dict
+                cmp     #TG_LIST
                 beq     PRLIST
                 jmp     (PRHOOK)        ; a function (PRFN), or EDEN.SYSTEM's
                                         ; memory block (PRMEM)
@@ -289,13 +281,13 @@ PRVAL:          tsx                     ; lists in lists
 ; one.  Each item is printed by PRVAL, recursively, so IDX and OBJ are
 ; saved on the 6502 stack around it, and the length is read from the
 ; object each time, as LEN is not saved.
+                .assert TG_DICT - TG_LIST = $10 && '{' - '[' = $20, error, "PRLIST"
 PRLIST:         jsr     LISTINFO
-                lda     #'['
-                ldx     R0
-                cpx     #TG_LIST
-                beq     @open
-                lda     #'{'
-@open:          pha                     ; ('[' + 2 is ']', '{' + 2 is '}')
+                lda     R0              ; '[' for a list, '{' for a dict
+                and     #TG_LIST ^ TG_DICT
+                asl     a
+                ora     #'['
+                pha                     ; ('[' + 2 is ']', '{' + 2 is '}')
                 jsr     PRCH
                 stz     IDX
                 stz     IDX + 1
@@ -346,9 +338,10 @@ PRLIST:         jsr     LISTINFO
 ; A character in ESCTAB (pkgs.s: pairs of the letter after '\' and the
 ; character it stands for) prints as its escape, searching the table from
 ; the end; any other control character or one of $7F and up prints as
-; \xHH; the rest as themselves.
-PRQSTR:         lda     #'"'
-                jsr     PRCH
+; \xHH; the rest as themselves.  (X is negative after searching ESCTAB
+; in vain, and PRCH keeps it: so after the \ and the letter, the x of
+; \xHH, it says the two hex digits are to follow.)
+PRQSTR:         jsr     @quote
 @loop:          jsr     GETCH0
                 bcs     @end
                 ldx     #ESCEND - ESCTAB - 2 ; the last pair
@@ -363,18 +356,20 @@ PRQSTR:         lda     #'"'
                 bcs     @hex
                 jsr     PRCH
                 bra     @loop
-@escape:        lda     #'\'             ; (\n for $0D: ESCTAB has it after \r)
-                jsr     PRCH
-                lda     ESCTAB,x        ; the letter
-                jsr     PRCH
-                bra     @loop
-@hex:           pha
+@hex:           pha                     ; (X negative)
+                lda     #'x'
+                bra     @bs
+@escape:        lda     ESCTAB,x        ; the letter (\n for $0D: ESCTAB
+@bs:            pha                     ; has it after \r)
                 lda     #'\'
                 jsr     PRCH
-                lda     #'x'
-                jsr     PRCH
                 pla
-                jsr     PRBYTE          ; (the Monitor's: two hex digits)
+                jsr     PRCH
+                txa                     ; an escape: done
+                bpl     @loop
+                pla                     ; \xHH: the hex digits
+                jsr     PRBYTE          ; (the Monitor's)
                 bra     @loop
-@end:           lda     #'"'
+@end:
+@quote:         lda     #'"'
                 jmp     PRCH
