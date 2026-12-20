@@ -59,14 +59,13 @@ HWTAB:          .byte   4, "peek", 1, 1
                 .byte   3, "pdl", 1, 1
                 .word   HPDL
                 .byte   0
+; (EDEN.SYSTEM's TOTAB2, src/system/system.s, has these and to.val.)
 TOTAB:          .byte   3, "str", 1, 1
                 .word   TSTR
                 .byte   3, "chr", 1, 1
                 .word   TCHR
                 .byte   4, "code", 1, 1
                 .word   TCODE
-                .byte   3, "val", 1, 1
-                .word   TVAL
                 .byte   4, "keys", 0, 1
                 .word   TKEYS
                 .byte   0
@@ -330,10 +329,13 @@ OUTRST:         lda     SAVCSW + 1
                 stz     SAVCSW + 1
 @rts:           rts
 
+        .pushseg
+        .segment "LANG"                 ; (for room)
 ; The next row for the lexer: the entry's (ENEXTL), or to.val's string's,
 ; up to a return.  C clear at the end.
-; PARSING's bit 6 (set only by to.val, $40) says which.  The lexer calls
-; this when it reaches the zero at the end of the row in IN.
+; PARSING's bit 6 (set only by to.val, $40, which is EDEN.SYSTEM's) says
+; which.  The lexer calls this when it reaches the zero at the end of the
+; row in IN.
 NEXTL:          bit     PARSING
                 bvs     NEXTLS
                 jmp     ENEXTL
@@ -353,82 +355,13 @@ NEXTLS:         ldy     #0
                 sta     IN,y
                 iny
                 bne     @c
-                bra     LONGERR2
+                jmp     LONGERR
 @end:           cpy     #1              ; (C clear if nothing is left)
 @row:           lda     #0
                 sta     IN,y
                 stz     LEXP
                 rts
-
-; to.val(s): the value of the expression written in s, which may take
-; several rows (each ending with a return), as to.str writes them.  It is
-; parsed at the end of the code (CODEW) and run there, as an entry is, but
-; with every name global.  PARSING is $40 while it is parsed: no ^ under
-; an error, and the rows come from s (NEXTL), not the editor.
-;
-; It runs in the middle of the expression that called it, so it saves
-; what that still needs on the 6502 stack (VALTAB, funcs.s: CODEW, TOK,
-; TOKP, NARGS, CODEP and the code block) and puts it back after; the code
-; it parsed at CODEW is then forgotten.  The code block is also pushed on
-; the value stack, and taken back from there, since a collection while
-; to.val's code runs may move it; so TOKP and CODEP are saved as offsets
-; in it (UNBASE), and made addresses again after (REBASE).  While it is
-; parsed there is no code block (CODEBV and CODEBLK 0), as for an entry.
-; The expression is gone through
-; twice, as an entry is: parsed (and checked) with PSTART ... PEND, then
-; run from the tokens.  Each time it must be one expression and then the
-; end (T_EOF): anything more is a syntax error.  The value is left in R0.
-TVAL:           jsr     STRARG0
-                ldx     #3              ; the rest of it: VSRC, VLEN
-@src:           lda     SA,x
-                sta     VSRC,x
-                dex
-                bpl     @src
-                jsr     UNBASE          ; CODEP and TOKP as offsets
-                ldx     #VALEND - VALTAB - 1
-@save:          ldy     VALTAB,x        ; save what the caller still needs
-                lda     a:0,y
-                pha
-                dex
-                bpl     @save
-                lda     #3              ; the code block again, as a value
-                jsr     VALLOC          ; on the value stack, where the
-                ldy     #2              ; collector moves it (a raw copy
-@blk:           lda     CODEBV,y        ; on the 6502 stack wouldn't be;
-                sta     (VSP),y         ; and not through R0, which SA
-                dey                     ; may point into: a short string
-                bpl     @blk            ; is in the value itself)
-                stz     CODEBV          ; no code block while parsing
-                stz     CODEBLK
-                stz     CODEBLK + 1
-                stz     HASFN           ; (set if it makes a function:
-                                        ; then PEND copies the code to the
-                                        ; heap, for the closure)
-                jsr     NEXTLS          ; its first row
-                ldx     #$FF            ; (X is no token: a { is a dict's)
-                lda     #$40
-                jsr     PSTART
-                jsr     @expr
-                jsr     PEND
-                jsr     @expr
-                ldx     #0
-@rest:          ldy     VALTAB,x
-                pla
-                sta     a:0,y
-                inx
-                cpx     #VALEND - VALTAB
-                bne     @rest
-                ldy     #2              ; the code block, as it is now
-@back:          lda     (VSP),y
-                sta     CODEBV,y
-                dey
-                bpl     @back
-                jsr     REBASE          ; CODEP and TOKP in it again
-                lda     #3
-                jmp     DROP
-@expr:          jsr     EXPR1           ; one expression, then the end
-                lda     #T_EOF
-                jmp     EXPECT
+        .popseg
 
 ; ---------------------------------------------------------------------------
 ; The screen and keyboard: con.at, con.home, con.get, con.inverse.
@@ -479,17 +412,30 @@ CAT:            lda     NARGS
                 sta     (PTR2),y
                 rts
 
+        .pushseg
+        .segment "LANGCF"               ; (for room: a handler there runs
+                                        ; with the $Cxxx ROM switched in)
 ; con.home(): clear the screen, with the cursor at the top left.  Gives
 ; null.
 CHOME:          jsr     HOME
                 jmp     ENULL
 
+        .popseg
+
+        .pushseg
+        .segment "LANGC8"               ; (for room: a handler there runs
+                                        ; with the $Cxxx ROM switched in)
 ; con.text(): text on the whole screen, page 1, with the cursor on the
 ; bottom row (Applesoft's TEXT, after gr's graphics).  Gives null.
 CTEXT:          bit     LOWSCR
                 jsr     SETTXT          ; (the window: all 24 rows)
                 jmp     ENULL
 
+        .popseg
+
+        .pushseg
+        .segment "LANGCX"               ; (for room: a handler there runs
+                                        ; with the $Cxxx ROM switched in)
 ; con.get(): the next key, as a 1-character string, without waiting for
 ; a Return or showing it.  Ctrl-C stops the program, as it does while
 ; one runs (CHKBRK).
@@ -500,6 +446,11 @@ CGET:           jsr     RDKEY           ; (with the cursor shown)
 @key:           and     #$7F
                 jmp     CHR1
 
+        .popseg
+
+        .pushseg
+        .segment "LANGCF"               ; (for room: a handler there runs
+                                        ; with the $Cxxx ROM switched in)
 ; con.inverse(b): print what follows in inverse (true) or normal (false)
 ; text.  Gives null.  Inverse switches the //e's alternate character set
 ; on (ALTCHARSET), which has inverse lowercase where the primary set has
@@ -514,6 +465,8 @@ CINV:           jsr     ARG0R0
                 ldx     #$3F            ; inverse
 @set:           stx     INVFLG
                 jmp     ENULL
+
+        .popseg
 
 FCERR1:         jmp     FCERR
 
@@ -573,6 +526,9 @@ HPOKE:          lda     #1
                 sta     (R1 + 1)
                 jmp     ENULL
 
+        .pushseg
+        .segment "LANGCE"               ; (for room: a handler there runs
+                                        ; with the $Cxxx ROM switched in)
 ; hw.pdl(n): paddle n (0 to 3), 0 to 255.  (Reading one right after
 ; another, the second may need a moment for the timer to run down.)
 HPDL:           ldx     #4
@@ -581,6 +537,8 @@ HPDL:           ldx     #4
                 jsr     PREAD           ; Y = the paddle
                 tya
                 jmp     BYTER0
+
+        .popseg
 
 ; hw.call(address): JSR there.  Gives null.
 ; (@go jumps through the address in R1 + 1, so the machine code's RTS

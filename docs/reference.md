@@ -19,7 +19,7 @@ A program that uses only the first works in both. In plain Eden, a function of `
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
 what to cut. The ROM language is about 11,800 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 234 bytes are free, in pieces (151 of them in
+ROM and the Monitor's free blocks; about 24 bytes are free, in pieces (4 of them in
 $D000–$F7FF). EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
@@ -52,28 +52,35 @@ In the editor:
 - Return anywhere else splits the row at the cursor: what is after the cursor goes on a
   new row below, indented two spaces for each bracket open before it (not counting
   brackets in strings), and one level less if it starts with a closing
-  bracket. With nothing after the cursor, that is a new empty row.
+  bracket. With nothing after the cursor, that is a new empty row. The rows below
+  move down (on a full screen, the last goes below it); only on the screen's bottom
+  row does the screen scroll up instead.
 - A syntax error shows its message and puts the cursor where the error was found, to
   fix it and press Return at the end of the last row again.
-- Up arrow on an entry's first row only beeps: there is no recall of earlier entries
-  (Ctrl-E, below, brings back a function to edit).
+- Up arrow on the screen's top row scrolls the entry down, to show the row above it
+  if the entry goes on above the screen; on the entry's first row it only beeps: there
+  is no recall of earlier entries (Ctrl-E, below, brings back a function to edit).
+  Down arrow likewise scrolls up rows below the screen.
 - Ctrl-E, when the entry is one row holding only a name or names joined by `.` (`f`,
   `d.f`), runs it, then puts ` = ` and its value after it, to edit and run again: type a
   function's name and press Ctrl-E, and the entry becomes `f = (x) => …`, with
   the function's code on as many rows as it needs. The code is listed the way the
   prompt prints a function (below): its rows are filled as far as they go, not laid out
-  by statements, and are not indented. If a row doesn't fit even so (a value
+  by statements, and are not indented. A function longer than the screen scrolls,
+  with its first rows above the screen. If a row doesn't fit even so (a value
   that isn't a function, such as a long list, isn't broken into rows), or the code is
-  longer than the screen, Ctrl-E beeps and leaves it printed, with a new prompt below.
+  too long (below), Ctrl-E beeps and leaves it printed, with a new prompt below.
   In any other entry, Ctrl-E only beeps.
 - Ctrl-X abandons the entry, as Ctrl-Reset does. After a syntax error, the message
   stays on the screen, and the new prompt goes below it.
 - Each row is a line, of up to 38 characters. When a row is full, typing in it beeps:
   split a long line over rows instead, after a `(`, `[`, `{`, an operator or a `,`, or
   between statements.
-- The entry is what is on the screen, so the editor needs 40 columns. It keeps the
-  last row above the bottom of the screen, scrolling up as rows are added, until the
-  entry fills the screen.
+- The editor needs 40 columns. It keeps the entry's last row above the bottom of the
+  screen, scrolling up as rows are added. An entry can be longer than the screen: the
+  rows scrolled off it are kept in the free memory above the heap, 80 bytes for each
+  row on the screen or off it, up to 120 rows. With no room for another row, Return
+  beeps.
 
 How the rows read:
 
@@ -315,7 +322,7 @@ package doesn't have (`math.foo()`); either prints the name first, as for a vari
 | `hw.call(address)` | runs the machine code there (`JSR`); gives null |
 | `hw.pdl(n)` | paddle `n` (0–3), 0–255 (PDL). Read two paddles straight after each other and the second may be off: the timers need a moment to run down |
 | `to.str(x)` | `x` as the prompt would print it, so a string is quoted; functions are printed as their code. At most 255 characters |
-| `to.val(s)` | the value of the expression written in `s`, as `to.str` writes it: `to.val(to.str(x))` is a copy of `x`. `s` may have several rows, each ending with a Return (`to.chr(13)`); names in it are globals. A statement, or anything after the expression, is a syntax error. A function's copy has lost what it captured (see below) |
+| `to.val(s)` | the value of the expression written in `s`, as `to.str` writes it: `to.val(to.str(x))` is a copy of `x`. `s` may have several rows, each ending with a Return (`to.chr(13)`); names in it are globals. A statement, or anything after the expression, is a syntax error. A function's copy has lost what it captured (see below). Extended Eden only |
 | `to.keys(d)` | a list of the dict `d`'s keys, in the order they were added (until a key is removed: the last key takes its place). Anything but a dict is a type error |
 | `to.keys()` | a list of the names of the global variables, as strings, in the order they were declared |
 | `to.chr(code)` | the one-character string with that code (0–255) |
@@ -555,9 +562,9 @@ there:
 
 | Where | Used | Free | What can go there |
 |---|---|---|---|
-| $D000–$F7FF | 10,089 | 151 | anything |
-| The internal $Cxxx ROM | 1,223 | 81 | the collector, and what `MCALL` switches it in for: methods and package functions |
-| The Monitor's and the disassembler's free blocks | 512 | 2 | small pieces at fixed addresses, mostly the editor |
+| $D000–$F7FF | 10,236 | 4 | anything |
+| The internal $Cxxx ROM | 1,288 | 16 | the collector, and what `MCALL` switches it in for: methods and package functions |
+| The Monitor's and the disassembler's free blocks | 498 | 4 | small pieces at fixed addresses, mostly the editor |
 
 Some features can't be cut without cutting the language:
 
@@ -585,7 +592,6 @@ These are the parts that could go, with the ROM they would free and what would b
 | Methods: the dispatcher and its table | 366 | $D000 | (needed for any method or class) |
 | `for (x in c)` | ~180 | $D000 | only the counting `for` |
 | Error message text | 162 | $D000 | numbered errors (about 20 to print the number) |
-| `to.val` | ~145 | $D000 | no way to read back what `to.str` writes |
 | `con` (`print`, `write`, `input`) | 117 | $D000 | |
 | `slice` | 115 | 67 in $D000, the rest $Cxxx | |
 | Ctrl-E | 110 | $D000 | no way to edit a function but typing it again |

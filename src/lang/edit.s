@@ -8,10 +8,14 @@
 ; is a line, with '>' (the first) or '+' in column 0 and up to 39
 ; characters after it.  CH and CV are the cursor.  This takes 40 columns.
 ; The last row stays above the bottom one, so that the return before
-; the entry runs doesn't scroll it.
+; the entry runs doesn't scroll it.  An entry longer than the screen
+; keeps the rest of its rows in the free memory above the heap, ENA rows
+; above the screen and ENB below (EADDR), and Up and Down at the
+; screen's edge bring them back (EPULLUP, EPULLDN).  Nothing allocates
+; while an entry is edited or parsed, so that memory stays free.
 ;
-; There is no text buffer: the screen memory (text page 1, $0400) is the
-; buffer.  Characters there have the high bit set (SP is a space), so
+; There is no other text buffer: the screen memory (text page 1, $0400)
+; is the buffer for the rows on the screen.  Characters there have the high bit set (SP is a space), so
 ; text read from the screen is ANDed with $7F.  BASL/BASH point at the
 ; row being worked on (the Monitor's BASCALC or VTAB set them), and
 ; BAS2L/BAS2H at a second row, for copying.  Typed characters can fill
@@ -34,7 +38,8 @@
 ; last rows; ELS, the next row for the lexer; ERUN, nonzero to run the
 ; entry; EEND, the row after a syntax error's message (1: none); ETMP,
 ; ELEND, EQ, ER and EF, scratch for splitting and joining rows; EDITF,
-; Ctrl-E's flag.
+; Ctrl-E's flag; ENA and ENB, the rows above and below the screen; ECV,
+; the cursor's row counted from the entry's first.
 ;
 ; The editor lives in what was the Monitor's disassembler ($F882-$FA3F,
 ; less the two pieces of the 80-column firmware that stay: lang.cfg,
@@ -109,8 +114,8 @@ EDLOOP:         jsr     VTAB            ; (BASL is the cursor's row)
                 bne     EDLOOP          ; (another control key)
                 jmp     ECTRLE
 @x:             jmp     ECTRLX
-; Down arrow on the last row (EKDOWN): to the end of its text.
-EKEND:          jsr     ECEND
+; Down arrow on the screen's last row of the entry (EKDOWN, EKDNX).
+EKEND:          jsr     EKDNX
                 bra     EDLOOP
 
         .segment "LANGD1B"
@@ -163,7 +168,7 @@ ENEWR2:         jsr     ENEWROW
 ; end of its text (EKEND).  The column stays.
 EKUP:           lda     CV
                 cmp     ETOPR
-                beq     EBEEP           ; on the first row
+                beq     EKUPJ           ; on the screen's first row
                 dec     CV
                 bra     EDLOOPB
 EKDOWN:         lda     CV
@@ -200,6 +205,7 @@ EKLEFT:         ldy     CH
 EBEEP:          jsr     BELL
                 bra     EDLOOPB
 EKJOIN:         jmp     EJOIN           ; (trampolines, for reach)
+EKUPJ:          jmp     EKUPX
 
         .segment "LANGM5"
 
@@ -216,10 +222,9 @@ ECEND:          jsr     ELASTNS
 ; row, and ERUN is set (to ETOPR + 1, which isn't 0); the cursor goes to
 ; the start of the row below the last, and the rest of the screen is
 ; cleared.  LOOP then calls EGETLN, which sees ERUN.
-ERUNIT:         lda     ETOPR           ; (from LOOP: EGETLN)
-                sta     ELS
-                inc     a
-                sta     ERUN
+ERUNIT:         jsr     EPRERUN
+                stz     ELS
+                inc     ERUN            ; (from 0)
                 lda     ELAST
                 sta     CV
                 jsr     VTAB
@@ -238,7 +243,8 @@ ERUNIT:         lda     ETOPR           ; (from LOOP: EGETLN)
 ; row, NESTN is counted down for the open block EGRUN started it with: 0
 ; means every bracket is closed, and C clear tells the lexer it is the
 ; end (T_EOF).  Otherwise EMORE, which doesn't return.
-ENEXTL:         lda     ELAST
+ENEXTL:         lda     ELAST           ; (counted from the first row)
+                jsr     EVOF
                 cmp     ELS
                 bcs     @row            ; a row is left
                 dec     NESTN           ; (the entry's own)
@@ -247,7 +253,7 @@ ENEXTL:         lda     ELAST
 @eof:           rts                     ; (C clear, from the compare)
 @row:           lda     ELS
                 inc     ELS
-                jsr     BASCALC
+                jsr     EVROW
                 jsr     ELASTNS         ; leave out the spaces at the end
                 lda     #0              ; (column Y goes to IN - 1 + Y)
 @c:             sta     IN,y            ; (the 0 first, at the end)
@@ -266,18 +272,12 @@ ENEXTL:         lda     ELAST
 ; The rows below the cursor's move down one, and the new row is cleared
 ; with '+' in column 0; ELAST and CV move down one, and BASL is the new
 ; row.  If the entry's last row is already row 22 (the bottom row, 23,
-; is kept empty), the screen scrolls up first, unless the entry starts
-; at the top: then there is no room.
-ENEWROW:        lda     ELAST
-                cmp     #22
-                bcc     @room
-                lda     ETOPR           ; (low on the screen: scroll, if
-                beq     @rts            ; the entry isn't all of it)
-                jsr     SCROLL
-                dec     ETOPR
-                dec     ELAST
-                dec     CV
-@room:          ldx     ELAST           ; move the rows below down
+; is kept empty), it goes below the screen first, or the screen scrolls
+; up if the cursor is on it (EMKROOM).
+ENEWROW:        jsr     EROOM           ; (C set: no room for more rows)
+                bcs     @rts
+                jsr     EMKROOM
+          ldx     ELAST           ; move the rows below down
 @down:          cpx     CV              ; (from the last up)
                 beq     @new
                 txa
@@ -292,7 +292,16 @@ ENEWROW:        lda     ELAST
                 ldx     #'+' | $80
                 jsr     ECLR
                 clc
-@rts:           rts                     ; (C set from the CMP #22)
+@rts:           rts                     ; (C set from EROOM)
+
+; A row was taken out (EJOIN): the last below the screen, if any, comes
+; back to fill the screen's rows again.
+EFILL:          lda     ENB
+                beq     @rts
+                jmp     EPULLDN
+@rts:           rts
+
+        .segment "LANG2"                ; (for room)
 
 ; Copy row A to row X.  BASL is row A after.
 ; (All 40 columns, column 0 too.  BAS2 is row X.)  Keeps X.
@@ -305,11 +314,22 @@ ECPROW:         pha
                 sta     BAS2H
                 pla
                 jsr     BASCALC         ; BASL = row A
-                ldy     #EMAXW
+; Copy the 40 bytes at BASL to BAS2.
+ECOPY:          ldy     #EMAXW
 @c:             lda     (BASL),y
                 sta     (BAS2L),y
                 dey
                 bpl     @c
+                rts
+
+        .segment "LANGD2"
+
+; A = screen row A, counted from the entry's first row (ENEXTL, EDEPTH;
+; the rows above the screen come first: EVROW).
+EVOF:           sec
+                sbc     ETOPR
+                clc
+                adc     ENA
                 rts
 
 ; Clear row A, with X in column 0.  BASL is that row after.
@@ -332,6 +352,8 @@ ECLR:           jsr     BASCALC
 ; ERUN set (EGRUN).
 EGETLN:         lda     ERUN
                 bne     EGRUN
+                stz     ENA             ; no rows off the screen yet
+                stz     ENB
                 lda     CH              ; a new entry: on a row of its own,
                 beq     @col0           ; above the bottom one
                 jsr     CROUT
@@ -389,16 +411,22 @@ EDERR:          bit     PARSING
                 sec
                 sbc     ELAST
                 stx     ELAST
-                tax                     ; X = how far it moved
-                clc
+                clc                     ; (A: how far it moved)
                 adc     ETOPR
                 bmi     @loop           ; (off the top)
                 sta     ETOPR
-                txa
+                ldx     ELS             ; the row with the error, counted
+                dex                     ; from the first
+                stx     ER
+@back:          lda     ER              ; above the screen's rows: bring
+                cmp     ENA             ; rows back until it is there
+                bcs     @on
+                jsr     EPULLUP
+                bra     @back
+@on:            sbc     ENA             ; (C set) its row on the screen
                 clc
-                adc     ELS
-                dec     a
-                sta     CV              ; the row with the error
+                adc     ETOPR
+                sta     CV
                 ldx     TOKS
                 inx
                 stx     CH              ; at the token it was found at
@@ -440,23 +468,24 @@ EPRE:           dec     CV              ; (it printed nothing: ERUNIT)
                 ldx     CV              ; keep the bottom row empty
                 cpx     #23
                 bcc     @rows
+                jsr     ESTASH
                 jsr     SCROLL
                 dec     CV
-                dex
-@rows:          stx     ELAST           ; every row up to the '>' one
-@up:            txa                     ; starts with '+'
+                ldx     CV
+@rows:          stx     ELAST
+@up:            cpx     ETOPR           ; every row after the first
+                beq     EPREOK          ; starts with '+'
+                txa
                 jsr     BASCALC
                 lda     (BASL)
-                cmp     #'>' | $80
-                beq     @ok
                 cmp     #'+' | $80
                 bne     @bad
                 dex
-                bpl     @up             ; (past row 0: no '>' left)
-@bad:           jsr     BELL            ; (the value stays printed, and a
+                bra     @up
+@bad:
+EPREBAD:        jsr     BELL            ; (the value stays printed, and a
                 jmp     LOOP            ; new prompt goes below it)
-@ok:            stx     ETOPR
-                lda     #1
+EPREOK:         lda     #1
                 jmp     ENOMSG
 
 ; A = the brackets open before the cursor, from the entry's first row,
@@ -468,14 +497,16 @@ EPRE:           dec     CV              ; (it printed nothing: ERUNIT)
 ; next character.  For EINDENT
 ; (a split row's indent).
 EDEPTH:         stz     ETMP
-                lda     ETOPR
-                sta     ER
+                lda     CV              ; ECV: the cursor's row, and ER
+                jsr     EVOF            ; the one being read, counted from
+                sta     ECV             ; the entry's first
+                stz     ER
 @row:           lda     ER
-                jsr     BASCALC
+                jsr     EVROW
                 stz     EQ              ; (strings end with the row)
                 ldy     #1
 @ch:            lda     ER              ; on the cursor's row, stop at
-                cmp     CV              ; the cursor
+                cmp     ECV             ; the cursor
                 bne     @any
                 cpy     CH
                 bcs     @done
@@ -510,7 +541,7 @@ EDEPTH:         stz     ETMP
                 dec     ETMP
                 bra     @ch
 @next:          lda     ER              ; the next row, up to the cursor's
-                cmp     CV
+                cmp     ECV
                 bcs     @done
                 inc     ER
                 bra     @row
@@ -558,6 +589,8 @@ EKRETX:         jsr     ELASTNS         ; the end of the text after the
                 lda     CV
                 cmp     ELAST
                 bne     @split
+                lda     ENB             ; (rows below the screen's: not
+                bne     @split          ; the last)
                 jmp     ERUNIT          ; the last row: run the entry
 @text:          iny
                 sty     ELEND
@@ -587,6 +620,8 @@ ERCH:           lda     ER
 ECTRLE:         lda     ELAST
                 cmp     ETOPR
                 bne     EBEEPX          ; more than one row
+                lda     ENB             ; (none below the screen, which
+                bne     EBEEPX          ; a run doesn't read)
                 jsr     ELASTNS         ; (BASL: its row)
 @c:             lda     (BASL),y        ; (column 0, '>', if it's empty)
                 and     #$7F
@@ -601,6 +636,14 @@ ECTRLE:         lda     ELAST
                 jmp     ERUNIT
 EBEEPX:         jmp     EBEEP
 
+; Up arrow on the screen's first row of the entry (EKUP): the row above
+; comes back, if there is one.
+EKUPX:          lda     ENA
+                beq     EBEEPX
+                jsr     EPULLUP
+                dec     CV
+                jmp     EDLOOP
+
 ; Delete at the start of a row (EKLEFT): join it to the row above, with
 ; a space between, if it fits.  Left arrow there beeps.
 ; A is the key.  The row's text, without its indent, goes after the text
@@ -611,8 +654,12 @@ EJOIN:          cmp     #$FF
                 bne     EBEEPX          ; left arrow
                 lda     CV
                 cmp     ETOPR
-                beq     EBEEPX          ; (the first row)
-                jsr     ELASTNS         ; its text, columns EQ to ELEND - 1
+                bne     @j
+                lda     ENA             ; the screen's first: the row above
+                beq     EBEEPX          ; comes back (none: the first row)
+                jsr     EPULLUP
+                jsr     VTAB
+@j:             jsr     ELASTNS         ; its text, columns EQ to ELEND - 1
                 iny                     ; (1 and 1 if it is empty)
                 sty     ELEND
                 ldy     #1
@@ -653,6 +700,7 @@ EJOIN:          cmp     #$FF
                 jsr     ECLR
                 dec     ELAST
                 dec     CV
+                jsr     EFILL           ; (a row from below the screen)
                 jmp     ERCH
 
 ; ---------------------------------------------------------------------------
@@ -751,3 +799,199 @@ EINDENT:        jsr     EDEPTH          ; X = the depth
 INSDS1:         ldx     PCL
                 ldy     PCH
                 jmp     PRYX2
+
+; ---------------------------------------------------------------------------
+; Rows off the screen.  An entry may be longer than the screen: ENA of
+; its rows are above the screen's, and ENB below.  They are kept in the
+; free memory above the heap, at HEAPNX: nothing allocates while an entry
+; is edited, nor while it is parsed (which only checks it), and after
+; that they aren't needed.  Each is 40 bytes, the row as the screen
+; holds it (column 0's '>' or '+' too, and the high bits), so a pointer
+; to one reads like BASL does.  Row n above the screen is kept at HEAPNX
+; + 80 * n, and row n below at 40 bytes after that (EADDR); n < 120.
+; Row n above is the entry's row n, counted from its first, and the
+; screen's rows come after them (EVROW); the rows below are the nearest
+; last.  ENB is 0 when the entry runs, since Return runs it only on its
+; last row.
+
+        .segment "LANG2"
+
+; BASL = the entry's row A, counted from its first.  Uses X and BAS2.
+EVROW:          cmp     ENA
+                bcc     @above
+                sbc     ENA             ; (C set) on the screen
+                clc
+                adc     ETOPR
+                jmp     BASCALC
+@above:         ldx     #0
+                jsr     EADDR
+                sta     BASL
+                sty     BASH
+                rts
+
+; BAS2 = where row A above the screen (X = 0) or below it (X = 1) is
+; kept: HEAPNX + 40 * (2 * A + X).  It is in A (low) and Y (high) too.
+; Uses X.
+EADDR:          cpx     #1              ; (C = X)
+                rol     a
+                tax
+                lda     HEAPNX
+                ldy     HEAPNX + 1
+                inx
+@add:           dex
+                beq     @done
+                clc
+                adc     #EMAXW + 1
+                bcc     @add
+                iny
+                bra     @add
+@done:          sta     BAS2L
+                sty     BAS2H
+                rts
+
+; C set if there is no room for another row in the entry: if it has 120
+; rows, or if the heap's free memory doesn't reach past where the last
+; would be kept, if all of them were off the screen (each side's rows
+; then fit, however they are shared).
+EROOM:          lda     ELAST           ; the rows: above and on the
+                jsr     EVOF            ; screen,
+                sec
+                adc     ENB             ; and below
+                cmp     #120
+                bcs     ECHKR
+                ldx     #1
+                jsr     EADDR
+; C set if the 40 bytes at BAS2 aren't free heap: they must end on a page
+; below HEAPLIM (where a memory block may start), and RESERVE below the
+; value stack, as ALLOCH's would.  (By pages, to be simple.)
+ECHK:           lda     BAS2H
+                inc     a
+                cmp     HEAPLIM
+                bcs     ECHKR
+                adc     #>RESERVE
+                cmp     VSP + 1
+ECHKR:          rts
+
+; Before Return runs the entry (ERUNIT): if more than 20 of its rows are
+; on the screen,
+; the first go above it (and stay on the screen), so that the 3 rows a
+; syntax error prints below the entry can't scroll any of it off the top
+; before EDERR finds it.
+EPRERUN:        lda     ELAST
+                sec
+                sbc     ETOPR
+                cmp     #20
+                bcc     ECHKR
+                jsr     EPUSHT
+                bra     EPRERUN
+
+; Take the last row above the screen (X = 0) or below it (X = 1) back,
+; into screen row A.  BASL is that row after.
+EPOP:           pha
+                dec     ENA,x
+                lda     ENA,x
+                jsr     EADDR
+                pla
+                jsr     BASCALC
+                ldy     #EMAXW
+@c:             lda     (BAS2L),y
+                sta     (BASL),y
+                dey
+                bpl     @c
+                rts
+
+; The entry's first row on the screen goes above it, and ETOPR down one
+; (the screen is left as it is).
+EPUSHT:         lda     ETOPR
+                inc     ETOPR
+                ldx     #0
+; Keep screen row A as the last above the screen (X = 0) or below it (X =
+; 1).  C set if there was no room (EROOM checks before a row is added,
+; so only Ctrl-E's listing, ESTASH, can run out).
+EPUSH:          jsr     BASCALC
+                phx
+                lda     ENA,x
+                cmp     #120
+                bcs     @full
+                jsr     EADDR
+                jsr     ECHK
+                bcs     @full
+                jsr     ECOPY           ; (BASL to BAS2)
+                plx
+                inc     ENA,x
+                clc
+                rts
+@full:          plx
+                rts
+
+; Ctrl-E's listing (EPRE) is about to scroll the screen up (LBREAK): the
+; entry's first row goes up one, and if it is at the top it goes above
+; the screen.  With no room for it, EPRE gives up (EPREBAD: a beep, and
+; the rest isn't listed).  (While editing, EROOM has made sure of room.)
+ESTASH:         lda     ETOPR
+                bne     @up
+                jsr     EPUSHT
+                bcc     @up
+                jmp     EPREBAD
+@up:            dec     ETOPR
+                rts
+
+; Room for a row below the cursor's (ENEWROW, EPULLUP): if the entry's
+; last row is row 22, it goes below the screen, or, if the cursor is on
+; it, the screen scrolls up (ESCRUP).  So the cursor's row stays where it
+; is unless it is at the bottom.
+EMKROOM:        lda     ELAST
+                cmp     #22
+                bcc     ESCRUR
+                cmp     CV
+                bne     EMKBEL
+; Room for a row below: the screen scrolls up one, and the entry's first
+; row goes above it if it was at the top.
+ESCRUP:         jsr     ESTASH
+                jsr     SCROLL
+                dec     ELAST
+                dec     CV
+ESCRUR:         rts
+EMKBEL:         dec     ELAST           ; (A: row 22)
+                ldx     #1
+                jmp     EPUSH
+
+; The last row above the screen comes back, above the screen's rows of
+; the entry.  CV stays on its row.  If the entry starts at the top of the
+; screen, its rows move down one (and if its last is row 22, that goes
+; below the screen first).
+EPULLUP:        lda     ETOPR
+                bne     @room
+                jsr     EMKROOM         ; (CV is 0)
+@down:          ldx     ELAST           ; (from the last up)
+@d:             txa
+                inx
+                jsr     ECPROW          ; (row X to X + 1)
+                dex
+                dex
+                bpl     @d
+                inc     ELAST
+                inc     CV
+                inc     ETOPR
+@room:          dec     ETOPR
+                lda     ETOPR
+                ldx     #0
+                jmp     EPOP
+
+; Down arrow on the screen's last row of the entry (EKDOWN): the row
+; below comes back, if there is one; if not, the cursor goes to the end
+; of the text.
+EKDNX:          lda     ENB
+                bne     @pull
+                jmp     ECEND
+@pull:          inc     CV
+; The last row below the screen comes back, below the screen's rows of
+; the entry (which scroll up first if the last is row 22).
+EPULLDN:        lda     ELAST
+                cmp     #22
+                bcc     @room
+                jsr     ESCRUP
+@room:          inc     ELAST
+                lda     ELAST
+                ldx     #1
+                jmp     EPOP
