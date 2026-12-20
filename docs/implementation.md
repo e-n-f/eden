@@ -645,6 +645,12 @@ that it breaks a row only after a `, `, `; ` or `{ ` in code, none of
 which can end a statement. `os.load` reads the file, puts the string in
 place of its argument and goes on into `to.val`.
 
+**`hw`**: EDEN.SYSTEM's table lists the ROM's four functions and its
+own `hw.sleep`, which multiplies its argument by 100 and waits that
+many hundredths, each the Monitor's `WAIT` with A = 61 (10,184 cycles
+with the loop, 9.98 ms at the //e's 1.0205 MHz), checking for Ctrl-C
+(`CHKBRK`) between them.
+
 **`math`** (`math.s`): EDEN.SYSTEM's table lists the ROM's four
 functions and its own `abs`, `sin`, `cos`, `tan`, `atn`, `log`, `exp`,
 `pow`, `mod` and `pi`, which work on `fp.s`'s FAC and ARG. Each reduces
