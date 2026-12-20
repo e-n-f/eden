@@ -19,7 +19,7 @@ A program that uses only the first works in both. In plain Eden, a function of `
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
 what to cut. The ROM language is about 11,750 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 138 bytes are free, in pieces (94 of them in
+ROM and the Monitor's free blocks; about 152 bytes are free, in pieces (108 of them in
 $D000–$F7FF). EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
@@ -585,7 +585,7 @@ there:
 
 | Where | Used | Free | What can go there |
 |---|---|---|---|
-| $D000–$F7FF | 10,146 | 94 | anything |
+| $D000–$F7FF | 10,132 | 108 | anything |
 | The internal $Cxxx ROM | 1,263 | 41 | the collector, and what `MCALL` switches it in for: methods and package functions |
 | The Monitor's and the disassembler's free blocks | 499 | 3 | small pieces at fixed addresses, mostly the editor |
 
@@ -610,7 +610,7 @@ These are the parts that could go, with the ROM they would free and what would b
 | Feature | Bytes | Where | Without it |
 |---|---|---|---|
 | Floats (`fp.s`, and conversions) | ~1,353 | $D000 | integers only; `/` would divide whole numbers, and printing and reading integers would need about 80 back |
-| Function printing (`listing.s`, `PRFN`) | 672 | $D000 | functions would print as a placeholder, and Ctrl-E couldn't list them |
+| Function printing (`listing.s`, `PRFN`) | 658 | $D000 | functions would print as a placeholder, and Ctrl-E couldn't list them |
 | Splitting and joining rows, and indenting them (`EJOIN`, `EKRETX`, `EDEPTH`, `EINDENT`) | 378 | $D000 | Return only runs the entry or adds a row; Delete doesn't join rows |
 | Methods: the dispatcher and its table | 366 | $D000 | (needed for any method or class) |
 | `for (x in c)` | ~180 | $D000 | only the counting `for` |

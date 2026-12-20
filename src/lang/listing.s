@@ -204,27 +204,18 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 jmp     @operand
 ; Measure what comes before the next place to break, by listing it with
 ; COUT counting the characters, and break the row if it doesn't fit.
-; CODEP, T2, T3, LDEP, LBLK and CSW are saved on the 6502 stack and put
-; back, so the same tokens are listed again for real afterwards.  LCOL
-; starts at the cursor's column (CH) and LCOUNT adds one for each
-; character.  If it reaches 40, the text would reach the last column of
-; the screen (where COUT would wrap it), so the row is broken first.
-@fit:           lda     CODEP + 1
+; The bytes in LSAVES (CODEP, T2, T3, LDEP, LBLK and CSW) are saved on
+; the 6502 stack and put back, so the same tokens are listed again for
+; real afterwards.  LCOL starts at the cursor's column (CH) and LCOUNT
+; adds one for each character.  If it reaches 40, the text would reach
+; the last column of the screen (where COUT would wrap it), so the row is
+; broken first.
+@fit:           ldx     #LSAVEN - 1     ; push them, the last first
+@push:          ldy     LSAVES,x
+                lda     a:0,y
                 pha
-                lda     CODEP
-                pha
-                lda     T2
-                pha
-                lda     LDEP
-                pha
-                lda     LBLK
-                pha
-                lda     CSW + 1
-                pha
-                lda     CSW
-                pha
-                lda     T3              ; (after an operand?  Measuring
-                pha                     ; changes it)
+                dex
+                bpl     @push
                 lda     #<LCOUNT        ; output only counts
                 sta     CSW
                 lda     #>LCOUNT
@@ -234,22 +225,13 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 dec     LMEAS           ; ($FF: measuring)
                 jsr     @tok            ; list up to the next place
                 stz     LMEAS
-                pla
-                sta     T3
-                pla
-                sta     CSW
-                pla
-                sta     CSW + 1
-                pla
-                sta     LBLK
-                pla
-                sta     LDEP
-                pla
-                sta     T2
-                pla
-                sta     CODEP
-                pla
-                sta     CODEP + 1
+                ldx     #0              ; pull them, the first first
+@pull:          pla
+                ldy     LSAVES,x
+                sta     a:0,y
+                inx
+                cpx     #LSAVEN
+                bne     @pull
                 lda     LCOL
                 cmp     #40             ; (EMAXW + 1)
                 bcc     LBRTS           ; it fits: on with this row
@@ -322,6 +304,10 @@ LNEST:          cmp     #T_FUNC
                 dec     LDEP
                 rts
 LOPENS:         .byte   T_LP, T_LB, T_LBRACE, T_BLOCK
+; The zero-page bytes that @fit saves while measuring (T3: after an
+; operand?  Measuring changes it).
+LSAVES:         .byte   CODEP, CODEP + 1, T2, T3, LDEP, LBLK, CSW, CSW + 1
+LSAVEN          = * - LSAVES
         .popseg
 
 ; C set if the lister has reached LEND.
