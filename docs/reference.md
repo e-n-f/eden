@@ -18,8 +18,8 @@ A program that uses only the first works in both. In plain Eden, a function of `
 `gr`, or of `math` beyond the ROM's, is an unknown name error.
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
-what to cut. The ROM language is about 11,750 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 282 bytes are free, in pieces (238 of them in
+what to cut. The ROM language is about 12,000 bytes, in $D000–$F7FF, the internal $Cxxx
+ROM and the Monitor's free blocks; about 52 bytes are free, in pieces (4 of them in
 $D000–$F7FF). EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
@@ -47,14 +47,19 @@ In the editor:
   fit in one row, it beeps. So Delete at the start of an empty row removes it.
 - Return with the cursor after the end of the last row runs the entry if its brackets
   are closed. If they aren't, it starts a new row, indented two spaces for each bracket
-  still open; to type a closing `}` at the left, press Delete twice first. Return on an
-  empty entry only gives a new prompt.
+  still open. Return on an empty entry only gives a new prompt.
 - Return anywhere else splits the row at the cursor: what is after the cursor goes on a
   new row below, indented two spaces for each bracket open before it (not counting
   brackets in strings), and one level less if it starts with a closing
   bracket. With nothing after the cursor, that is a new empty row. The rows below
   move down (on a full screen, the last goes below it); only on the screen's bottom
   row does the screen scroll up instead.
+- Tab indents the cursor's row as Return would have: two spaces for each bracket open
+  before it, one level less if it starts with a closing bracket. The cursor goes to the
+  start of its text.
+- `}` typed with only spaces before it in its row does the same, for the row it then
+  starts: so after Return, typing `}` moves it out a level. After other text, or in
+  the row's first column, `}` is typed as any character is.
 - A syntax error shows its message and puts the cursor where the error was found, to
   fix it and press Return at the end of the last row again.
 - Up arrow on the screen's top row scrolls the entry down, to show the row above it
@@ -65,8 +70,8 @@ In the editor:
   `d.f`), runs it, then puts ` = ` and its value after it, to edit and run again: type a
   function's name and press Ctrl-E, and the entry becomes `f = (x) => …`, with
   the function's code on as many rows as it needs. The code is listed the way the
-  prompt prints a function (below): its rows are filled as far as they go, not laid out
-  by statements, and are not indented. A function longer than the screen scrolls,
+  prompt prints a function (below): a statement to a row, indented. A function longer
+  than the screen scrolls,
   with its first rows above the screen. If a row doesn't fit even so (a value
   that isn't a function, such as a long list, isn't broken into rows), or the code is
   too long (below), Ctrl-E beeps and leaves it printed, with a new prompt below.
@@ -261,10 +266,33 @@ p.scale(2)
 p.len()                              → 10
 ```
 
-A function prints as its code, with its own spacing. Each row is filled as far as it goes, up to 39 columns, and broken only
-after something that can't end a statement (an operator, `,`, `;`, `=>`, `else`, an
-opening bracket), so that the rows read back as the same code. A part with no such place
-in it that is longer than a row (a long string, say) is wrapped by the screen.
+A function prints as its code, with its own spacing. A block's statements are on rows
+of their own: a new row starts after a block's `{` and in place of the `;` between two
+statements, and its `}` is on a row of its own, lined up with the row its `{` is on,
+with what follows it (`} else {`, `}, 3)`). An empty block stays `{ }`, and a `;` just
+before a `}` is left out: a block has no value, so `return s; }` is `return s }`. Each
+row is indented two spaces for each bracket still open, as the editor indents. A row too long for the screen is broken, up to 39
+columns, only after something that can't end a statement (an operator, `,`, `=>`,
+`else`, an opening bracket), so that the rows read back as the same code. A part with
+no such place in it that is longer than a row (a long string, say) is wrapped by the
+screen.
+
+```
+>let f = (n) => { let s = 0
++  for (let i = 0; i < n; i += 1) {
++    if (i > 2) { s += i } }
++  return s }
+>f
+(n) => {
+  let s = 0
+  for (let i = 0; i < n; i += 1) {
+    if (i > 2) {
+      s += i
+    }
+  }
+  return s
+}
+```
 
 ## Methods
 
@@ -562,9 +590,9 @@ there:
 
 | Where | Used | Free | What can go there |
 |---|---|---|---|
-| $D000–$F7FF | 10,002 | 238 | anything |
+| $D000–$F7FF | 10,236 | 4 | anything |
 | The internal $Cxxx ROM | 1,263 | 41 | the collector, and what `MCALL` switches it in for: methods and package functions |
-| The Monitor's and the disassembler's free blocks | 499 | 3 | small pieces at fixed addresses, mostly the editor |
+| The Monitor's and the disassembler's free blocks | 495 | 7 | small pieces at fixed addresses, mostly the editor |
 
 Some features can't be cut without cutting the language:
 
@@ -579,7 +607,7 @@ Some features can't be cut without cutting the language:
 | Lists and indexing | ~480 |
 | Functions and closures | 969 |
 | The prompt loop, cold start and errors | ~450 |
-| The editor's basics (429 of them in the Monitor's free blocks) | ~494 |
+| The editor's basics (425 of them in the Monitor's free blocks) | ~494 |
 | The collector (in the $Cxxx ROM) | 876 |
 
 These are the parts that could go, with the ROM they would free and what would be lost:
@@ -587,7 +615,7 @@ These are the parts that could go, with the ROM they would free and what would b
 | Feature | Bytes | Where | Without it |
 |---|---|---|---|
 | Floats (`fp.s`, and conversions) | ~1,353 | $D000 | integers only; `/` would divide whole numbers, and printing and reading integers would need about 80 back |
-| Function printing (`listing.s`, `PRFN`) | 528 | $D000 | functions would print as a placeholder, and Ctrl-E couldn't list them |
+| Function printing (`listing.s`, `PRFN`) | 658 | $D000 | functions would print as a placeholder, and Ctrl-E couldn't list them |
 | Splitting and joining rows, and indenting them (`EJOIN`, `EKRETX`, `EDEPTH`, `EINDENT`) | 378 | $D000 | Return only runs the entry or adds a row; Delete doesn't join rows |
 | Methods: the dispatcher and its table | 366 | $D000 | (needed for any method or class) |
 | `for (x in c)` | ~180 | $D000 | only the counting `for` |
@@ -595,6 +623,7 @@ These are the parts that could go, with the ROM they would free and what would b
 | `con` (`print`, `write`, `input`) | 117 | $D000 | |
 | `slice` | 115 | 67 in $D000, the rest $Cxxx | |
 | Ctrl-E | 110 | $D000 | no way to edit a function but typing it again |
+| Tab, and `}` indenting its row (`ECLOSE`, `EREIND`, and `ECTRL` for the control keys) | 100 | $D000 | rows indented by hand: Delete and Space |
 | Packages: the mechanism and argument checks | 97 | $D000 | (needed for any package) |
 | `math` (`floor`, `ceil`, `rnd`, `sqrt`) | 242 | 85 in $D000, the rest $Cxxx | |
 | `math.rnd` | 87 | 48 in $D000 | |

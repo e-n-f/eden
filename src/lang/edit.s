@@ -87,9 +87,10 @@ XBRA    = $80
 ; Each handler ends by jumping back here (EDLOOP or EDLOOPB), or goes to
 ; LOOP to run the entry or start a new one.  The //e's keys: right arrow
 ; $95 (Ctrl-U), Return $8D, up arrow $8B (Ctrl-K), down arrow $8A
-; (Ctrl-J), Delete $FF, left arrow $88 (Ctrl-H), Ctrl-X $98, Ctrl-E $85;
-; $A0-$FE are characters to insert.  The handler for left arrow and Delete
-; gets the key in A, to tell them apart.
+; (Ctrl-J), Delete $FF, left arrow $88 (Ctrl-H), Ctrl-X $98, Ctrl-E $85,
+; Tab $89 (the other control keys, ECTRL); $A0-$FE are characters to
+; insert ('}' first goes to ECLOSE).  The handler for left arrow and
+; Delete gets the key in A, to tell them apart.
 EDLOOP:         jsr     VTAB            ; (BASL is the cursor's row)
                 jsr     RDKEY
                 cmp     #$95            ; right arrow
@@ -107,13 +108,11 @@ EDLOOP:         jsr     VTAB            ; (BASL is the cursor's row)
                 cmp     #$88            ; left arrow
 @left:          XB      XBEQ, EKLEFT
                 cmp     #SP             ; a character ($A0-$FE)
-                XB      XBCS, EKINS
-                cmp     #$98            ; Ctrl-X
-                beq     @x
-                cmp     #$85            ; Ctrl-E
-                bne     EDLOOP          ; (another control key)
-                jmp     ECTRLE
-@x:             jmp     ECTRLX
+                bcc     @ctl
+                cmp     #'}' | $80
+                XB      XBNE, EKINS
+                jmp     ECLOSE
+@ctl:           jmp     ECTRL           ; Ctrl-X, Ctrl-E, Tab
 ; Down arrow on the screen's last row of the entry (EKDOWN, EKDNX).
 EKEND:          jsr     EKDNX
                 bra     EDLOOP
@@ -440,17 +439,46 @@ EDERR:          bit     PARSING
 
         .segment "LANG"
 
-; Ctrl-X: abandon the entry.  The next prompt goes below it, or below
-; the message of a syntax error in it (EEND, from EDERR).
-; (EEND - 1 is the message's row, or 0 when EEND is 1: no message.)
-; LOOP's EGETLN then starts the new entry on the next row.
-ECTRLX:         lda     EEND
-                dec     a
-                cmp     ELAST
-                bcs     @below          ; the message is below the entry
-                lda     ELAST
-@below:         sta     CV
-                jmp     LOOP
+; Indent the cursor's row as Return would have (Tab, and ECLOSE): its
+; text, from its first character (EF) to its last (ELEND - 1), moves to
+; the column EINDENT gives (ER), and the cursor goes to its start.
+; (EDEPTH counts the brackets before the cursor: with the cursor at the
+; text's start, those before the row.)  BASL is the cursor's row.
+EREIND:         jsr     ELASTNS
+                iny
+                sty     ELEND
+                ldy     #1
+                jsr     EFIRST
+                sty     EF
+                sty     CH
+                jsr     EINDENT         ; (A = ER)
+                sta     CH
+; Move the text from column EF to ER: left in one pass (EMOVE), and
+; right by rotating columns 1-39 right one (column 39 to 1), ER - EF
+; times.  (The text fits, from EINDENT.)
+                sec                     ; (A = ER)
+                sbc     EF
+                beq     @rts
+                bcc     @left
+                tax
+@rot:           ldy     #EMAXW
+                lda     (BASL),y
+                pha
+@r:             dey                     ; columns 38 down to 1, right one
+                lda     (BASL),y
+                iny
+                sta     (BASL),y
+                dey
+                cpy     #1
+                bne     @r
+                pla
+                sta     (BASL),y
+                dex
+                bne     @rot
+@rts:           rts
+@left:          ldy     EF              ; (in place: EMOVE copies up)
+                ldx     CV
+                jmp     EMOVE
 
 ; After an entry from Ctrl-E has run (LOOP): edit it again, with " = "
 ; and the value after it, which is a function's code with its rows broken
@@ -555,9 +583,6 @@ EDEPTH:         stz     ETMP
                 lda     #0              ; (negative: 0)
 @rts:           rts
 
-; The brackets, for EDEPTH and EINDENT: the opening ones (0-2), then the
-; closing ones (3-5).
-EBRACK:         .byte   "([{)]}"
 
         .segment "LANG2"
 
@@ -585,7 +610,6 @@ EKRETX:         jsr     ELASTNS         ; the end of the text after the
                 jsr     EFIRST          ; (leading spaces stay behind)
                 sty     EF
                 jsr     EINDENT         ; ER = its new column
-                sta     ER
                 jsr     ENEWROW         ; (BASL: the new row)
                 bcs     EBEEPX          ; no room
                 ldy     EF
@@ -596,6 +620,33 @@ EKRETX:         jsr     ELASTNS         ; the end of the text after the
 ERCH:           lda     ER
                 sta     CH
                 jmp     EDLOOP
+
+; The brackets, for EDEPTH and EINDENT: the opening ones (0-2), then the
+; closing ones (3-5).
+EBRACK:         .byte   "([{)]}"
+
+; The control keys that aren't arrows, Return or Delete (EDLOOP): Ctrl-X,
+; Ctrl-E and Tab.  Others do nothing.
+ECTRL:          cmp     #$98            ; Ctrl-X
+                beq     ECTRLX
+                cmp     #$85            ; Ctrl-E
+                beq     ECTRLE
+                cmp     #$89            ; Tab: the row's indent again
+                bne     @l
+                jsr     EREIND
+@l:             jmp     EDLOOP
+
+; Ctrl-X: abandon the entry.  The next prompt goes below it, or below
+; the message of a syntax error in it (EEND, from EDERR).
+; (EEND - 1 is the message's row, or 0 when EEND is 1: no message.)
+; LOOP's EGETLN then starts the new entry on the next row.
+ECTRLX:         lda     EEND
+                dec     a
+                cmp     ELAST
+                bcs     @below          ; the message is below the entry
+                lda     ELAST
+@below:         sta     CV
+                jmp     LOOP
 
 ; Ctrl-E: if the entry is one row with only a name in it (or names with
 ; dots between, as d.f), run it, then edit it again (EPRE).  Otherwise
@@ -620,6 +671,25 @@ ECTRLE:         lda     ELAST
                 sta     EDITF
                 jmp     ERUNIT
 EBEEPX:         jmp     EBEEP
+
+; '}' (EDLOOP): typed with only spaces before it in its row, it goes in
+; the last of them, and the row is indented again (EREIND), with the
+; cursor after it.  Otherwise (and in column 1) it is inserted as any
+; character is (EKINS).
+ECLOSE:         pha                     ; (the key)
+                lda     CH              ; the first character before the
+                sta     ELEND           ; cursor, or CH if there is none
+                ldy     #1
+                jsr     EFIRST
+                pla
+                cpy     CH
+                bne     @ins            ; some text before it
+                dey
+                beq     @ins            ; column 1
+                sta     (BASL),y        ; over the space before the cursor
+                jsr     EREIND
+                jmp     EKRIGHT         ; the cursor after it
+@ins:           jmp     EKINS
 
 ; Delete at the start of a row (EKLEFT): join it to the row above, with
 ; a space between, if it fits.  Left arrow there beeps.
@@ -733,7 +803,7 @@ EMOVE:          phy
                 bra     @c
 @rts:           rts
 
-; A = the column for text moved to a new row (EKRETX): two for each
+; A and ER = the column for text moved to a new row (EKRETX): two for each
 ; bracket open before the cursor, one fewer if the text starts with a
 ; closing one, and no further than leaves room for the text.
 ; (Column 2 * depth + 1, after the '+'.  The text is EF to ELEND - 1 of
@@ -750,7 +820,7 @@ EINDENT:        jsr     EDEPTH          ; X = the depth
                 beq     @out
                 dey
                 bpl     @cl
-                bra     @col
+                inx                     ; (none: the DEX undone)
 @out:           dex                     ; one level less
 @col:           txa
                 asl     a
@@ -763,7 +833,8 @@ EINDENT:        jsr     EDEPTH          ; X = the depth
                 cmp     ETMP
                 bcc     @rts            ; less than that: the room
                 lda     ETMP
-@rts:           rts
+@rts:           sta     ER
+                rts
 
 ; (BRK in the Monitor prints the PC with this, the disassembler's.)
 ; The Monitor's BRK handler calls INSDS1 ($F882 before) to print the
