@@ -1266,6 +1266,27 @@ e
 >e
 (x) => { }'
 
+# No space at the end of a row: a keyword just before a block's }, which
+# is on the next row.
+check "function listing, keywords before }" 'let f = () => {LBRACE}
+for (;;) {LBRACE} break {RBRACE}
+return {RBRACE}
+to.str(f).length()
+f
+' \
+'>let f = () => {
++  for (;;) { break }
++  return }
+>to.str(f).length()
+45
+>f
+() => {
+  for (;;) {
+    break
+  }
+  return
+}'
+
 check "editor" 'let f = (x) => {LBRACE}
 return x +* 2
 {DEL}{RIGHT}{RIGHT}{RIGHT}

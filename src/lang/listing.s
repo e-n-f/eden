@@ -4,9 +4,9 @@
 ; have a space on each side; a - after something that isn't an operand is
 ; unary, and has none.
 ; (So do => and the op= operators; a : in a dict has a space only after
-; it.  A , or ; has a space after it, unless what follows is ) ] } ; or
-; the end.  Keywords have a space after them, and a space before them
-; after an operand.)
+; it.  A , ; or keyword has a space after it, unless what follows is
+; ) ] } ; or the end, or a block's } (on the next row).  Keywords have a
+; space before them after an operand.)
 ;
 ; A new row starts after a block's { (unless the block is empty) and in
 ; place of a ; between a block's statements, where the end of the row
@@ -156,8 +156,8 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 bra     @sp1
 ; A ; between a block's statements: a new row instead.  (Not a for's,
 ; inside its (; nor one at the end.)  One just before a block's } is left
-; out: a block has no value, so "return s; }" is "return s }" (and the
-; } then has a space before it, even after return or break).
+; out: a block has no value, so "return s; }" lists as "return s" and
+; then the } on its row.
 @semi:          lda     (CODEP)         ; (the next token, not read yet)
                 cmp     #T_ENDBLK
                 beq     @drop
@@ -167,7 +167,7 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 bcs     @brk
 @comma:         jsr     PROP            ; ", " and "; ", but no space
 @sep:           lda     (CODEP)         ; before ] ) } ; or the end
-                ldx     #4              ; (NOSPTOKS: 5 tokens, lex.s)
+                ldx     #5              ; (NOSPTOKS: 6 tokens, lex.s)
 @ns:            cmp     NOSPTOKS,x
                 beq     @nosp
                 dex
