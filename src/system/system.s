@@ -76,6 +76,7 @@ M_WRITE    = $CB
 M_CLOSE    = $CC
 M_SETEOF   = $D0
 M_GETEOF   = $D1
+M_SETMARK  = $CE
 
 E_DUP      = $47                        ; duplicate filename
 E_BADPATH  = $40                        ; invalid pathname
@@ -199,6 +200,8 @@ OSTAB:          .byte   4, "read", 1, 2
                 .word   OREAD
                 .byte   5, "write", 2, 3
                 .word   OWRITE
+                .byte   6, "append", 2, 3
+                .word   OAPPEND
                 .byte   4, "save", 2, 3
                 .word   OSAVE
                 .byte   4, "load", 1, 2
@@ -588,16 +591,13 @@ RWBLK:          ldx     #3
                 rts
                 .assert RL = RS + 2 && RWCNT = RWBUF + 2, error, "RS, RWBUF"
 
-; os.write(path, s): the file is s (a text file, if it is new).
-; os.write(path, s, f): the same, or f if ProDOS fails.  Gives true.
-; os.write(slot, s): s printed to the card in slot 1 to 7 (as PR# would
+; os.write(path, x): the file is x, a string or a memory block's bytes
+; (a text file, if it is new).
+; os.write(path, x, f): the same, or f if ProDOS fails.  Gives true.
+; os.write(slot, x): x printed to the card in slot 1 to 7 (as PR# would
 ; print it, and as con.write prints any value).  Gives true.
-; s that isn't a string is a type error, even with a fallback (checked
-; first, so that the file is left alone).
-; s is viewed in a copy in R2: CREATEF's GETPATH fetches the path with
-; GETARG into R1, and a string of 1 or 2 characters is kept inside the
-; value itself, so a view of it in R1 would then see the path (VIEW,
-; value.s).  CREATEF leaves R2 alone.  (The fix is PR #3's.)
+; x that is neither a string nor a block is a type error, even with a
+; fallback (checked first, so that the file is left alone).
 OWRITE:         jsr     SLOTARG
                 bcs     @file
                 ldx     CSW             ; print into the slot: CSW at
@@ -612,25 +612,26 @@ OWRITE:         jsr     SLOTARG
                 jsr     OUTRST          ; CSW back
                 jmp     OTRUE
 @file:          jsr     OBASE2
-                lda     #1
-                jsr     GETARG          ; R1 = s
-                ldx     #R1
-                ldy     #R2
-                jsr     MOVR            ; R2 = s
-                ldx     #R2
-                ldy     #SB - SA
-                jsr     VIEW            ; SB, SBL = a view of s
-                bcc     @str
-                jmp     TYPERR          ; (not a string)
-@str:           jsr     CREATEF         ; open the file, emptied
+                jsr     ARG1BYTES       ; RS, RL = s's bytes
+                jsr     CREATEF         ; open the file, emptied
                 bcs     FAILC
-                ldx     #3              ; write SBL bytes from SB, as
-@rs:            lda     SB,x            ; a block's (RS, RL)
-                sta     RS,x
-                dex
-                bpl     @rs
+                jmp     WRBLK           ; write s
+
+; os.append(path, x): x, a string or a memory block's bytes, added to the
+; end of the file, which must be there (a "file not found" error if it
+; isn't).  Gives true.
+; os.append(path, x, f): the same, or f if ProDOS fails.
+; x that is neither is a type error, even with a fallback.
+OAPPEND:        jsr     OBASE2
+                jsr     ARG1BYTES       ; RS, RL = x's bytes
+                jsr     GETPATH
+                bcs     FAILC
+                jsr     OPENEOF         ; EOF = its length
+                bcs     FAILC
+                MLICALL M_SETMARK, EOFP ; (the same list: the place to
+                bcs     FAILC           ; write, at the end)
                 jmp     WRBLK
-                .assert SBL = SB + 2, error, "SB"
+
 
 ; os.save(path, x): the file is x as to.str would write it (to.val, or
 ; os.load, reads it back), with a row broken after a ", ", "; " or "{ "
@@ -1912,6 +1913,35 @@ GETPATHA:       pha
                 sec
                 rts
 
+; RS, RL = argument 1's bytes, for os.write and os.append: a memory
+; block's, or a string's (ARG1STR), a view of it.  A type error if it is
+; neither.
+ARG1BYTES:      lda     #1
+                jsr     ARGR0
+                jsr     MEMR0           ; a block: RS, RL
+                bcc     ARG1RTS
+; It is viewed in a copy in R2: GETPATH fetches the path with GETARG
+; into R1, and a string of 1 or 2 characters is kept inside the value
+; itself, so a view of it in R1 would then see the path (VIEW, value.s).
+; Opening the file leaves R2 alone.  (The fix is PR #3's.)
+ARG1STR:        lda     #1
+                jsr     GETARG          ; R1 = s
+                ldx     #R1
+                ldy     #R2
+                jsr     MOVR            ; R2 = s
+                ldx     #R2
+                ldy     #SB - SA
+                jsr     VIEW            ; SB, SBL = a view of s
+                bcc     @str
+                jmp     TYPERR          ; (not a string)
+@str:           ldx     #3              ; as a block's (RS, RL)
+@rs:            lda     SB,x
+                sta     RS,x
+                dex
+                bpl     @rs
+ARG1RTS:        rts
+                .assert SBL = SB + 2, error, "SB"
+
 ; Create the file named by argument 0 (as a text file) if it isn't there,
 ; open it and empty it.  C set, with ProDOS error A, if it can't.
 ; A file that is there keeps its type.
@@ -2096,7 +2126,7 @@ RWBUF:          .word   0               ; where the data is,
 RWCNT:          .word   0               ; how many bytes,
                 .word   0               ; and how many were moved
 CLOSEP:         .byte   1, 0            ; (0: all files)
-EOFP:           .byte   2               ; GET_EOF and SET_EOF
+EOFP:           .byte   2               ; GET_EOF, SET_EOF and SET_MARK
 EOFREF:         .byte   0               ; the file,
 EOF:            .byte   0, 0, 0         ; and its length (3 bytes)
 CREATEP:        .byte   7

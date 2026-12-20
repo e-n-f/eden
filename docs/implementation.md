@@ -635,7 +635,11 @@ number. A block that can't be had (224, memory in use) or a file too
 long for one (225, file too big) is reported the same way. `os.bload`
 reads the file's type and aux type (`GET_FILE_INFO`) and length, makes
 the block and reads the file into it; `os.bsave` destroys any old file
-and creates a binary one with the block's address as its aux type. `os.write` to a slot points `CSW` at $Cn00, as PR# does, and `os.read`
+and creates a binary one with the block's address as its aux type.
+`os.write` and `os.append` take a string or a block (`ARG1BYTES`);
+`os.append` opens the file, sets the place to write (`SET_MARK`) to its
+length (`GET_EOF`), and writes the bytes there.
+`os.write` to a slot points `CSW` at $Cn00, as PR# does, and `os.read`
 from one points `KSW` at it while `GETLN` reads a line, as IN# does;
 each puts the hook back before it returns, so the card's firmware
 starts afresh each time and the editor always has the keyboard and the
