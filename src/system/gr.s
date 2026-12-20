@@ -1187,32 +1187,32 @@ GLINE:          pha
 ;   E2   2 ERR, before a step: u moves if E2 >= SX, y if E2 <= SY
 ; then the rest of the column, if the walk got to u = 0 before y = b.
 ; (For radii up to 255, the values stay below 2^27.)
-; The start, in steps: the destination (bit 7: subtract), the source,
-; and the count (EV's byte there): the destination gets the source
-; added (or subtracted) that many times.
-ESTEPS:         .byte   ESX, EB4, EB4   ; SX = b^2
-                .byte   EDSX, ESX, ETWO ; DSX = 2 b^2
-                .byte   ESY, EA4, EA4   ; SY = a^2
-                .byte   EDSY, ESY, ETWO ; DSY = 2 a^2
-                .byte   EERR, ESY, EONE ; ERR = a^2
-                .byte   ESX + $80, EDSX, EA4 ; SX = (1 - 2a) b^2
-                .byte   EERR, ESX, EONE ; ERR = SX + a^2
+; The start, in steps: the destination with EOPM's mode (bit 6: keep,
+; and bit 7: subtract), the source, and the count (EV's byte there): the
+; destination gets the source added (or subtracted) that many times.
+EKEEP   = $40
+ESUB    = $C0
+ESTEPS:         .byte   ESX + EKEEP, EB4, EB4   ; SX = b^2
+                .byte   EDSX + EKEEP, ESX, ETWO ; DSX = 2 b^2
+                .byte   ESY + EKEEP, EA4, EA4   ; SY = a^2
+                .byte   EDSY + EKEEP, ESY, ETWO ; DSY = 2 a^2
+                .byte   EERR + EKEEP, ESY, EONE ; ERR = a^2
+                .byte   ESX + ESUB, EDSX, EA4   ; SX = (1 - 2a) b^2
+                .byte   EERR + EKEEP, ESX, EONE ; ERR = SX + a^2
 ESTEPN          = * - ESTEPS
 ELLIPSE:        ldy     #0
 @step:          sty     EIDX
                 ldx     ESTEPS + 2,y    ; the count
                 lda     EV,x
                 sta     EREP
-                lda     ESTEPS,y        ; (bit 7: subtract; and keep it)
-                and     #$80
-                ora     #$40
+                lda     ESTEPS,y        ; (the mode)
                 sta     EMODE
 @rep:           ldy     EIDX
                 lda     EREP
                 beq     @next
                 dec     EREP
                 lda     ESTEPS,y
-                and     #$7F
+                and     #$3F            ; (the destination)
                 tax
                 lda     ESTEPS + 1,y
                 tay
@@ -1267,22 +1267,19 @@ EDOT4:          lda     #3
                 sta     ELQ
 @q:             lda     ELQ
                 lsr     a               ; (C: bit 0, cx - u)
+                ldy     #0              ; u, as 16 bits (high byte Y)
                 lda     EV + EA4
-                bcc     @xr
+                bcc     @x
                 beq     @next
-                eor     #$FF            ; (- u: its complement, and 1)
-                sec
+                eor     #$FF            ; - u (u isn't 0: no carry)
+                inc     a
+                dey
+@x:             clc                     ; x = cx + that
                 adc     ECXL
                 tax
-                lda     ECXH
-                sbc     #0              ; (C clear: a borrow)
-                bra     @xy
-@xr:            clc
-                adc     ECXL
-                tax
-                lda     ECXH
-                adc     #0
-@xy:            tay                     ; X, Y = x
+                tya
+                adc     ECXH
+                tay                     ; X, Y = x
                 cpx     ELXL            ; (negative is 65536 more: off)
                 sbc     ELXH
                 bcs     @next
@@ -1302,12 +1299,11 @@ EDOT4:          lda     #3
                 bcs     @next
 @dot:           cmp     ELY
                 bcs     @next           ; (below the bottom)
-                bit     GXOR            ; A = y
-                bvs     @lo
+                stx     LX              ; A = y: the lo-res block (HPOSN
+                sta     LY              ; sets these for hi-res)
+                bit     GXOR
+                bvs     @plot
                 jsr     HPOSN
-                bra     @plot
-@lo:            stx     LX
-                sta     LY
 @plot:          jsr     GDOT
 @next:          dec     ELQ
                 bpl     @q
