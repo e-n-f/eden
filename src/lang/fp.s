@@ -191,8 +191,10 @@ ADDEND:         bvc     NORM
                 bvs     RTLOG
 ; Normalize the FAC: shift it left until bits 7 and 6 of M1 differ (ASL
 ; puts bit 6 in bit 7, and EOR compares them), or until the exponent is
-; 0: a mantissa of 0 ends as 0 with X1 0.  Returns with C the sign, bit
-; 7 of M1.
+; 0: then the number is too small (or was 0), and it is 0, with M1
+; cleared too (an exponent of 0 means 0 everywhere, so a mantissa left
+; with it would print and compare as garbage: 5e-39 did).  Returns with
+; C the sign, bit 7 of M1.
 ; NORM shifts zeros in.  NORME shifts in E, the bits below M1 (a sum's
 ; or a product's), as a 6-byte number; NORM is it with E cleared first.
 NORM:           stz     E
@@ -205,9 +207,9 @@ NORM:           stz     E
 NORME:          lda     M1
                 asl     a
                 eor     M1
-                bmi     RTS1
+                bmi     NORMED
                 lda     X1
-                beq     RTS1
+                beq     NZERO
                 dec     X1
                 asl     E + 2
                 rol     E + 1
@@ -216,6 +218,12 @@ NORME:          lda     M1
                 rol     M1 + 1
                 rol     M1
                 bra     NORME
+NORMED:         lda     X1              ; (once, at the end: C is the
+                bne     RTS1            ; sign, still)
+NZERO:          stz     M1              ; exponent 0: 0 (positive)
+                stz     M1 + 1
+                stz     M1 + 2
+                clc
 RTS1:           rts
 ; Shift the FAC right (arithmetic), into E.
 ; (C = the sign, from bit 7 of M1, comes in at the top.)
