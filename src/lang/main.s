@@ -74,10 +74,8 @@ COLDOS:         cld
                 sta     HEAPLIM
                 stz     VSFLR
                 jsr     NEWENV          ; and the global environment
-                jsr     CROUT           ; the banner: "EDEN" on a row of
-                ldx     #MSGBANNER      ; its own
-                jsr     PRMSG
-                jsr     CROUT
+                ldx     #MSGBANNER      ; the banner: "EDEN" on a row of
+                jsr     PRMSG           ; its own
 
 ; ---------------------------------------------------------------------------
 ; Warm start, and the prompt loop.
@@ -114,9 +112,9 @@ LOOP:           ldx     #$FF            ; drop whatever was on the 6502
 ; returns once the entry is to run: while it is being edited, Return
 ; goes through ERUNIT, edit.s, back to LOOP, and the next EGETLN returns
 ; with the entry's first row in IN.)
-                ldx     #<CODEBUF       ; the code goes at the start of
-                stx     CODEW           ; CODEBUF
-                ldx     #>CODEBUF
+                .assert <CODEBUF = 0, error, "CODEBUF: not a page start"
+                stz     CODEW           ; the code goes at the start of
+                ldx     #>CODEBUF       ; CODEBUF
                 stx     CODEW + 1
                 ldx     #T_SEMI         ; (as at the start of a statement)
                 jsr     PSTART
@@ -238,6 +236,7 @@ CODERUN:        lda     HASFN
                 inc     T1
 @1:             lda     #TG_BYTES       ; (the collector uses A1)
                 jsr     ALLOCH          ; PTR1 = the new block
+                sta     CODEBV          ; (A: its type) the code block
 ; MOVE's pointers are set only now, after ALLOCH, since a collection
 ; there would use A1-A4 itself.  CODEP and CODEW are not in the heap, so
 ; they are still right.
@@ -246,8 +245,6 @@ CODERUN:        lda     HASFN
                 sta     A1L,x           ; (relies on CODEW = CODEP + 2,
                 dex                     ; and A2L = A1L + 2)
                 bpl     @a
-                lda     #TG_BYTES       ; the code block
-                sta     CODEBV
                 lda     PTR1            ; CODEBLK = the block, and A4 =
                 sta     CODEBLK         ; CODEP = its first byte after the
                 clc                     ; header, where the code goes
@@ -308,6 +305,8 @@ EMPTY:          stz     VSP
 ;
 ; (EDEN.SYSTEM's FAIL, system.s, does the same for ProDOS's errors,
 ; ending with MSGERROR and EDERR as this does.)
+PRBL2           = $F94A                 ; the Monitor's: print X spaces
+                                        ; (kept: lang.cfg)
 ERROR:          cld
                 sta     CLRCXROM        ; (a math handler may have been
                                         ; running from the $Cxxx ROM)
@@ -321,9 +320,7 @@ ERROR:          cld
                 bpl     @msg
                 ldx     TOKS            ; the prompt is column 0
                 inx
-@sp:            jsr     PRSP            ; TOKS + 1 spaces,
-                dex
-                bne     @sp
+                jsr     PRBL2           ; TOKS + 1 spaces,
                 lda     #'^'            ; then the ^
                 jsr     PRCH
                 jsr     CROUT
@@ -481,4 +478,5 @@ MSGS:           MSG     "syntax"                ; ERRSYN, 0
                 MSG     "dup name"              ; ERRDUP, 12
                 MSG     "break"                 ; ERRBRK, 13
                 .byte   " error", $0D | $80  ; (and a Return)
-                MSG     "EDEN"                  ; MSGBANNER
+                .byte   $0D, "EDEN", $0D | $80  ; MSGBANNER, on a row of
+                                        ; its own
