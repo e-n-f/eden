@@ -32,6 +32,71 @@ X2      = $91                           ; the ARG: exponent, mantissa
 X1      = $95                           ; the FAC: exponent,
 M1      = $96                           ; mantissa (3 bytes)
 
+; ---------------------------------------------------------------------------
+; The floats: constants and polynomials, from tools/mathcoef.py (exponent,
+; then the mantissa, high byte first, as fp.s keeps them), and the scratch
+; floats.  They are all in one page, FPAGE, the resident part's first
+; (system.s includes this file first): the helpers below take only a
+; float's low byte, in A (or X), and supply the page themselves.
+FPAGE   = >RUN
+; Each polynomial's coefficients are highest power first, as POLY takes
+; them; its length (NSINC, ...) is worked out from where the next starts.
+
+; sin(2 pi u) = u P(u^2), |u| <= 1/4
+FLOATS:
+SINC:
+                .byte   $85, $4F, $6B, $88   ; 39.71002466
+                .byte   $86, $B3, $6C, $D5   ; -76.57488087
+                .byte   $86, $51, $9A, $2C   ; 81.60222692
+                .byte   $85, $AD, $51, $10   ; -41.34167743
+                .byte   $82, $64, $87, $ED   ; 6.283185274
+; atan(x) = x P(x^2), |x| <= tan(pi/12)
+ATNC:
+                .byte   $7C, $62, $98, $23   ; 0.09628347429
+                .byte   $7D, $B7, $51, $BA   ; -0.1419546098
+                .byte   $7D, $66, $63, $69   ; 0.1999771934
+                .byte   $7E, $AA, $AA, $AE   ; -0.3333331302
+                .byte   $80, $40, $00, $00   ; 0.9999999997
+; ln((1+z)/(1-z)) = z P(z^2), |z| <= 3 - 2 sqrt(2)
+LOGC:
+                .byte   $7E, $4C, $9B, $61   ; 0.2992458819
+                .byte   $7E, $66, $55, $EA   ; 0.3997484309
+                .byte   $7F, $55, $55, $62   ; 0.666668154
+                .byte   $81, $40, $00, $00   ; 1.999999999
+; 2^f, 0 <= f < 1
+EXPC:
+                .byte   $70, $5A, $22, $7F   ; 2.148980077e-05
+                .byte   $73, $4B, $43, $79   ; 0.0001435538545
+                .byte   $76, $57, $F6, $C1   ; 0.001342222294
+                .byte   $79, $4E, $C2, $1D   ; 0.00961404427
+                .byte   $7B, $71, $AC, $AB   ; 0.05550511765
+                .byte   $7D, $7A, $FE, $F4   ; 0.2402263861
+LN2:            .byte   $7F, $58, $B9, $0C   ; 0.693147186 (ln 2)
+ONE:            .byte   $80, $40, $00, $00   ; 1
+MONE:           .byte   $7F, $80, $00, $00   ; -1
+HALF:           .byte   $7F, $40, $00, $00   ; 0.5
+MHALF:          .byte   $7E, $80, $00, $00   ; -0.5
+QUARTER:        .byte   $7E, $40, $00, $00   ; 0.25
+INV2PI:         .byte   $7D, $51, $7C, $C2   ; 0.1591549431
+LOG2E:          .byte   $80, $5C, $55, $1E   ; 1.442695041
+SQRT3:          .byte   $80, $6E, $D9, $EC   ; 1.732050808
+PI6:            .byte   $7F, $43, $05, $49   ; 0.5235987756
+PI2:            .byte   $80, $64, $87, $ED   ; 1.570796327
+PI:             .byte   $81, $64, $87, $ED   ; 3.141592654
+T15:            .byte   $7E, $44, $98, $51   ; 0.2679491924
+SQRT2:          .byte   $80, $5A, $82, $7A   ; 1.414213562
+NSINC           = (ATNC - SINC) / 4
+NATNC           = (LOGC - ATNC) / 4
+NLOGC           = (EXPC - LOGC) / 4
+NEXPC           = (ONE - EXPC) / 4 + 1  ; (1 is ONE)
+
+; Scratch floats.
+FX:             .res    4               ; x
+FT:             .res    4               ; scratch
+FW:             .res    4               ; POLY's variable
+FC:             .res    4               ; tan: sin x
+                .assert >FLOATS = FPAGE && >(* - 1) = FPAGE, error, "FPAGE"
+
 ; math's table, as the ROM's package tables are (pkgs.s): name length,
 ; name, fewest and most arguments, handler.  MFLOOR, MCEIL, MRND and MSQRT
 ; are the ROM's.
@@ -66,95 +131,84 @@ MATHTAB2:       .byte   3, "abs", 1, 1
                 .byte   0               ; (the end of the table)
 
 ; ---------------------------------------------------------------------------
-; Helpers.  A (low), Y (high) point at a float.
+; Helpers.  A is the low byte of a float in FPAGE (above).
 ; (fp.s's operations take the ARG and the FAC: WFADD is ARG + FAC, WFSUB
 ; ARG - FAC, WFMUL ARG * FAC, DIVIDE ARG / FAC.  These load the ARG from
-; memory first, so the float at (A,Y) is the left operand.  MOVMF stores
+; memory first, so the float at A is the left operand.  MOVMF stores
 ; the FAC at X (low), Y; MOVFM loads it from A (low), Y.)
 
-ARGAY:          ldx     #X2             ; ARG = (A,Y)
+ARGA:           ldy     #FPAGE          ; ARG = A
+                ldx     #X2
                 jmp     LOADF
-FADDAY:         jsr     ARGAY           ; FAC = (A,Y) + FAC
+FADDA:          jsr     ARGA            ; FAC = A + FAC
                 jmp     WFADD
-FSUBAY:         jsr     ARGAY           ; FAC = (A,Y) - FAC
+FSUBA:          jsr     ARGA            ; FAC = A - FAC
                 jmp     WFSUB
-FMULAY:         jsr     ARGAY           ; FAC = (A,Y) * FAC
-                jmp     WFMUL
-FDIVAY:         jsr     ARGAY           ; FAC = (A,Y) / FAC
+FDIVA:          jsr     ARGA            ; FAC = A / FAC
                 jmp     DIVIDE          ; (FAC 0: a division by zero error)
-STFX:           ldx     #<FX            ; FX = FAC
-                ldy     #>FX
-                jmp     MOVMF
 STFT:           ldx     #<FT            ; FT = FAC
-                ldy     #>FT
+                .byte   $2C             ; (skip the LDX: a BIT of
+                .assert <FX < $C0, error, "BIT of I/O" ; $xxA2, not I/O)
+STFX:           ldx     #<FX            ; FX = FAC
+STFA:           ldy     #FPAGE          ; (STFA: X = FAC)
                 jmp     MOVMF
 LDFX:           lda     #<FX            ; FAC = FX
-                ldy     #>FX
+LDFA:           ldy     #FPAGE          ; (LDFA: FAC = A)
                 jmp     MOVFM
 ARG1FAC:        lda     #1              ; FAC = argument 1 (in R1; a type
                 jsr     GETARG          ; error if it isn't a number)
                 ldx     #R1
                 jmp     VAL2FAC
 
-; FAC = (FAC - 1) / (FX + (A,Y)), for atn and log.  Uses FT.
+; FAC = (FAC - 1) / (FX + A), for atn and log.  Uses FT.
 RATIO:          pha
-                phy
                 lda     #<MONE
-                ldy     #>MONE
-                jsr     FADDAY          ; FAC - 1
+                jsr     FADDA           ; FAC - 1
                 jsr     STFT
                 jsr     LDFX
-                ply
                 pla
-                jsr     FADDAY          ; FX + (A,Y)
+                jsr     FADDA           ; FX + A
                 lda     #<FT
-                ldy     #>FT
-                jmp     FDIVAY          ; FT / that
+                bra     FDIVA           ; FT / that
 
-; FAC = x P(x^2), x the FAC, P's X coefficients at (A,Y), highest first.
-; (For the odd functions: sin, atan, and log's ln((1+z)/(1-z)).)  FX
-; becomes x, so callers can't keep anything there.
-ODDPOLY:        pha
-                phy
-                phx
-                jsr     STFX            ; FX = x
-                jsr     FMULFX          ; x^2
-                plx
-                ply
-                pla
-                jsr     POLY            ; P(x^2)
-FMULFX:         lda     #<FX            ; x P(x^2)
-                ldy     #>FX            ; (FMULFX: FAC = FX * FAC)
-                jmp     FMULAY
-; FAC = P(w), w the FAC, P's X coefficients at (A,Y), highest first.
+; FAC = P(w), w the FAC, P's X coefficients from A, highest first.
 ; By Horner's rule: FAC = c(0), then FAC = FAC w + c(i) for each next one.
 ; FW is w; PP walks the coefficients (4 bytes each), and PN counts them.
 POLY:           sta     PP
-                sty     PP + 1
                 stx     PN
                 ldx     #<FW
-                ldy     #>FW
-                jsr     MOVMF           ; FW = w
+                jsr     STFA            ; FW = w
                 jsr     @next           ; FAC = the first
-                jsr     MOVFM
+                jsr     LDFA
 @loop:          dec     PN
                 beq     @rts            ; (no more)
                 lda     #<FW
-                ldy     #>FW
-                jsr     FMULAY          ; FAC w
+                jsr     FMULA           ; FAC w
                 jsr     @next
-                jsr     FADDAY          ; + the next
+                jsr     FADDA           ; + the next
                 bra     @loop
-@next:          lda     PP              ; A, Y = the next, PP past it
-                ldy     PP + 1
+@next:          lda     PP              ; A = the next, PP past it
                 pha
                 clc
                 adc     #4
                 sta     PP
-                bcc     @1
-                inc     PP + 1
-@1:             pla
+                pla
 @rts:           rts
+
+; FAC = x P(x^2), x the FAC, P's X coefficients from A, highest first.
+; (For the odd functions: sin, atan, and log's ln((1+z)/(1-z)).)  FX
+; becomes x, so callers can't keep anything there.
+ODDPOLY:        pha
+                phx
+                jsr     STFX            ; FX = x
+                jsr     FMULFX          ; x^2
+                plx
+                pla
+                jsr     POLY            ; P(x^2)
+FMULFX:         lda     #<FX            ; x P(x^2)
+                                        ; (FMULFX: FAC = FX * FAC)
+FMULA:          jsr     ARGA            ; FAC = A * FAC
+                jmp     WFMUL
 
 ; Signed byte A to the FAC.
 ; (Made an integer value in IV, tag and high byte $00 or $FF as A's sign,
@@ -175,8 +229,7 @@ MFCERR:         jmp     FCERR           ; ("illegal quantity", for branches)
 
 ; math.pi()
 MPI:            lda     #<PI
-                ldy     #>PI
-                jsr     MOVFM
+                jsr     LDFA
                 jmp     FAC2VAL
 
 ; math.sin(x), math.cos(x) (sin(x + pi/2)) and math.tan(x)
@@ -192,15 +245,13 @@ MSIN:           clc
 MTAN:           clc                     ; sin
                 jsr     SINCOS
                 ldx     #<FC
-                ldy     #>FC
-                jsr     MOVMF           ; FC = sin x
+                jsr     STFA            ; FC = sin x
                 sec                     ; cos
                 jsr     SINCOS
                 lda     X1
                 beq     MFCERR          ; (cos is 0)
                 lda     #<FC            ; sin / cos
-                ldy     #>FC
-                jsr     FDIVAY
+                jsr     FDIVA
                 jmp     FAC2VAL
 ; FAC = sin of the first argument, or cos if C is set.  x / (2 pi) is
 ; reduced to u, from -1/4 to 1/4, by whole turns and sin(1/2 - u) = sin u.
@@ -212,40 +263,32 @@ MTAN:           clc                     ; sin
 SINCOS:         php
                 jsr     NUMARG          ; FAC = x
                 lda     #<INV2PI
-                ldy     #>INV2PI
-                jsr     FMULAY          ; t = x / (2 pi)
+                jsr     FMULA           ; t = x / (2 pi)
                 plp
                 bcc     @sin
                 lda     #<QUARTER       ; cos: t + 1/4
-                ldy     #>QUARTER
-                jsr     FADDAY
+                jsr     FADDA
 @sin:           jsr     STFT            ; FT = t
                 jsr     TRUNC           ; FAC = its whole part
                 lda     #<FT
-                ldy     #>FT
-                jsr     FSUBAY          ; the fraction, -1 to 1
+                jsr     FSUBA           ; the fraction, -1 to 1
                 lda     X1
                 cmp     #$7F            ; |f| >= 1/2: a turn less
                 bcc     @half
                 lda     #<MONE          ; (f - 1, or for a negative f,
-                ldy     #>MONE          ; f + 1)
-                bit     M1
+                bit     M1              ; f + 1)
                 bpl     @turn
                 lda     #<ONE
-                ldy     #>ONE
-@turn:          jsr     FADDAY          ; u, -1/2 to 1/2
+@turn:          jsr     FADDA           ; u, -1/2 to 1/2
 @half:          lda     X1              ; |u| >= 1/4: 1/2 - u, or -1/2 - u
                 cmp     #$7E
                 bcc     @poly
                 lda     #<HALF
-                ldy     #>HALF
                 bit     M1
                 bpl     @fold
                 lda     #<MHALF
-                ldy     #>MHALF
-@fold:          jsr     FSUBAY
+@fold:          jsr     FSUBA
 @poly:          lda     #<SINC          ; FAC = sin(2 pi u)
-                ldy     #>SINC
                 ldx     #NSINC
                 jmp     ODDPOLY
 
@@ -275,8 +318,7 @@ MATN:           jsr     NUMARG
                 bcc     @small
                 dec     AINV            ; 1 / x
                 lda     #<ONE
-                ldy     #>ONE
-                jsr     FDIVAY
+                jsr     FDIVA
 @small:         stz     AOFS
                 ldx     #0              ; above tan(pi/12)?
 @cmp:           lda     X1,x            ; (the 4 bytes, as both are
@@ -289,25 +331,20 @@ MATN:           jsr     NUMARG
                 dec     AOFS
                 jsr     STFX            ; FX = x
                 lda     #<SQRT3
-                ldy     #>SQRT3
-                jsr     FMULAY
+                jsr     FMULA
                 lda     #<SQRT3         ; (x sqrt 3 - 1) / (x + sqrt 3)
-                ldy     #>SQRT3
                 jsr     RATIO
 @poly:          lda     #<ATNC
-                ldy     #>ATNC
                 ldx     #NATNC
                 jsr     ODDPOLY         ; atn
                 bit     AOFS
                 bpl     @inv
                 lda     #<PI6           ; + pi/6
-                ldy     #>PI6
-                jsr     FADDAY
+                jsr     FADDA
 @inv:           bit     AINV
                 bpl     @sign
                 lda     #<PI2           ; pi/2 - it
-                ldy     #>PI2
-                jsr     FSUBAY
+                jsr     FSUBA
 @sign:          bit     ASIGN
                 bpl     @done
                 jsr     FCOMPL          ; - it
@@ -344,21 +381,17 @@ LOGF:           lda     M1
                 inc     MEXPN
 @z:             jsr     STFX            ; FX = m
                 lda     #<ONE           ; z = (m - 1) / (m + 1)
-                ldy     #>ONE
                 jsr     RATIO
                 lda     #<LOGC
-                ldy     #>LOGC
                 ldx     #NLOGC
                 jsr     ODDPOLY         ; ln m
                 jsr     STFT
                 lda     MEXPN
                 jsr     BYTEFAC
                 lda     #<LN2
-                ldy     #>LN2
-                jsr     FMULAY          ; e ln 2
+                jsr     FMULA           ; e ln 2
                 lda     #<FT
-                ldy     #>FT
-                jmp     FADDAY          ; + ln m
+                jmp     FADDA           ; + ln m
 
 ; math.exp(x): e to the x.
 MEXP:           jsr     NUMARG
@@ -373,8 +406,7 @@ MEXP:           jsr     NUMARG
 ; fit, is an overflow error if t is positive, and 0 if it is negative.
 ; Uses FT.
 EXPF:           lda     #<LOG2E
-                ldy     #>LOG2E
-                jsr     FMULAY          ; t
+                jsr     FMULA           ; t
                 lda     M1              ; |t|, and t's sign
                 sta     ASIGN
                 bpl     @pos
@@ -393,8 +425,7 @@ EXPF:           lda     #<LOG2E
 @frac:          lda     MEXPN           ; f = |t| - n, 0 to 1
                 jsr     BYTEFAC
                 lda     #<FT
-                ldy     #>FT
-                jsr     FSUBAY
+                jsr     FSUBA
                 bit     ASIGN           ; t < 0: -n, or -n - 1 and 1 - f
                 bpl     @poly
                 lda     MEXPN
@@ -403,12 +434,10 @@ EXPF:           lda     #<LOG2E
                 lda     X1
                 beq     @whole          ; (f is 0)
                 lda     #<ONE
-                ldy     #>ONE
-                jsr     FSUBAY          ; 1 - f
+                jsr     FSUBA           ; 1 - f
                 bra     @poly
 @whole:         inc     MEXPN           ; (-n)
 @poly:          lda     #<EXPC          ; 2^f, 1 to 2
-                ldy     #>EXPC
                 ldx     #NEXPC
                 jsr     POLY
                 lda     MEXPN            ; the exponent + n
@@ -441,8 +470,7 @@ MMOD:           jsr     NUMARG          ; FX = a
                 jsr     ARG1FAC         ; FT = b
                 jsr     STFT
                 lda     #<FX            ; a / b
-                ldy     #>FX
-                jsr     FDIVAY
+                jsr     FDIVA
                 jsr     FAC2VAL         ; (R0 = it, for FLOOR)
                 sta     SETCXROM        ; (FLOOR is in the $Cxxx ROM)
                 jsr     FLOOR
@@ -450,11 +478,9 @@ MMOD:           jsr     NUMARG          ; FX = a
                 ldx     #R0
                 jsr     VAL2FAC
                 lda     #<FT            ; b * floor(a / b)
-                ldy     #>FT
-                jsr     FMULAY
+                jsr     FMULA
                 lda     #<FX            ; a - that
-                ldy     #>FX
-                jsr     FSUBAY
+                jsr     FSUBA
                 jmp     FAC2VAL
 
 ; math.pow(x, y): x to the y.  A whole y (an integer) multiplies, so the
@@ -485,8 +511,7 @@ MPOW:           lda     #1
                 jsr     STFT
                 jsr     ARG1FAC         ; y
                 lda     #<FT
-                ldy     #>FT
-                jsr     FMULAY          ; y ln x
+                jsr     FMULA           ; y ln x
                 jsr     EXPF
                 jmp     FAC2VAL
 @int:           lda     R1              ; |y|, and its sign
@@ -511,8 +536,7 @@ MPOW:           lda     #1
                 jsr     NUMARG          ; FX = x
                 jsr     STFX
                 lda     #<ONE           ; FT = 1
-                ldy     #>ONE
-                jsr     MOVFM
+                jsr     LDFA
                 jsr     STFT
 @bit:           lsr     PN + 2          ; for each bit of |y|, from the
                 ror     PN + 1          ; lowest: FT *= FX if it is set,
@@ -520,8 +544,7 @@ MPOW:           lda     #1
                 bcc     @sq             ; then FX *= FX if there are more
                 jsr     LDFX
                 lda     #<FT
-                ldy     #>FT
-                jsr     FMULAY
+                jsr     FMULA
                 jsr     STFT
 @sq:            lda     PN
                 ora     PN + 1
@@ -532,76 +555,16 @@ MPOW:           lda     #1
                 jsr     STFX
                 bra     @bit
 @done:          lda     #<FT
-                ldy     #>FT
-                jsr     MOVFM
+                jsr     LDFA
                 bit     ASIGN           ; a negative y: 1 / x^|y|
                 bpl     @val
                 lda     #<ONE
-                ldy     #>ONE
-                jsr     FDIVAY
+                jsr     FDIVA
 @val:           jmp     FAC2VAL
 
-; ---------------------------------------------------------------------------
-; Constants and polynomials, from tools/mathcoef.py: exponent, then the
-; mantissa, high byte first, as fp.s keeps them.
-; Each polynomial's coefficients are highest power first, as POLY takes
-; them; its length (NSINC, ...) is worked out from where the next starts.
 
-; sin(2 pi u) = u P(u^2), |u| <= 1/4
-SINC:
-                .byte   $85, $4F, $6B, $88   ; 39.71002466
-                .byte   $86, $B3, $6C, $D5   ; -76.57488087
-                .byte   $86, $51, $9A, $2C   ; 81.60222692
-                .byte   $85, $AD, $51, $10   ; -41.34167743
-                .byte   $82, $64, $87, $ED   ; 6.283185274
-; atan(x) = x P(x^2), |x| <= tan(pi/12)
-ATNC:
-                .byte   $7C, $62, $98, $23   ; 0.09628347429
-                .byte   $7D, $B7, $51, $BA   ; -0.1419546098
-                .byte   $7D, $66, $63, $69   ; 0.1999771934
-                .byte   $7E, $AA, $AA, $AE   ; -0.3333331302
-                .byte   $80, $40, $00, $00   ; 0.9999999997
-; ln((1+z)/(1-z)) = z P(z^2), |z| <= 3 - 2 sqrt(2)
-LOGC:
-                .byte   $7E, $4C, $9B, $61   ; 0.2992458819
-                .byte   $7E, $66, $55, $EA   ; 0.3997484309
-                .byte   $7F, $55, $55, $62   ; 0.666668154
-                .byte   $81, $40, $00, $00   ; 1.999999999
-; 2^f, 0 <= f < 1
-EXPC:
-                .byte   $70, $5A, $22, $7F   ; 2.148980077e-05
-                .byte   $73, $4B, $43, $79   ; 0.0001435538545
-                .byte   $76, $57, $F6, $C1   ; 0.001342222294
-                .byte   $79, $4E, $C2, $1D   ; 0.00961404427
-                .byte   $7B, $71, $AC, $AB   ; 0.05550511765
-                .byte   $7D, $7A, $FE, $F4   ; 0.2402263861
-                .byte   $7F, $58, $B9, $0C   ; 0.693147186
-                .byte   $80, $40, $00, $00   ; 1
-ONE:            .byte   $80, $40, $00, $00   ; 1
-MONE:           .byte   $7F, $80, $00, $00   ; -1
-HALF:           .byte   $7F, $40, $00, $00   ; 0.5
-MHALF:          .byte   $7E, $80, $00, $00   ; -0.5
-QUARTER:        .byte   $7E, $40, $00, $00   ; 0.25
-INV2PI:         .byte   $7D, $51, $7C, $C2   ; 0.1591549431
-LOG2E:          .byte   $80, $5C, $55, $1E   ; 1.442695041
-LN2:            .byte   $7F, $58, $B9, $0C   ; 0.6931471806
-SQRT3:          .byte   $80, $6E, $D9, $EC   ; 1.732050808
-PI6:            .byte   $7F, $43, $05, $49   ; 0.5235987756
-PI2:            .byte   $80, $64, $87, $ED   ; 1.570796327
-PI:             .byte   $81, $64, $87, $ED   ; 3.141592654
-T15:            .byte   $7E, $44, $98, $51   ; 0.2679491924
-SQRT2:          .byte   $80, $5A, $82, $7A   ; 1.414213562
-NSINC           = (ATNC - SINC) / 4
-NATNC           = (LOGC - ATNC) / 4
-NLOGC           = (EXPC - LOGC) / 4
-NEXPC           = (ONE - EXPC) / 4
-
-; Scratch floats and bytes.
-FX:             .res    4               ; x
-FT:             .res    4               ; scratch
-FW:             .res    4               ; POLY's variable
-FC:             .res    4               ; tan: sin x
-PP:             .word   0               ; POLY: the next coefficient,
+; Scratch bytes.
+PP:             .byte   0               ; POLY: the next coefficient (low),
 PN:             .res    3               ; and how many are left (pow: |y|,
                                         ; 3 bytes)
 MEXPN:           .byte   0               ; log's exponent, exp's whole part

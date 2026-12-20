@@ -195,6 +195,9 @@ RESSRC:
 
         .org    RUN
 
+        .include "math.s"               ; (first: its floats are in RUN's
+                                        ; page, FPAGE)
+
 ; os's table, as the ROM's package tables are (pkgs.s): name length,
 ; name, fewest and most arguments, handler.
 ; Each function that can fail takes one more argument, the fallback, to
@@ -2083,7 +2086,6 @@ QUITP:          .byte   4, 0            ; QUIT: the standard quit,
 PATH:           .res    65              ; a length, then the characters
 
         .include "gr.s"
-        .include "math.s"
 
 RESEND:
 RESLEN          = RESEND - RUN
