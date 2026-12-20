@@ -1980,6 +1980,43 @@ true
 >os.read("T2")
 "x"' 6
 
+# os.append: short strings and a block's bytes at the end of a file; a
+# file that isn't there (and a fallback); a value that is neither, which
+# leaves the file alone.
+checktail "os.append" 'os.write("T3", "ab")
+{WAIT6}os.append("T3", "c")
+{WAIT6}os.append("T3", "de")
+{WAIT6}os.read("T3")
+{WAIT6}let b = os.bload("T3", 768)
+{WAIT6}os.append("T3", b)
+{WAIT6}os.read("T3")
+{WAIT6}os.append("NONE", "x")
+{WAIT6}os.append("NONE", "x", 0)
+{WAIT6}os.append("T3", 5)
+{WAIT6}os.read("T3")
+' \
+'>os.write("T3", "ab")
+true
+>os.append("T3", "c")
+true
+>os.append("T3", "de")
+true
+>os.read("T3")
+"abcde"
+>let b = os.bload("T3", 768)
+>os.append("T3", b)
+true
+>os.read("T3")
+"abcdeabcde"
+>os.append("NONE", "x")
+?file not found error
+>os.append("NONE", "x", 0)
+0
+>os.append("T3", 5)
+?type error
+>os.read("T3")
+"abcdeabcde"' 6
+
 # math's functions from the disk, and the ROM's still there.
 check "math from the disk" 'let m = math
 [m.pi(),m.sin(1),m.cos(1),m.tan(1)]

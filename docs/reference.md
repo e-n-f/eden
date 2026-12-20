@@ -470,6 +470,7 @@ of the wrong type (type error).
 |---|---|---|
 | `os.read(name)` | the file's contents, as a string (less than 64K), whatever the file's type | `os.read(name, f)` |
 | `os.write(name, s)` | writes the string as the file's contents (a new file is a text file); true | `os.write(name, s, f)` |
+| `os.append(name, x)` | adds `x`, a string or a memory block's bytes, to the end of the file, which must be there (a file not found error if it isn't); true | `os.append(name, x, f)` |
 | `os.save(name, x)` | writes `x` as `to.str` would, with no limit on length, a row broken after a `, `, `; ` or `{ ` once it is 200 characters long, and a Return at the end; true | `os.save(name, x, f)` |
 | `os.load(name)` | `to.val` of the file: what `os.save` wrote | `os.load(name, f)` |
 | `os.bload(name)` | a memory block holding the file, at the address it was saved from (a binary file's aux type, as `os.bsave` and BSAVE write it); a file that isn't binary has no such address: a wrong file type error | `os.bload(name, true, f)` |
