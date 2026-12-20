@@ -27,17 +27,23 @@
 ; PRFN puts them back afterwards (GOTO).  Its state: LTOK, the last token
 ; listed; LMEAS, $FF while measuring; LCOL, the column measured to; T3,
 ; nonzero after an operand; T2, a stack of bits for ? and a dict's {;
-; LDEP and LBLK, the brackets open (LNEST).
+; LDEP and LBLK, the brackets open (@nest).
 
 ; LISTFROM: list from CODEP up to LEND.  LTOK is the token taken as coming
 ; before (it is not set here: it is the last token of the last listing),
 ; which decides whether the start is a place to break.  Clobbers A, X, Y,
-; T0, T2, T3, R0 and the FAC (for numbers).
+; T0, T2, T3, R0, SA, SAL and the FAC (for numbers).
+; (The code is a function's, so it ends with an operand or a ) ] or }:
+; the lister reads the token after a , ; or keyword without checking for
+; LEND.)
 LISTFROM:       stz     T3              ; nonzero after an operand
                 stz     T2              ; a bit for each ? and {
                 stz     LDEP            ; no brackets open
                 stz     LBLK
-@loop:          jsr     ATEND
+@loop:          lda     CODEP           ; at LEND? (CODEP >= LEND, as
+                cmp     LEND            ; 16-bit addresses)
+                lda     CODEP + 1
+                sbc     LEND + 1
                 bcs     @done
                 lda     LTOK
                 jsr     ENDQ            ; can the last token end one?
@@ -51,32 +57,92 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 sta     LTOK
                 bne     @1
 @done:          rts                     ; T_EOF, the end, or measured
-@1:             jsr     LNEST           ; (count the brackets; keeps A)
-; Literals: N_INT to N_GR.
-                cmp     #N_LITEND       ; (a literal or a name after an
-                bcs     @notlit         ; operand: after a for's ")" in
-                jsr     @sp             ; a list literal)
-                jsr     @lit
+; Literals (N_INT to N_GR) and names: after a space if after an operand.
+@1:             cmp     #N_LITEND
+                bcc     @opnd
+                cmp     #T_NAME
+                bne     @nest
+@opnd:          jsr     LWORD
 @operand:       inc     T3              ; what follows comes after an
                                         ; operand (T3 counts operands in
                                         ; a row, as x)]: never 256)
                 bra     @loop
-@lit:           cmp     #N_TRUE         ; keywords
-                bcc     @tab
-                jmp     LKW             ; true, false, null, packages
-; N_INT, N_HEX, N_FLOAT, N_STR: through LLITTAB (entry A - 1, as a word
-; index: LLITTAB - 2 + 2A).
-@tab:           asl     a
-                tax
-                jmp     (LLITTAB - 2,x)
-@notlit:        cmp     #T_NAME
-                bne     @op
-                jsr     @sp             ; a name: its text
-                jsr     PRTEXT
+; A closer: pop its bit.  A block's "}" is on a row of its own, indented
+; as the row its { is on; then as after an operand ("} else", "}, 3").
+; (Ending a statement there, the row before reads back with a ; before
+; the }, which the lister leaves out again.)
+@close:         lsr     LBLK
+                dec     LDEP
+                inc     a
+                cpx     #3
+                bcc     @closer         ; ) ]
+                beq     @rbrace
+                jsr     LBRK            ; a block's }
+@rb:            lda     #T_RBRACE
+                bra     @closer
+@rbrace:        lsr     T2              ; pop the dict's 0
+@closer:        jsr     PROP            ; ) ] }: then as after an operand
                 bra     @operand
+@empty:         jsr     RDTOK           ; (its }, here: no new row)
+                sta     LTOK
+                lsr     LBLK
+                dec     LDEP
+                jsr     PRSP
+                bra     @rb
+; An opener: push its bit (C set for a block's {).
+@open:          cpx     #4
+                rol     LBLK
+                inc     LDEP
+                cpx     #3
+                beq     @dict
+                bcc     @paren
+; A block's "{", and a new row, or "{ }" if it is empty.
+                ldx     T3              ; a space after an operand
+                beq     @b1
+                jsr     PRSP
+@b1:            lda     #'{'
+                jsr     PRCH
+                lda     (CODEP)         ; (the next token, not read yet)
+                cmp     #T_ENDBLK
+                beq     @empty
+@brk:           jsr     LBRK            ; (T3 = 0 after it)
+                bra     @nosp
+@paren:         dex                     ; ( [, and a function's (, as (
+                bpl     @plain          ; (X 0: a function's)
+                lda     #T_LP
+                bra     @plain
+@dict:          asl     T2              ; push a 0 for a dict's {
+@plain:         jsr     PROP            ; ( [ { . and unary operators
+                bra     @nosp
+; Brackets: LDEP counts them open, with a bit for each in LBLK (the
+; innermost bit 0): 1 for a block's {, 0 for ( [ a dict's { and a
+; function's (.  Each closing token is its opener + 1.
+@nest:          ldx     #4
+@n:             cmp     LOPENS,x
+                beq     @open
+                dec     a               ; (a closer: A - 1 is its opener)
+                cmp     LOPENS,x
+                beq     @close
+                inc     a
+                dex
+                bpl     @n
 ; Operators, punctuation and keywords.
-@op:            cmp     #T_OPEQ + N_ADD
+                cmp     #T_COMMA
+                beq     @comma
+                cmp     #T_SEMI
+                beq     @semi
+                cmp     #T_QUEST
+                beq     @quest
+                cmp     #T_COLON
+                beq     @colon
+                cmp     #T_ASSIGN
+                beq     @spaced
+                cmp     #T_ARROW
+                beq     @spaced         ; " => "
+                cmp     #T_OPEQ + N_ADD
                 bcs     @opeq           ; += to ^= ($50 up)
+                cmp     #T_LET
+                bcs     @kw             ; keywords
                 cmp     #N_SUB
                 bne     @notsub
                 ldx     T3
@@ -84,33 +150,41 @@ LISTFROM:       stz     T3              ; nonzero after an operand
 @notsub:        cmp     #N_ADD
                 bcc     @plain          ; ! ~
                 cmp     #N_LAST + 1
-                bcc     @spaced         ; binary operators
-                cmp     #T_QUEST
-                beq     @quest
-                cmp     #T_COLON
-                beq     @colon
-                cmp     #T_ASSIGN
-                beq     @spaced
-                cmp     #T_RP
-                beq     @closer
-                cmp     #T_RB
-                beq     @closer
-                cmp     #T_COMMA
-                beq     @comma
-                cmp     #T_SEMI
-                beq     @semi
-                cmp     #T_RBRACE       ; (in the code, only a dict's {
-                beq     @rbrace         ; and } are T_LBRACE and T_RBRACE)
-                cmp     #T_LET
-                bcs     @kws            ; keywords, blocks, functions
-                cmp     #T_LBRACE
-                bne     @plain          ; ( [ .
-                asl     T2              ; push a 0 for a dict's {
-@plain:         jsr     PROP            ; ( [ . ; and unary operators
-                bra     @nosp
-@rbrace:        lsr     T2              ; pop the dict's 0
-@closer:        jsr     PROP            ; ) ] }: then as after an operand
-                bra     @operand
+                bcs     @plain          ; .
+; " op ": binary operators, = and =>, and ? and the : after it.
+@spaced:        jsr     PROPSP
+                bra     @sp1
+; A ; between a block's statements: a new row instead.  (Not a for's,
+; inside its (; nor one at the end.)  One just before a block's } is left
+; out: a block has no value, so "return s; }" is "return s }" (and the
+; } then has a space before it, even after return or break).
+@semi:          lda     (CODEP)         ; (the next token, not read yet)
+                cmp     #T_ENDBLK
+                beq     @drop
+                lda     LBLK            ; the innermost bracket a block's?
+                lsr     a
+                lda     #T_SEMI
+                bcs     @brk
+@comma:         jsr     PROP            ; ", " and "; ", but no space
+@sep:           lda     (CODEP)         ; before ] ) } ; or the end
+                ldx     #4              ; (NOSPTOKS: 5 tokens, lex.s)
+@ns:            cmp     NOSPTOKS,x
+                beq     @nosp
+                dex
+                bpl     @ns
+@sp1:           jsr     PRSP
+@nosp:          stz     T3              ; (then as after an operator)
+                .byte   $2C             ; (skips the INC: BIT $xxE6, xx
+                .assert T3 <> $C0, error, "BIT of I/O" ; = T3)
+@drop:          inc     T3              ; (as after an operand)
+                jmp     @loop
+@opeq:          and     #<~T_OPEQ       ; op=: " op", then "= " as an
+                jsr     PROPSP          ; = (an expression follows)
+                lda     #T_ASSIGN
+                bra     @comma
+@kw:            jsr     LWORD           ; a keyword: let if else for in
+                bra     @sep            ; break continue return, and a
+                                        ; space after it, mostly
 ; T2 has a 1 for each ? waiting for its :, and a 0 for each open {, so
 ; a : in a dict is "a: b" and one after ? is "a ? b : c".
 @quest:         sec
@@ -118,90 +192,8 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 bra     @spaced
 @colon:         lsr     T2              ; pop: 1, the ? one
                 bcs     @spaced
-                asl     T2              ; 0: a dict's (put back the 0)
-                jsr     PROP
-                lda     #' '
-                bra     @last
-@opeq:          and     #<~T_OPEQ       ; op=
-                jsr     PROPSP          ; " op"
-                lda     #'='
-                jsr     PRCH
-                bra     @sp1
-@spaced:        jsr     PROPSP          ; " op "
-@sp1:           lda     #' '
-@last:          jsr     PRCH            ; print A, then as after an
-                bra     @nosp           ; operator
-; A ; between a block's statements: a new row instead.  (Not a for's,
-; inside its (; nor one at the end.)  One just before a block's } is left
-; out: a block has no value, so "return s; }" is "return s }" (and the
-; } then has a space before it, even after return or break).
-@semi:          jsr     ATEND
-                bcs     @semi1
-                lda     (CODEP)         ; (the next token, not read yet)
-                cmp     #T_ENDBLK
-                beq     @drop
-                lda     LBLK            ; the innermost bracket a block's?
-                lsr     a
-                bcc     @semi1
-                jsr     LBRK
-                bra     @nosp
-@semi1:         lda     #T_SEMI
-                bra     @comma
-@drop:          inc     T3              ; (as after an operand)
-                jmp     @loop
-@comma:         jsr     PROP            ; ", " and "; ", but no space
-@sep:           jsr     ATEND           ; before ] ) } ; or the end
-                bcs     @nosp
-                lda     (CODEP)         ; (the next token, not read yet)
-                ldx     #4              ; (NOSPTOKS: 5 tokens, lex.s)
-@ns:            cmp     NOSPTOKS,x
-                beq     @nosp
-                dex
-                bpl     @ns
-                lda     #' '
-                bra     @last
-@nosp:          stz     T3
-                jmp     @loop
-@sp:            ldx     T3              ; a space after an operand
-                beq     @nosp2          ; (keeps A)
-                pha
-                jsr     PRSP
-                pla
-@nosp2:         rts
-@kws:           cmp     #T_BLOCK        ; keywords, a block's braces,
-                beq     @block          ; and functions
-                cmp     #T_ENDBLK
-                beq     @endblk
-                cmp     #T_ARROW
-                beq     @spaced         ; " => "
-                cmp     #T_FUNC         ; a function's ( (its operands
-                bne     @kw             ; were skipped by RDTOK)
-                lda     #T_LP
-                jmp     @plain
-@kw:            jsr     @sp             ; a keyword: let if else for in
-                jsr     PRKW            ; break continue return
-                bra     @sep            ; a space after it, mostly
-@block:         jsr     @sp             ; a block's "{", and a new row,
-                lda     #'{'            ; or "{ }" if it is empty
-                jsr     PRCH
-                lda     (CODEP)         ; (the next token, not read yet)
-                cmp     #T_ENDBLK
-                beq     @empty
-                jsr     LBRK
-                bra     @nosp
-@empty:         jsr     RDTOK           ; (its }, here: no new row)
-                sta     LTOK
-                jsr     LNEST
-                jsr     PRSP
-                bra     @rbr
-; A block's "}", on a row of its own, indented as the row its { is on
-; (LNEST has counted it closed); then as after an operand ("} else",
-; "}, 3").  (Ending a statement there, the row before reads back with a
-; ; before the }, which the lister leaves out again.)
-@endblk:        jsr     LBRK
-@rbr:           lda     #'}'
-                jsr     PRCH
-                jmp     @operand
+                asl     T2              ; 0: a dict's (put back the 0),
+                bra     @comma          ; then as a , (a value follows)
 ; Measure what comes before the next place to break, by listing it with
 ; COUT counting the characters, and break the row if it doesn't fit.
 ; The bytes in LSAVES (CODEP, T2, T3, LDEP, LBLK and CSW) are saved on
@@ -225,12 +217,11 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 dec     LMEAS           ; ($FF: measuring)
                 jsr     @tok            ; list up to the next place
                 stz     LMEAS
-                ldx     #0              ; pull them, the first first
-@pull:          pla
-                ldy     LSAVES,x
+                ldx     #<-LSAVEN       ; pull them, the first first (X
+@pull:          pla                     ; from -LSAVEN up to -1)
+                ldy     LSAVES + LSAVEN - $100,x
                 sta     a:0,y
                 inx
-                cpx     #LSAVEN
                 bne     @pull
                 lda     LCOL
                 cmp     #40             ; (EMAXW + 1)
@@ -242,8 +233,10 @@ LISTFROM:       stz     T3              ; nonzero after an operand
 ; would scroll off the top is kept first (ESTASH).
 ; (So that the rows read back as one entry: ENEXTL, edit.s.)  Then two
 ; spaces for each bracket open (up to 30, as the editor cuts its indents).
-; What follows starts the row (T3 = 0: no space before it).
+; What follows starts the row (T3 = 0: no space before it), and is listed
+; without measuring again (LTOK = T_EOF, which can end a statement).
 LBREAK:         stz     T3
+                stz     LTOK
                 lda     EDITF
                 cmp     #$43
                 bne     @cr
@@ -262,61 +255,26 @@ LBREAK:         stz     T3
                 beq     LBRTS
                 tax
                 jmp     PRBL2           ; (the Monitor's: X spaces)
+; A new row now (a block's { or }, or in place of a ;).  When measuring,
+; the measure stops here instead: what follows is on another row.  (LBRK
+; is called at the depth of @fit's JSR @tok, from @semi, @block and
+; @close, so it returns to @fit.)
+LBRK:           bit     LMEAS
+                bpl     LBREAK
+                pla                     ; (the caller's return)
+                pla
 LBRTS:          rts
 
         .pushseg
         .segment "LANG2"                ; (for room)
-; A new row now (a block's { or }, or in place of a ;).  The next token
-; is then listed on it without measuring again (LTOK = T_EOF, which can
-; end a statement).  When measuring, the measure stops here instead: what
-; follows is on another row.  (LBRK is called at the depth of @fit's
-; JSR @tok, from @semi, @block and @endblk, so it returns to @fit.)
-LBRK:           bit     LMEAS
-                bmi     @stop
-                stz     LTOK
-                jmp     LBREAK
-@stop:          pla                     ; (the caller's return)
-                pla
-                rts
-
-; Count the brackets open (LDEP), with a bit for each (LBLK, the
-; innermost bit 0): 1 for a block's {, 0 for ( [ a dict's { and a
-; function's (.  Each closing token is its opener + 1.  Keeps A; uses X.
-LNEST:          cmp     #T_FUNC
-                beq     @paren
-                ldx     #3
-@n:             cmp     LOPENS,x
-                beq     @open
-                dec     a               ; (a closer: A - 1 is its opener)
-                cmp     LOPENS,x
-                beq     @close
-                inc     a
-                dex
-                bpl     @n
-                rts
-@paren:         ldx     #0
-@open:          cpx     #3              ; (C set for a block's {)
-                rol     LBLK
-                inc     LDEP
-                rts
-@close:         inc     a
-                lsr     LBLK
-                dec     LDEP
-                rts
-LOPENS:         .byte   T_LP, T_LB, T_LBRACE, T_BLOCK
+; The opening brackets (@nest): a function's (, ( [ and a dict's {, and
+; last a block's { (in LBLK, a 1).  (T_FUNC + 1 is no token.)
+LOPENS:         .byte   T_FUNC, T_LP, T_LB, T_LBRACE, T_BLOCK
 ; The zero-page bytes that @fit saves while measuring (T3: after an
 ; operand?  Measuring changes it).
 LSAVES:         .byte   CODEP, CODEP + 1, T2, T3, LDEP, LBLK, CSW, CSW + 1
 LSAVEN          = * - LSAVES
         .popseg
-
-; C set if the lister has reached LEND.
-; (CODEP >= LEND, as 16-bit addresses.)
-ATEND:          lda     CODEP
-                cmp     LEND
-                lda     CODEP + 1
-                sbc     LEND + 1
-ATRTS:          rts
 
 ; Print a space, then (PROP) operator or punctuation token A, from the
 ; lexer's table.
@@ -336,22 +294,56 @@ PROP:           ldx     #0
 @found:         lda     LEXOPS,x        ; the first character
                 jsr     PRCH
                 lda     LEXOPS + 1,x    ; and the second, if any
-                beq     ATRTS
+                beq     LRTS
                 jmp     PRCH
 
-; Print the text at TOKP: a length, then the characters.
-; (A name's, in the code.)  Clobbers T0, Y.
-PRTEXT:         lda     (TOKP)
-                sta     T0
-                ldy     #0
-@loop:          cpy     T0
-                beq     ATRTS
-                iny
-                lda     (TOKP),y
+; List token A, a literal (N_INT to N_GR), a name or a keyword, after a
+; space if after an operand (T3).  Clobbers X, Y, T0, R0, SA, SAL and the
+; FAC.
+LWORD:          ldx     T3
+                beq     @1
+                pha
+                jsr     PRSP
+                pla
+@1:             cmp     #T_NAME
+                beq     @name
+                cmp     #N_TRUE
+                bcs     PRKW            ; keywords, true, false, null,
+                                        ; packages
+; N_INT, N_HEX, N_FLOAT, N_STR: through LLITTAB (entry A - 1, as a word
+; index: LLITTAB - 2 + 2A).
+                asl     a
+                tax
+                jmp     (LLITTAB - 2,x)
+@name:          jsr     ESTRVIEW        ; a name: its text (a length,
+@ch:            jsr     GETCH0          ; then the characters)
+                bcs     LRTS
                 jsr     PRCH
-                bra     @loop
+                bra     @ch
 
-; The literals with operands, by token - 1 (see @tab above).
+; Print keyword token A, from the lexer's table.
+; KWTAB (lex.s) has entries of the characters, then the token (below
+; the characters).  The token must be there.  Clobbers T0, X.
+PRKW:           sta     T0
+                ldx     #$FF
+@find:          inx                     ; find the token
+                lda     KWTAB,x
+                cmp     T0
+                bne     @find
+@back:          dex                     ; back to its entry's start: past
+                bmi     @char           ; the token before it, or the
+                lda     KWTAB,x         ; table's start
+                cmp     #'a'
+                bcs     @back
+@char:          inx                     ; print up to the token
+                lda     KWTAB,x
+                cmp     #'a'
+                bcc     LRTS
+                jsr     PRCH
+                bra     @char
+LRTS:           rts
+
+; The literals with operands, by token - 1 (see LWORD above).
         .pushseg
         .segment "LANG2"                ; (for room)
 LLITTAB:        .word   LINT, LINT, LFLOAT, LSTR ; (N_HEX is unused)
@@ -375,29 +367,6 @@ LFOUT:          jsr     FOUT
 ; them (PRQSTR, ops.s).
 LSTR:           jsr     ESTRVIEW
                 jmp     PRQSTR
-
-; A keyword literal: true, false, null, or a package's name.
-LKW:            lda     TOK             ; true, false, null
-; Print keyword token A, from the lexer's table.
-; KWTAB (lex.s) has entries of the characters, then the token (below
-; the characters).  The token must be there.  Clobbers T0, X.
-PRKW:           sta     T0
-                ldx     #$FF
-@find:          inx                     ; find the token
-                lda     KWTAB,x
-                cmp     T0
-                bne     @find
-@back:          dex                     ; back to its entry's start: past
-                bmi     @char           ; the token before it, or the
-                lda     KWTAB,x         ; table's start
-                cmp     #'a'
-                bcs     @back
-@char:          inx                     ; print up to the token
-                lda     KWTAB,x
-                cmp     #'a'
-                bcc     ATRTS
-                jsr     PRCH
-                bra     @char
 
 ; Print ", ".
 ; (For PRLIST, ops.s.)
