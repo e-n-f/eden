@@ -106,9 +106,6 @@ OBJ     = $E4                           ; the list being worked on
 ECV     = $EA                           ; the editor's EDEPTH: the cursor's
                                         ; row, counted from the entry's first
 CNT     = $E6                           ; a count of elements or bytes
-TOKV    = $EC                           ; the token's value: an integer
-                                        ; literal, or where a name's or
-                                        ; string's text starts in IN
 
 VSP     = $F0                           ; value stack pointer (grows down
                                         ; from VSTOPH's page; points at the

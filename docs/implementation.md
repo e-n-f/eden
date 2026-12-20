@@ -795,7 +795,7 @@ paths already have code copied in for speed rather than shared:
 
 Fixed after they were found while commenting the code (`make test` has
 a test for each): `&&` and `||` skipping a right side that starts with
-a dict literal (`NEEDB` took the carry `NEXT` left); the collector's
+a dict literal (the test of the right side took the carry `NEXT` left); the collector's
 rescan after its mark stack overflows, which walked nothing after the
 first collection (`WALK`); −1.0 not taken as whole (`TOINT`); exponents
 of 128 or more wrapping round, and a third exponent digit dropped
