@@ -89,31 +89,33 @@ EXPR:           pha                     ; the minimum precedence
 
 ; c ? a : b (right associative: b is a whole expression, so a ?: in it
 ; belongs to it).  c, in R0, must be a boolean.  The side not chosen is
-; only checked (SKIP1); when skipping, both are checked.
+; only checked (SKIP1, through @side); when skipping, both are checked.
 @cond:          pla                     ; (the operator and precedence
                 pla                     ; aren't needed)
                 jsr     NEXT            ; past the ?
                 jsr     TRUTH
-                cmp     #C_TRUE
-                bne     @else
-                jsr     EXPR1           ; true: R0 = a, then check b
+                pha
+                jsr     @side           ; a, checked only if c is false
                 jsr     EXPCOL
-                jsr     SKIP1
-                bra     @loop
-@else:          jsr     SKIP1           ; false: check a, then R0 = b
-                jsr     EXPCOL
-                jsr     EXPR1
+                pla
+                eor     #C_FALSE ^ C_TRUE ; b, checked only if c is true
+                jsr     @side
                 bra     @loop
 
 ; a && b, a || b: b only if it is needed.  a must be a boolean (a type
-; error otherwise, from NEEDB).  If b isn't needed, a (in R0) is the
+; error otherwise, from TRUTH).  If b isn't needed, a (in R0) is the
 ; result and b is only checked; otherwise b, which must also be a
 ; boolean, is the result.  The 6502 stack has the operator under the
 ; right operand's precedence.
-@short:         jsr     NEXT            ; past the operator (and see NEEDB)
+; b is needed if a is C_TRUE for N_AND or C_FALSE for N_OR: just when a
+; EOR the operator is N_AND ^ C_TRUE.  When skipping, TRUTH gives C_TRUE
+; without looking at R0, and either way b is only checked.
+                .assert N_AND ^ C_TRUE = N_OR ^ C_FALSE, error, "@short"
+@short:         jsr     NEXT            ; past the operator
+                jsr     TRUTH           ; A = a: C_FALSE or C_TRUE
                 tsx
-                lda     $0102,x         ; the operator
-                jsr     NEEDB
+                eor     $0102,x         ; the operator
+                cmp     #N_AND ^ C_TRUE
                 beq     @right
                 pla
                 jsr     SKIPEXPR        ; a is the result
@@ -124,25 +126,11 @@ EXPR:           pha                     ; the minimum precedence
                 pla
                 jsr     TRUTH           ; (a boolean)
                 bra     @loop
-
-; NEEDB: whether a && b or a || b needs b, with a in R0 and the operator
-; in A: Z set if so.  Always, when not evaluating (so b is checked).
-; Otherwise a must be a boolean (BOOLR0), and T0 is what a must be for b
-; to be needed: 255 - op + N_OR + 2 is $02 = C_TRUE for N_AND and
-; $01 = C_FALSE for N_OR.
-; (The CLC matters: C is whatever the NEXT at @short left, which at run
-; time is from RDTOK's compares, and depends on the token b starts with.)
-NEEDB:          ldy     SKIPN
-                bne     @yes
-                eor     #$FF            ; && needs true,
-                clc                     ; || needs false
-                adc     #N_OR + 2
-                sta     T0
-                jsr     BOOLR0          ; A = a: C_FALSE or C_TRUE
-                cmp     T0
-                rts
-@yes:           lda     #0
-                rts
+; One side of a ?:: R0 = an expression (EXPR1), but if A is C_FALSE
+; only check it (SKIP1, which follows).
+                .assert C_FALSE = 1 && C_TRUE = 2, error, "@side"
+@side:          lsr     a               ; (C set only for C_FALSE)
+                bcc     EXPR1
 
 ; SKIPEXPR: an expression of precedence A (SKIP1: any), checked but not
 ; evaluated: SKIPN is raised around it, so R0 is left as it was.
@@ -556,16 +544,15 @@ PRIMARY:        lda     TOK
 @newd:          jsr     NEWDICT
 @push:          jsr     PUSH
 @item:          tsx
-                lda     TOK
-                cmp     $0101,x         ; the closing token: the end
+                lda     $0101,x         ; A = the closing token
+                cmp     TOK             ; (at it: the end)
                 beq     @end
-                cmp     #T_FOR          ; a for
+                ldy     TOK
+                cpy     #T_FOR          ; a for
                 bne     @nofor
-                lda     $0101,x
                 jsr     LFOR
                 bra     @more
-@nofor:         lda     $0101,x
-                jsr     KEYVAL          ; key: value, or a value
+@nofor:         jsr     KEYVAL          ; key: value, or a value
                 pla
                 pha
                 jsr     ADDITEM         ; (dicts.s; A = the closing token)
