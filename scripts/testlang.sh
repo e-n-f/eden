@@ -1023,6 +1023,38 @@ con
 >con
 con'
 
+# to.str(x, true): a string is itself (so not limited to 255
+# characters); anything else is as without it.
+check "to.str plain" 'to.str("a\"b", true)
+to.str("a\"b", false)
+to.str([1, "b"], true) + "!"
+to.str(12, true)
+to.str("a", 1)
+to.str(1, true, 2)
+let s = "abcdefghij"
+{WAIT}for (let i=0; i<5; i+=1) {LBRACE}s += s{RBRACE}
+{WAIT}to.str(s, true).length()
+{WAIT}to.str(s, true) == s
+' \
+'>to.str("a\"b", true)
+"a\"b"
+>to.str("a\"b", false)
+"\"a\\\"b\""
+>to.str([1, "b"], true) + "!"
+"[1, \"b\"]!"
+>to.str(12, true)
+"12"
+>to.str("a", 1)
+?type error
+>to.str(1, true, 2)
+?arg count error
+>let s = "abcdefghij"
+>for (let i=0; i<5; i+=1) {s += s}
+>to.str(s, true).length()
+320
+>to.str(s, true) == s
+true'
+
 # Underflow: a result under 2^-127 (about 5.9e-39) is 0, from reading
 # a number, multiplying or dividing; never an exponent of 0 with a
 # mantissa left (which printed as garbage).
