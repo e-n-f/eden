@@ -221,20 +221,20 @@ GC:             ldx     #2              ; the raw pointers as values
                 ldy     #6
 @rest:          lda     DSLOT,y
                 bpl     @nx             ; (an integer: it pointed nowhere)
-                lda     DOFLO,x
-                clc
+                phx
+                lda     DOFLO,x         ; the pointer, low and high, on
+                clc                     ; the 6502 stack
                 adc     DSLOT + 1,y
-                sta     GT
+                pha
                 lda     DOFHI,x
                 adc     DSLOT + 2,y
-                sta     GT + 1
-                phx
+                pha
                 lda     DTAB,x          ; into OBJ, SA or SB
                 tax
-                lda     GT
-                sta     0,x
-                lda     GT + 1
+                pla
                 sta     1,x
+                pla
+                sta     0,x
                 plx
 @nx:            dey
                 dey
@@ -522,12 +522,10 @@ ROOTHI:         .byte   0, 0, 0, 0, 0, 0
         .segment "LANGCX"               ; (for room)
 ; C set if GR points into a heap object, then at GV; C clear if it isn't
 ; in the heap.  This walks the heap from its start, object by object, to
-; the last one that starts at or below GR.  Clobbers A, X, Y, GS.
+; the last one that starts at or below GR.  Clobbers A, X, Y, GS, GF.
 FINDOBJ:        jsr     INHEAP
                 bcc     @rts
-                stz     GV              ; GV = HEAPLO (a page start)
-                lda     #>HEAPLO
-                sta     GV + 1
+                jsr     START2          ; GV = HEAPLO (and GF, unused here)
 @loop:          jsr     GSIZE           ; YX = the next object (GV + GS)
                 lda     GV
                 clc
