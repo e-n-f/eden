@@ -202,25 +202,35 @@ NUMBER:         jsr     FIN             ; into the FAC; Y past it
                 lda     #N_FLOAT
                 bra     SETTOK
 
+; Y at a string's opening quote in IN (or at any character in it): Y at
+; its closing quote, with C set; or at the row's end (its 0), with C
+; clear, if it has none.  A backslash skips the next character.  (For
+; STRING and the editor's EINDENT.)  Clobbers A.
+STRSKIP:        iny
+                lda     IN,y
+                cmp     #1              ; (C clear: the row's end)
+                bcc     @rts
+                cmp     #'"'            ; (C set: the closing quote)
+                beq     @rts
+                cmp     #'\'
+                bne     STRSKIP
+                iny                     ; skip the escaped character
+                lda     IN,y
+                cmp     #1
+                bcs     STRSKIP
+@rts:           rts
+
 ; A string: '"' ... '"'.  EMITSTR decodes the escapes; here
 ; we only find the end.  The characters start after the quote at TOKS.
 ; A backslash makes the next character part of the string (so \" doesn't
 ; end it).  The end of the row before the closing quote is a syntax
 ; error: a string can't go on to another row.
-STRING:         iny                     ; past the opening quote
-@loop:          lda     IN,y
-                beq     @syn            ; no closing quote
-                iny
-                cmp     #'"'
-                beq     @end
-                cmp     #'\'
-                bne     @loop
-                lda     IN,y            ; skip the escaped character
-                beq     @syn
-                iny
-                bra     @loop
-@syn:           jmp     SYNERR
-@end:           lda     #N_STR          ; (Y past the closing quote)
+STRING:         jsr     STRSKIP
+                bcs     @end
+                jmp     SYNERR          ; (no closing quote)
+@end:           iny                     ; (past it)
+                lda     #N_STR
+
 ; The end of a token: TOK = A, and LEXP = Y, past it (SETTOK: TOK alone).
 LEXEND:         sty     LEXP
 SETTOK:         sta     TOK

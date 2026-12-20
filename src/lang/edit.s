@@ -515,16 +515,8 @@ EINDENT:        stz     ETMP
                 bcs     @open           ; (an opening one)
                 dec     ETMP
                 bra     @code
-@str:           iny                     ; in a string
-                lda     IN,y
-                beq     @next
-                cmp     #'"'
-                beq     @code
-                cmp     #$5C            ; \ skips the next
-                bne     @str
-                iny
-                lda     IN,y
-                bne     @str
+@str:           jsr     STRSKIP         ; to the closing quote (C set),
+                bcs     @code           ; or the row's end
 @next:          plp
                 bcc     @row
                 ldy     EF              ; the text's first character: a
