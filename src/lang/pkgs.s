@@ -179,27 +179,24 @@ TKARG:          jsr     ENVTOR0
                 cmp     #TG_DICT
 @rts:           rts
         .segment "LANGCX"
-GLOBKEY:        lda     LEN             ; one key for each element
+; (COPYV0 copies each key, moving SA and PTR2 on, and SAIDX skips its
+; value: IDX = 3.  So it is slow, but to.keys is rare.)
+GLOBKEY:        lda     #3
+                sta     IDX
+                stz     IDX + 1
+                stz     SAL + 1
+@key:           lda     LEN             ; one key for each element
                 ora     LEN + 1
                 beq     @done
-                ldy     #2
-@copy:          lda     (SA),y          ; key, to element
-                sta     (PTR2),y
-                dey
-                bpl     @copy
-                lda     #3              ; the next element
-                jsr     ADDP2
-                lda     SA              ; the next key: past its value
-                clc
-                adc     #6
-                sta     SA
-                bcc     @1
-                inc     SA + 1
-@1:             lda     LEN
+                lda     #3              ; key, to element
+                sta     SAL
+                jsr     COPYV0
+                jsr     SAIDX           ; the next key: past its value
+                lda     LEN
                 bne     @2
                 dec     LEN + 1
 @2:             dec     LEN
-                bra     GLOBKEY
+                bra     @key
 @done:          rts
         .popseg
 
@@ -367,15 +364,16 @@ NEXTLS:         ldy     #0
 ; The screen and keyboard: con.at, con.home, con.get, con.inverse.
 
 ; A = argument A, which must be an integer from 0 to X - 1 (an illegal
-; quantity error if not).  ARGLT0: the first argument.
+; quantity error if not), with Z set if it is 0.  X = 0 is 256: any
+; byte.  ARGLT0: the first argument.
 ARGLT0:         lda     #0
-ARGLT:          phx
+ARGLT:          dex                     ; (the most it may be)
+                phx
                 jsr     ARGINT          ; R1 + 1, R1 + 2: 16 bits unsigned
                 pla
                 ldx     R1 + 2
                 bne     FCERR1
-                cmp     R1 + 1          ; C clear or Z: X <= the argument
-                beq     FCERR1
+                cmp     R1 + 1          ; C clear: the argument is more
                 bcc     FCERR1
                 lda     R1 + 1
                 rts
@@ -488,10 +486,9 @@ TYPERR1:        jmp     TYPERR
 ; ROMs.)  ERROR switches the internal ROM out too.  DOMCALL (lists.s)
 ; calls this.
 MCALL:          lda     MH + 1
-                cmp     #$D0
-                bcs     @direct
+                and     #$F0
                 cmp     #$C0
-                bcc     @direct
+                bne     @direct
                 lda     RDCXROM
                 pha
                 sta     SETCXROM
@@ -515,11 +512,9 @@ BYTER0:         ldx     #0              ; R0 = the byte A
 
 ; hw.poke(address, byte).  Gives null.  A byte over 255 (or negative) is
 ; an illegal quantity error.
-HPOKE:          lda     #1
-                jsr     ARGINT          ; R1 = the byte
-                lda     R1 + 2
-                bne     FCERR1
-                lda     R1 + 1
+HPOKE:          lda     #1              ; the byte
+                ldx     #0
+                jsr     ARGLT
                 pha
                 jsr     ARGINT0         ; R1 = the address
                 pla
@@ -558,10 +553,8 @@ HCALL:          jsr     ARGINT0
 ; to.chr(code): the 1-character string.  (Here for room.)
 ; The code must be 0 to 255 (a negative one is 16 bits unsigned, over
 ; 255): otherwise an illegal quantity error.
-TCHR:           jsr     ARGINT0
-                lda     R1 + 2
-                bne     CXFCERR
-                lda     R1 + 1
+TCHR:           ldx     #0              ; (0: up to 255)
+                jsr     ARGLT0
                 jmp     CHR1
 
 ; to.code(s): the code of the first character of s ("" is an error).
