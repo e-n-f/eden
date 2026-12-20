@@ -657,9 +657,18 @@ a whole `y` multiplies by squaring, so its results are exact when they
 can be.
 
 **`gr`** (`gr.s`): hi-res is Wozniak's routines from the Programmer's
-Aid #1 manual, with centred lines, a faster clear, and `DRAW` and
-`XDRAW` sharing their start; lo-res is the Monitor's `PLOT`, `HLINE`,
-`VLINE` and `SCRN`. Its zero page is $15–$1F and $C9–$CF. Its `HMASK` is not at $30, so lo-res
+Aid #1 manual, with a faster clear and `DRAW` and `XDRAW` sharing their
+start; lo-res is the Monitor's `PLOT` and `SCRN`. Lines, hi-res and
+lo-res, are one walk (`GLINE`), in place of Woz's `HLIN`, which moves
+only across or only up or down at each step and so plots a dot at each
+corner. `GLINE` is Bresenham's for any direction at once, as Alois
+Zingl's is: from the deltas and one error term it decides before each
+step whether to move across, up or down, or both, then plots the dot
+(`GDOT`) in hcolor, inverted (`gr.xplot`) or as a lo-res block; Woz's
+`LFTRT` and `UPDWN` do the hi-res moves. The error term and its second
+bound start at half the deltas, so a line is centred. The walk doesn't
+plot the line's start, the last point, so that `gr.xplot` inverts a
+point where two lines meet once. Its zero page is $15–$1F and $C9–$CF. Its `HMASK` is not at $30, so lo-res
 `COLOR` survives hi-res drawing. Each hi-res function starts by reading
 its graphics context (`GCTX`): the dict's `"mem"`, which must be a
 block of exactly page 1 or 2, sets the page the routines draw on

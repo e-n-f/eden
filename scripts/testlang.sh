@@ -2012,9 +2012,11 @@ m.pow(-2,0.5)
 >m.pow(-2,0.5)
 ?bad quantity error' 3
 
-# gr: a centred line, the same drawn back; clearing to a colour; xdraw's
+# gr: a centred line, with diagonal steps, and the same drawn back; xplot
+# inverting it (its start once) and back; clearing to a colour; xdraw's
 # collision counts (as Applesoft's) for a shape from a table; lo-res
-# lines and scrn; range, type and argument errors.
+# lines (a row, a column, and a diagonal with no block at its corners)
+# and scrn; range, type and argument errors.
 checktail "gr" 'let g=gr.page(1)
 gr.show(g)
 gr.clear(g)
@@ -2022,6 +2024,11 @@ gr.hplot(g,0,0,10,1)
 let p=[hw.peek(8192),hw.peek(9216)]
 gr.hto(g,0,0)
 p.push(hw.peek(8192))
+gr.xplot(g,0,0,10,1)
+let q=[hw.peek(8192),hw.peek(9216)]
+gr.xplot(g,0,0,10,1)
+q.push(hw.peek(8192))
+q.push(hw.peek(9216))
 gr.clear(g,1)
 p.push(hw.peek(8193))
 let s="\x01\x00\x04\x00"
@@ -2030,14 +2037,19 @@ p.push(gr.xdraw(g,s,1,100,50))
 p.push(gr.xdraw(g,s,1,100,50))
 gr.lores()
 gr.color(9)
-gr.hlin(30,5,37)
-gr.vlin(3,39,39)
+gr.plot(30,37,5,37)
+gr.plot(39,3,39,39)
 p.push(gr.scrn(5,37))
 p.push(gr.scrn(39,3))
 p.push(gr.scrn(4,37))
+gr.plot(0,0,9,3)
+p.push(gr.scrn(1,0))
+p.push(gr.scrn(2,0))
 con.text()
 p
+q
 gr.plot(40,0)
+gr.plot(1,2,3)
 gr.hplot(g,0,0,1)
 gr.xdraw(g,s,2,0,0)
 gr.hplot(5,0,0)
@@ -2046,9 +2058,13 @@ g.hcolor=8
 gr.hplot(g,0,0)
 ' \
 '>p
-[63, 96, 63, 85, 2, 1, 9, 9, 0]
+[31, 96, 63, 85, 2, 1, 9, 9, 0, 9, 0]
+>q
+[32, 0, 63, 96]
 >gr.plot(40,0)
 ?bad quantity error
+>gr.plot(1,2,3)
+?arg count error
 >gr.hplot(g,0,0,1)
 ?arg count error
 >gr.xdraw(g,s,2,0,0)

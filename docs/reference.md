@@ -527,8 +527,9 @@ precise.
 ### gr
 
 Hi-res is Wozniak's routines from the Programmer's Aid #1 manual (the ones Applesoft
-uses), with some changes: a line is centred (every dot within 0.71 pixels of the true line, and
-mostly the same dots drawn either way round) and clearing is 3.5 times faster.
+uses), with some changes: a line is Bresenham's, centred, with one dot in each column or row
+along its length and none at its corners (every dot within half a dot of the true line, and
+mostly the same dots drawn either way round), and clearing is 3.5 times faster.
 
 Hi-res drawing goes through a **graphics context**, `gr.page(n)`: a dict whose `"mem"`
 is the memory block of hi-res page `n` (1, $2000–$3FFF, or 2, $4000–$5FFF), whose
@@ -554,12 +555,12 @@ Each function but `page`, `scrn` and the shapes gives null.
 | `gr.clear(g)`, `gr.clear(g, c)` | `g`'s page to black, or to colour `c` |
 | `gr.hplot(g, x, y, x2, y2, …)` | a dot at (x, y), 0–279 and 0–191, then lines to each point after it (HPLOT x,y TO x2,y2 …); the last becomes `g.x`, `g.y` |
 | `gr.hto(g, x, y, …)` | lines from `g`'s last point to each point (HPLOT TO x,y …) |
+| `gr.xplot(g, x, y, x2, y2, …)` | as `gr.hplot`, but each dot inverts the screen's, so drawing the same again removes it. A point where two lines meet is inverted once |
 | `gr.draw(g, table, n)`, `gr.draw(g, table, n, x, y)`, `gr.draw(g, table, n, x, y, rot, scale)` | DRAW: shape `n` of a shape table at (x, y), or at `g`'s last point if they are left out (DRAW n, DRAW n AT x,y). The point where the shape ends, after its last move, becomes `g`'s last point, so shapes drawn one after another follow on. The table is Applesoft's (the number of shapes, a byte that isn't used, then each shape's offset from the table's start, 2 bytes, low first; each shape ends with a 0), as a string (`os.read(name)`, or built with `\x` escapes) or a memory block. `n` must be 1 to the number of shapes. `rot` 0–63 turns it (16 is a quarter turn clockwise; 0 if none), `scale` 1–255 (0 is 256); to give them, give x and y too (`g.x`, `g.y` for the last point). Left out, they are `g.rot` and `g.scale` if the context has them, so `g.rot = 16` and `g.scale = 2` last from one draw to the next (ROT= and SCALE=), or else 0 and 1. Gives Applesoft's collision count: the dots that were already that colour |
 | `gr.xdraw(…)` | XDRAW: the same, but each dot inverts the screen's, so drawing it twice at the same point removes it. Its collision count (Applesoft's) is the dots it turned on |
 | `gr.lores()` | lo-res with four rows of text below, the graphics cleared to black (Applesoft's GR: `gr` itself is the package's name) |
 | `gr.color(c)` | the lo-res colour, 0–15 (COLOR=) |
-| `gr.plot(x, y)` | a lo-res block, x 0–39 and y 0–47 (rows 40–47 are the text rows, in mixed mode) |
-| `gr.hlin(x1, x2, y)`, `gr.vlin(y1, y2, x)` | a lo-res row or column (HLIN x1,x2 AT y; VLIN y1,y2 AT x), either way round |
+| `gr.plot(x, y, x2, y2, …)` | a lo-res block at (x, y), x 0–39 and y 0–47 (rows 40–47 are the text rows, in mixed mode), then lines to each point after it, in any direction, drawn as hi-res lines are (PLOT, and HLIN and VLIN for rows and columns) |
 | `gr.scrn(x, y)` | the lo-res colour there (SCRN) |
 | `gr.mix(b)` | four rows of text below the graphics if `b` is true, else graphics on the whole screen |
 

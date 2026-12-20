@@ -2,14 +2,16 @@
 ;
 ; Hi-res is Woz's "Apple-II Hi-Resolution Graphics Subroutines" (9/13/77),
 ; as listed in the Programmer's Aid #1 manual (Appendix I, pages 66-75),
-; with these changes: lines are centred (HLHALF); clearing works out the
-; odd bytes' colour once (BKGND); DRAW and XDRAW are one routine
-; (DRAW1, with GXOR); the zero page differs (below); and the page is a
-; variable, HPAGV, as in Applesoft.  The page is a graphics context's
-; (gr.page): each hi-res function takes one first, and draws on its page
-; in its colour.  A page is a fixed memory block (system.s, MKBLOCK), which the
-; heap goes round for as long as the block is kept.
-; Lo-res is the Monitor's PLOT, HLINE, VLINE and SCRN.
+; with these changes: lines are Bresenham's, centred, with diagonal steps
+; (GLINE, below); clearing works out the odd bytes' colour once (BKGND);
+; DRAW and XDRAW are one routine (DRAW1, with GXOR); the zero page differs
+; (below); and the page is a variable, HPAGV, as in Applesoft.  The page
+; is a graphics context's (gr.page): each hi-res function takes one first,
+; and draws on its page in its colour.  A page is a fixed memory block
+; (system.s, MKBLOCK), which the heap goes round for as long as the block
+; is kept.
+; Lo-res is the Monitor's PLOT and SCRN, with lines from the same walk
+; (GLINE) as hi-res's.
 ;
 ; The routines' zero page moves off the interpreter's: $15-$1F and $C9-$CF
 ; are free, and $26-$27 is the Monitor's lo-res scratch, as in Applesoft.
@@ -62,9 +64,14 @@ HSCALE   = $CE
 COLLSN  = $CF                           ; dots a shape drew over
 ; (DXL/DXH and DY are also a shape's rotation: its cosine and sine, from
 ; DRAW1.  QDRNT is a line's directions, or a shape's rotation quadrant.
-; SHAPEL/SHAPEH is also BKGND's pointer.  EL/EH are also DRAW's two
-; step accumulators.  COUNTH is the high byte of a line's dot count.
-; HSCALE is a shape's scale.)
+; SHAPEL/SHAPEH is also BKGND's pointer, and a line's K, KL/KH.  EL/EH
+; are also DRAW's two step accumulators.  COUNTH is the high byte of a
+; line's move count.  HSCALE is a shape's scale.  HNDX and HMASK are also
+; a lo-res line's current block, LX and LY.)
+LX      = HNDX
+LY      = HMASK
+KL      = SHAPEL
+KH      = SHAPEH
 
 
 TXTCLR  = $C050                         ; graphics
@@ -78,12 +85,8 @@ HIRESSW = $C057
 
 WNDTOP  = $22
 GCOLOR  = $30                           ; the Monitor's lo-res colour
-H2      = $2C                           ; HLINE's right end
-V2      = $2D                           ; VLINE's bottom
 PLOT    = $F800                         ; the Monitor's lo-res routines
                                         ; (a block at y = A, x = Y)
-HLINE   = $F819                         ; (row A, from x = Y to H2)
-VLINE   = $F828                         ; (column Y, from y = A to V2)
 CLRTOP  = $F836                         ; (lo-res rows 0-39 to black)
 SETCOL  = $F864                         ; (COLOR = colour A, 0-15)
 SCRN    = $F871                         ; (A = the colour at y = A, x = Y)
@@ -101,6 +104,8 @@ GRTAB:          .byte   4, "page", 1, 2
                 .word   GHPLOT
                 .byte   3, "hto", 3, 255
                 .word   GHTO
+                .byte   5, "xplot", 3, 255
+                .word   GXPLOT
                 .byte   4, "draw", 3, 7
                 .word   GDRAW
                 .byte   5, "xdraw", 3, 7
@@ -109,12 +114,8 @@ GRTAB:          .byte   4, "page", 1, 2
                 .word   GLORES
                 .byte   5, "color", 1, 1
                 .word   GCOLOR1
-                .byte   4, "plot", 2, 2
+                .byte   4, "plot", 2, 255
                 .word   GPLOT
-                .byte   4, "hlin", 3, 3
-                .word   GHLIN
-                .byte   4, "vlin", 3, 3
-                .word   GVLIN
                 .byte   4, "scrn", 2, 2
                 .word   GSCRN
                 .byte   3, "mix", 1, 1
@@ -375,21 +376,29 @@ GCLEAR:         jsr     GCTXP
 
 ; gr.hplot(g, x, y, x2, y2, …): a dot at (x, y) on g's page in g.hcolor,
 ; then lines to each point after it, as HPLOT x,y TO x2,y2 TO …  The
-; last point becomes g.x and g.y.
-GHPLOT:         jsr     GPAIRS
+; last point becomes g.x and g.y.  gr.xplot: the same, but each dot is
+; inverted (GXOR's bit 7).
+GXPLOT:         lda     #$80
+                bra     GHPL1
+GHPLOT:         lda     #0
+GHPL1:          sta     GXOR            ; the mode, for GDOT
+                jsr     GPAIRS
                 jsr     GCTX
                 lda     #1
                 jsr     GXY             ; (x, y)
-                jsr     HPLOT           ; the dot, and the current point
+                jsr     HPOSN           ; the current point
+                jsr     GDOT            ; and its dot
                 lda     #3              ; lines from argument 3 on
                 bra     GLINES
 
 ; gr.hto(g, x, y, …): lines from g's last point (g.x, g.y), as HPLOT
 ; TO x,y TO …
-GHTO:           jsr     GPAIRS
+GHTO:           stz     GXOR            ; (plotting in g.hcolor)
+                jsr     GPAIRS
                 jsr     GCTX
                 jsr     GLAST           ; (x, y)
                 jsr     HPOSN           ; the current point
+                jsr     GDOT            ; and its dot, as HPLOT TO's
                 lda     #1              ; lines from argument 1 on
 ; Lines from the current point to each point from argument A on, each
 ; becoming the current point; then the last is g's (GSAVE), and null.
@@ -397,11 +406,11 @@ GLINES:         sta     GNEXT
                 cmp     NARGS
                 beq     @done           ; (no more points)
                 jsr     GXY
-                phy                     ; HILIN: A = x low, X = x high,
+                phy                     ; GLINE: A = x low, X = x high,
                 tay                     ; Y = y
                 txa
                 plx
-                jsr     HILIN
+                jsr     GLINE
                 lda     GNEXT           ; the next pair
                 inc     a
                 inc     a
@@ -678,52 +687,37 @@ GCOLOR1:        lda     #0
                 jsr     SETCOL
                 bra     GNULL
 
-; gr.plot(x, y): a lo-res block (x 0-39, y 0-47).
-GPLOT:          lda     #0
-                jsr     GLXY
+; gr.plot(x, y, x2, y2, …): a lo-res block at (x, y) (x 0-39, y 0-47),
+; then lines to each point after it, as gr.hplot draws them on hi-res.
+; The arguments come in pairs (an even number of them).
+GPLOT:          lda     NARGS
+                lsr     a
+                bcc     @pairs
+                jmp     GARGERR
+@pairs:         lda     #$40            ; (lo-res: GXOR's bit 6)
+                sta     GXOR
+                lda     #0
+                jsr     GLXY            ; A = y, Y = x
+                sta     Y0              ; the current point, for GLINE
+                sta     LY              ; and GLINE
+                sty     X0L
+                sty     LX
+                stz     X0H
                 jsr     PLOT
-                bra     GNULL
-
-; gr.hlin(x1, x2, y): a lo-res row from x1 to x2.
-; (Either way round: HLINE wants the left end in Y and the right in H2.)
-GHLIN:          lda     #1              ; x2, y
+                lda     #2              ; lines from argument 2 on
+@line:          sta     GNEXT
+                cmp     NARGS
+                beq     GNULL           ; (no more points)
                 jsr     GLXY
-                sty     H2
-                pha                     ; (y)
-                lda     #0
-                ldx     #40
-                jsr     GBYTE           ; x1
-                cmp     H2              ; x1 to Y, the larger to H2
-                bcc     @1
-                ldx     H2              ; (x1 >= x2: swap them)
-                sta     H2
-                txa
-@1:             tay
-                pla                     ; A = y
-                jsr     HLINE
-                bra     GNULL
-
-; gr.vlin(y1, y2, x): a lo-res column from y1 to y2.
-; (Either way round: VLINE wants the top in A and the bottom in V2.)
-GVLIN:          lda     #1              ; y2, x
-                ldx     #48
-                jsr     GBYTE
-                sta     V2
-                lda     #2
-                ldx     #40
-                jsr     GBYTE
-                pha                     ; (x)
-                lda     #0
-                ldx     #48
-                jsr     GBYTE           ; y1
-                ply                     ; Y = x
-                cmp     V2              ; y1 to A, the larger to V2
-                bcc     @1
-                ldx     V2              ; (y1 >= y2: swap them)
-                sta     V2
-                txa
-@1:             jsr     VLINE
-                bra     GNULL
+                pha                     ; GLINE: A = x, X = 0, Y = y
+                tya
+                ply
+                ldx     #0
+                jsr     GLINE
+                lda     GNEXT           ; the next pair
+                inc     a
+                inc     a
+                bra     @line
 
 ; gr.scrn(x, y): the lo-res colour there.
 GSCRN:          lda     #0
@@ -810,15 +804,26 @@ HPOSN:          sta     Y0
                 sta     HCOLOR1
                 bcs     CSHFT2          ; (odd: shift the pattern)
                 rts
-; Position at y = A, x = X (low), Y (high), and plot a dot there in
-; HCOLOR1 (only the dot's bit, and bit 7, change).
-HPLOT:          jsr     HPOSN
+; Plot the current dot, in GXOR's mode: on hi-res in HCOLOR1 (only the
+; dot's bit, and bit 7, change), or inverted (bit 7: its bit only); or
+; with bit 6, the lo-res block at (LX, LY), in the Monitor's colour.
+; (X is kept.)
+GDOT:           ldy     HNDX
+                bit     GXOR
+                bvs     @lo
+                bmi     @x
                 lda     HCOLOR1
                 eor     (HBASL),y
                 and     HMASK
-                eor     (HBASL),y
+                bra     @put
+@x:             lda     #$7F
+                and     HMASK
+@put:           eor     (HBASL),y
                 sta     (HBASL),y
                 rts
+@lo:            lda     LY
+                ldy     LX
+                jmp     PLOT
 
 ; Move the current dot one left (N set) or right (N clear), wrapping at
 ; the row's ends, with HMASK, HNDX (and Y) and HCOLOR1 kept in step.
@@ -949,15 +954,24 @@ EQ4             = * - 1                 ; (the operand: a 4, for BIT)
 @down2:         ror     HBASL
                 bcc     UPDWN1          ; (always)
 
-; A line from the last point to x = A (low), X (high), y = Y.  The error
-; term starts at (DX + DY) / 2, so the line is centred (HLHALF; Woz's
-; starts it at DX).
-; Each step moves one dot across or one dot down or up, never both, and
-; plots: DX + DY + 1 dots in all, counted up to 0 in X and COUNTH.  The
-; error term (EL, EH) loses DY for each step across and gains DX for each
-; step up or down; it steps across while it stays at or above 0.  The
-; end becomes the current point.
-HILIN:          pha
+; A line from the last point (X0L/X0H, Y0) to x = A (low), X (high), y
+; = Y, which becomes the last point, plotted with GDOT in GXOR's mode
+; (bit 6: lo-res, from (LX, LY), with X = 0; otherwise hi-res, from the
+; current dot).  It is Bresenham's, for any direction at once (as Alois
+; Zingl's): each step moves across, or up or down, or both (a diagonal
+; step, with no dot at the corner), so a line has one dot in each column
+; or row along its length, each within half a dot of the true line (Woz's
+; HLIN moves only one way at a time, and plots the corners).  The error
+; term F loses |DY| for each move across and gains DX for each move up
+; or down; a step moves across if F >= 0, and up or down if F < K, from F
+; before either.  F starts at DX - |DY| / 2 (rounded up) and K is (DX +
+; |DY| + 1) / 2, so the line is centred, and mostly the same dots are
+; drawn either way round.  The start isn't plotted: it is the last point,
+; already plotted (and inverted only once, for gr.xplot).
+; DXL/DXH = |x - X0|, DY = -|y - Y0| - 1, QDRNT's bit 7 set going down and
+; bit 6 going left; X and COUNTH count the moves (DX + |DY| of them) up
+; to -1 ($FFFF).
+GLINE:          pha
                 sec
                 sbc     X0L
                 pha
@@ -987,50 +1001,90 @@ HILIN:          pha
                 sty     Y0
                 ror     QDRNT           ; (bit 7: going down; bit 6: left)
                 sec
-                sbc     DXL             ; X, COUNTH = DY - DX: -(DX + DY
-                tax                     ; + 1), the dot count, negated
+                sbc     DXL             ; X, COUNTH = DY - DX: -(DX + |DY|
+                tax                     ; + 1)
                 lda     #$FF
                 sbc     DXH
                 sta     COUNTH
-                eor     #$FF            ; HLHALF: (EL,EH) = (DX+DY)/2, from
-                lsr     a               ; the dot count's complement
-                sta     EH
-                txa
-                eor     #$FF
-                ror     a
+                lda     DXL             ; K = (DX - DY) / 2
+                sec
+                sbc     DY
+                sta     KL
+                lda     DXH
+                sbc     #$FF
+                lsr     a
+                sta     KH
+                ror     KL
+                lda     #0              ; F = DX - -DY / 2
+                sec
+                sbc     DY
+                lsr     a
                 sta     EL
+                lda     DXL
                 sec
+                sbc     EL
+                sta     EL
+                lda     DXH
+                sbc     #0
+                sta     EH
+@step:          txa                     ; (the count at $FFFF: done)
+                and     COUNTH
+                inc     a
+                beq     @rts
+                lda     EL              ; N: F < K, a move up or down
+                cmp     KL
+                lda     EH
+                sbc     KH
+                php
+                lda     EH              ; F >= 0: a move across
+                bmi     @ud
+                jsr     @across
+@ud:            plp
+                bpl     @dot
+                jsr     @updown
+@dot:           jsr     GDOT
+                bra     @step
+; One move, F updated, and the count.
+@across:        bit     GXOR
+                bvs     @lacr
                 ldy     HNDX
-                bcs     @movex2         ; (always: the first dot is at
-                                        ; the start)
-@movex:         asl     a               ; (N: bit 6, left)
-                jsr     LFTRT           ; a step across
-                sec
-@movex2:        lda     EL              ; E -= |DY| (DY + C)
+                lda     QDRNT
+                asl     a               ; (N: bit 6, left)
+                jsr     LFTRT
+                bra     @a1
+@lacr:          bit     QDRNT           ; (V: left)
+                bvs     @left
+                inc     LX
+                bra     @a1
+@left:          dec     LX
+@a1:            sec                     ; F -= |DY| (DY + C)
+                lda     EL
                 adc     DY
                 sta     EL
                 lda     EH
                 sbc     #0
-@count:         sta     EH
-                lda     (HBASL),y       ; plot
-                eor     HCOLOR1
-                and     HMASK
-                eor     (HBASL),y
-                sta     (HBASL),y
-                inx                     ; one dot fewer to go
-                bne     @hlin4
-                inc     COUNTH
-                beq     @rts            ; (all of them)
-@hlin4:         lda     QDRNT
-                bcs     @movex          ; (C from E: still >= 0)
-                jsr     UPDWN           ; a step up or down (N: bit 7)
+                bra     @end
+@updown:        bit     GXOR
+                bvs     @lud
+                lda     QDRNT           ; (N: bit 7, down)
                 clc
-                lda     EL              ; E += DX
+                jsr     UPDWN
+                bra     @u1
+@lud:           bit     QDRNT           ; (N: down)
+                bmi     @down
+                dec     LY
+                bra     @u1
+@down:          inc     LY
+@u1:            clc
+                lda     EL              ; F += DX
                 adc     DXL
                 sta     EL
                 lda     EH
                 adc     DXH
-                bvc     @count          ; (always)
+@end:           sta     EH
+                inx
+                bne     @rts
+                inc     COUNTH
 @rts:           rts
 
 ; HMASK for each dot of a byte, 0-6, with bit 7 set (HPOSN).
@@ -1111,6 +1165,7 @@ COLRTAB:        .byte   0, $2A, $55, $7F, $80, $AA, $D5, $FF
 GLIM:           .byte   0               ; GBYTE's limit
 GTMP:           .byte   0               ; scratch
 GNEXT:          .byte   0               ; hplot and hto: the next point
-GXOR:           .byte   0               ; bit 7: xdraw
+GXOR:           .byte   0               ; bit 7: xdraw, or xplot; bit 6:
+                                        ; lo-res (GLINE, GDOT)
 GSHAPE:         .byte   0               ; draw's shape
 HPAGV:          .byte   $20             ; the page: $20 or $40 (GCTXP)
