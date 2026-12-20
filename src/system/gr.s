@@ -11,7 +11,7 @@
 ; (system.s, MKBLOCK), which the heap goes round for as long as the block
 ; is kept.
 ; Lo-res is the Monitor's PLOT and SCRN, with lines from the same walk
-; (GLINE) as hi-res's.
+; (GLINE) as hi-res's, and ellipses from the same ELLIPSE.
 ;
 ; The routines' zero page moves off the interpreter's: $15-$1F and $C9-$CF
 ; are free, and $26-$27 is the Monitor's lo-res scratch, as in Applesoft.
@@ -106,6 +106,10 @@ GRTAB:          .byte   4, "page", 1, 2
                 .word   GHTO
                 .byte   5, "xplot", 3, 255
                 .word   GXPLOT
+                .byte   8, "hellipse", 5, 5
+                .word   GHELL
+                .byte   8, "xellipse", 5, 5
+                .word   GXELL
                 .byte   4, "draw", 3, 7
                 .word   GDRAW
                 .byte   5, "xdraw", 3, 7
@@ -116,6 +120,8 @@ GRTAB:          .byte   4, "page", 1, 2
                 .word   GCOLOR1
                 .byte   4, "plot", 2, 255
                 .word   GPLOT
+                .byte   7, "ellipse", 4, 4
+                .word   GELL
                 .byte   4, "scrn", 2, 2
                 .word   GSCRN
                 .byte   3, "mix", 1, 1
@@ -719,6 +725,86 @@ GPLOT:          lda     NARGS
                 inc     a
                 bra     @line
 
+; The ellipses' state (ELLIPSE, below), in EV: 32-bit values, then bytes.
+EERR    = 0
+ESX     = 4
+ESY     = 8
+EDSX    = 12                            ; (ESX's step: ESX + 8)
+EDSY    = 16                            ; (ESY's: ESY + 8)
+EE2     = 20
+EB4     = 24                            ; b, as 32 bits
+EA4     = 28                            ; a, as 32 bits: then u
+EONE    = 32                            ; 1 and 2, for ESTEPS's counts
+ETWO    = 33
+EV      = DBUF
+EY      = EV + 34                       ; y
+EVZERO  = 35                            ; (GELL2 zeroes EV up to here)
+ECXL    = EV + 35                       ; the centre
+ECXH    = EV + 36
+ECY     = EV + 37
+ELXL    = EV + 38                       ; the screen: x below ELXL/ELXH,
+ELXH    = EV + 39                       ; y below ELY
+ELY     = EV + 40
+ELQ     = EV + 41                       ; EDOT4's quarter
+EMODE   = EV + 42                       ; EOPM's: bit 7 subtract, bit 6
+ELCNT   = EV + 43                       ; keep
+EREP    = EV + 44                       ; ELLIPSE's count and step
+EIDX    = EV + 45
+                .assert EV + 46 <= FBUF, error, "EV"
+
+; gr.hellipse(g, x, y, rx, ry): an ellipse on g's page in g.hcolor,
+; centred at (x, y), with radii rx and ry, 0-255; gr.xellipse inverts its
+; dots instead.  gr.ellipse(x, y, rx, ry): the same in lo-res blocks.
+; The centre must be on the screen; dots off it aren't drawn.  (g.x and
+; g.y stay as they are.)
+GXELL:          lda     #$80
+                bra     GHEL1
+GHELL:          lda     #0
+GHEL1:          sta     GXOR
+                jsr     GCTX
+                lda     #1
+                jsr     GXY             ; A = y, X = x low, Y = x high
+                stx     ECXL
+                sty     ECXH
+                ldx     #1              ; (hi-res: ELIMS's second)
+                ldy     #3              ; rx is argument 3
+                bra     GELL2
+GELL:           lda     #$40            ; (lo-res: GXOR's bit 6)
+                sta     GXOR
+                lda     #0
+                jsr     GLXY            ; A = y, Y = x
+                sty     ECXL
+                stz     ECXH
+                ldx     #0
+                ldy     #2              ; rx is argument 2
+GELL2:          sta     ECY
+                stx     ELXH            ; the screen: 40 x 48, or 280 x
+                lda     ELIMX,x         ; 192 (ELXH 1)
+                sta     ELXL
+                lda     ELIMY,x
+                sta     ELY
+                ldx     #EVZERO - 1     ; EV's 32-bit values, and EY, to 0
+@zero:          stz     EV,x
+                dex
+                bpl     @zero
+                inc     EV + EONE
+                lda     #2
+                sta     EV + ETWO
+                phy
+                tya
+                ldx     #0
+                jsr     GBYTE           ; rx (any byte)
+                sta     EV + EA4
+                pla
+                inc     a
+                ldx     #0
+                jsr     GBYTE           ; ry
+                sta     EV + EB4
+                jsr     ELLIPSE
+                jmp     ENULL
+ELIMX:          .byte   40, <280
+ELIMY:          .byte   48, 192
+
 ; gr.scrn(x, y): the lo-res colour there.
 GSCRN:          lda     #0
                 jsr     GLXY
@@ -1086,6 +1172,182 @@ GLINE:          pha
                 bne     @rts
                 inc     COUNTH
 @rts:           rts
+
+; An ellipse, centred at (ECXL/ECXH, ECY), with radii a (EV + EA4) and
+; b (EV + EB4), plotted with GDOT in GXOR's mode.  Alois Zingl's
+; algorithm: a quarter of it is walked from (a, 0) to (0, b), with u
+; from a down to 0 and y from 0 up to b, each step moving u, or y, or
+; both, from an error term; each point of the walk is plotted in the four
+; quarters (EDOT4), but once only where u or y is 0, so that
+; gr.xellipse inverts each dot once.  The error term and its steps are
+; 32 bits (EV, in DBUF, os.cat's buffer: free while gr draws):
+;   ERR  the error term, at first (1 - 2a) b^2 + a^2
+;   SX   (1 - 2a) b^2 at first, and DSX = 2 b^2 more for each move of u
+;   SY   a^2 at first, and DSY = 2 a^2 more for each move of y
+;   E2   2 ERR, before a step: u moves if E2 >= SX, y if E2 <= SY
+; then the rest of the column, if the walk got to u = 0 before y = b.
+; (For radii up to 255, the values stay below 2^27.)
+; The start, in steps: the destination (bit 7: subtract), the source,
+; and the count (EV's byte there): the destination gets the source
+; added (or subtracted) that many times.
+ESTEPS:         .byte   ESX, EB4, EB4   ; SX = b^2
+                .byte   EDSX, ESX, ETWO ; DSX = 2 b^2
+                .byte   ESY, EA4, EA4   ; SY = a^2
+                .byte   EDSY, ESY, ETWO ; DSY = 2 a^2
+                .byte   EERR, ESY, EONE ; ERR = a^2
+                .byte   ESX + $80, EDSX, EA4 ; SX = (1 - 2a) b^2
+                .byte   EERR, ESX, EONE ; ERR = SX + a^2
+ESTEPN          = * - ESTEPS
+ELLIPSE:        ldy     #0
+@step:          sty     EIDX
+                ldx     ESTEPS + 2,y    ; the count
+                lda     EV,x
+                sta     EREP
+                lda     ESTEPS,y        ; (bit 7: subtract; and keep it)
+                and     #$80
+                ora     #$40
+                sta     EMODE
+@rep:           ldy     EIDX
+                lda     EREP
+                beq     @next
+                dec     EREP
+                lda     ESTEPS,y
+                and     #$7F
+                tax
+                lda     ESTEPS + 1,y
+                tay
+                jsr     EOPM
+                bra     @rep
+@next:          iny
+                iny
+                iny
+                cpy     #ESTEPN
+                bne     @step
+@walk:          jsr     EDOT4           ; (u, y)
+                ldx     #3              ; E2 = 2 ERR
+@copy:          lda     EV + EERR,x
+                sta     EV + EE2,x
+                dex
+                bpl     @copy
+                ldx     #EE2
+                ldy     #EERR
+                jsr     EADD
+                ldx     #EE2            ; E2 >= SX: move u
+                ldy     #ESX
+                jsr     ECMP
+                bcs     @y
+                ldx     #ESX
+                jsr     ELMOVE
+                lda     EV + EA4        ; u - 1, as 16 bits
+                bne     @u
+                dec     EV + EA4 + 1
+@u:             dec     EV + EA4
+@y:             ldx     #ESY            ; E2 <= SY: move y
+                ldy     #EE2
+                jsr     ECMP
+                bcs     @end
+                ldx     #ESY
+                jsr     ELMOVE
+                inc     EY
+@end:           lda     EV + EA4 + 1    ; (u past 0, $FFFF: the
+                beq     @walk           ; quarter is done)
+                stz     EV + EA4        ; u = 0, for the rest of the
+@col:           lda     EY              ; column
+                cmp     EV + EB4
+                bcs     EDRTS
+                inc     EY
+                jsr     EDOT4
+                bra     @col
+
+; Plot (u, y) in each quarter about the centre (cx, cy): (cx + u, cy +
+; y), (cx - u, cy + y), (cx + u, cy - y) and (cx - u, cy - y), but not
+; those with - u where u is 0, or with - y where y is 0, or off the
+; screen.
+EDOT4:          lda     #3
+                sta     ELQ
+@q:             lda     ELQ
+                lsr     a               ; (C: bit 0, cx - u)
+                lda     EV + EA4
+                bcc     @xr
+                beq     @next
+                eor     #$FF            ; (- u: its complement, and 1)
+                sec
+                adc     ECXL
+                tax
+                lda     ECXH
+                sbc     #0              ; (C clear: a borrow)
+                bra     @xy
+@xr:            clc
+                adc     ECXL
+                tax
+                lda     ECXH
+                adc     #0
+@xy:            tay                     ; X, Y = x
+                cpx     ELXL            ; (negative is 65536 more: off)
+                sbc     ELXH
+                bcs     @next
+                lda     ELQ
+                and     #2              ; (bit 1: cy - y)
+                beq     @yd
+                lda     EY
+                beq     @next
+                eor     #$FF            ; (- y)
+                sec
+                adc     ECY
+                bcc     @next           ; (above the top)
+                bcs     @dot
+@yd:            lda     EY
+                clc
+                adc     ECY
+                bcs     @next
+@dot:           cmp     ELY
+                bcs     @next           ; (below the bottom)
+                bit     GXOR            ; A = y
+                bvs     @lo
+                jsr     HPOSN
+                bra     @plot
+@lo:            stx     LX
+                sta     LY
+@plot:          jsr     GDOT
+@next:          dec     ELQ
+                bpl     @q
+EDRTS:          rts
+
+; One move of u (X = ESX) or y (X = ESY): its term gets its step, and
+; the error term gets the term.
+ELMOVE:         phx
+                txa
+                clc
+                adc     #8              ; (the step: 8 bytes on)
+                tay
+                jsr     EADD
+                ply
+                ldx     #EERR
+; 32-bit arithmetic on EV: EV + X += EV + Y (EADD), or EV + X - EV + Y
+; without keeping it (ECMP); then C set if the result is negative.
+; (EOPM: as EMODE has it, which can subtract and keep it.)
+EADD:           lda     #$40
+                .byte   $2C             ; (BIT: past the next LDA)
+ECMP:           lda     #$80
+                sta     EMODE
+EOPM:           lda     EMODE
+                asl     a               ; (C: subtracting, no borrow)
+                lda     #4
+                sta     ELCNT
+@byte:          lda     EV,y
+                bit     EMODE
+                bpl     @add
+                eor     #$FF            ; (the complement, to subtract)
+@add:           adc     EV,x
+                bit     EMODE           ; (V: keep it)
+                bvc     @next
+                sta     EV,x
+@next:          inx
+                iny
+                dec     ELCNT
+                bne     @byte
+                cmp     #$80
+                rts
 
 ; HMASK for each dot of a byte, 0-6, with bit 7 set (HPOSN).
 MSKTBL:         .byte   $81, $82, $84, $88, $90, $A0, $C0
