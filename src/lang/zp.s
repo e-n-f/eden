@@ -103,8 +103,6 @@ OBJ     = $E4                           ; the list being worked on
                                         ; (OBJ, SA and SB may point into
                                         ; an object: the collector fixes
                                         ; them up, gc.s)
-ECV     = $EA                           ; the editor's EDEPTH: the cursor's
-                                        ; row, counted from the entry's first
 CNT     = $E6                           ; a count of elements or bytes
 
 VSP     = $F0                           ; value stack pointer (grows down
@@ -135,7 +133,6 @@ ERUN    = $B8                           ; nonzero: run the entry;
 ETMP    = $B9                           ; scratch;
 EEND    = $BA                           ; the row after an error message
 ELEND   = $BB                           ; editing: one past a row's text;
-EQ      = $BC                           ; in a string, or a column;
 ER      = $BD                           ; a row, or a column;
 EF      = $BE                           ; the first column to move
 CSW     = $36                           ; the output routine (the Monitor's
