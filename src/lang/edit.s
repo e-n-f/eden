@@ -451,18 +451,16 @@ EREIND:         jsr     ELASTNS
                 jsr     EFIRST
                 sty     EF
                 sty     CH
-                jsr     EINDENT
-                sta     ER
+                jsr     EINDENT         ; (A = ER)
                 sta     CH
-; Move the text: rotate columns 1-39 right one (column 39 to 1) until
-; column EF is at ER, (ER - EF) mod 39 times.  (A move left goes the
-; long way round, through column 39 to 1: the text fits, from EINDENT.)
+; Move the text from column EF to ER: left in one pass (EMOVE), and
+; right by rotating columns 1-39 right one (column 39 to 1), ER - EF
+; times.  (The text fits, from EINDENT.)
                 sec                     ; (A = ER)
                 sbc     EF
-                bcs     @n
-                adc     #EMAXW          ; (C clear)
-@n:             tax
                 beq     @rts
+                bcc     @left
+                tax
 @rot:           ldy     #EMAXW
                 lda     (BASL),y
                 pha
@@ -478,6 +476,9 @@ EREIND:         jsr     ELASTNS
                 dex
                 bne     @rot
 @rts:           rts
+@left:          ldy     EF              ; (in place: EMOVE copies up)
+                ldx     CV
+                jmp     EMOVE
 
 ; After an entry from Ctrl-E has run (LOOP): edit it again, with " = "
 ; and the value after it, which is a function's code with its rows broken
@@ -582,9 +583,6 @@ EDEPTH:         stz     ETMP
                 lda     #0              ; (negative: 0)
 @rts:           rts
 
-; The brackets, for EDEPTH and EINDENT: the opening ones (0-2), then the
-; closing ones (3-5).
-EBRACK:         .byte   "([{)]}"
 
         .segment "LANG2"
 
@@ -612,7 +610,6 @@ EKRETX:         jsr     ELASTNS         ; the end of the text after the
                 jsr     EFIRST          ; (leading spaces stay behind)
                 sty     EF
                 jsr     EINDENT         ; ER = its new column
-                sta     ER
                 jsr     ENEWROW         ; (BASL: the new row)
                 bcs     EBEEPX          ; no room
                 ldy     EF
@@ -623,6 +620,10 @@ EKRETX:         jsr     ELASTNS         ; the end of the text after the
 ERCH:           lda     ER
                 sta     CH
                 jmp     EDLOOP
+
+; The brackets, for EDEPTH and EINDENT: the opening ones (0-2), then the
+; closing ones (3-5).
+EBRACK:         .byte   "([{)]}"
 
 ; The control keys that aren't arrows, Return or Delete (EDLOOP): Ctrl-X,
 ; Ctrl-E and Tab.  Others do nothing.
@@ -802,7 +803,7 @@ EMOVE:          phy
                 bra     @c
 @rts:           rts
 
-; A = the column for text moved to a new row (EKRETX): two for each
+; A and ER = the column for text moved to a new row (EKRETX): two for each
 ; bracket open before the cursor, one fewer if the text starts with a
 ; closing one, and no further than leaves room for the text.
 ; (Column 2 * depth + 1, after the '+'.  The text is EF to ELEND - 1 of
@@ -819,7 +820,7 @@ EINDENT:        jsr     EDEPTH          ; X = the depth
                 beq     @out
                 dey
                 bpl     @cl
-                bra     @col
+                inx                     ; (none: the DEX undone)
 @out:           dex                     ; one level less
 @col:           txa
                 asl     a
@@ -832,7 +833,8 @@ EINDENT:        jsr     EDEPTH          ; X = the depth
                 cmp     ETMP
                 bcc     @rts            ; less than that: the room
                 lda     ETMP
-@rts:           rts
+@rts:           sta     ER
+                rts
 
 ; (BRK in the Monitor prints the PC with this, the disassembler's.)
 ; The Monitor's BRK handler calls INSDS1 ($F882 before) to print the
