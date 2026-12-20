@@ -203,8 +203,17 @@ ALLOCH:         pha                     ; save the type
                 lda     T1
                 adc     HEAPNX + 1
                 sta     HEAPNX + 1
-                pla                     ; the type: write the header
-                bra     SETHDR
+                pla                     ; the type: write the header at
+                sta     (PTR1)          ; PTR1: type A, size T0 (low), T1
+                tax                     ; (high)
+                ldy     #1
+                lda     T0
+                sta     (PTR1),y
+                iny
+                lda     T1
+                sta     (PTR1),y
+                txa                     ; (and return the type)
+                rts
 @here:          lda     HEAPNX          ; PTR1 = where it goes
                 sta     PTR1
                 lda     HEAPNX + 1
@@ -286,17 +295,6 @@ ONEBASE:        php
 @put:           plp
 PUTXY:          sta     0,x
                 sty     1,x
-                rts
-; Write a heap header at PTR1: type A, size T0 (low), T1 (high).  Keeps A.
-SETHDR:         sta     (PTR1)
-                pha
-                ldy     #1
-                lda     T0
-                sta     (PTR1),y
-                iny
-                lda     T1
-                sta     (PTR1),y
-                pla
                 rts
 
 ; ---------------------------------------------------------------------------
