@@ -2013,10 +2013,11 @@ m.pow(-2,0.5)
 ?bad quantity error' 3
 
 # gr: a centred line, with diagonal steps, and the same drawn back; xplot
-# inverting it (its start once) and back; clearing to a colour; xdraw's
+# inverting it (its start once) and back; an ellipse, and xoval
+# taking it off (its top once); clearing to a colour; xdraw's
 # collision counts (as Applesoft's) for a shape from a table; lo-res
-# lines (a row, a column, and a diagonal with no block at its corners)
-# and scrn; range, type and argument errors.
+# lines (a row, a column, and a diagonal with no block at its corners),
+# an ellipse, and scrn; range, type and argument errors.
 checktail "gr" 'let g=gr.page(1)
 gr.show(g)
 gr.clear(g)
@@ -2029,6 +2030,10 @@ let q=[hw.peek(8192),hw.peek(9216)]
 gr.xplot(g,0,0,10,1)
 q.push(hw.peek(8192))
 q.push(hw.peek(9216))
+gr.hoval(g,140,96,100,50)
+{WAIT}q.push(hw.peek(14996))
+gr.xoval(g,140,96,100,50)
+{WAIT}q.push(hw.peek(14996))
 gr.clear(g,1)
 p.push(hw.peek(8193))
 let s="\x01\x00\x04\x00"
@@ -2045,9 +2050,15 @@ p.push(gr.scrn(4,37))
 gr.plot(0,0,9,3)
 p.push(gr.scrn(1,0))
 p.push(gr.scrn(2,0))
+gr.oval(20,20,3,2)
+{WAIT}let z=[gr.scrn(23,20),gr.scrn(17,20)]
+z.push(gr.scrn(20,18))
+z.push(gr.scrn(20,20))
+z.push(gr.scrn(22,18))
 con.text()
 p
 q
+z
 gr.plot(40,0)
 gr.plot(1,2,3)
 gr.hplot(g,0,0,1)
@@ -2060,7 +2071,9 @@ gr.hplot(g,0,0)
 '>p
 [31, 96, 63, 85, 2, 1, 9, 9, 0, 9, 0]
 >q
-[32, 0, 63, 96]
+[32, 0, 63, 96, 127, 0]
+>z
+[9, 9, 9, 0, 0]
 >gr.plot(40,0)
 ?bad quantity error
 >gr.plot(1,2,3)
@@ -2296,7 +2309,7 @@ let h = gr.page(2)
 >for (let i = 0; i < 400; i += 1) {
 +  j = [i, i, i, i, i] }
 >[k[49], p(243), k.length()]
-[[199, "t199"], 151, 50]
+[[199, "t199"], 152, 50]
 >g = null; t = null
 >let h = gr.page(2)
 >[p(133), p(134), p(243), k[0]]

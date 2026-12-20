@@ -97,6 +97,19 @@ FW:             .res    4               ; POLY's variable
 FC:             .res    4               ; tan: sin x
                 .assert >FLOATS = FPAGE && >(* - 1) = FPAGE, error, "FPAGE"
 
+; gr's keys, for gr.page's context and GCTX (gr.s): a length, then the
+; characters, as a name is in the code.  All in one page, NPAGE (GFIELD,
+; GSET), HDRLEN bytes after its start or more: here, after the floats,
+; where code growing elsewhere can't move them across a page.
+NMEM:           .byte   3, "mem"
+NHCOLOR:        .byte   6, "hcolor"
+NX:             .byte   1, "x"
+NY:             .byte   1, "y"
+NROT:           .byte   3, "rot"
+NSCALE:         .byte   5, "scale"
+NPAGE           = >(NMEM - HDRLEN)
+                .assert >(* - 1) = NPAGE, error, "NPAGE"
+
 ; math's table, as the ROM's package tables are (pkgs.s): name length,
 ; name, fewest and most arguments, handler.  MFLOOR, MCEIL, MRND and MSQRT
 ; are the ROM's.
