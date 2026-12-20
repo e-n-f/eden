@@ -591,12 +591,13 @@ RWBLK:          ldx     #3
                 rts
                 .assert RL = RS + 2 && RWCNT = RWBUF + 2, error, "RS, RWBUF"
 
-; os.write(path, s): the file is s (a text file, if it is new).
-; os.write(path, s, f): the same, or f if ProDOS fails.  Gives true.
-; os.write(slot, s): s printed to the card in slot 1 to 7 (as PR# would
+; os.write(path, x): the file is x, a string or a memory block's bytes
+; (a text file, if it is new).
+; os.write(path, x, f): the same, or f if ProDOS fails.  Gives true.
+; os.write(slot, x): x printed to the card in slot 1 to 7 (as PR# would
 ; print it, and as con.write prints any value).  Gives true.
-; s that isn't a string is a type error, even with a fallback (checked
-; first, so that the file is left alone).
+; x that is neither a string nor a block is a type error, even with a
+; fallback (checked first, so that the file is left alone).
 OWRITE:         jsr     SLOTARG
                 bcs     @file
                 ldx     CSW             ; print into the slot: CSW at
@@ -611,7 +612,7 @@ OWRITE:         jsr     SLOTARG
                 jsr     OUTRST          ; CSW back
                 jmp     OTRUE
 @file:          jsr     OBASE2
-                jsr     ARG1STR         ; RS, RL = s
+                jsr     ARG1BYTES       ; RS, RL = s's bytes
                 jsr     CREATEF         ; open the file, emptied
                 bcs     FAILC
                 jmp     WRBLK           ; write s
@@ -622,12 +623,8 @@ OWRITE:         jsr     SLOTARG
 ; os.append(path, x, f): the same, or f if ProDOS fails.
 ; x that is neither is a type error, even with a fallback.
 OAPPEND:        jsr     OBASE2
-                lda     #1
-                jsr     ARGR0
-                jsr     MEMR0           ; a block: RS, RL = its bytes
-                bcc     @open
-                jsr     ARG1STR         ; or a string's
-@open:          jsr     GETPATH
+                jsr     ARG1BYTES       ; RS, RL = x's bytes
+                jsr     GETPATH
                 bcs     FAILC
                 jsr     OPENEOF         ; EOF = its length
                 bcs     FAILC
@@ -1875,8 +1872,13 @@ GETPATHA:       pha
                 sec
                 rts
 
-; RS, RL = argument 1, a string: a view of it (a type error if it isn't
-; one), for os.write and os.append.
+; RS, RL = argument 1's bytes, for os.write and os.append: a memory
+; block's, or a string's (ARG1STR), a view of it.  A type error if it is
+; neither.
+ARG1BYTES:      lda     #1
+                jsr     ARGR0
+                jsr     MEMR0           ; a block: RS, RL
+                bcc     ARG1RTS
 ; It is viewed in a copy in R2: GETPATH fetches the path with GETARG
 ; into R1, and a string of 1 or 2 characters is kept inside the value
 ; itself, so a view of it in R1 would then see the path (VIEW, value.s).
@@ -1896,7 +1898,7 @@ ARG1STR:        lda     #1
                 sta     RS,x
                 dex
                 bpl     @rs
-                rts
+ARG1RTS:        rts
                 .assert SBL = SB + 2, error, "SB"
 
 ; Create the file named by argument 0 (as a text file) if it isn't there,

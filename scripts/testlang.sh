@@ -2017,6 +2017,20 @@ true
 >os.read("T3")
 "abcdeabcde"' 6
 
+# os.write of a memory block's bytes, as a text file's contents.
+check "os.write of a block" 'os.write("T4", "xyz")
+{WAIT6}let b = os.bload("T4", 768)
+{WAIT6}os.write("T5", b)
+{WAIT6}os.read("T5")
+' \
+'>os.write("T4", "xyz")
+true
+>let b = os.bload("T4", 768)
+>os.write("T5", b)
+true
+>os.read("T5")
+"xyz"' 6
+
 # math's functions from the disk, and the ROM's still there.
 check "math from the disk" 'let m = math
 [m.pi(),m.sin(1),m.cos(1),m.tan(1)]
