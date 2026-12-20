@@ -294,22 +294,25 @@ ENROW:          lda     ELS
 ENEWROW:        jsr     EROOM           ; (C set: no room for more rows)
                 bcs     ENWRTS
                 jsr     EMKROOM
-          ldx     ELAST           ; move the rows below down
-@down:          cpx     CV              ; (from the last up)
-                beq     @new
-                txa
-                inx
-                jsr     ECPROW          ; (row X to X + 1)
-                dex
-                dex
-                bra     @down
-@new:           inc     ELAST           ; clear the new one
-                inc     CV
-                lda     CV
+                lda     CV              ; move the rows below down
+                jsr     EDOWN
+                lda     CV              ; clear the new one
                 ldx     #'+' | $80
                 jsr     ECLR
                 clc
 ENWRTS:         rts                     ; (C set from EROOM)
+
+; Before Return runs the entry (ERUNIT): if more than 20 of its rows are
+; on the screen, the first go above it (and stay on the screen), so that
+; the 3 rows a syntax error prints below the entry can't scroll any of it
+; off the top before EDERR finds it.
+EPRERUN:        lda     ELAST
+                sec
+                sbc     ETOPR
+                cmp     #20
+                bcc     ENWRTS          ; (an RTS)
+                jsr     EPUSHT
+                bra     EPRERUN
 
         .segment "LANG2"                ; (for room)
 
@@ -330,6 +333,22 @@ ECOPY:          ldy     #EMAXW
                 sta     (BAS2L),y
                 dey
                 bpl     @c
+                rts
+
+; The rows after row A, to ELAST, move down one (from the last up), and
+; ELAST and CV one more (ENEWROW, EPULLUP).  A = $FF: all of them.
+EDOWN:          sta     ETMP
+                ldx     ELAST
+@d:             cpx     ETMP
+                beq     @inc
+                txa
+                inx
+                jsr     ECPROW          ; (row X to X + 1)
+                dex
+                dex
+                bra     @d
+@inc:           inc     ELAST
+                inc     CV
                 rts
 
         .segment "LANGD2"
@@ -483,21 +502,17 @@ EINDENT:        stz     ETMP
                 bcc     @code
                 ldx     CH              ; it ends at the cursor
                 stz     IN - 1,x
-                bra     @code
+                .byte   $2C             ; (skip the INC: BIT abs)
 @open:          inc     ETMP
 @code:          iny                     ; outside a string
                 lda     IN,y
                 beq     @next
                 cmp     #'"'
                 beq     @str
-                ldx     #5              ; a bracket?
-@t:             cmp     EBRACK,x
-                beq     @hit
-                dex
-                bpl     @t
-                bra     @code
-@hit:           cpx     #3
-                bcc     @open           ; (an opening one)
+                jsr     EBRK            ; a bracket?
+                bne     @code
+                cpx     #3
+                bcs     @open           ; (an opening one)
                 dec     ETMP
                 bra     @code
 @str:           iny                     ; in a string
@@ -512,24 +527,18 @@ EINDENT:        stz     ETMP
                 bne     @str
 @next:          plp
                 bcc     @row
-                ldx     ETMP            ; X = the depth (negative: 0)
-                bpl     @pos
-                ldx     #0
-@pos:           beq     @col
-                ldy     EF              ; the text's first character
-                lda     (BASL),y
+                ldy     EF              ; the text's first character: a
+                lda     (BASL),y        ; closing bracket?
                 and     #$7F
-                ldy     #2
-@cl:            cmp     EBRACK + 3,y    ; ) ] or }?
-                beq     @out
-                dey
-                bpl     @cl
-                inx                     ; (none: the DEX undone)
-@out:           dex                     ; one level less
-@col:           txa
-                asl     a
+                jsr     EBRK
+                cpx     #3              ; (C clear if so)
+                lda     ETMP            ; the depth, one less if so
+                sbc     #0
+                bpl     @col
+                lda     #0              ; (negative: 0)
+@col:           asl     a
                 inc     a
-                sta     ETMP            ; 2 * X + 1
+                sta     ETMP            ; 2 * depth + 1
                 lda     #EMAXW + 1      ; room: 39 - (ELEND - EF)
                 clc                     ; (the SBC takes one more off,
                 adc     EF              ; with C clear)
@@ -539,6 +548,14 @@ EINDENT:        stz     ETMP
                 lda     ETMP
 @rts:           sta     ER
                 rts
+
+; X = where A is in EBRACK, with Z set, or $FF with Z clear.
+EBRK:           ldx     #5
+@t:             cmp     EBRACK,x
+                beq     @rts
+                dex
+                bpl     @t
+@rts:           rts
 
 ; After an entry from Ctrl-E has run (LOOP): edit it again, with " = "
 ; and the value after it, which is a function's code with its rows broken
@@ -615,9 +632,9 @@ ERCH:           lda     ER
                 sta     CH
 EDLOOPK:        jmp     EDLOOP
 
-; The brackets, for EINDENT: the opening ones (0-2), then the
-; closing ones (3-5).
-EBRACK:         .byte   "([{)]}"
+; The brackets, for EINDENT (EBRK): the closing ones (0-2), then the
+; opening ones (3-5).
+EBRACK:         .byte   ")]}([{"
 
 ; The control keys that aren't arrows, Return or Delete (EDLOOP): Ctrl-X,
 ; Ctrl-E and Tab.  Others do nothing.
@@ -874,19 +891,6 @@ ECHK:           lda     BAS2H
                 cmp     VSP + 1
 ECHKR:          rts
 
-; Before Return runs the entry (ERUNIT): if more than 20 of its rows are
-; on the screen,
-; the first go above it (and stay on the screen), so that the 3 rows a
-; syntax error prints below the entry can't scroll any of it off the top
-; before EDERR finds it.
-EPRERUN:        lda     ELAST
-                sec
-                sbc     ETOPR
-                cmp     #20
-                bcc     ECHKR
-                jsr     EPUSHT
-                bra     EPRERUN
-
 ; Take the last row above the screen (X = 0) or below it (X = 1) back,
 ; into screen row A.  BASL is that row after.
 EPOP:           pha
@@ -972,16 +976,9 @@ EUPX:           lda     CV
 ; below the screen first).
 EPULLUP:        lda     ETOPR
                 bne     @room
-                jsr     EMKROOM         ; (CV is 0)
-@down:          ldx     ELAST           ; (from the last up)
-@d:             txa
-                inx
-                jsr     ECPROW          ; (row X to X + 1)
-                dex
-                dex
-                bpl     @d
-                inc     ELAST
-                inc     CV
+                jsr     EMKROOM
+                lda     #$FF            ; all the rows move down
+                jsr     EDOWN
                 lda     #1              ; (ETOPR stays 0)
 @room:          dec     a               ; (A: ETOPR)
                 sta     ETOPR
