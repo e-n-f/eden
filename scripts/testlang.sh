@@ -2132,6 +2132,26 @@ true
 >os.bload("T", null)
 ?type error' 6
 
+# hw.sleep: a fraction, 0, Ctrl-C stopping a long one, and errors.
+# (Its timing, 10 seconds in 9.983, is checked by hand.)
+check "hw.sleep" 'hw.sleep(0.05)
+hw.sleep(0)
+hw.sleep(30)
+{WAIT}{^C}{WAIT}hw.sleep(-1)
+hw.sleep("a")
+hw.sleep(1000)
+' \
+'>hw.sleep(0.05)
+>hw.sleep(0)
+>hw.sleep(30)
+?break error
+>hw.sleep(-1)
+?bad quantity error
+>hw.sleep("a")
+?type error
+>hw.sleep(1000)
+?type error'
+
 # Each context has its own last point, as g.x and g.y, where gr.hto
 # starts; g.f(args) is gr.f(g, args) (its class); b.addr() (a block's
 # methods are os's) and os.length.

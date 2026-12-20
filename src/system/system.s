@@ -167,7 +167,7 @@ WRONGMSG:       .byte   $0D, "EDEN.SYSTEM WAS BUILT FOR ANOTHER ROM", $0D, 0
 ; (The order is that of the packages' constants, C_GR to C_CON; hw and
 ; con are the ROM's own tables, and to is the ROM's with to.val.  The value stack's top is DBUF's
 ; page: everything from DBUF up is this file's or ProDOS's.)
-PKGINIT:        .word   GRTAB, OSTAB, MATHTAB2, TOTAB2, HWTAB, CONTAB
+PKGINIT:        .word   GRTAB, OSTAB, MATHTAB2, TOTAB2, HWTAB2, CONTAB
                 .byte   >DBUF
                 .word   MEMHOOK, PRMEM
                 jmp     SINDEXOF
@@ -815,6 +815,47 @@ TOTAB2:         .byte   3, "str", 1, 1
                 .byte   4, "keys", 0, 1
                 .word   TKEYS
                 .byte   0
+
+; hw's table: the ROM's functions, and sleep.
+HWTAB2:         .byte   4, "peek", 1, 1
+                .word   HPEEK
+                .byte   4, "poke", 2, 2
+                .word   HPOKE
+                .byte   4, "call", 1, 1
+                .word   HCALL
+                .byte   3, "pdl", 1, 1
+                .word   HPDL
+                .byte   5, "sleep", 1, 1
+                .word   HSLEEP
+                .byte   0
+
+; hw.sleep(n): wait about n seconds, to a hundredth (n 0 to 655.35; a
+; negative n is an illegal quantity error, and a bigger one a type error,
+; from GINTR0), or until Ctrl-C, a break error (CHKBRK).  Gives null.
+; Each hundredth is the Monitor's WAIT with A = 61, (26 + 27 A + 5 A^2)
+; / 2 = 10,139 cycles, and the loop's 45 or so: 10,184 cycles, 9.98 ms
+; at the //e's 1.0205 MHz (on average, with its long cycles).
+WAIT    = $FCA8                         ; the Monitor's delay
+HSLEEP:         jsr     NUMARG          ; FAC = n
+                lda     M1
+                bmi     @fcerr          ; (negative)
+                lda     #<HUNDRED
+                jsr     FMULA
+                jsr     FAC2VAL         ; R0 = 100 n
+                jsr     GINTR0          ; floored: hundredths, in R0 + 1
+@loop:          lda     R0 + 1          ; and R0 + 2
+                ora     R0 + 2
+                beq     @done
+                jsr     CHKBRK
+                lda     #61
+                jsr     WAIT
+                lda     R0 + 1
+                bne     @low
+                dec     R0 + 2
+@low:           dec     R0 + 1
+                bra     @loop
+@done:          jmp     ENULL
+@fcerr:         jmp     FCERR
 
 ; to.val(s) (here, not in the ROM, for room): the value of the expression
 ; written in s, which may take

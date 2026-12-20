@@ -85,6 +85,7 @@ PI2:            .byte   $80, $64, $87, $ED   ; 1.570796327
 PI:             .byte   $81, $64, $87, $ED   ; 3.141592654
 T15:            .byte   $7E, $44, $98, $51   ; 0.2679491924
 SQRT2:          .byte   $80, $5A, $82, $7A   ; 1.414213562
+HUNDRED:        .byte   $86, $64, $00, $00   ; 100 (hw.sleep)
 NSINC           = (ATNC - SINC) / 4
 NATNC           = (LOGC - ATNC) / 4
 NLOGC           = (EXPC - LOGC) / 4
