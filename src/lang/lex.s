@@ -393,6 +393,7 @@ KWTAB:          .byte   "true", N_TRUE
                 .byte   "continue", T_CONTINUE
                 .byte   "return", T_RETURN
                 .assert T_RETURN < 'a' && T_CONTINUE < 'a' && N_GR < 'a', error, "KWTAB's tokens"
+                .assert NOTAB - KWTAB <= 128, error, "KWTAB: PRKW counts back with BMI"
 ; The 0 that ends KWTAB.  As a table of names, it is an empty one: the
 ; package table of a package that has no functions (PKGTABS, pkgs.s, for
 ; os and gr without EDEN.SYSTEM); and as a name, the empty name that

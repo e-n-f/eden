@@ -655,7 +655,7 @@ OSAVE:          jsr     OBASE2
 @zero:          stz     WPOS,x          ; start of a row (OCOL), in code
                 dex                     ; (STATE), after no character
                 bpl     @zero           ; (PREV)
-                .assert PREV = WPOS + 3, error, "WPOS"
+                .assert OCOL = WPOS + 1 && STATE = WPOS + 2 && PREV = WPOS + 3, error, "WPOS"
                 lda     CSW             ; print into the file (ERROR puts
                 sta     SAVCSW          ; CSW back, as for to.str)
                 lda     CSW + 1
@@ -1898,8 +1898,8 @@ OPENEOF:        jsr     OPENF
                 bcs     @rts
                 lda     EOF + 2
 @rts:           rts
-; Its reference number goes in the parameters of READ, WRITE and the EOF
-; calls.  ProDOS keeps the file's buffer at FBUF.
+; OPENF: its reference number goes in the parameters of READ, WRITE and
+; the EOF calls.  ProDOS keeps the file's buffer at FBUF.
 OPENF:          MLICALL M_OPEN, OPENP
                 bcs     @rts
                 lda     OPENREF

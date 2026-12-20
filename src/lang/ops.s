@@ -281,7 +281,7 @@ PRVAL:          tsx                     ; lists in lists
 ; one.  Each item is printed by PRVAL, recursively, so IDX and OBJ are
 ; saved on the 6502 stack around it, and the length is read from the
 ; object each time, as LEN is not saved.
-                .assert TG_DICT - TG_LIST = $10 && '{' - '[' = $20, error, "PRLIST"
+                .assert TG_DICT = TG_LIST | $10 && (TG_LIST & $10) = 0 && '{' - '[' = $20, error, "PRLIST"
 PRLIST:         jsr     LISTINFO
                 lda     R0              ; '[' for a list, '{' for a dict
                 and     #TG_LIST ^ TG_DICT
