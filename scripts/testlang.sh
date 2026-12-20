@@ -2095,6 +2095,54 @@ m.pow(-2,0.5)
 >m.pow(-2,0.5)
 ?bad quantity error' 3
 
+# Colour cells and fills: a steep green line at an even x lights the odd
+# dot of each cell (none of its dots before); a violet box filled with
+# orange (row 20's bytes 2-9: the box's edges kept, orange inside, the
+# palette bit set where the fill wrote); filling again in the same
+# colour does nothing; lo-res fill inside and outside a box, and the
+# text rows refused with text below; hfill's range.
+checktail "gr fill" 'let g=gr.page(1)
+gr.clear(g)
+g.hcolor=1
+g.hplot(100,0,102,30)
+let b=hw.peek(8206)
+let a=[]
+g.hcolor=2
+g.hplot(20,10,60,10,60,40,20,40,20,10)
+g.hcolor=5
+g.hfill(40,20)
+{WAIT}g.hfill(40,20)
+{WAIT}for (let i=2;i<10;i+=1) {LBRACE}
+{WAIT}a.push(hw.peek(12544+i)){RBRACE}
+{WAIT}gr.lores()
+gr.color(5)
+gr.plot(5,5,30,5,30,30,5,30,5,5)
+gr.color(9)
+gr.fill(10,10)
+{WAIT}gr.color(2)
+gr.fill(0,0)
+{WAIT}let z=[b,gr.scrn(10,10)]
+z.push(gr.scrn(29,29))
+z.push(gr.scrn(30,10))
+z.push(gr.scrn(31,10))
+z.push(gr.scrn(0,39))
+z.push(gr.scrn(4,4))
+gr.fill(1,45)
+con.text()
+g.hfill(280,0)
+a
+z
+' \
+'>gr.fill(1,45)
+?bad quantity error
+>con.text()
+>g.hfill(280,0)
+?bad quantity error
+>a
+[64, 212, 170, 213, 170, 213, 154, 0]
+>z
+[8, 9, 9, 5, 2, 2, 2]'
+
 # gr: a centred line, with diagonal steps, and the same drawn back; xplot
 # inverting it (its start once) and back; an ellipse, and xoval
 # taking it off (its top once); clearing to a colour; xdraw's
@@ -2412,7 +2460,7 @@ let h = gr.page(2)
 >for (let i = 0; i < 400; i += 1) {
 +  j = [i, i, i, i, i] }
 >[k[49], p(243), k.length()]
-[[199, "t199"], 152, 50]
+[[199, "t199"], 75, 50]
 >g = null; t = null
 >let h = gr.page(2)
 >[p(133), p(134), p(243), k[0]]
@@ -2446,7 +2494,7 @@ check "memory blocks step over blocks" 'let g = gr.page(1)
 {WAIT9}g = null
 let t = os.bload("pic", 16384)
 {WAIT9}let k = []
-for (let i = 0; i < 600; i += 1) {LBRACE}
+for (let i = 0; i < 560; i += 1) {LBRACE}
 k.push([i, "s" + to.str(i)]) {RBRACE}
 {WAIT9}{WAIT9}{WAIT9}gr.page(1)
 {WAIT9}k = k.slice(200)
@@ -2454,7 +2502,7 @@ let f = (x) => x[0]
 g = gr.page(1)
 {WAIT9}{WAIT9}let s = 0
 for (let x in k) {LBRACE} s += f(x) {RBRACE}
-{WAIT9}{WAIT9}[s, k[399][1], hw.peek(134)]
+{WAIT9}{WAIT9}[s, k[359][1], hw.peek(134)]
 ' \
 '>let g = gr.page(1)
 >os.bsave(g.mem, "PIC")
@@ -2462,7 +2510,7 @@ true
 >g = null
 >let t = os.bload("pic", 16384)
 >let k = []
->for (let i = 0; i < 600; i += 1) {
+>for (let i = 0; i < 560; i += 1) {
 +  k.push([i, "s" + to.str(i)]) }
 >gr.page(1)
 ?memory in use error
@@ -2471,8 +2519,8 @@ true
 >g = gr.page(1)
 >let s = 0
 >for (let x in k) { s += f(x) }
->[s, k[399][1], hw.peek(134)]
-[159800, "s599", 96]' 6
+>[s, k[359][1], hw.peek(134)]
+[136620, "s559", 96]' 6
 
 check "memory blocks share no page" 'os.write("T", "abc")
 {WAIT9}let h=gr.page(1)

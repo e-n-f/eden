@@ -352,7 +352,9 @@ and a program that leaves graphics on can be undone without the disk. PR#, IN#, 
 EDEN.SYSTEM's, which moved its code down a page, to $A300, for room
 (Extended Eden's heap was 31.5K), until PR #24's smaller code let it go
 back to $A400. The ellipses (`gr.oval`, `gr.hoval`, `gr.xoval`,
-about 460 bytes) took it back down to $A300.
+about 460 bytes) took it back down to $A300, and the fill (`gr.hfill`,
+`gr.fill`) with colour lines on cells (about 890 bytes) to $9F00, for a
+heap of 30.5K.
 
 **Inverse, not FLASH.** The Monitor's 40-column output only masks each
 character with `INVFLG`, which turns inverse small letters into
@@ -417,3 +419,40 @@ quoted, as `con.print` shows it: `con.print([1, "b"])` prints
 `[1, "b"]`, and so does `to.str([1, "b"], true)`. Plain text for a
 whole list would need a second printer; a `join` can loop over the
 elements instead.
+
+## Filling on colour cells
+
+A flood fill that looks at single dots doesn't work in colour on the
+hi-res screen: a green line lights only the odd dots its walk passes
+over, so a fill leaks through the gaps; and a green fill leaves every
+even dot off, so it can't tell what it has filled from what it hasn't.
+
+**Cells, not dots.** The fill works on the 140 colour cells (pairs of
+dots, 2k and 2k + 1), each of which looks black, white, even-dot (violet
+or blue) or odd-dot (green or orange). It fills the cells joined up,
+down, left or right that look as the starting one does, and setting a
+cell sets both of its dots from the colour, so a filled cell looks as
+the colour does and is never filled again.
+
+**Lines on cells.** A 4-connected fill stays inside a line only if the
+line's cells are joined at least corner to corner. White and black
+lines are, because every cell their dot walk passes through has a dot
+lit. Colour lines on the dot walk aren't: a model of Eden's drawing
+(checked against it byte for byte) leaked out of about 95% of random
+colour polygons and ovals, and out of none once they were walked on the
+cells. Plotting the colour's dot of every cell the dot walk passes
+through closed the gaps too, but a cell can then be lit on two rows,
+which thickened lines up and down; walking the cells themselves keeps a
+line one cell thick. Steep colour lines, which had gaps as tall as each
+step, are now solid.
+
+**What stays.** The palette bit is one for 7 dots, so where a fill
+meets a line of the other palette in the same byte, that part of the
+line changes colour. A fill could instead leave those bytes' palette
+alone, but then its own edge would be in the wrong colour; this way is
+what Applesoft's plotting does too. The fill's stack of runs is in the
+os buffers (DBUF and FBUF, 1.5K, about 760 runs), and an area needing
+more is a too complex error.
+
+**Room.** About 890 bytes, so EDEN.SYSTEM's code starts at $9F00, and
+Extended Eden's heap is 30.5K.

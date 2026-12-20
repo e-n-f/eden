@@ -394,8 +394,8 @@ of memory). When a new value doesn't fit, a garbage collector tidies the heap, w
 pause of about 2 seconds:
 
 - **Eden:** about 40K: $1F00 up to the value stack, which grows down from $C000.
-- **Extended Eden:** 31.5K: $1F00 up to the value stack, which grows down from $9D00,
-  less any memory blocks (below). EDEN.SYSTEM takes $9D00–$BEFF (its code, a file
+- **Extended Eden:** 30.5K: $1F00 up to the value stack, which grows down from $9900,
+  less any memory blocks (below). EDEN.SYSTEM takes $9900–$BEFF (its code, a file
   buffer and a directory block) and ProDOS $BF00 up.
 
 **Memory blocks** (Extended Eden). A memory block is memory at a fixed address that a
@@ -535,6 +535,18 @@ uses), with some changes: a line is Bresenham's, centred, with one dot in each c
 along its length and none at its corners (every dot within half a dot of the true line, and
 mostly the same dots drawn either way round), and clearing is 3.5 times faster.
 
+**Colour cells.** Green, violet, orange and blue each light every other dot: a colour is
+really 140 cells across, each a pair of dots (x = 2k and 2k + 1), of which violet and
+blue light the even dot and green and orange the odd one. So lines and ovals in those
+colours are drawn on the 140 cells: each cell the line passes through gets its colour's
+dot. (Applesoft draws them on the 280 dots and keeps only the dots of the colour, so a
+steep green line at an even x has gaps as tall as the line is long there.) A line or
+oval is then one cell thick, with its cells joined at least corner to corner, which is
+what `gr.hfill` needs to stay inside it. White, black and the inverting `xplot` and
+`xoval` are drawn on the dots as before. A point keeps the x it was given, as `g.x`,
+but a dot in one of the four colours is lit on its colour's side of the cell, so
+`gr.hplot(g, 100, 0)` in green lights x = 101.
+
 Hi-res drawing goes through a **graphics context**, `gr.page(n)`: a dict whose `"mem"`
 is the memory block of hi-res page `n` (1, $2000–$3FFF, or 2, $4000–$5FFF), whose
 `"hcolor"` is the colour to draw in, 0–7: black, green, violet, white, black, orange,
@@ -560,7 +572,8 @@ Each function but `page`, `scrn` and the shapes gives null.
 | `gr.hplot(g, x, y, x2, y2, …)` | a dot at (x, y), 0–279 and 0–191, then lines to each point after it (HPLOT x,y TO x2,y2 …); the last becomes `g.x`, `g.y` |
 | `gr.hto(g, x, y, …)` | lines from `g`'s last point to each point (HPLOT TO x,y …) |
 | `gr.xplot(g, x, y, x2, y2, …)` | as `gr.hplot`, but each dot inverts the screen's, so drawing the same again removes it. A point where two lines meet is inverted once |
-| `gr.hoval(g, x, y, rx, ry)` | an ellipse centred at (x, y), which must be on the screen, with radii `rx` and `ry`, 0–255 (a circle if they are the same, in dots: hi-res dots are a little taller than wide). Dots off the screen aren't drawn. `g.x` and `g.y` stay as they are |
+| `gr.hfill(g, x, y)` | fills the area around (x, y) in `g.hcolor`: every cell joined to that one up, down, left or right through cells that look the same (the same dots of the pair lit; the palette bit doesn't count), as PAINT does. Each cell gets the colour's dots, and its bytes the colour's palette bit, so a line in the other palette next to the fill can change colour (blue to green, orange to violet), as on any Apple. Nothing happens if the cell is that colour already. Ctrl-C stops it. A filled screen takes about 2.5 seconds; an area so ragged that more than 760 runs wait to be filled is a `?too complex error`, with it partly filled |
+| `gr.hoval(g, x, y, rx, ry)` | an ellipse centred at (x, y), which must be on the screen, with radii `rx` and `ry`, 0–255 (a circle if they are the same, in dots: hi-res dots are a little taller than wide). Dots off the screen aren't drawn. In green, violet, orange or blue it is drawn on the colour cells, about the cell of `x`, with `rx` rounded up to a whole number of cells (pairs of dots). `g.x` and `g.y` stay as they are |
 | `gr.xoval(g, x, y, rx, ry)` | as `gr.hoval`, but each dot inverts the screen's, once |
 | `gr.draw(g, table, n)`, `gr.draw(g, table, n, x, y)`, `gr.draw(g, table, n, x, y, rot, scale)` | DRAW: shape `n` of a shape table at (x, y), or at `g`'s last point if they are left out (DRAW n, DRAW n AT x,y). The point where the shape ends, after its last move, becomes `g`'s last point, so shapes drawn one after another follow on. The table is Applesoft's (the number of shapes, a byte that isn't used, then each shape's offset from the table's start, 2 bytes, low first; each shape ends with a 0), as a string (`os.read(name)`, or built with `\x` escapes) or a memory block. `n` must be 1 to the number of shapes. `rot` 0–63 turns it (16 is a quarter turn clockwise; 0 if none), `scale` 1–255 (0 is 256); to give them, give x and y too (`g.x`, `g.y` for the last point). Left out, they are `g.rot` and `g.scale` if the context has them, so `g.rot = 16` and `g.scale = 2` last from one draw to the next (ROT= and SCALE=), or else 0 and 1. Gives Applesoft's collision count: the dots that were already that colour |
 | `gr.xdraw(…)` | XDRAW: the same, but each dot inverts the screen's, so drawing it twice at the same point removes it. Its collision count (Applesoft's) is the dots it turned on |
@@ -568,6 +581,7 @@ Each function but `page`, `scrn` and the shapes gives null.
 | `gr.color(c)` | the lo-res colour, 0–15 (COLOR=) |
 | `gr.plot(x, y, x2, y2, …)` | a lo-res block at (x, y), x 0–39 and y 0–47 (rows 40–47 are the text rows, in mixed mode), then lines to each point after it, in any direction, drawn as hi-res lines are (PLOT, and HLIN and VLIN for rows and columns) |
 | `gr.oval(x, y, rx, ry)` | a lo-res ellipse, as `gr.hoval` draws them |
+| `gr.fill(x, y)` | fills the area of blocks of one colour around (x, y), joined up, down, left or right, in the `gr.color` colour, as `gr.hfill` does on hi-res. With four rows of text below (`gr.mix(true)`, as after `gr.lores()`) rows 40–47 are the text and are left alone, and a `y` there is an bad quantity error |
 | `gr.scrn(x, y)` | the lo-res colour there (SCRN) |
 | `gr.mix(b)` | four rows of text below the graphics if `b` is true, else graphics on the whole screen |
 

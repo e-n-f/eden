@@ -124,6 +124,10 @@ GRTAB:          .byte   4, "page", 1, 2
                 .word   GELL
                 .byte   4, "scrn", 2, 2
                 .word   GSCRN
+                .byte   5, "hfill", 3, 3
+                .word   GHFILL
+                .byte   4, "fill", 2, 2
+                .word   GFILL
                 .byte   3, "mix", 1, 1
                 .word   GMIX
                 .byte   0               ; (the end of the table)
@@ -380,10 +384,10 @@ GXPLOT:         lda     #$80
 GHPLOT:         lda     #0
 GHPL1:          sta     GXOR            ; the mode, for GDOT
                 jsr     GPAIRS
-                jsr     GCTX
+                jsr     GCTXC
                 lda     #1
                 jsr     GXY             ; (x, y)
-                jsr     HPOSN           ; the current point
+                jsr     HPOSNC          ; the current point
                 jsr     GDOT            ; and its dot
                 lda     #3              ; lines from argument 3 on
                 bra     GLINES
@@ -392,9 +396,9 @@ GHPL1:          sta     GXOR            ; the mode, for GDOT
 ; TO x,y TO …
 GHTO:           stz     GXOR            ; (plotting in g.hcolor)
                 jsr     GPAIRS
-                jsr     GCTX
+                jsr     GCTXC
                 jsr     GLAST           ; (x, y)
-                jsr     HPOSN           ; the current point
+                jsr     HPOSNC          ; the current point
                 jsr     GDOT            ; and its dot, as HPLOT TO's
                 lda     #1              ; lines from argument 1 on
 ; Lines from the current point to each point from argument A on, each
@@ -407,12 +411,87 @@ GLINES:         sta     GNEXT
                 tay                     ; Y = y
                 txa
                 plx
-                jsr     GLINE
+                jsr     GLINEC
                 lda     GNEXT           ; the next pair
                 inc     a
                 inc     a
                 bra     GLINES
 @done:          jmp     GSAVE
+
+; Colour cells.  A colour cell is a pair of dots, at x = 2k and 2k + 1
+; (k 0-139); green, violet, orange and blue each light one dot of a pair
+; (violet and blue the even one), white both and black neither.  Lines
+; and ovals in those four colours (not inverted) are walked on the 140
+; cells, plotting the colour's dot of each cell on the way, rather than
+; on the 280 dots through the pattern, which lights only every other dot
+; of the walk: so a steep line has no gaps, and a line or oval is one
+; cell thick and joined at its corners, which gr.hfill needs, to stay
+; inside it.  GXOR's bit 5 is this mode.
+
+; GCTX, and then GXOR = $20 (cells) if it is 0 (plotting) and g.hcolor
+; alternates dots (bits 5 and 6 of the pattern differ).
+GCTXC:          jsr     GCTX
+                lda     GXOR
+                bne     @rts
+                lda     HCOLOR
+                asl     a
+                eor     HCOLOR
+                and     #$40
+                beq     @rts
+                lda     #$20
+                sta     GXOR
+@rts:           rts
+
+; HPOSN, at the colour's dot of x's cell in cell mode; X0L stays x.
+HPOSNC:         phx
+                pha
+                jsr     SNAPX
+                pla
+                jsr     HPOSN
+                pla
+                sta     X0L
+                rts
+
+; In cell mode, X (x's low byte) to the colour's dot of its cell: odd for
+; green and orange (pattern bit 0 clear), even for violet and blue.
+; (A is changed.)
+SNAPX:          lda     GXOR
+                and     #$20
+                beq     @rts
+                lda     HCOLOR
+                lsr     a               ; (C: violet or blue)
+                txa
+                ora     #1
+                bcc     @odd
+                eor     #1
+@odd:           tax
+@rts:           rts
+
+; GLINE, from cell X0 / 2 to cell x / 2 in cell mode (each move across
+; is two dots); then X0L/X0H is x, as GLINE leaves it otherwise.
+; (HSCALE and COLLSN keep x: they are DRAW's.)
+GLINEC:         pha
+                lda     GXOR
+                and     #$20
+                bne     @cell
+                pla
+                jmp     GLINE
+@cell:          pla
+                sta     HSCALE
+                stx     COLLSN
+                txa
+                lsr     a               ; x / 2 (x < 280: X is 0 after)
+                tax
+                lda     HSCALE
+                ror     a
+                lsr     X0H             ; and X0 / 2
+                ror     X0L
+                jsr     GLINE
+                lda     HSCALE
+                sta     X0L
+                lda     COLLSN
+                sta     X0H
+                rts
 
 ; A = draw's argument X, a byte, if the call gives it; otherwise g's
 ; field named at A, as GFIELD takes it, if g has one (so
@@ -752,7 +831,7 @@ GXELL:          lda     #$80
                 bra     GHEL1
 GHELL:          lda     #0
 GHEL1:          sta     GXOR
-                jsr     GCTX
+                jsr     GCTXC
                 lda     #1
                 jsr     GXY             ; A = y, X = x low, Y = x high
                 stx     ECXL
@@ -791,10 +870,428 @@ GELL2:          sta     ECY
                 ldx     #0
                 jsr     GBYTE           ; ry
                 sta     EV + EB4
-                jsr     ELLIPSE
+                lda     GXOR            ; cell mode: about cell x / 2,
+                and     #$20            ; with rx (rx + 1) / 2 cells, on
+                beq     @walk           ; 140 cells (EDOT4 turns them
+                lsr     ECXH            ; back into dots)
+                ror     ECXL
+                stz     ELXH
+                lda     #140
+                sta     ELXL
+                lda     EV + EA4
+                clc
+                adc     #1
+                ror     a
+                sta     EV + EA4
+@walk:          jsr     ELLIPSE
                 jmp     ENULL
 ELIMX:          .byte   40, <280
 ELIMY:          .byte   48, 192
+
+; ---------------------------------------------------------------------------
+; Flood fill.
+
+; gr.hfill(g, x, y): the colour cells around (x, y) on g's page, in
+; g.hcolor: the cell there, and every cell joined to it up, down, left
+; or right through cells that look the same (the same two dots lit; the
+; palette bit doesn't count).  Each is set to g.hcolor's pair of dots,
+; with its bytes' palette bits.  gr.fill(x, y): the same with lo-res
+; blocks of one colour, in gr.color's colour; rows 40-47 only on the
+; whole-screen graphics (gr.mix(false)).  Nothing happens if the cells
+; are that colour already.  Gives null.
+; A span fill: the stack (in DBUF and FBUF, which no file is using: they
+; are closed first) holds cells (k, y) to start from.  From each, the run
+; of matching cells it is in is found and set, and for the rows above
+; and below, the first cell of each matching run under it is pushed.
+; More than (RUN - FSTACK) / 2 cells waiting is a too complex error.
+; Ctrl-C stops it (a break error).
+; The state, in DRAW's and GLINE's zero page:
+FK      = DXL                           ; the cell: k (column) and y (row)
+FY      = QDRNT
+FJ      = DXH                           ; hi-res: k mod 7, and 2 (k div 7)
+FB      = DY                            ; (the byte pair's first byte)
+FV      = COUNTH                        ; (FGET's bits)
+FM      = SHAPEL                        ; (FDOT's mask)
+FOLD    = EL                            ; the cells' look before
+HCO     = EH                            ; the colour pattern of odd bytes
+FSP     = HSCALE                        ; the stack pointer (and COLLSN)
+FLO     = DBUF                          ; the run's first and last cells
+FHI     = DBUF + 1
+FWID    = DBUF + 2                      ; the screen: 140 or 40 cells wide,
+FHT     = DBUF + 3                      ; 192, 48 or 40 high
+FNEW    = DBUF + 4                      ; the cells' look after
+FINR    = DBUF + 5                      ; FSCAN: in a matching run
+FCY     = DBUF + 6                      ; the run's row
+FLIM    = DBUF + 7                      ; FPAIR: the last cell it may take
+FOLD0   = DBUF + 8                      ; hi-res: a byte pair whose cells
+FOLD1   = DBUF + 9                      ; all look as FOLD (dots 0-6),
+FNEW0   = DBUF + 10                     ; and as FNEW
+FNEW1   = DBUF + 11
+FSTACK  = DBUF + 12
+                .assert FBUF + $400 = RUN, error, "FSTACK"
+RDMIX   = $C01B                         ; bit 7: text below the graphics
+
+GHFILL:         stz     GXOR
+                jsr     GCTX
+                lda     #1
+                jsr     GXY             ; A = y, X, Y = x
+                pha
+                tya                     ; the cell: x / 2
+                lsr     a
+                txa
+                ror     a
+                tax
+                lda     HCOLOR          ; the look: 0 black, 3 white, 2
+                and     #3              ; even dots (violet: $55, so 1
+                beq     @look           ; here), 1 odd ($2A: 2)
+                cmp     #3
+                beq     @look
+                eor     #3
+@look:          sta     FNEW
+                lda     HCOLOR          ; odd bytes' pattern: the 7 dots
+                asl     a               ; inverted if it alternates
+                eor     HCOLOR
+                and     #$40
+                beq     @same
+                lda     #$7F
+@same:          eor     HCOLOR
+                sta     HCO
+                and     #$7F
+                sta     FNEW1
+                lda     HCOLOR
+                and     #$7F
+                sta     FNEW0
+                lda     #140
+                ldy     #192
+                bra     FILL
+GFILL:          lda     #$40            ; (lo-res: GXOR's bit 6)
+                sta     GXOR
+                lda     #0
+                jsr     GLXY            ; A = y, Y = x
+                pha
+                tya
+                tax
+                lda     GCOLOR
+                and     #$0F
+                sta     FNEW
+                lda     #40
+                ldy     #48
+                bit     RDMIX
+                bpl     FILL
+                ldy     #40
+; The cell X, the row on the stack, A cells across and Y rows down.
+FILL:           sta     FWID
+                sty     FHT
+                pla
+                cmp     FHT
+                bcc     @row
+                jmp     FCERR           ; (a text row: no)
+@row:
+                phx
+                pha
+                jsr     CLOSEALL        ; (FBUF free)
+                lda     #<FSTACK
+                sta     FSP
+                lda     #>FSTACK
+                sta     FSP + 1
+                pla
+                plx
+                jsr     FPOS
+                jsr     FGET
+                sta     FOLD
+                cmp     FNEW
+                bne     @go
+                jmp     ENULL           ; (that colour already)
+@go:            tax                     ; (hi-res: FOLD is 0-3)
+                lda     FLOOK0,x
+                sta     FOLD0
+                lda     FLOOK1,x
+                sta     FOLD1
+                jsr     FPUSH
+@pop:           jsr     CHKBRK
+                lda     FSP             ; (the stack empty: done)
+                cmp     #<FSTACK
+                bne     @more
+                lda     FSP + 1
+                cmp     #>FSTACK
+                bne     @more
+                jmp     ENULL
+@more:          lda     FSP             ; pop (k, y)
+                sec
+                sbc     #2
+                sta     FSP
+                bcs     @p1
+                dec     FSP + 1
+@p1:            lda     (FSP)
+                tax
+                ldy     #1
+                lda     (FSP),y
+                jsr     FPOS
+                jsr     FGET
+                cmp     FOLD
+                bne     @pop            ; (filled since it was pushed)
+@left:          lda     FK              ; back to the run's first cell
+                beq     @first
+                jsr     FLEFT
+                jsr     FGET
+                cmp     FOLD
+                beq     @left
+                jsr     FRIGHT
+@first:         lda     FK
+                sta     FLO
+                ldx     FWID
+                dex
+                stx     FLIM
+@set:           jsr     FPAIR           ; set the run, to its last cell:
+                dec     a               ; 7 cells at once where they all
+                bne     @one            ; match
+                ldy     FB
+                lda     HCOLOR
+                sta     (HBASL),y
+                iny
+                lda     HCO
+                sta     (HBASL),y
+                inc     FB
+                inc     FB
+                lda     FK
+                clc
+                adc     #6
+                sta     FHI
+                inc     a
+                sta     FK
+                bra     @end
+@one:           jsr     FSET
+                lda     FK
+                sta     FHI
+                inc     a
+                cmp     FWID
+                bcs     @rows
+                jsr     FRIGHT
+@end:           lda     FK
+                cmp     FWID
+                bcs     @rows
+                jsr     FGET
+                cmp     FOLD
+                beq     @set
+@rows:          lda     FY              ; the rows above and below
+                sta     FCY
+                dec     a               ; (above row 0: $FF, past FH)
+                jsr     FSCAN
+                lda     FCY
+                inc     a
+                jsr     FSCAN
+                jmp     @pop
+
+; Row A, from FLO to FHI: push the first cell of each matching run.
+; (Nothing for a row off the screen: A >= FHT.)
+FSCAN:          cmp     FHT
+                bcs     @rts
+                ldx     FLO
+                jsr     FPOS
+                stz     FINR
+                lda     FHI
+                sta     FLIM
+@cell:          jsr     FPAIR           ; 7 cells at once where they all
+                beq     @one            ; match, or all are filled
+                dec     a
+                bne     @no7
+                lda     FINR
+                bne     @skip7
+                jsr     FPUSH
+                inc     FINR
+                bra     @skip7
+@no7:           stz     FINR
+@skip7:         lda     FK
+                clc
+                adc     #7
+                sta     FK
+                inc     FB
+                inc     FB
+                lda     FHI
+                cmp     FK
+                bcs     @cell
+                rts
+@one:           jsr     FGET
+                cmp     FOLD
+                bne     @out
+                lda     FINR
+                bne     @next
+                jsr     FPUSH
+                inc     FINR
+                bra     @next
+@out:           stz     FINR
+@next:          lda     FK
+                cmp     FHI
+                bcs     @rts
+                jsr     FRIGHT
+                bra     @cell
+@rts:           rts
+
+; Hi-res, at the first cell of a byte pair (FJ 0) whose 7 cells end at
+; or before FLIM: A = 1 if they all look as FOLD, 2 if all as FNEW; else
+; (or lo-res) A = 0.  (Z from A.)
+FPAIR:          bit     GXOR
+                bvs     @no
+                lda     FJ
+                bne     @no
+                lda     FK
+                clc
+                adc     #6
+                cmp     FLIM
+                beq     @in
+                bcs     @no
+@in:            ldy     FB
+                lda     (HBASL),y
+                and     #$7F
+                tax
+                iny
+                lda     (HBASL),y
+                and     #$7F
+                cpx     FOLD0
+                bne     @new
+                cmp     FOLD1
+                bne     @new
+                lda     #1
+                rts
+@new:           cpx     FNEW0
+                bne     @no
+                cmp     FNEW1
+                bne     @no
+                lda     #2
+                rts
+@no:            lda     #0
+                rts
+
+; Push the cell (FK, FY); too complex if the stack is full.
+FPUSH:          lda     FSP + 1
+                cmp     #>RUN
+                bcs     @full
+                lda     FK
+                sta     (FSP)
+                lda     FY
+                ldy     #1
+                sta     (FSP),y
+                lda     FSP
+                clc
+                adc     #2
+                sta     FSP
+                bcc     @rts
+                inc     FSP + 1
+@rts:           rts
+@full:          ldx     #ERRCPX
+                jmp     ERROR
+
+; The cell X in row A.  Hi-res: the row's address (HPOSN), and FJ and FB.
+FPOS:           sta     FY
+                stx     FK
+                bit     GXOR
+                bvs     @rts
+                ldx     #0
+                ldy     #0
+                jsr     HPOSN
+                ldx     #0              ; (HPOSN changed it)
+                lda     FK
+@div:           cmp     #7
+                bcc     @end
+                sbc     #7
+                inx
+                inx
+                bra     @div
+@end:           sta     FJ
+                stx     FB
+@rts:           rts
+
+; One cell right or left.
+FRIGHT:         inc     FK
+                bit     GXOR
+                bvs     @rts
+                inc     FJ
+                lda     FJ
+                cmp     #7
+                bne     @rts
+                stz     FJ
+                inc     FB
+                inc     FB
+@rts:           rts
+FLEFT:          dec     FK
+                bit     GXOR
+                bvs     @rts
+                dec     FJ
+                bpl     @rts
+                lda     #6
+                sta     FJ
+                dec     FB
+                dec     FB
+@rts:           rts
+
+; A = the cell's look: hi-res, its even dot (2) and odd dot (1); lo-res,
+; its colour.
+FGET:           bit     GXOR
+                bvs     @lo
+                stz     FV
+                ldx     FJ
+                lda     FB
+                ora     FOFF0,x
+                tay
+                lda     (HBASL),y
+                and     FMSK0,x
+                cmp     #1              ; (C: lit)
+                rol     FV
+                lda     FB
+                ora     FOFF1,x
+                tay
+                lda     (HBASL),y
+                and     FMSK1,x
+                cmp     #1
+                rol     FV
+                lda     FV
+                rts
+@lo:            lda     FY
+                ldy     FK
+                jmp     SCRN
+
+; Set the cell: hi-res, its two dots from the colour's pattern for their
+; bytes, with the palette bit; lo-res, a block in the colour.
+FSET:           bit     GXOR
+                bvs     FSETLO
+                ldx     FJ
+                lda     FB
+                ora     FOFF0,x
+                tay
+                lda     FMSK0,x
+                jsr     FDOT
+                ldx     FJ
+                lda     FB
+                ora     FOFF1,x
+                tay
+                lda     FMSK1,x
+; The dot of mask A in byte Y of the row, and bit 7, from the pattern
+; (HCOLOR for an even byte, HCO for an odd one).
+FDOT:           ora     #$80
+                sta     FM
+                tya
+                lsr     a               ; (C: an odd byte)
+                lda     HCOLOR
+                bcc     @even
+                lda     HCO
+@even:          eor     (HBASL),y
+                and     FM
+                eor     (HBASL),y
+                sta     (HBASL),y
+                rts
+FSETLO:         lda     FY
+                ldy     FK
+                jmp     PLOT
+
+; A cell's two dots, for k mod 7 = 0-6, from the pair of bytes FB and
+; FB + 1 (14 dots, 7 cells): the even dot's byte (0 or 1) and mask, then
+; the odd dot's.
+FLOOK0:         .byte   0, $2A, $55, $7F       ; FOLD0 and FOLD1, for
+FLOOK1:         .byte   0, $55, $2A, $7F       ; each look
+FOFF0:          .byte   0, 0, 0, 0, 1, 1, 1
+FMSK0:          .byte   $01, $04, $10, $40, $02, $08, $20
+FOFF1:          .byte   0, 0, 0, 1, 1, 1, 1
+FMSK1:          .byte   $02, $08, $20, $01, $04, $10, $40
 
 ; gr.scrn(x, y): the lo-res colour there.
 GSCRN:          lda     #0
@@ -1128,6 +1625,12 @@ GLINE:          pha
                 lda     QDRNT
                 asl     a               ; (N: bit 6, left)
                 jsr     LFTRT
+                lda     GXOR            ; (cell mode: two dots)
+                and     #$20
+                beq     @a1
+                lda     QDRNT
+                asl     a
+                jsr     LFTRT
                 bra     @a1
 @lacr:          bit     QDRNT           ; (V: left)
                 bvs     @left
@@ -1294,11 +1797,27 @@ EDOT4:          lda     #3
                 sta     LY              ; sets these for hi-res)
                 bit     GXOR
                 bvs     @plot
+                jsr     ECELL
                 jsr     HPOSN
 @plot:          jsr     GDOT
 @next:          dec     ELQ
                 bpl     @q
 EDRTS:          rts
+
+; In cell mode, the cell x (X, Y) to its colour's dot, 2x or 2x + 1;
+; then A = y (LY), for HPOSN.
+ECELL:          lda     GXOR
+                and     #$20
+                beq     @rts
+                txa
+                asl     a
+                tax
+                tya
+                rol     a
+                tay
+                jsr     SNAPX
+@rts:           lda     LY
+                rts
 
 ; One move of u (X = ESX) or y (X = ESY): its term gets its step, and
 ; the error term gets the term.
@@ -1415,6 +1934,7 @@ GLIM:           .byte   0               ; GBYTE's limit
 GTMP:           .byte   0               ; scratch
 GNEXT:          .byte   0               ; hplot and hto: the next point
 GXOR:           .byte   0               ; bit 7: xdraw, or xplot; bit 6:
-                                        ; lo-res (GLINE, GDOT)
+                                        ; lo-res (GLINE, GDOT); bit 5:
+                                        ; colour cells (GCTXC)
 GSHAPE:         .byte   0               ; draw's shape
 HPAGV:          .byte   $20             ; the page: $20 or $40 (GCTXP)
