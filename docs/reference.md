@@ -443,6 +443,7 @@ address: read one with `os.read`, or load it with `os.bload(name, address)`.
 | `QSORT` | `let qsort = os.load("QSORT")` | `qsort(a, lo, hi)`: sorts list `a` from `lo` up to but not including `hi` in place, by quicksort; numbers or strings. `qsort(a, 0, a.length())` sorts it all |
 | `GARAMOND` | `let font = os.read("GARAMOND")` | a shape-table font, Garamond, of 100 characters: shape `to.code(c) - 31` is character `c`, from space (shape 1) through all of printable ASCII, each in a cell 7 dots high from the pen down. A character leaves the pen 7 dots below the line, at its right edge; shape 99, which draws nothing, moves it 1 right and 7 up, to where the next character starts (97 and 98 are the same shape). So `g.xdraw(font, to.code(c) - 31)` then `g.xdraw(font, 99)` for each character writes a line, and the next line is 8 dots down. Shape 100 draws nothing and ends where it starts: Applesoft's `XDRAW 100 AT X,Y` put the pen at X,Y, which is `g.x = x; g.y = y` here |
 | `DRAW` | `os.load("DRAW")()` | a demonstration: writes "Hello world" in `GARAMOND` on hi-res page 1, which it clears and shows (`con.text()` for text again) |
+| `WALKING.LINES` | `os.load("WALKING.LINES")()` | a demonstration: 40 lines on hi-res page 1, which it clears and shows, each drawn with `gr.xplot` a step on from the one before and erased 40 lines later, their ends bouncing off the edges, until Ctrl-C (`con.text()` for text again) |
 
 ### os
 
