@@ -290,26 +290,23 @@ LSTR:           jsr     ESTRVIEW
 ; A keyword literal: true, false, null, or a package's name.
 LKW:            lda     TOK             ; true, false, null
 ; Print keyword token A, from the lexer's table.
-; KWTAB (lex.s) has entries of a length, the characters, and the token.
-; The token must be there.  Clobbers T0, X, Y.
+; KWTAB (lex.s) has entries of the characters, then the token (below
+; the characters).  The token must be there.  Clobbers T0, X.
 PRKW:           sta     T0
-                ldx     #0
-@find:          txa                     ; the token is after the length
-                sec                     ; and the characters
-                adc     KWTAB,x         ; (X + length + 1)
-                tay
-                lda     KWTAB,y
-                cmp     T0
-                beq     @found
-                iny                     ; the next entry
-                tya
-                tax
-                bra     @find
-@found:         sty     T0              ; T0: where its characters end
-@char:          inx
-                cpx     T0
-                beq     ATRTS
+                ldx     #$FF
+@find:          inx                     ; find the token
                 lda     KWTAB,x
+                cmp     T0
+                bne     @find
+@back:          dex                     ; back to its entry's start: past
+                bmi     @char           ; the token before it, or the
+                lda     KWTAB,x         ; table's start
+                cmp     #'a'
+                bcs     @back
+@char:          inx                     ; print up to the token
+                lda     KWTAB,x
+                cmp     #'a'
+                bcc     ATRTS
                 jsr     PRCH
                 bra     @char
 

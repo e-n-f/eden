@@ -349,57 +349,50 @@ IDENT:          iny                     ; to the end of the name
                 lda     IN,y
                 jsr     ISALNUM
                 bcc     IDENT
+                sty     T0              ; (the name's end)
                 ldx     #0              ; search KWTAB
-@kw:            lda     KWTAB,x         ; length
+@kw:            ldy     TOKS
+@cmp:           lda     KWTAB,x         ; compare the characters
                 beq     @name           ; (0: the end of the table)
-                sta     T0
-                tya                     ; the same length as the name?
-                sec
-                sbc     TOKS
-                cmp     T0
-                bne     @next
-                phy
-                ldy     TOKS
-@cmp:           lda     IN,y            ; compare the characters
-                cmp     KWTAB + 1,x
-                bne     @no
+                cmp     #'a'            ; (a token: the keyword's end)
+                bcc     @end
+                cmp     IN,y
+                bne     @skip
                 inx
                 iny
-                dec     T0
-                bne     @cmp
-                ply                     ; all matched: X + 1 is the token
-                lda     KWTAB + 1,x
-                bra     LEXSET
-@no:            ply
-@next:          txa                     ; skip length, chars and token
-                sec                     ; (X has moved past some chars,
-                adc     T0              ; and T0 counts those left)
-                tax
-                inx
+                bra     @cmp
+@end:           cpy     T0              ; the name's end too?
+                beq     @found
+@skip:          lda     KWTAB,x         ; to the next entry, past the
+                inx                     ; token
+                cmp     #'a'
+                bcs     @skip
                 bra     @kw
 @name:          lda     #T_NAME         ; (the text: TOKS to LEXP)
+@found:         ldy     T0
                 bra     LEXSET
 
-; The keywords: a length, the characters, then the token.  A zero length
-; ends the table.  The lister prints keywords from here too (PRKW,
-; listing.s).
-KWTAB:          .byte   4, "true", N_TRUE
-                .byte   5, "false", N_FALSE
-                .byte   4, "null", N_NULL
-                .byte   3, "con", N_CON
-                .byte   2, "hw", N_HW
-                .byte   2, "to", N_TO
-                .byte   4, "math", N_MATH
-                .byte   2, "os", N_OS
-                .byte   2, "gr", N_GR
-                .byte   3, "let", T_LET
-                .byte   2, "if", T_IF
-                .byte   4, "else", T_ELSE
-                .byte   3, "for", T_FOR
-                .byte   2, "in", T_IN
-                .byte   5, "break", T_BREAK
-                .byte   8, "continue", T_CONTINUE
-                .byte   6, "return", T_RETURN
+; The keywords: the characters (small letters, from 'a' up), then the
+; token (below 'a', and not 0).  A 0 ends the table.  The lister prints
+; keywords from here too (PRKW, listing.s).
+KWTAB:          .byte   "true", N_TRUE
+                .byte   "false", N_FALSE
+                .byte   "null", N_NULL
+                .byte   "con", N_CON
+                .byte   "hw", N_HW
+                .byte   "to", N_TO
+                .byte   "math", N_MATH
+                .byte   "os", N_OS
+                .byte   "gr", N_GR
+                .byte   "let", T_LET
+                .byte   "if", T_IF
+                .byte   "else", T_ELSE
+                .byte   "for", T_FOR
+                .byte   "in", T_IN
+                .byte   "break", T_BREAK
+                .byte   "continue", T_CONTINUE
+                .byte   "return", T_RETURN
+                .assert T_RETURN < 'a' && T_CONTINUE < 'a' && N_GR < 'a', error, "KWTAB's tokens"
 ; The 0 that ends KWTAB.  As a table of names, it is an empty one: the
 ; package table of a package that has no functions (PKGTABS, pkgs.s, for
 ; os and gr without EDEN.SYSTEM); and as a name, the empty name that
