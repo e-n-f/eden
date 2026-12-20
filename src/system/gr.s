@@ -380,10 +380,10 @@ GXPLOT:         lda     #$80
 GHPLOT:         lda     #0
 GHPL1:          sta     GXOR            ; the mode, for GDOT
                 jsr     GPAIRS
-                jsr     GCTX
+                jsr     GCTXC
                 lda     #1
                 jsr     GXY             ; (x, y)
-                jsr     HPOSN           ; the current point
+                jsr     HPOSNC          ; the current point
                 jsr     GDOT            ; and its dot
                 lda     #3              ; lines from argument 3 on
                 bra     GLINES
@@ -392,9 +392,9 @@ GHPL1:          sta     GXOR            ; the mode, for GDOT
 ; TO x,y TO …
 GHTO:           stz     GXOR            ; (plotting in g.hcolor)
                 jsr     GPAIRS
-                jsr     GCTX
+                jsr     GCTXC
                 jsr     GLAST           ; (x, y)
-                jsr     HPOSN           ; the current point
+                jsr     HPOSNC          ; the current point
                 jsr     GDOT            ; and its dot, as HPLOT TO's
                 lda     #1              ; lines from argument 1 on
 ; Lines from the current point to each point from argument A on, each
@@ -407,12 +407,87 @@ GLINES:         sta     GNEXT
                 tay                     ; Y = y
                 txa
                 plx
-                jsr     GLINE
+                jsr     GLINEC
                 lda     GNEXT           ; the next pair
                 inc     a
                 inc     a
                 bra     GLINES
 @done:          jmp     GSAVE
+
+; Colour cells.  A colour cell is a pair of dots, at x = 2k and 2k + 1
+; (k 0-139); green, violet, orange and blue each light one dot of a pair
+; (violet and blue the even one), white both and black neither.  Lines
+; and ovals in those four colours (not inverted) are walked on the 140
+; cells, plotting the colour's dot of each cell on the way, rather than
+; on the 280 dots through the pattern, which lights only every other dot
+; of the walk: so a steep line has no gaps, and a line or oval is one
+; cell thick and joined at its corners (so that a fill would stay inside
+; it).  GXOR's bit 5 is this mode.
+
+; GCTX, and then GXOR = $20 (cells) if it is 0 (plotting) and g.hcolor
+; alternates dots (bits 5 and 6 of the pattern differ).
+GCTXC:          jsr     GCTX
+                lda     GXOR
+                bne     @rts
+                lda     HCOLOR
+                asl     a
+                eor     HCOLOR
+                and     #$40
+                beq     @rts
+                lda     #$20
+                sta     GXOR
+@rts:           rts
+
+; HPOSN, at the colour's dot of x's cell in cell mode; X0L stays x.
+HPOSNC:         phx
+                pha
+                jsr     SNAPX
+                pla
+                jsr     HPOSN
+                pla
+                sta     X0L
+                rts
+
+; In cell mode, X (x's low byte) to the colour's dot of its cell: odd for
+; green and orange (pattern bit 0 clear), even for violet and blue.
+; (A is changed.)
+SNAPX:          lda     GXOR
+                and     #$20
+                beq     @rts
+                lda     HCOLOR
+                lsr     a               ; (C: violet or blue)
+                txa
+                ora     #1
+                bcc     @odd
+                eor     #1
+@odd:           tax
+@rts:           rts
+
+; GLINE, from cell X0 / 2 to cell x / 2 in cell mode (each move across
+; is two dots); then X0L/X0H is x, as GLINE leaves it otherwise.
+; (HSCALE and COLLSN keep x: they are DRAW's.)
+GLINEC:         pha
+                lda     GXOR
+                and     #$20
+                bne     @cell
+                pla
+                jmp     GLINE
+@cell:          pla
+                sta     HSCALE
+                stx     COLLSN
+                txa
+                lsr     a               ; x / 2 (x < 280: X is 0 after)
+                tax
+                lda     HSCALE
+                ror     a
+                lsr     X0H             ; and X0 / 2
+                ror     X0L
+                jsr     GLINE
+                lda     HSCALE
+                sta     X0L
+                lda     COLLSN
+                sta     X0H
+                rts
 
 ; A = draw's argument X, a byte, if the call gives it; otherwise g's
 ; field named at A, as GFIELD takes it, if g has one (so
@@ -752,7 +827,7 @@ GXELL:          lda     #$80
                 bra     GHEL1
 GHELL:          lda     #0
 GHEL1:          sta     GXOR
-                jsr     GCTX
+                jsr     GCTXC
                 lda     #1
                 jsr     GXY             ; A = y, X = x low, Y = x high
                 stx     ECXL
@@ -791,7 +866,20 @@ GELL2:          sta     ECY
                 ldx     #0
                 jsr     GBYTE           ; ry
                 sta     EV + EB4
-                jsr     ELLIPSE
+                lda     GXOR            ; cell mode: about cell x / 2,
+                and     #$20            ; with rx (rx + 1) / 2 cells, on
+                beq     @walk           ; 140 cells (EDOT4 turns them
+                lsr     ECXH            ; back into dots)
+                ror     ECXL
+                stz     ELXH
+                lda     #140
+                sta     ELXL
+                lda     EV + EA4
+                clc
+                adc     #1
+                ror     a
+                sta     EV + EA4
+@walk:          jsr     ELLIPSE
                 jmp     ENULL
 ELIMX:          .byte   40, <280
 ELIMY:          .byte   48, 192
@@ -1128,6 +1216,12 @@ GLINE:          pha
                 lda     QDRNT
                 asl     a               ; (N: bit 6, left)
                 jsr     LFTRT
+                lda     GXOR            ; (cell mode: two dots)
+                and     #$20
+                beq     @a1
+                lda     QDRNT
+                asl     a
+                jsr     LFTRT
                 bra     @a1
 @lacr:          bit     QDRNT           ; (V: left)
                 bvs     @left
@@ -1294,11 +1388,27 @@ EDOT4:          lda     #3
                 sta     LY              ; sets these for hi-res)
                 bit     GXOR
                 bvs     @plot
+                jsr     ECELL
                 jsr     HPOSN
 @plot:          jsr     GDOT
 @next:          dec     ELQ
                 bpl     @q
 EDRTS:          rts
+
+; In cell mode, the cell x (X, Y) to its colour's dot, 2x or 2x + 1;
+; then A = y (LY), for HPOSN.
+ECELL:          lda     GXOR
+                and     #$20
+                beq     @rts
+                txa
+                asl     a
+                tax
+                tya
+                rol     a
+                tay
+                jsr     SNAPX
+@rts:           lda     LY
+                rts
 
 ; One move of u (X = ESX) or y (X = ESY): its term gets its step, and
 ; the error term gets the term.
@@ -1415,6 +1525,7 @@ GLIM:           .byte   0               ; GBYTE's limit
 GTMP:           .byte   0               ; scratch
 GNEXT:          .byte   0               ; hplot and hto: the next point
 GXOR:           .byte   0               ; bit 7: xdraw, or xplot; bit 6:
-                                        ; lo-res (GLINE, GDOT)
+                                        ; lo-res (GLINE, GDOT); bit 5:
+                                        ; colour cells (GCTXC)
 GSHAPE:         .byte   0               ; draw's shape
 HPAGV:          .byte   $20             ; the page: $20 or $40 (GCTXP)

@@ -2095,6 +2095,29 @@ m.pow(-2,0.5)
 >m.pow(-2,0.5)
 ?bad quantity error' 3
 
+# Colour cells: a steep green line from an even x lights the odd dot of
+# each cell (none of its dots on the 280-dot walk), a violet dot at an
+# odd x lights the even one, though g.x keeps the x given, and white is
+# on the dots as before.
+checktail "gr colour cells" 'let g=gr.page(1)
+gr.clear(g)
+g.hcolor=1
+g.hplot(100,0,102,30)
+let a=[hw.peek(8206)]
+gr.clear(g)
+g.hcolor=2
+g.hplot(101,0)
+a.push(hw.peek(8206))
+a.push(g.x)
+gr.clear(g)
+g.hcolor=3
+g.hplot(101,0)
+a.push(hw.peek(8206))
+a
+' \
+'>a
+[8, 4, 101, 8]'
+
 # gr: a centred line, with diagonal steps, and the same drawn back; xplot
 # inverting it (its start once) and back; an ellipse, and xoval
 # taking it off (its top once); clearing to a colour; xdraw's
@@ -2412,7 +2435,7 @@ let h = gr.page(2)
 >for (let i = 0; i < 400; i += 1) {
 +  j = [i, i, i, i, i] }
 >[k[49], p(243), k.length()]
-[[199, "t199"], 152, 50]
+[[199, "t199"], 153, 50]
 >g = null; t = null
 >let h = gr.page(2)
 >[p(133), p(134), p(243), k[0]]

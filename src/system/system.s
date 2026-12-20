@@ -57,7 +57,7 @@ EP      = $C7                           ; os.cat: an entry in DBUF
 MP      = $88                           ; a memory block, or the heap walk
 HP      = $8A                           ; the heap's hooks' pointer
 
-RUN     = $A300
+RUN     = $A200
 DBUF    = RUN - $600
 FBUF    = RUN - $400
                 .assert <DBUF = 0 && <IN = 0, error, "DBUF, IN"
@@ -182,7 +182,7 @@ PKGLEN          = * - PKGINIT
 RESSRC:
 
 ; ---------------------------------------------------------------------------
-; The resident part.  Assembled to run at RUN ($A300), up to RUNEND.
+; The resident part.  Assembled to run at RUN ($A200), up to RUNEND.
 
         .org    RUN
 
