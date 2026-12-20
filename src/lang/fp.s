@@ -191,8 +191,10 @@ ADDEND:         bvc     NORM
                 bvs     RTLOG
 ; Normalize the FAC: shift it left until bits 7 and 6 of M1 differ (ASL
 ; puts bit 6 in bit 7, and EOR compares them), or until the exponent is
-; 0: a mantissa of 0 ends as 0 with X1 0.  Returns with C the sign, bit
-; 7 of M1.
+; 0: then the number is too small (or was 0), and it is 0, with M1
+; cleared too (an exponent of 0 means 0 everywhere, so a mantissa left
+; with it would print and compare as garbage: 5e-39 did).  Returns with
+; C the sign, bit 7 of M1.
 ; NORM shifts zeros in.  NORME shifts in E, the bits below M1 (a sum's
 ; or a product's), as a 6-byte number; NORM is it with E cleared first.
 NORM:           stz     E
@@ -205,9 +207,9 @@ NORM:           stz     E
 NORME:          lda     M1
                 asl     a
                 eor     M1
-                bmi     RTS1
+                bmi     NORMED
                 lda     X1
-                beq     RTS1
+                beq     NZERO
                 dec     X1
                 asl     E + 2
                 rol     E + 1
@@ -216,6 +218,12 @@ NORME:          lda     M1
                 rol     M1 + 1
                 rol     M1
                 bra     NORME
+NORMED:         lda     X1              ; (once, at the end: C is the
+                bne     RTS1            ; sign, still)
+NZERO:          stz     M1              ; exponent 0: 0 (positive)
+                stz     M1 + 1
+                stz     M1 + 2
+                clc
 RTS1:           rts
 ; Shift the FAC right (arithmetic), into E.
 ; (C = the sign, from bit 7 of M1, comes in at the top.)
@@ -341,7 +349,7 @@ MD3:            eor     #$80
                 ldy     #$17
                 rts
 OVCHK:          bpl     MD3
-                jmp     OVFL
+                bra     OVFL
 ; FAC = ARG * FAC
 ; Shift and add, 24 times: the product builds up in M1 (MD2 clears it),
 ; and the multiplier, |FAC|'s mantissa, is in E.  Each RTLOG1 shifts the
@@ -418,6 +426,50 @@ RESTF:          lda     #FSAVE
                 ldy     #0
                 bra     MOVFM
 
+; FAC = FAC * 10^A (A from -63 to 63; beyond, overflow, or zero if A is
+; negative or the FAC is 0).
+; A is a signed byte.  For each bit of its size, lowest first, the FAC
+; is multiplied by that power of ten from POW10 (X stepping 4 bytes at a
+; time), or divided by it if A is negative: each step is one rounding,
+; and 10^1 to 10^8 are exact.  Clobbers the ARG, X and Y.  (Here, away
+; from the other decimal routines below, to be in reach of ZEROF.)
+SCALE:          stz     SDV             ; (N already as A)
+                bpl     @pos
+                eor     #$FF            ; (A = -A)
+                inc     a
+                dec     SDV
+@pos:           cmp     #64
+                bcs     @big
+                sta     SN2
+                ldx     #0
+@bit:           lsr     SN2
+                bcc     @next
+                phx                     ; (WFMUL clobbers X)
+                jsr     WSWAP           ; ARG = the number (keeps C)
+                pla                     ; FAC = the power of ten, at
+                pha                     ; POW10 + X (C is set: the + 1)
+                adc     #<(POW10 - 1)
+                ldy     #>POW10
+                jsr     MOVFM
+                bit     SDV
+                bpl     @mul
+                jsr     WFDIV
+                bra     @done
+@mul:           jsr     WFMUL
+@done:          plx
+@next:          inx                     ; the next power
+                inx
+                inx
+                inx
+                lda     SN2
+                bne     @bit
+                rts
+@big:           ldy     X1              ; 0 stays 0 (0e99 is 0)
+                beq     ZEROF
+                bit     SDV             ; 10^64 or more: overflow; 10^-64
+                bmi     ZEROF           ; or less: 0
+                jmp     OVFL
+
 ; FAC = 0.  Clobbers X.
 ZEROF:          ldx     #EXN - X1       ; (and E, FD, DPF and EXN, for
 @z:             stz     X1,x            ; FIN)
@@ -474,23 +526,21 @@ TOINT:          stz     E
 
 ; Round the FAC towards zero to a whole number.
 ; Under 1 in size is 0; otherwise the number is made positive, its
-; fraction shifted out (TOINT) and the rest normalized, and the sign put
-; back.  (2^23 and more are whole already: TOINT leaves them.  -1.0
+; fraction shifted out (TOINT), and the rest normalized with the sign put
+; back, as a product's is (MDEND, with WSIGN's low bit set if it was
+; negative).  (2^23 and more are whole already: TOINT leaves them.  -1.0
 ; counts as under 1, so it gives 0, not -1.0: SINCOS, src/system/math.s,
 ; counts on that.  -1.0 is never a value, as FACINT makes it -1.)
 TRUNC:          lda     X1
                 cmp     #$80
                 bcc     ZEROF
-                lda     M1              ; (the sign, kept on the stack)
-                php
+                stz     WSIGN
+                bit     M1
                 bpl     @pos
                 jsr     FCOMPL
+                inc     WSIGN
 @pos:           jsr     TOINT
-                jsr     NORM
-                plp
-                bpl     @rts
-                jmp     FCOMPL
-@rts:           rts
+                jmp     MDEND
 
 ; C set if the FAC holds a whole number from -65536 to 65535, which is
 ; then in IV as an integer value.  Otherwise the FAC is left as it was.
@@ -510,8 +560,7 @@ FACINT:         lda     X1              ; (for speed: most floats have a
                 beq     @ok
                 cmp     #$FF
                 bne     @no
-@ok:            lda     M1
-                sta     IV
+@ok:            sta     IV              ; (A = M1)
                 lda     M1 + 2
                 sta     IV + 1
                 lda     M1 + 1
@@ -558,53 +607,7 @@ INT2FAC:        lda     2,x             ; high's sign to C
 ; ---------------------------------------------------------------------------
 ; Decimal.
 
-; FAC = FAC * 10^A (A from -63 to 63; beyond, overflow, or zero if A is
-; negative or the FAC is 0).
-; A is a signed byte.  For each bit of its size, lowest first, the FAC
-; is multiplied by that power of ten from POW10 (X stepping 4 bytes at a
-; time), or divided by it if A is negative: each step is one rounding,
-; and 10^1 to 10^8 are exact.  Clobbers the ARG, X and Y.
-SCALE:          stz     SDV             ; (N already as A)
-                bpl     @pos
-                eor     #$FF            ; (A = -A)
-                inc     a
-                dec     SDV
-@pos:           cmp     #64
-                bcs     @big
-                sta     SN2
-                ldx     #0
-@bit:           lsr     SN2
-                bcc     @next
-                phx                     ; (WFMUL clobbers X)
-                ldy     #0
-@arg:           lda     POW10,x         ; ARG = the power of ten
-                sta     X2,y
-                inx
-                iny
-                cpy     #4
-                bne     @arg
-                bit     SDV
-                bpl     @mul
-                jsr     WSWAP           ; (FAC = the power, ARG = the
-                jsr     WFDIV           ; number)
-                bra     @done
-@mul:           jsr     WFMUL
-@done:          plx
-@next:          inx                     ; the next power
-                inx
-                inx
-                inx
-                lda     SN2
-                bne     @bit
-                rts
-@big:           ldy     X1              ; 0 stays 0 (0e99 is 0)
-                beq     @zero
-                bit     SDV             ; 10^64 or more: overflow; 10^-64
-                bmi     @zero           ; or less: 0
-                jmp     OVFL
-@zero:          jmp     ZEROF
-
-; 10^1, 10^2, 10^4, 10^8, 10^16 and 10^32.
+; 10^1, 10^2, 10^4, 10^8, 10^16 and 10^32, in one page (SCALE).
 ; (In the 4-byte format: exponent, then mantissa.  10^16 and 10^32 are
 ; rounded to 24 bits.)
 POW10:          .byte   $83, $50, $00, $00
@@ -613,6 +616,7 @@ POW10:          .byte   $83, $50, $00, $00
                 .byte   $9A, $5F, $5E, $10
                 .byte   $B5, $47, $0D, $E5
                 .byte   $EA, $4E, $E2, $D7
+                .assert >POW10 = >(POW10 + 23), error, "POW10"
 
 ; M1 = M1 * 10 + A
 ; (M1 as a 24-bit integer: x 2, x 4, + itself (from M2) for x 5, x 2,
@@ -634,10 +638,7 @@ ADDM1:          clc
                 sta     M1 + 2
                 bcs     INCM1H
                 rts
-; Add 1 to M1 (INCM1), or to its upper two bytes (INCM1H).
-; (M1 as a 24-bit number.)
-INCM1:          inc     M1 + 2
-                bne     INCRTS
+; ADDM1's carry: add 1 to M1's upper two bytes.
 INCM1H:         inc     M1 + 1
                 bne     INCRTS
                 inc     M1
@@ -655,7 +656,7 @@ SHL1:           asl     M1 + 2
 ;
 ; The digits are read into M1 as a whole number, while there is room for
 ; one more (M1 under 838,860, so that M1 * 10 + 9 is under 2^23); the
-; first digit that doesn't fit rounds it (INCM1 if it is 5 or more), and
+; first digit that doesn't fit rounds it (+ 1 if it is 5 or more), and
 ; any others are dropped.  FD counts the power of ten it must be
 ; multiplied by: down one for each digit kept after the point, up one for
 ; each digit dropped before it, and then plus the exponent.  At the end
@@ -705,7 +706,8 @@ FIN:            jsr     ZEROF           ; (FD, DPF and EXN too)
                 dec     EXN
                 cpx     #5
                 bcc     @drop
-                jsr     INCM1           ; (M1 is at most 8388599)
+                lda     #1              ; (M1 is at most 8388599)
+                jsr     ADDM1
 @drop:          lda     DPF             ; (after the point: nothing to
                 bne     @dig            ; count)
                 inc     FD              ; before it (up to 127)
@@ -731,10 +733,11 @@ FIN:            jsr     ZEROF           ; (FD, DPF and EXN too)
                 cmp     #10
                 bcs     @eend
                 iny
-                ldx     EXN
-                cpx     #10             ; a third digit: out of range
-                bcs     @ebig           ; anyway
                 sta     T0              ; EXN = EXN * 10 + the digit
+                lda     #99             ; (a third digit: out of range
+                ldx     EXN             ; anyway, and as far as SCALE is
+                cpx     #10             ; concerned as good as 100 or
+                bcs     @eset           ; more: 99)
                 txa
                 asl     a
                 asl     a
@@ -743,20 +746,14 @@ FIN:            jsr     ZEROF           ; (FD, DPF and EXN too)
                 adc     T0
 @eset:          sta     EXN
                 bra     @edig
-@ebig:          lda     #99             ; (as far as SCALE is concerned,
-                bra     @eset           ; as good as 100 or more)
-@eend:          lda     EXN             ; FD += the exponent
-                bit     ESG
-                bpl     @eplus
-                eor     #$FF
-                inc     a
-@eplus:         clc
+@eend:          lda     ESG             ; FD += the exponent: FD + (EXN
+                lsr     a               ; EOR ESG) + C, C the sign, is
+                lda     EXN             ; FD - EXN if ESG is $FF
+                eor     ESG
                 adc     FD
                 bvc     @fd             ; (out of a signed byte's range:
-                lda     #$7F            ; as far as it goes, the way the
-                bit     ESG             ; exponent goes)
-                bpl     @fd
-                lda     #$80
+                lda     ESG             ; as far as it goes, the way the
+                eor     #$7F            ; exponent goes: $7F, or $80)
 @fd:            sta     FD
 @end:           phy
                 lda     #$96            ; M1 as a float
@@ -931,23 +928,7 @@ FOUT:           stz     FBI
                 lda     FD
                 bmi     @neg
                 cmp     #6
-                bcs     @expo
-                ldx     #0              ; 1.5, 120000
-@ip:            lda     DIGBUF,x        ; digits 0 to FD
-                jsr     PUTD
-                cpx     FD
-                inx
-                bcc     @ip
-                bra     FRAC
-@neg:           cmp     #$FC            ; 0.0001 at the least
-                bcc     @expo
-                jsr     PUTC0
-                jsr     PUTCDOT
-                ldx     FD
-@zero:          inx                     ; -FD - 1 zeros
-                beq     DIGS            ; (X = 0: all NK digits)
-                jsr     PUTC0
-                bra     @zero
+                bcc     @ip0
 @expo:          lda     DIGBUF          ; 1.5E+20
                 jsr     PUTD
                 ldx     #1
@@ -966,8 +947,24 @@ FOUT:           stz     FBI
                 jsr     DIGITS          ; its 2 digits, the last of 8
                 ldx     #5
                 bra     DIGS7
+@neg:           cmp     #$FC            ; 0.0001 at the least
+                bcc     @expo
+                jsr     PUTC0
+                jsr     PUTCDOT
+                ldx     FD
+@zero:          inx                     ; -FD - 1 zeros
+                beq     DIGS            ; (X = 0: all NK digits)
+                jsr     PUTC0
+                bra     @zero
+@ip0:           ldx     #0              ; 1.5, 120000
+@ip:            lda     DIGBUF,x        ; digits 0 to FD
+                jsr     PUTD
+                cpx     FD
+                inx
+                bcc     @ip
 
-; FOUT's ending: '.' and digits X to NK - 1, if there are any.
+; FOUT's ending: '.' and digits X to NK - 1, if there are any (@ip
+; falls in).
 FRAC:           jsr     FRAC1
                 bra     FOUTEND
 FRAC1:          cpx     NK

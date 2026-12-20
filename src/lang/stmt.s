@@ -218,52 +218,6 @@ FIXTOK:         cpx     TOK
 @done:          lda     TOK
                 rts
 
-; BLOCK: { statements }, after FIXBLK has made the { T_BLOCK.  In the
-; code, T_BLOCK is followed by 2 bytes (low, high): how far its T_ENDBLK
-; is from those 2 bytes, for SKIPQ.  While parsing, room for them is
-; made here and they are filled in at the end.  A block skipped at run
-; time is jumped over by SKIPQ.  The block's names are scoped
-; (SCOPEIN, SCOPEOUT).  Ends past the T_ENDBLK.
-; HOT: 1.8% of the time in qsort (2% in a counting loop).  Measure
-; before making it slower (docs/implementation.md, "Speed").
-BLOCK:          jsr     SKIPQ           ; (skipping it while running: past
-                beq     @end            ; it at once)
-                ldx     CODEW + 1       ; where the length goes
-                phx                     ; (CODEW: only meaningful while
-                ldx     CODEW           ; parsing; at run time this is
-                phx                     ; pushed and pulled but not used)
-                ldx     PARSING
-                beq     @run
-                jsr     EMIT            ; (room for it)
-                jsr     EMIT
-@run:           lda     #T_BLOCK
-                jsr     EXPECT          ; past T_BLOCK and its 2 bytes
-                jsr     SCOPEIN         ; its own names
-                pha                     ; (A = the enclosing BBASE)
-                lda     #T_ENDBLK
-                jsr     STMTS
-                pla
-                jsr     SCOPEOUT
-                pla                     ; PTR2 = where the length goes
-                sta     PTR2
-                pla
-                sta     PTR2 + 1
-                lda     PARSING
-                beq     @end
-; The length: (CODEW - 1) - PTR2, from the 2 bytes to the T_ENDBLK just
-; written (STMTS made the } T_ENDBLK; it is the last byte, at CODEW - 1).
-; The CLC makes the SBC take off the extra 1.
-                clc                     ; the T_ENDBLK just written, at
-                lda     CODEW           ; CODEW - 1
-                sbc     PTR2
-                sta     (PTR2)
-                lda     CODEW + 1
-                sbc     PTR2 + 1
-                ldy     #1
-                sta     (PTR2),y
-@end:           lda     #T_ENDBLK       ; past the T_ENDBLK
-                jmp     EXPECT
-
         .segment "LANG"                 ; (for room)
 ; LFOR: a for in a list or dict literal ([for (x in l) x * 2], or
 ; {for (k in l) k: 0}), from PRIMARY (expr.s), at the for.  A is the
@@ -417,7 +371,7 @@ BODY:           jsr     FIXBLK          ; (a block, not a dict)
                 cmp     #T_IF
                 beq     IF
                 cmp     #T_BLOCK
-                beq     BODYBLK
+                beq     BLOCK
                 ldx     LISTV + 1       ; (not in a list: it needs a
                 beq     SYN2            ; block)
                 lda     LISTK           ; key: value, or a value
@@ -437,8 +391,53 @@ BODY:           jsr     FIXBLK          ; (a block, not a dict)
                 iny
                 lda     LISTK           ; append R2 to the list R0, or set
                 jmp     ITEMY           ; key R1 to R2 in the dict R0
+
+; BLOCK: { statements }, after FIXBLK has made the { T_BLOCK.  In the
+; code, T_BLOCK is followed by 2 bytes (low, high): how far its T_ENDBLK
+; is from those 2 bytes, for SKIPQ.  While parsing, room for them is
+; made here and they are filled in at the end.  A block skipped at run
+; time is jumped over by SKIPQ.  The block's names are scoped
+; (SCOPEIN, SCOPEOUT).  Ends past the T_ENDBLK.
+; HOT: 1.8% of the time in qsort (2% in a counting loop).  Measure
+; before making it slower (docs/implementation.md, "Speed").
+BLOCK:          jsr     SKIPQ           ; (skipping it while running: past
+                beq     @end            ; it at once)
+                ldx     CODEW + 1       ; where the length goes
+                phx                     ; (CODEW: only meaningful while
+                ldx     CODEW           ; parsing; at run time this is
+                phx                     ; pushed and pulled but not used)
+                ldx     PARSING
+                beq     @run
+                jsr     EMIT            ; (room for it)
+                jsr     EMIT
+@run:           lda     #T_BLOCK
+                jsr     EXPECT          ; past T_BLOCK and its 2 bytes
+                jsr     SCOPEIN         ; its own names
+                pha                     ; (A = the enclosing BBASE)
+                lda     #T_ENDBLK
+                jsr     STMTS
+                pla
+                jsr     SCOPEOUT
+                pla                     ; PTR2 = where the length goes
+                sta     PTR2
+                pla
+                sta     PTR2 + 1
+                lda     PARSING
+                beq     @end
+; The length: (CODEW - 1) - PTR2, from the 2 bytes to the T_ENDBLK just
+; written (STMTS made the } T_ENDBLK; it is the last byte, at CODEW - 1).
+; The CLC makes the SBC take off the extra 1.
+                clc                     ; the T_ENDBLK just written, at
+                lda     CODEW           ; CODEW - 1
+                sbc     PTR2
+                sta     (PTR2)
+                lda     CODEW + 1
+                sbc     PTR2 + 1
+                ldy     #1
+                sta     (PTR2),y
+@end:           lda     #T_ENDBLK       ; past the T_ENDBLK
+                jmp     EXPECT
 SYN2:           jmp     SYNERR
-BODYBLK:        jmp     BLOCK
 
 ; RUNBODY: run a loop body (with SKIPN 0).  Z set if break ended it.
 ; break and continue are then done with, so stop skipping: SKIPN and
@@ -646,17 +645,16 @@ FORIN:          jsr     NEXT            ; past in
 ; list that grows during the loop gives its new values too.
 NEXTEL:         ldy     #5
                 jsr     PEEKY           ; R0 = the collection
-                ldy     #1              ; IDX = the position
-                lda     (VSP),y
-                sta     IDX
-                clc                     ; and add 1 to the one on the
-                adc     #1              ; value stack
-                sta     (VSP),y
-                iny
-                lda     (VSP),y
-                sta     IDX + 1
+                ldy     #1              ; IDX = the position, and add 1
+                ldx     #2              ; to the one on the value stack
+                sec                     ; (the 1)
+@inc:           lda     (VSP),y
+                sta     IDX - 1,y
                 adc     #0
                 sta     (VSP),y
+                iny
+                dex
+                bne     @inc
                 lda     R0
                 cmp     #TG_DICT
                 bne     @notd

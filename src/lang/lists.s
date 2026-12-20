@@ -131,12 +131,10 @@ NEWLIST:        lda     #TG_LIST
                 sta     LEN + 1
                 jsr     SETLEN
                 jsr     TIMES3          ; the block: 3 * CNT + 3 bytes
-                lda     #HDRLEN
-                jsr     ADDP2
-                lda     PTR2
+                ldx     #PTR2 - 1       ; (PTR2 + HDRLEN, as for a
+                jsr     PAYLD           ; payload)
                 sta     T0
-                lda     PTR2 + 1
-                sta     T1
+                sty     T1
                 bra     NEWBLK
 @mem:           jmp     MEMERR
 @done:          rts
@@ -575,8 +573,7 @@ LPOP:           lda     LEN             ; LEN - 1, if it isn't 0
         .segment "LANGC8"               ; (for room)
 
 ; a.push(x): returns the new length.
-LPUSH:          jsr     GETARG0          ; R1 = x
-                jsr     R1TOR0
+LPUSH:          jsr     ARG0R0          ; R0 = x
                 jsr     APPEND
                 jmp     MLENGTH         ; (R0 = LEN)
 
@@ -667,28 +664,29 @@ GROW:           jsr     TIMES3V         ; (IDX = LEN) bytes to copy
 ; slice(start, end): IDX = start and CNT, as in JavaScript.  Both are
 ; optional, and negative ones count from the end.  Each is brought into
 ; 0..LEN (CLAMP), and CNT is end - start, or 0 if end is before start.
-; (The end is found first, into CNT, so that the start is left in IDX.)
+; (The end is found first, and kept on the 6502 stack, so that the start
+; is left in IDX.)
 SLICEARGS:      jsr     LENIDX          ; end: LEN if not given
                 lda     #1
                 cmp     NARGS
                 bcs     @end            ; (NARGS 0 or 1)
                 jsr     GETARG
                 jsr     CLAMPR1
-@end:           lda     IDX
-                sta     CNT
-                lda     IDX + 1
-                sta     CNT + 1
+@end:           lda     IDX + 1         ; (high byte under low)
+                pha
+                lda     IDX
+                pha
                 stz     IDX             ; start: 0 if not given
                 stz     IDX + 1
                 lda     NARGS
                 beq     @start
                 jsr     GETARG0
                 jsr     CLAMPR1
-@start:         lda     CNT             ; count = end - start, or 0
+@start:         pla                     ; count = end - start, or 0
                 sec
                 sbc     IDX
                 sta     CNT
-                lda     CNT + 1
+                pla
                 sbc     IDX + 1
                 sta     CNT + 1
                 bcs     @ok

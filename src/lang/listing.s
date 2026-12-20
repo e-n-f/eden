@@ -48,8 +48,9 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 bcs     @notlit         ; operand: after a for's ")" in
                 jsr     @sp             ; a list literal)
                 jsr     @lit
-@operand:       lda     #1              ; what follows comes after an
-                sta     T3              ; operand
+@operand:       inc     T3              ; what follows comes after an
+                                        ; operand (T3 counts operands in
+                                        ; a row, as x)]: never 256)
                 bra     @loop
 @lit:           cmp     #N_TRUE         ; keywords
                 bcc     @tab
@@ -89,20 +90,18 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 beq     @comma
                 cmp     #T_SEMI
                 beq     @comma
-                cmp     #T_LBRACE       ; (in the code, only a dict's {
-                beq     @lbrace         ; and } are T_LBRACE and T_RBRACE)
-                cmp     #T_RBRACE
-                beq     @rbrace
+                cmp     #T_RBRACE       ; (in the code, only a dict's {
+                beq     @rbrace         ; and } are T_LBRACE and T_RBRACE)
                 cmp     #T_LET
-                bcc     @plain          ; ( [ .
-                bra     @kws            ; keywords, blocks, functions
-@lbrace:        asl     T2              ; push a 0 for a dict's {
+                bcs     @kws            ; keywords, blocks, functions
+                cmp     #T_LBRACE
+                bne     @plain          ; ( [ .
+                asl     T2              ; push a 0 for a dict's {
 @plain:         jsr     PROP            ; ( [ . ; and unary operators
-                stz     T3
-                jmp     @loop
+                bra     @nosp
 @rbrace:        lsr     T2              ; pop the dict's 0
 @closer:        jsr     PROP            ; ) ] }: then as after an operand
-                jmp     @operand
+                bra     @operand
 ; T2 has a 1 for each ? waiting for its :, and a 0 for each open {, so
 ; a : in a dict is "a: b" and one after ? is "a ? b : c".
 @quest:         sec
@@ -122,8 +121,7 @@ LISTFROM:       stz     T3              ; nonzero after an operand
 @spaced:        jsr     PROPSP          ; " op "
 @sp1:           lda     #' '
 @last:          jsr     PRCH            ; print A, then as after an
-                stz     T3              ; operator
-                jmp     @loop
+                bra     @nosp           ; operator
 @comma:         jsr     PROP            ; ", " and "; ", but no space
 @sep:           jsr     ATEND           ; before ] ) } ; or the end
                 bcs     @nosp
@@ -292,29 +290,25 @@ LSTR:           jsr     ESTRVIEW
 ; A keyword literal: true, false, null, or a package's name.
 LKW:            lda     TOK             ; true, false, null
 ; Print keyword token A, from the lexer's table.
-; KWTAB (lex.s) has entries of a length, the characters, and the token.
-; The token must be there.  Clobbers T0, X, Y.
+; KWTAB (lex.s) has entries of the characters, then the token (below
+; the characters).  The token must be there.  Clobbers T0, X.
 PRKW:           sta     T0
-                ldx     #0
-@find:          txa                     ; the token is after the length
-                sec                     ; and the characters
-                adc     KWTAB,x         ; (X + length + 1)
-                tay
-                lda     KWTAB,y
-                cmp     T0
-                beq     @found
-                iny                     ; the next entry
-                tya
-                tax
-                bra     @find
-@found:         sty     T0              ; T0: where its characters end
-@char:          inx
-                cpx     T0
-                beq     @done
+                ldx     #$FF
+@find:          inx                     ; find the token
                 lda     KWTAB,x
+                cmp     T0
+                bne     @find
+@back:          dex                     ; back to its entry's start: past
+                bmi     @char           ; the token before it, or the
+                lda     KWTAB,x         ; table's start
+                cmp     #'a'
+                bcs     @back
+@char:          inx                     ; print up to the token
+                lda     KWTAB,x
+                cmp     #'a'
+                bcc     ATRTS
                 jsr     PRCH
                 bra     @char
-@done:          rts
 
 ; Print ", ".
 ; (For PRLIST, ops.s.)

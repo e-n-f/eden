@@ -25,30 +25,24 @@
 ; R0 = a new, empty dict.
 NEWDICT:        lda     #TG_DICT
 ; R0 = a new list or dict (type A; both are LISTSIZE bytes): no values,
-; and no block.  OBJ points at it too.  The fields after the header, the
-; count and the block, are copied from DICTINIT.
+; and no block.  OBJ points at it too.  ALLOCH zeroes it, so the count is
+; the integer 0 already; the block is made null (TG_CONST, C_NULL = 0).
                 .assert DICTSIZE = LISTSIZE, error, "NEWOBJ: one size"
+                .assert C_NULL = 0, error, "NEWOBJ: null"
 NEWOBJ:         ldx     #LISTSIZE
                 stx     T0
                 stz     T1
                 jsr     ALLOCH
-                pha                     ; (the type)
-                ldy     #HDRLEN
-@init:          lda     DICTINIT - HDRLEN,y
+                tax                     ; (the type)
+                lda     #TG_CONST       ; no block: null
+                ldy     #L_BLK
                 sta     (PTR1),y
-                iny
-                cpy     #LISTSIZE
-                bcc     @init
                 lda     PTR1
                 sta     OBJ
                 lda     PTR1 + 1
                 sta     OBJ + 1
-                pla
+                txa
                 jmp     SETR0
-
-; The fields of a new list or dict, after the header.
-DICTINIT:       .byte   0, 0, 0                 ; no values
-                .byte   TG_CONST, C_NULL, 0     ; no block
 
 ; Find key R1 in the dict at OBJ (LEN values), or (LFIND) the value R1 in
 ; the list at OBJ.  C set if it is there, with IDX its position.  Uses R0
@@ -164,25 +158,14 @@ UNDEF:          jsr     R1TOR0          ; say which name, on a row of
                 ldx     #ERRUNDEF
                 jmp     ERROR
 
-; R2 = R0, the value; and for a dict (A isn't T_RB), R1 = the key, popped
-; from the value stack.  Keeps A.
-KEYPOP:         pha
-                jsr     R0TOR2          ; R2 = the value
-                pla
-                pha
-                cmp     #T_RB
-                beq     @list
-                jsr     POP
-                jsr     R0TOR1          ; R1 = the key
-@list:          pla
-                rts
-
 ; Add R0 to the list on top of the value stack (A is T_RB), or set the key
 ; on top of the value stack to R0 in the dict under it.
 ; (For list and dict literals, PRIMARY in expr.s: A is the literal's
 ; closing token.  As for any dict, a null value adds nothing.)
 ADDITEM:        jsr     IFRUN
+                pha
                 jsr     KEYPOP
+                pla
                 ldy     #2              ; (the list or dict is on top)
 ; R0 = the list or dict on the value stack whose last byte is Y from the
 ; top (PEEKY), and add R2 to it (A is T_RB: a list) or set key R1 to R2
@@ -283,6 +266,13 @@ STORE:          jsr     IFRUN
                 jmp     SETELEM
 @var:           jmp     SETVAR
 @type:          jmp     TYPERR
+
+; R2 = R0, the value; and for a dict (A isn't T_RB), R1 = the key, popped
+; from the value stack.  (POPREF's NAMEABS leaves the key alone: it is a
+; value, never a name.)
+KEYPOP:         cmp     #T_RB
+                bne     POPREF
+                jmp     R0TOR2          ; a list: R2 = the value alone
 
 ; R2 = R0 (the value), and R1 = the name or key, from the value stack.
 POPREF:         jsr     R0TOR2

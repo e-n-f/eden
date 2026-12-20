@@ -1022,6 +1022,26 @@ con
 >con
 con'
 
+# Underflow: a result under 2^-127 (about 5.9e-39) is 0, from reading
+# a number, multiplying or dividing; never an exponent of 0 with a
+# mantissa left (which printed as garbage).
+check "float underflow" '[5e-39, 6e-39, -5e-39, 1e-39]
+5e-39 == 0
+[1e-38 * 0.5, 1e-38 * 0.6]
+1.2e-38 / 2
+1.2e-38 - 1.1e-38
+' \
+'>[5e-39, 6e-39, -5e-39, 1e-39]
+[0, 6E-39, 0, 0]
+>5e-39 == 0
+true
+>[1e-38 * 0.5, 1e-38 * 0.6]
+[0, 6E-39]
+>1.2e-38 / 2
+6E-39
+>1.2e-38 - 1.1e-38
+0'
+
 check "floats" '[1/3, 2/3, 1/7, 0.1+0.2]
 [1e10, 1e-5, 0.001,\n1e38, 1e-38, 1e-40]
 [123456.7, 3.14159265,\n1.1*1.1, 8388607]

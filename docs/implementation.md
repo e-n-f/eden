@@ -91,10 +91,10 @@ From the linker's map (`build/eden.map`):
 
 | Where | Used | Free |
 |---|---|---|
-| $D000–$F7FF (with the entry points at $E000) | 10,236 | 4 |
-| The internal $Cxxx ROM: the collector, most of `math`, `length`, `pop`, and some package handlers | 1,288 | 16 |
-| The Monitor's and the disassembler's free blocks: the editor and more | 498 | 4 |
-| **All** | **12,022** | **24** |
+| $D000–$F7FF (with the entry points at $E000) | 10,002 | 238 |
+| The internal $Cxxx ROM: the collector, most of `math`, `length`, `pop`, and some package handlers | 1,263 | 41 |
+| The Monitor's and the disassembler's free blocks: the editor and more | 499 | 3 |
+| **All** | **11,764** | **282** |
 
 The floating point is about 2,400 bytes of it. `docs/reference.md`
 ("What each feature costs") estimates what each feature costs, and
@@ -795,7 +795,7 @@ paths already have code copied in for speed rather than shared:
 
 Fixed after they were found while commenting the code (`make test` has
 a test for each): `&&` and `||` skipping a right side that starts with
-a dict literal (`NEEDB` took the carry `NEXT` left); the collector's
+a dict literal (the test of the right side took the carry `NEXT` left); the collector's
 rescan after its mark stack overflows, which walked nothing after the
 first collection (`WALK`); −1.0 not taken as whole (`TOINT`); exponents
 of 128 or more wrapping round, and a third exponent digit dropped

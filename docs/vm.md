@@ -38,7 +38,7 @@ Here instead:
   | 12 | `CNT` | a count |
   | 13 | `START` | start of a slice |
   | 14 | `DST` | a new list's block |
-  | 15 | `TOKV` | the token's value |
+  | 15 | — | free ($EC, which was `TOKV`) |
 
   VM code and 6502 code share all of them, so nothing is copied when
   control passes from one to the other.
