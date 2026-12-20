@@ -1991,7 +1991,8 @@ m.pow(-2,0.5)
 >m.pow(-2,0.5)
 ?bad quantity error' 3
 
-# gr: a centred line, the same drawn back; clearing to a colour; xdraw's
+# gr: a centred line, with diagonal steps, and the same drawn back; xplot
+# inverting it (its start once) and back; clearing to a colour; xdraw's
 # collision counts (as Applesoft's) for a shape from a table; lo-res
 # lines (a row, a column, and a diagonal with no block at its corners)
 # and scrn; range, type and argument errors.
@@ -2002,6 +2003,11 @@ gr.hplot(g,0,0,10,1)
 let p=[hw.peek(8192),hw.peek(9216)]
 gr.hto(g,0,0)
 p.push(hw.peek(8192))
+gr.xplot(g,0,0,10,1)
+let q=[hw.peek(8192),hw.peek(9216)]
+gr.xplot(g,0,0,10,1)
+q.push(hw.peek(8192))
+q.push(hw.peek(9216))
 gr.clear(g,1)
 p.push(hw.peek(8193))
 let s="\x01\x00\x04\x00"
@@ -2020,6 +2026,7 @@ p.push(gr.scrn(1,0))
 p.push(gr.scrn(2,0))
 con.text()
 p
+q
 gr.plot(40,0)
 gr.plot(1,2,3)
 gr.hplot(g,0,0,1)
@@ -2030,7 +2037,9 @@ g.hcolor=8
 gr.hplot(g,0,0)
 ' \
 '>p
-[63, 96, 63, 85, 2, 1, 9, 9, 0, 9, 0]
+[31, 96, 63, 85, 2, 1, 9, 9, 0, 9, 0]
+>q
+[32, 0, 63, 96]
 >gr.plot(40,0)
 ?bad quantity error
 >gr.plot(1,2,3)
