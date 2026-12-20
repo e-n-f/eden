@@ -397,3 +397,23 @@ written as strings joined with `+`.
 the internal $Cxxx ROM, which `MCALL` switches in for them, and
 `to.val` moved to EDEN.SYSTEM: reading back what `to.str` writes is
 mostly for `os.load`, which is EDEN.SYSTEM's anyway.
+
+## `to.str(x, true)` for plain text
+
+`to.str` writes what the prompt prints, so that `to.val` can read it
+back: a string comes out quoted, with its escapes. That is wrong for
+building text, such as a `join` written in Eden, where a string should
+go in as it is and anything else as it prints.
+
+**An argument, not a new name.** A second argument, `true`, gives the
+plain form: a string is itself (so it isn't limited to 255 characters,
+as captured output is), and anything else is unchanged. A new name
+would cost its table entry in both tables (the ROM's and EDEN.SYSTEM's)
+as well as the code. The argument must be a boolean, as conditions
+must, so a mistaken `to.str(x, 1)` is a type error, not a guess.
+
+**Only the top level is plain.** A string inside a list is still
+quoted, as `con.print` shows it: `con.print([1, "b"])` prints
+`[1, "b"]`, and so does `to.str([1, "b"], true)`. Plain text for a
+whole list would need a second printer; a `join` can loop over the
+elements instead.

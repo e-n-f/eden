@@ -805,8 +805,8 @@ OCAT:           stz     OBASE
 ; to.val.
 
 ; to's table: the ROM's (TOTAB, pkgs.s), and to.val.
-TOTAB2:         .byte   3, "str", 1, 1
-                .word   TSTR
+TOTAB2:         .byte   3, "str", 1, 2
+                .word   TSTRP
                 .byte   3, "chr", 1, 1
                 .word   TCHR
                 .byte   4, "code", 1, 1

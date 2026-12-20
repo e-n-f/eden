@@ -60,8 +60,8 @@ HWTAB:          .byte   4, "peek", 1, 1
                 .word   HPDL
                 .byte   0
 ; (EDEN.SYSTEM's TOTAB2, src/system/system.s, has these and to.val.)
-TOTAB:          .byte   3, "str", 1, 1
-                .word   TSTR
+TOTAB:          .byte   3, "str", 1, 2
+                .word   TSTRP
                 .byte   3, "chr", 1, 1
                 .word   TCHR
                 .byte   4, "code", 1, 1
@@ -270,9 +270,29 @@ PKGEND:
 ; ---------------------------------------------------------------------------
 ; to
 
-; to.str(x): x as the prompt would print it (so a string is quoted, with
-; its escapes), as a string of at most 255 characters.
+; to.str(x, plain): x as the prompt would print it (so a string is
+; quoted, with its escapes), as a string of at most 255 characters; with
+; plain true, a string x is itself instead (what con.print shows), and
+; anything else as without it.
 ;
+; A second argument is popped (NARGS goes down with it, so DOMCALL still
+; drops the rest), and must be false or true (BOOLR0: else a type error;
+; A is 1 or 2, so LSR sets C for false).  Plain, a string x is the result
+; as it is: R0 (R0STR clears C for a string).
+TSTRP:          lda     NARGS           ; one argument: as the prompt
+                lsr     a               ; prints it
+                bcs     TSTR
+                dec     NARGS
+                jsr     POP             ; R0 = plain
+                jsr     BOOLR0
+                lsr     a
+                bcs     TSTR            ; (false)
+                jsr     ARG0R0
+                jsr     R0STR
+                bcs     TSTR            ; not a string: as the prompt
+                rts                     ; prints it
+
+; to.str(x), and to.str(x, plain) but for a plain string.
 ; R0 = the first argument.  It is printed with PRVAL, with the output
 ; (CSW, which COUT jumps through) sent to CAPT, which collects it in IN;
 ; SAVCSW keeps the real CSW meanwhile (and is nonzero while capturing, so
