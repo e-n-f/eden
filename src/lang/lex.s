@@ -440,16 +440,16 @@ ENDYES:         sec
                 rts
 
         .segment "LANGM1"               ; (for room)
-; Two overlapping token lists.  NOSPTOKS and the first three of ENDTOKS
-; (the first five bytes) are the tokens the lister puts no space before
-; after a , or ; (listing.s, @sep).  ENDTOKS (8 bytes) are the tokens,
-; other than literals, that can end a statement (ENDQ): T_RBRACE is a
-; dict's }, as the lexer gives it; T_ENDBLK is a block's }, as it is in
-; the code, for the lister.
-; (The lister puts no space before these, the first five.)
+; Two overlapping token lists.  NOSPTOKS and the first four of ENDTOKS
+; (the first six bytes) are the tokens the lister puts no space before
+; after a , ; or keyword (listing.s, @sep).  ENDTOKS (8 bytes) are the
+; tokens, other than literals, that can end a statement (ENDQ): T_RBRACE
+; is a dict's }, as the lexer gives it; T_ENDBLK is a block's }, as it is
+; in the code, for the lister (which puts it on a row of its own: so no
+; space at the end of the row before it, as after return).
 NOSPTOKS:       .byte   T_EOF, T_SEMI
-ENDTOKS:        .byte   T_RP, T_RB, T_RBRACE, T_NAME, T_RETURN, T_BREAK
-                .byte   T_CONTINUE, T_ENDBLK
+ENDTOKS:        .byte   T_RP, T_RB, T_RBRACE, T_ENDBLK, T_NAME, T_RETURN
+                .byte   T_BREAK, T_CONTINUE
 ; The opening brackets, for the lexer's count (LEX, above): ( [ {.
 OPENS:          .byte   T_LP, T_LB, T_LBRACE
         .segment "LANG"
