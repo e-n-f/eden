@@ -237,14 +237,24 @@ INSTR:          sta     SAL
 ; Print R0, a string as it is or another value as PRVAL does.
 PRRAW:          jsr     R0STR           ; a string: SA, SAL its view
                 bcc     PRSA
-                jmp     PRVAL
+PRVALJ:         jmp     PRVAL
 ; Print the rest of the view SA, as it is (also the lister's, for a
 ; name).
 PRSA:           jsr     GETCH0          ; each character, until none are
-                bcs     @rts            ; left
+                bcs     PRSRTS          ; left
                 jsr     PRCH
                 bra     PRSA
-@rts:           rts
+PRSRTS:         rts
+; For a.join: print R0, a string with all 8 bits of each character (to
+; COUT with the top bit flipped; CAPT flips it back, where PRCH would
+; lose it), another value as PRVAL does.
+PRJOIN:         jsr     R0STR
+                bcs     PRVALJ
+@ch:            jsr     GETCH0
+                bcs     PRSRTS
+                eor     #$80
+                jsr     COUT
+                bra     @ch
 
         .segment "LANG2"
 
@@ -380,7 +390,7 @@ JALL:           ldx     #0              ; position 0
                 pha
                 phx
                 jsr     GETELEM
-                jsr     PRRAW
+                jsr     PRJOIN
                 bra     @loop
 @rts:           rts
 
@@ -395,7 +405,8 @@ CAPCNT:         inc     CNT
 LONGERR2:       jmp     LONGERR         ; (65536)
 
 ; Output while to.str captures it (from COUT): keeps A, X and Y.  The
-; character A, without its top bit, goes at CAPP, which goes up, while
+; character A, with its top bit flipped (cleared, but for PRJOIN's), goes
+; at CAPP, which goes up, while
 ; CNT counts down from what was counted (and it stops at 0).
 CAPT:           pha
                 lda     CNT
@@ -406,7 +417,7 @@ CAPT:           pha
 @1:             dec     CNT
                 pla
                 pha
-                and     #$7F
+                eor     #$80
                 sta     (CAPP)
                 inc     CAPP
                 bne     @done

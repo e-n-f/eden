@@ -225,8 +225,7 @@ Indexing:
 
 * `s[i]` gives a 1-character string. Strings are immutable, so
   `s[i] = …` is an error.
-* Negative indexes count from the end (`a[-1]`), as in Python, and
-  `slice` takes them too, as in JavaScript.
+* Negative indexes count from the end (`a[-1]`), as in Python.
 
 ## Iteration
 
@@ -246,13 +245,17 @@ first put them in a list. (The plan was for removed entries to leave a
 marker, keeping the order and the positions; moving the last entry was
 smaller and faster.)
 
-There is no `range()`: counting loops use `for (let i = 0; i < n; i += 1)`,
-which allocates nothing.
+There is no `range()`, but `for (let i in n)` counts from 0 up to
+`n - 1`, and `for (x in b, c)` starts at position `b`: of a count, a
+list, a string or a dict. Neither allocates anything, and the count is
+about five times faster than `for (let i = 0; i < n; i += 1)` for an
+empty body. With a list literal they take the place of `slice`:
+`[for (let x in 1, l) x]` is all of `l` but its first element.
 
 ## Methods
 
 Operations like `length` are methods on the value, not global
-functions: `a.length()`, `s.slice(1, 3)`. Lists and strings have no
+functions: `a.length()`, `l.join()`. Lists and strings have no
 fields of their own, so the name is looked up in a table in ROM, and
 nothing a program does can hide these. Every method is called with
 parentheses; `a.length` would need some built-ins marked "call when

@@ -19,7 +19,7 @@ A program that uses only the first works in both. In plain Eden, a function of `
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
 what to cut. The ROM language is about 11,800 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 127 bytes are free, in pieces (77 of them in
+ROM and the Monitor's free blocks; about 116 bytes are free, in pieces (18 of them in
 $D000–$F7FF). EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
@@ -154,7 +154,13 @@ add it, or what:
 [for (let x in l) if (x > 0) x]
 [0, for (let i = 1; i < 4; i += 1) i, 9]      → [0, 1, 2, 3, 9]
 [for (let r in m) [for (let x in r) -x]]
+[for (let i in 2, 5) l[i]]                → l[2], l[3] and l[4]
+[for (let c in 1, s) c].join()            → s but its first character
 ```
+
+A range and `join` stand in for slicing: `[for (let x in b, l) x]` is a list's
+elements from `b` on, and `[for (let i in b, e) s[i]].join()` a string's characters
+from `b` up to `e`.
 
 A dict literal may have a `for` too, whose body is a key and value:
 
@@ -216,6 +222,8 @@ string gives a one-character string.
 | `if (c) { … }` | with optional `else { … }` or `else if …` |
 | `for (init; cond; step) { … }` | every part optional; `cond` must be boolean |
 | `for (x in c) { … }` | over a list's values, a string's characters or a dict's keys; `let x` also allowed |
+| `for (x in n) { … }` | counts: `x` is 0, 1, … up to `n - 1` (`n` a whole number) |
+| `for (x in b, c) { … }` | starts at position `b`: from `b` up to `n - 1` if `c` is a number `n`, else `c`'s values, characters or keys from position `b` on. A `b` at or past the end, or negative, runs nothing; `b` must be whole |
 | `break`, `continue` | in a loop |
 | `return expr` | in a function; `return` alone returns null |
 | `{ … }` | a block |
@@ -301,7 +309,7 @@ screen.
 | `length()` | list, string | its length |
 | `push(v)` | list | adds `v` at the end; gives the new length |
 | `pop()` | list | removes and gives the last value; null if the list is empty |
-| `slice(start, end)` | list, string | a copy of that part; `end` optional, negatives count from the end |
+| `join()` | list | the elements one after another, as a string: a string as it is, anything else as `to.str` gives it (`["a", 1, [2]].join()` is `"a1[2]"`); `""` for an empty list |
 | `indexOf(v)` | list, string | the first position of `v`, or -1 (on a string, Extended Eden only) |
 
 Anything else, or a method on another type (`(5).length()`, a dict's `length()`), is a
@@ -313,8 +321,8 @@ no method or type error.
 |---|---|---|
 | integer, float | arithmetic `+ - * /`, unary `-`, comparison `< > <= >=`, `==`; as an index (if whole) | `.length()` and other methods |
 | integer | bitwise `& \| ^ ~` (signed) | bitwise on a float (a whole float in the integer range is already an integer) |
-| string | `+` joins two strings; `+=`; `< > <= >=` by character code; `==`; `s[i]` (a one-character string); `length()`, `slice()`, `indexOf()` (finds a substring; Extended Eden only); `for (c in s)` gives each character as a one-character string | `-`, `*` (no repeating), assigning `s[i] = …` (strings can't be changed) |
-| list | `l[i]` and `l[i] = …`; `length()`, `push()`, `pop()`, `slice()`, `indexOf()`; `for (x in l)` gives each value; `==` (same list only) | `+` (no joining), `<` and the other comparisons |
+| string | `+` joins two strings; `+=`; `< > <= >=` by character code; `==`; `s[i]` (a one-character string); `length()`, `indexOf()` (finds a substring; Extended Eden only); `for (c in s)` gives each character as a one-character string | `-`, `*` (no repeating), assigning `s[i] = …` (strings can't be changed) |
+| list | `l[i]` and `l[i] = …`; `length()`, `push()`, `pop()`, `indexOf()`, `join()`; `for (x in l)` gives each value; `==` (same list only) | `+` (no joining), `<` and the other comparisons |
 | dict | `d[k]`, `d.k`, and assigning to either; `for (k in d)` gives each key, in the order added (removing one moves the last into its place); assigning null removes a key; `==` (same dict only); `d.f(x)` calls the function in field `f`, or its class's (`d.class.f(d, x)`) | methods such as `length()` |
 | boolean | `! && \|\|`, `c ? a : b`, conditions of `if` and `for`, `==` | arithmetic, comparison |
 | null | `==` | anything else |
@@ -650,8 +658,8 @@ there:
 
 | Where | Used | Free | What can go there |
 |---|---|---|---|
-| $D000–$F7FF | 10,158 | 82 | anything |
-| The internal $Cxxx ROM | 1,263 | 41 | the collector, and what `MCALL` switches it in for: methods and package functions |
+| $D000–$F7FF | 10,217 | 23 | anything |
+| The internal $Cxxx ROM | 1,215 | 89 | the collector, and what `MCALL` switches it in for: methods and package functions |
 | The Monitor's and the disassembler's free blocks | 493 | 9 | small pieces at fixed addresses, mostly the editor |
 
 Some features can't be cut without cutting the language:
@@ -679,9 +687,10 @@ These are the parts that could go, with the ROM they would free and what would b
 | Splitting and joining rows, and indenting them (`EJOIN`, `EKRETX`, `EINDENT`) | 378 | $D000 | Return only runs the entry or adds a row; Delete doesn't join rows |
 | Methods: the dispatcher and its table | 366 | $D000 | (needed for any method or class) |
 | `for (x in c)` | ~180 | $D000 | only the counting `for` |
+| `for (x in n)` and `for (x in b, c)` | ~40 | $D000 | `for (let i = 0; i < n; i += 1)`, about five times slower for an empty body |
 | Error message text | 162 | $D000 | numbered errors (about 20 to print the number) |
 | `con` (`print`, `write`, `input`) | 117 | $D000 | |
-| `slice` | 115 | 67 in $D000, the rest $Cxxx | |
+| `join` | ~88 | $D000 | `s += x` in a loop, which takes time in proportion to the square of the length |
 | Ctrl-E | 110 | $D000 | no way to edit a function but typing it again |
 | Tab, and `}` indenting its row (`ECLOSE`, `EREIND`, and `ECTRL` for the control keys) | 100 | $D000 | rows indented by hand: Delete and Space |
 | Packages: the mechanism and argument checks | 97 | $D000 | (needed for any package) |
