@@ -1,44 +1,45 @@
 () => {
   let lines = [for (let i = 0; i < 40; i += 1)[-1, -1, -1, -1]]
-  let g = gr.page(1)
-  g.show()
-  g.clear()
-  let range = () => {
-    return math.rnd() * 10 - 5
-  }
-  let deltas = [range(), range(), range(), range()]
-  lines[0] = [math.rnd(280), math.rnd(160), math.rnd(280), math.rnd(160)]
-  g.xplot(lines[0][0], lines[0][1], lines[0][2], lines[0][3])
-  for (let n = 0; true;) {
-    let next = math.mod(n + 1, lines.length())
-    let ln = lines[n]
-    let lnx = lines[next]
-    if (lnx[0] >= 0) {
+  with (let g = gr.page(1)) {
+    g.show()
+    g.clear()
+    let range = () => {
+      return math.rnd() * 10 - 5
+    }
+    let deltas = [range(), range(), range(), range()]
+    lines[0] = [math.rnd(280), math.rnd(160), math.rnd(280), math.rnd(160)]
+    g.xplot(lines[0][0], lines[0][1], lines[0][2], lines[0][3])
+    for (let n = 0; true;) {
+      let next = math.mod(n + 1, lines.length())
+      let ln = lines[n]
+      let lnx = lines[next]
+      if (lnx[0] >= 0) {
+        g.xplot(lnx[0], lnx[1], lnx[2], lnx[3])
+      }
+      for (let i = 0; i < 4; i += 2) {
+        lnx[i] = ln[i] + deltas[i]
+        if (lnx[i] < 0) {
+          deltas[i] = range()
+          lnx[i] = 0
+        }
+        if (lnx[i] > 279) {
+          deltas[i] = range()
+          lnx[i] = 279
+        }
+      }
+      for (let i = 1; i < 4; i += 2) {
+        lnx[i] = ln[i] + deltas[i]
+        if (lnx[i] < 0) {
+          deltas[i] = range()
+          lnx[i] = 0
+        }
+        if (lnx[i] > 159) {
+          deltas[i] = range()
+          lnx[i] = 159
+        }
+      }
       g.xplot(lnx[0], lnx[1], lnx[2], lnx[3])
+      n = next
     }
-    for (let i = 0; i < 4; i += 2) {
-      lnx[i] = ln[i] + deltas[i]
-      if (lnx[i] < 0) {
-        deltas[i] = range()
-        lnx[i] = 0
-      }
-      if (lnx[i] > 279) {
-        deltas[i] = range()
-        lnx[i] = 279
-      }
-    }
-    for (let i = 1; i < 4; i += 2) {
-      lnx[i] = ln[i] + deltas[i]
-      if (lnx[i] < 0) {
-        deltas[i] = range()
-        lnx[i] = 0
-      }
-      if (lnx[i] > 159) {
-        deltas[i] = range()
-        lnx[i] = 159
-      }
-    }
-    g.xplot(lnx[0], lnx[1], lnx[2], lnx[3])
-    n = next
   }
 }

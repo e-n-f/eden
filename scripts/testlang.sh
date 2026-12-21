@@ -2504,7 +2504,8 @@ d
 gr.show(gr.page(2)); hw.peek(49178)
 con.text()
 let q = 24576
-{WAIT6}with (let b = os.bload("DRAW", q)) {LBRACE}
+let n = "DRAW.TEXT"
+{WAIT6}with (let b = os.bload(n, q)) {LBRACE}
 p = b; con.print(b) {RBRACE}
 {WAIT6}p
 ' \
@@ -2520,11 +2521,26 @@ p = b; con.print(b) {RBRACE}
 13
 >con.text()
 >let q = 24576
->with (let b = os.bload("DRAW", q)) {
+>let n = "DRAW.TEXT"
+>with (let b = os.bload(n, q)) {
 +  p = b; con.print(b) }
-<250 bytes at 24576>
+<313 bytes at 24576>
 >p
 <0 bytes at 0>'
+
+# The demonstrations have their page with with: the screen is text
+# again after DRAW.TEXT's 2 seconds, and after Ctrl-C stops
+# WALKING.LINES.  Both give their page back.
+checktail "with in the demonstrations" 'os.load("DRAW.TEXT")()
+{WAIT9}{WAIT9}{WAIT9}hw.peek(49178) > 127
+os.load("WALKING.LINES")()
+{WAIT9}{WAIT9}{^C}{WAIT6}hw.peek(49178) > 127
+' \
+'true
+>os.load("WALKING.LINES")()
+?break error
+>hw.peek(49178) > 127
+true'
 
 # Up to 12 withs may be open at once; an error closes them all.
 check "with's limit" 'let n = (k) => {LBRACE}
