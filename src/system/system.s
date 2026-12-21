@@ -1154,19 +1154,17 @@ HMAKE:          stz     HTRY
                 sta     T0
                 lda     #>HALLOC
                 sta     T1
-                lda     #TG_STR         ; (a string, so as not to be
-                jsr     ALLOCR0         ; zeroed: R0 = it)
+                lda     #TG_MEM
+                jsr     ALLOCR0         ; R0 = it (zeroed)
                 lda     R0 + 1
                 sta     MP
                 ldx     R0 + 2
                 stx     MP + 1
-                ldy     #HSIZE + 2      ; the handle (its type, size,
-@hdr:           lda     HINIT,y         ; start, length and reference)
-                sta     (MP),y          ; and the dead object's header
+                ldy     #HSIZE + 2      ; the handle's size and the dead
+@hdr:           lda     HINIT - 1,y     ; object's header
+                sta     (MP),y
                 dey
-                bpl     @hdr
-                lda     #TG_MEM         ; (R0's tag too)
-                sta     R0
+                bne     @hdr
                 lda     MP              ; ProDOS's buffer
                 jsr     BUFPG
                 sta     OPENP + 4
@@ -1198,12 +1196,11 @@ HMAKE:          stz     HTRY
 ; HMAKE's bytes 1 to 10 of the handle: its size, 8 bytes (its start,
 ; length and reference number are 0); then the dead object's header, a
 ; block of bytes, the rest.
-HINIT:          .byte   TG_MEM
-                .word   HSIZE, 0, 0
+HINIT:          .word   HSIZE, 0, 0
                 .byte   0
                 .byte   TG_BYTES
                 .word   HALLOC - HSIZE
-                .assert * - HINIT = HSIZE + 3, error, "HINIT"
+                .assert * - HINIT = HSIZE + 2, error, "HINIT"
 
 ; A = the page of the buffer of a handle at A (low byte), X (high): the
 ; first page that starts at least 11 bytes after it (its 8 bytes and a
