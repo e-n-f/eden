@@ -475,7 +475,13 @@ collector runs with it in and ProDOS may call a card's firmware.
 would leave its file open, with ProDOS still writing into memory the
 heap has taken back. So the collector's hook closes the file of any
 handle it finds dead in its first pass, before anything moves, while
-the buffer is as ProDOS left it. Errors and Ctrl-C don't close handles,
+the buffer is as ProDOS left it. If the close fails (a disk taken out),
+ProDOS keeps the file open and its buffer in use, so the collector
+keeps the handle and its buffer, as if it were live, and tries again
+at the next collection; `h.close()` that fails leaves the handle open
+too. Otherwise ProDOS's buffer would become heap memory, still marked
+in its bitmap, and another file's buffer could not be moved onto it
+(`SET_BUF` refuses, and ProDOS goes on using the old one). Errors and Ctrl-C don't close handles,
 so a file stays open while a program is fixed and run again; closing
 is still the program's job, as ProDOS has room for only 8 files, won't
 open one twice, and writes the last block only at the close. But a

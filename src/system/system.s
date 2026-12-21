@@ -1096,20 +1096,23 @@ FAILH2:         jmp     FAIL
 
 ; h.close(): close the file.  Gives true; again, after it is closed, too.
 ; h.close(f): the same, or f if ProDOS fails (as it may, writing out what
-; it hadn't yet).  The handle is closed either way.
+; it hadn't yet).  If it fails, ProDOS keeps the file open, and so the
+; handle stays open too (its buffer with it), to be closed again later.
 OCLOSE:         jsr     OBASE1
                 jsr     HTEST
                 bcc     @handle
                 jmp     TYPERR
 @handle:        tax                     ; (closed already: true)
                 beq     @ok
-                lda     #0              ; closed (before ProDOS is called)
-                sta     (MP),y          ; (Y from HTEST)
-                stz     HADDRL,x
-                stz     HADDRH,x
                 stx     GCLOSEP + 1
                 MLICALL M_CLOSE, GCLOSEP
-                bcs     FAILH2
+                bcs     FAILH2          ; (still open)
+                ldx     GCLOSEP + 1     ; closed: the handle too
+                ldy     #HDRLEN + 4
+                lda     #0
+                sta     (MP),y
+                stz     HADDRL,x
+                stz     HADDRH,x
 @ok:            jmp     OTRUE
 
 ; C clear if argument 0 is a file handle, with A its reference number (0
@@ -2226,7 +2229,8 @@ STEPBLK:        lda     HEAPLIM
 ; An open file's handle (at an address in HADDR; NEXTH is the next to
 ; come) is followed by a dead object with ProDOS's buffer in it.  If the
 ; handle is no longer kept, its file is closed in pass 1, before anything
-; moves.  If it is, its buffer goes with it: at the first page after it
+; moves (if ProDOS can't, the handle is kept, as if live, to try again
+; at the next collection).  If it is, its buffer goes with it: at the first page after it
 ; that leaves room for a dead object's header (BUFPG), and it must fit
 ; below the next block too.  Once GV is past the old buffer (BPEND), GF
 ; goes to the new buffer's end, and in pass 2 the space from the handle
@@ -2366,21 +2370,28 @@ PLACE:          lda     GV              ; at the start of a pass?
                 lsr     a
                 bcs     @hlive
                 ldx     PREF            ; no (pass 1): close its file now,
-                stz     HADDRL,x        ; while its buffer is as ProDOS
-                stz     HADDRH,x        ; left it
-                stx     GCLOSEP + 1
-                lda     GF              ; (GF is A4L, $42: ProDOS's
-                pha                     ; driver call puts its command
-                lda     GF + 1          ; and unit there, as CLOSE writes
-                pha                     ; out a file that was written)
-                jsr     CXOFF
+                stx     GCLOSEP + 1     ; while its buffer is as ProDOS
+                lda     GF              ; left it.  (GF is A4L, $42:
+                pha                     ; ProDOS's driver call puts its
+                lda     GF + 1          ; command and unit there, as CLOSE
+                pha                     ; writes out a file that was
+                jsr     CXOFF           ; written.)
                 MLICALL M_CLOSE, GCLOSEP
-                jsr     CXON
+                jsr     CXON            ; (keeps C)
                 pla
                 sta     GF + 1
                 pla
                 sta     GF
+                bcs     @keep
+                ldx     PREF            ; closed: no longer a handle
+                stz     HADDRL,x
+                stz     HADDRH,x
                 rts
+@keep:          lda     (GV)            ; ProDOS keeps the file open (a
+                ora     #1              ; disk gone, say): so the handle
+                sta     (GV)            ; and its buffer are kept, marked
+                                        ; live, until a later collection
+                                        ; closes it (or os.quit does)
 @hlive:         lda     GV              ; the old buffer's end (BPENDE)
                 sta     POLD
                 ldx     GV + 1

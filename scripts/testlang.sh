@@ -2276,6 +2276,53 @@ for (let i = 0; i < 6; i += 1) {LBRACE}
 [[0, "abc0"], [149, "abc149"], 150, "hel
 lo"]' 20
 
+# A close that fails (the disk taken out, so the last of the file can't
+# be written) leaves ProDOS with the file open, and its buffer in use:
+# so the handle stays open too, and can be closed once the disk is back.
+checktail "closing with the disk out" 'let h = os.creat("T1")
+{WAIT6}h.write("abc")
+{WAIT6}{EJECT}{WAIT6}let c = h.close(0)
+{WAIT6}[c, os.error(), h]
+{WAIT6}{INSERT}{WAIT6}[h.close(), h]
+{WAIT6}let t = os.readfile("T1")
+{WAIT6}t
+' \
+'>[c, os.error(), h]
+[0, 40, <file 1>]
+>[h.close(), h]
+[true, <file closed>]
+>let t = os.readfile("T1")
+>t
+"abc"' 6
+
+# The same for a dropped handle: when the collector can't close its file,
+# it keeps the handle and its buffer for a later collection, so that the
+# buffer's pages (still ProDOS's) don't go to the heap, nor another
+# file's buffer onto them (ProDOS would refuse to move it there, and go
+# on using the old one, which the list k is then put over).
+checktail "a dropped handle the collector can't close" 'let s = "0123456789"
+for (let i = 0; i < 6; i += 1) {LBRACE}
+{WAIT}s += s {RBRACE}
+{WAIT6}let h = os.creat("T1")
+{WAIT6}h.write("abc")
+{WAIT6}let g = os.open("PRODOS")
+{WAIT6}let a = g.read(300)
+{WAIT6}h = null
+{EJECT}{WAIT6}for (let i = 0; i < 60; i += 1) {LBRACE}
+{WAIT}let x = s + s {RBRACE}
+{WAIT9}{WAIT9}{WAIT9}{INSERT}{WAIT6}for (let i = 0; i < 60; i += 1) {LBRACE}
+{WAIT}let x = s + s {RBRACE}
+{WAIT9}{WAIT9}{WAIT9}let k = []
+for (let i = 0; i < 600; i += 1) {LBRACE}
+{WAIT}k.push(-1) {RBRACE}
+{WAIT9}g.lseek(0, 0)
+{WAIT6}let b = g.read(300)
+{WAIT6}let t = os.readfile("T1")
+{WAIT6}[a == b, k[599], t]
+' \
+'>[a == b, k[599], t]
+[true, -1, "abc"]' 12
+
 # A file's buffer is in the heap, after its handle, and moves with it:
 # the collector and making a block tell ProDOS where (SET_BUF).  Here
 # collections move two open files down, past the garbage before them,
