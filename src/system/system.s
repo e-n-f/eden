@@ -59,7 +59,7 @@ EP      = $C7                           ; os.cat: an entry in DBUF
 MP      = $88                           ; a memory block, or the heap walk
 HP      = $8A                           ; the heap's hooks' pointer
 
-RUN     = $9F00
+RUN     = $9C00
 DBUF    = RUN - $600
 FBUF    = RUN - $400
                 .assert <DBUF = 0 && <IN = 0, error, "DBUF, IN"
@@ -81,12 +81,20 @@ M_GETEOF   = $D1
 M_SETMARK  = $CE
 M_GETMARK  = $CF
 M_NEWLINE  = $C9
+M_SETBUF   = $D2
+BITMAP     = $BF58                      ; ProDOS's memory bitmap: a bit
+                                        ; for each page, set if used ($80
+                                        ; of the first byte is page 0)
+HSIZE      = 8                          ; a file handle's object
+HALLOC     = HSIZE + 3 + 255 + $400     ; and with its buffer, made
 
 E_DUP      = $47                        ; duplicate filename
 E_BADPATH  = $40                        ; invalid pathname
 E_NOFILE   = $46                        ; file not found
 E_TYPE     = $4B                        ; wrong file type
 E_NOTOPEN  = $43                        ; invalid reference number
+E_FULL     = $42                        ; too many files open
+E_FOPEN    = $50                        ; file open (already)
 E_EOF      = $4C                        ; end of file
 E_RANGE    = $4D                        ; position out of range
 ; Two errors that are this file's, not ProDOS's, reported the same way
@@ -879,22 +887,24 @@ OCAT:           stz     OBASE
 ;
 ; os.open(path) opens a file that is there, and os.creat(path) one that is
 ; made (as a text file) or emptied; each gives a handle, h.  A handle is a
-; memory block (above) of 1K, which is ProDOS's buffer for the file: a
-; block never moves, so ProDOS never has to be told of a new place.  Its
-; object is 8 bytes, a block's 7 and the file's reference number (0 once
-; it is closed), so it is told from another block by its size:
+; block object of 8 bytes, with no memory of its own (start and length
+; 0) and the file's reference number last (0 once it is closed), so it is
+; told from a block by its size:
 ;
-;   +0 D2, size (8)   +3 start (2)   +5 length (1024)   +7 reference
+;   +0 D2, size (8)   +3 start (0)   +5 length (0)   +7 reference
 ;
+; After it in the heap is a dead object (a block of bytes) with ProDOS's
+; 1K buffer for the file in it, page-aligned, which moves with the
+; handle: ProDOS is told where (SET_BUF) by the collector's PLACE and by
+; SHIFT, which also keep the dead object after the handle (HMAKE).
 ; Its methods are os's functions, as any block's are (MEMCLS, lists.s):
 ; h.read(n) is os.read(h, n), h.gets() os.gets(h), and so on.  Each
 ; takes a fallback, one more argument, as the other os functions do.
 ; The one-shot functions close only their own file (ONEREF), so a
-; handle stays open through them, and through errors.  FILES marks the
-; reference numbers that handles have; a handle that is no longer kept
-; has its file closed by the collector's hook (MEMHOOK), before its
-; memory can be had for anything else.  The block is placed at the first
-; 4 free pages from $6000 up, above the hi-res pages (FINDBUF).
+; handle stays open through them, and through errors.  HADDR has the
+; open handles' addresses; a handle that is no longer kept has its file
+; closed by the collector (PLACE, in pass 1), while its buffer is still
+; where ProDOS left it.
 
 ; os.open(path): a handle on the file, which must be there.
 ; os.open(path, f): the same, or f if ProDOS fails.
@@ -1086,19 +1096,23 @@ FAILH2:         jmp     FAIL
 
 ; h.close(): close the file.  Gives true; again, after it is closed, too.
 ; h.close(f): the same, or f if ProDOS fails (as it may, writing out what
-; it hadn't yet).  The handle is closed either way.
+; it hadn't yet).  If it fails, ProDOS keeps the file open, and so the
+; handle stays open too (its buffer with it), to be closed again later.
 OCLOSE:         jsr     OBASE1
                 jsr     HTEST
                 bcc     @handle
                 jmp     TYPERR
 @handle:        tax                     ; (closed already: true)
                 beq     @ok
-                lda     #0              ; closed (before ProDOS is called)
-                sta     (MP),y          ; (Y from HTEST)
-                stz     FILES,x
                 stx     GCLOSEP + 1
                 MLICALL M_CLOSE, GCLOSEP
-                bcs     FAILH2
+                bcs     FAILH2          ; (still open)
+                ldx     GCLOSEP + 1     ; closed: the handle too
+                ldy     #HDRLEN + 4
+                lda     #0
+                sta     (MP),y
+                stz     HADDRL,x
+                stz     HADDRH,x
 @ok:            jmp     OTRUE
 
 ; C clear if argument 0 is a file handle, with A its reference number (0
@@ -1159,76 +1173,164 @@ HLEFT:          MLICALL M_GETMARK, EOFP
 @rts:           rts
 
 ; Make a handle on PATH: R0 = it, open, with C clear; or C set, with
-; ProDOS error A.  The block is made first (with reference number 0), so
-; that the file is never open without one.  MP is the object.
-HMAKE:          stz     RS              ; 1K, placed by MKBLOCK (FINDBUF)
-                stz     RS + 1
-                stz     RL
-                lda     #>$400
-                sta     RL + 1
-                lda     #8
-                jsr     MKBLKA          ; R0 = the block
-                bcs     @rts
-                lda     RS + 1          ; ProDOS's buffer: the block
+; ProDOS error A.  The handle is an 8-byte block object (its start and
+; length 0, its reference number last), and after it a dead object (a
+; block of bytes) with ProDOS's 1K buffer in it, at the first page that
+; leaves room for the dead object's header (BUFPG).  The collector and
+; SHIFT keep the dead object after the handle while the file is open,
+; and tell ProDOS where the buffer goes when it moves (PLACE, SHIFT);
+; HADDR has the handles' addresses, by reference number.
+; If ProDOS says the file is open already, or too many are, a handle
+; that is no longer kept may hold it: so collect (PLACE closes their
+; files) and try once more.
+HMAKE:          stz     HTRY
+@make:          lda     #<HALLOC        ; the handle and its buffer
+                sta     T0
+                lda     #>HALLOC
+                sta     T1
+                lda     #TG_MEM
+                jsr     ALLOCR0         ; R0 = it (zeroed)
+                lda     R0 + 1
+                sta     MP
+                ldx     R0 + 2
+                stx     MP + 1
+                ldy     #1              ; the handle: 8 bytes
+                lda     #HSIZE
+                sta     (MP),y
+                iny
+                lda     #0
+                sta     (MP),y
+                ldy     #HSIZE          ; and the dead object, the rest
+                lda     #TG_BYTES
+                sta     (MP),y
+                iny
+                lda     #<(HALLOC - HSIZE)
+                sta     (MP),y
+                iny
+                lda     #>(HALLOC - HSIZE)
+                sta     (MP),y
+                lda     MP              ; ProDOS's buffer
+                jsr     BUFPG
                 sta     OPENP + 4
                 MLICALL M_OPEN, OPENP
                 ldx     #>FBUF          ; (FBUF again, for the others)
                 stx     OPENP + 4
-                bcs     @rts
-                jsr     MEMR0           ; MP = the object
-                lda     OPENREF
+                bcc     @open
+                cmp     #E_FOPEN        ; open, or too many: collect and
+                beq     @again          ; try again, once
+                cmp     #E_FULL
+                bne     @fail
+@again:         ldx     HTRY
+                bne     @fail
+                inc     HTRY
+                jsr     COLLECT
+                bra     @make
+@fail:          sec
+                rts
+@open:          lda     OPENREF
                 sta     RWREF
                 sta     EOFREF
                 ldy     #HDRLEN + 4
                 sta     (MP),y
                 tax
-                lda     #1
-                sta     FILES,x
+                lda     MP
+                sta     HADDRL,x
+                lda     MP + 1
+                sta     HADDRH,x
                 clc
+                rts
+
+; A = the page of the buffer of a handle at A (low byte), X (high): the
+; first page that starts at least 11 bytes after it (its 8 bytes and a
+; dead object's header), so the page of the address + 266.  Keeps X, Y.
+BUFPG:          clc
+                adc     #<266
+                txa
+                adc     #>266
+                rts
+
+; File PREF's buffer, at page OWP, goes to page NWP (from the
+; collector's PLACE, or SHIFT).  ProDOS's SET_BUF copies the old buffer
+; to the new, from the first byte up, so the new may overlap the old if
+; it is below it; but ProDOS refuses a buffer over pages its memory
+; bitmap has as used, as the old buffer's are, so they are freed first.
+; ProDOS marks the new pages and then frees the old, so the new are
+; marked again after.  With the internal $Cxxx ROM switched out around
+; the call (CXOFF).
+BUFMOVE:        lda     OWP
+                cmp     NWP
+                beq     @rts            ; (it stays)
+                ldx     #0              ; the old pages: free
+                jsr     BITMAP4
+                lda     PREF
+                sta     SBUFREF
+                lda     NWP
+                sta     SBUFP + 3
+                jsr     CXOFF
+                MLICALL M_SETBUF, SBUFP
+                jsr     CXON
+                lda     NWP             ; the new: used
+                ldx     #$FF
+                jmp     BITMAP4
 @rts:           rts
 
-; For MKBLOCK, after a collection: RS = the first of RL's pages (whole
-; pages) that no block has, after the heap's objects (with 3 bytes to
-; spare, so that nothing is in the way) and below the value stack, and
-; RSP, REP its pages; C clear.  From $6000 up if the heap ends below
-; that, so as to leave the hi-res pages free; if there is no room there,
-; from the heap's end.  C set if there is none.
-FINDBUF:        lda     HEAPNX          ; FSTART = the page after the heap's
-                clc                     ; end + 2
-                adc     #2
-                lda     HEAPNX + 1
-                adc     #1
-                sta     FSTART
-                cmp     #$60
-                bcs     @scan
-                lda     #$60
-                jsr     @scan           ; (from $6000)
-                bcc     @rts
-                lda     FSTART
-@scan:          tax
-@try:           txa                     ; its pages, X up: below the value
-                clc                     ; stack?
-                adc     RL + 1
-                bcs     @none
-                cmp     VSP + 1
-                bcs     @none
-                ldy     RL + 1
-                phx
-@page:          lda     USED,x
-                bne     @used
-                inx
+; ProDOS's memory bitmap: pages A to A + 3 used (X = $FF) or free (X = 0).
+BITMAP4:        stx     BMSET
+                ldy     #4
+@page:          pha
+                and     #7              ; the page's bit
+                tax
+                lda     BITS,x
+                sta     BMBIT
+                pla
+                pha
+                lsr     a               ; and its byte
+                lsr     a
+                lsr     a
+                tax
+                lda     BMBIT
+                bit     BMSET
+                bmi     @set
+                eor     #$FF            ; free: clear the bit
+                and     BITMAP,x
+                bra     @put
+@set:           ora     BITMAP,x
+@put:           sta     BITMAP,x
+                pla
+                inc     a
                 dey
                 bne     @page
-                plx
-                stz     RS
-                stx     RS + 1
-                ldx     #0
-                jmp     PAGES           ; (C clear)
-@used:          pla                     ; (in use: on past page X)
-                inx
-                bra     @try
-@none:          sec
+                rts
+BITS:           .byte   $80, $40, $20, $10, $08, $04, $02, $01
+
+; The internal $Cxxx ROM off (CXOFF) for an MLI call from the collector,
+; which runs with it in: ProDOS may call a card's firmware there.  Then
+; back as it was (CXON).  Keep A, X and Y (CXON keeps the carry too).
+CXOFF:          pha
+                lda     RDCXROM
+                sta     CXSAVE
+                sta     CLRCXROM
+                pla
+                rts
+CXON:           bit     CXSAVE
+                bpl     @rts
+                sta     SETCXROM
 @rts:           rts
+
+; C set, with X the reference number, if a handle is at HA (HADDR).
+HLOOK:          ldx     #8
+@loop:          lda     HADDRL,x
+                cmp     HA
+                bne     @next
+                lda     HADDRH,x
+                cmp     HA + 1
+                beq     @yes
+@next:          dex
+                bne     @loop
+                clc
+                rts
+@yes:           sec
+                rts
 
 ; ---------------------------------------------------------------------------
 ; to.val.
@@ -1407,11 +1509,7 @@ TVAL:           jsr     STRARG0
 MKFAIL:         lda     #E_INUSE        ; (for branches)
                 sec
                 rts
-MKBLOCK:        lda     #7              ; (MKBLKA: an object of A bytes,
-MKBLKA:         sta     BSIZE           ; 8 for a file handle)
-                lda     RS + 1          ; (RS 0: a place found after the
-                beq     @make           ; collection, FINDBUF)
-                ldx     #0
+MKBLOCK:        ldx     #0
                 jsr     PAGES           ; RSP, REP: its pages
                 bcs     MKFAIL          ; (past $FFFF)
                 lda     RSP
@@ -1431,7 +1529,7 @@ MKBLKA:         sta     BSIZE           ; 8 for a file handle)
                 lda     REP             ; (a page below the value stack:
                 cmp     VSP + 1         ; RESERVE)
                 bcs     MKFAIL
-@make:          lda     BSIZE           ; the object: start and length 0
+@make:          lda     #7              ; the object: start and length 0
                 sta     T0              ; until it has its memory (a block
                 stz     T1              ; of no pages)
                 lda     #TG_MEM
@@ -1444,11 +1542,7 @@ MKBLKA:         sta     BSIZE           ; 8 for a file handle)
                 lda     FREED           ; a block given up: again, so that
                 beq     @kept           ; the heap no longer steps over it
                 jsr     COLLECT
-@kept:          lda     RS + 1
-                bne     @placed
-                jsr     FINDBUF         ; RS, RSP, REP
-                bcs     @fail
-@placed:        ldx     RSP
+@kept:          ldx     RSP
 @used:          cpx     REP             ; the pages: no block's
                 bcs     @objs
                 lda     USED,x
@@ -1461,7 +1555,7 @@ MKBLKA:         sta     BSIZE           ; 8 for a file handle)
                 jsr     INWAY
                 bcc     @take
                 jsr     SHIFT
-@fail:          bcs     MKFAIL2
+                bcs     MKFAIL2
 @take:          lda     #1              ; the pages are the block's
                 jsr     MARKRS
                 sta     MANY
@@ -1514,8 +1608,11 @@ PAGES:          lda     RS + 1,x
 ; C set if there are objects in the way of a block at page RSP, with MP
 ; the first: the first object (walking the heap, after a collection) that
 ; ends after RSP * 256 - 3 (those 3 bytes are for the dead object that
-; will step over the block).  C clear if there is none.  Uses HP.
-INWAY:          jsr     MPFIRST         ; MP = HEAPLO
+; will step over the block), or the handle before it if it is an open
+; file's buffer.  C clear if there is none.  Uses HP and HA.
+INWAY:          stz     HA              ; (no object before it)
+                stz     HA + 1
+                jsr     MPFIRST         ; MP = HEAPLO
 @loop:          bcs     @none           ; (at the end)
                 ldy     #1              ; HP = its end
                 lda     (MP),y
@@ -1531,14 +1628,28 @@ INWAY:          jsr     MPFIRST         ; MP = HEAPLO
                 lda     HP + 1          ; above (the ADC's carry is clear)
                 adc     #0
                 cmp     RSP
-                bcs     @rts            ; (C set: in the way)
-                lda     HP              ; MP = the next
+                bcs     @way            ; (C set: in the way)
+                lda     MP              ; HA = it, MP = the next
+                sta     HA
+                lda     MP + 1
+                sta     HA + 1
+                lda     HP
                 sta     MP
                 lda     HP + 1
                 sta     MP + 1
                 jsr     MPEND
                 bra     @loop
 @none:          clc
+                rts
+@way:           lda     HA + 1          ; after an open file's handle, it
+                beq     @in             ; is the handle's buffer: the
+                jsr     HLOOK           ; handle is in the way too (HA 0:
+                bcc     @in             ; none before it)
+                lda     HA
+                sta     MP
+                lda     HA + 1
+                sta     MP + 1
+@in:            sec
 @rts:           rts
 
 ; MP = HEAPLO, the heap's first object (MPFIRST), or the object after
@@ -1597,6 +1708,8 @@ SHFAIL:         lda     #0              ; the new block's pages: not yet
                 rts
 SHIFT:          lda     #2              ; the new block's pages: 2
                 jsr     MARKRS
+                stz     DROPF
+                stz     HFLAG
                 lda     MP              ; SPC = MP
                 sta     SPC
                 lda     MP + 1
@@ -1612,7 +1725,11 @@ SHIFT:          lda     #2              ; the new block's pages: 2
                 jsr     MPEND           ; at the end?
 @item:          bcc     @size
                 jmp     @done
-@size:          ldy     #1              ; SPS = its size
+@size:          lda     DROPF           ; an open file's buffer: dropped
+                beq     @size1          ; (its handle made a gap for it)
+                stz     DROPF
+                jmp     @next
+@size1:         ldy     #1              ; SPS = its size
                 lda     (MP),y
                 sta     SPS
                 iny
@@ -1629,11 +1746,28 @@ SHIFT:          lda     #2              ; the new block's pages: 2
                 cmp     #1
                 bne     @live
                 jmp     @next           ; (dead: dropped)
-@live:          lda     SPC             ; SPP = where it goes: from SPC
+@live:          lda     MP              ; an open file's handle?
+                sta     HA
+                lda     MP + 1
+                sta     HA + 1
+                jsr     HLOOK
+                lda     #0
+                rol     a
+                sta     HFLAG
+                lda     SPC             ; SPP = where it goes: from SPC
                 sta     SPP
                 lda     SPC + 1
                 sta     SPP + 1
-@place:         lda     SPP             ; SPE = the page of its end + 2
+@place:         lda     HFLAG           ; a handle: SPE = the page after
+                beq     @place1         ; its buffer
+                lda     SPP
+                ldx     SPP + 1
+                jsr     BUFPG
+                clc
+                adc     #4
+                bcs     @full
+                bra     @place2
+@place1:        lda     SPP             ; SPE = the page of its end + 2
                 clc
                 adc     SPS
                 tay
@@ -1643,7 +1777,7 @@ SHIFT:          lda     #2              ; the new block's pages: 2
                 cpy     #$FE            ; (+ 2: one more page if the low
                 adc     #0              ; byte is $FE or $FF)
                 bcs     @full
-                sta     SPE
+@place2:        sta     SPE
                 ldx     SPP + 1         ; it fits below the next block
                 jsr     NEXTUSED        ; (or there is none) if SPE is
                 cpx     #NPAGES         ; below the block's page
@@ -1656,23 +1790,36 @@ SHIFT:          lda     #2              ; the new block's pages: 2
                 stx     SPP + 1
                 bra     @place
 @full:          jmp     SHFAIL          ; (for branches)
-@fits:          lda     SPP             ; a gap from SPC to SPP?
+@fits:          lda     HFLAG           ; a handle that moves goes $500
+                beq     @fits1          ; up at least, so that its new
+                lda     SPP             ; buffer is past the old one
+                sec                     ; (ProDOS copies it from the
+                sbc     MP              ; first byte up)
+                tax
+                lda     SPP + 1
+                sbc     MP + 1
+                cmp     #5
+                bcs     @fits1
+                cmp     #0
+                bne     @up
+                cpx     #0
+                beq     @fits1          ; (it stays)
+@up:            lda     MP
+                sta     SPP
+                lda     MP + 1
+                clc
+                adc     #5
+                sta     SPP + 1
+                bcs     @full
+                jmp     @place
+@fits1:         lda     SPP             ; a gap from SPC to SPP?
                 cmp     SPC
                 bne     @gap
                 lda     SPP + 1
                 cmp     SPC + 1
                 beq     @far
-@gap:           lda     RP + 1          ; (the table full)
-                cmp     #>GAPSEND
+@gap:           jsr     PUSHGAP
                 bcs     @full
-                ldy     #3              ; SPC, SPP: the gap
-@gap1:          lda     SPC,y
-                sta     (RP),y
-                dey
-                bpl     @gap1
-                .assert SPP = SPC + 2, error, "SPC"
-                lda     #4
-                jsr     ADDRP
 @far:           lda     SPP             ; SHO = how far: SPP - MP
                 sec
                 sbc     MP
@@ -1682,6 +1829,8 @@ SHIFT:          lda     #2              ; the new block's pages: 2
                 sta     SHO + 1
                 ora     SHO
                 beq     @adv            ; (not at all: no run)
+                lda     HFLAG           ; (a handle: a run of its own)
+                bne     @new
                 lda     HP + 1          ; the last run, if there is one,
                 cmp     #>RUNS          ; ends at MP and moves as far:
                 bcc     @new            ; this one is in it too
@@ -1709,7 +1858,9 @@ SHIFT:          lda     #2              ; the new block's pages: 2
                 inc     HP + 1
 @new1:          lda     HP + 1          ; (the table full)
                 cmp     #>RUNSEND
-                bcs     @full
+                bcc     @up1
+                jmp     SHFAIL
+@up1:
                 ldy     #0
                 lda     MP
                 sta     (HP),y
@@ -1738,6 +1889,25 @@ SHIFT:          lda     #2              ; the new block's pages: 2
                 lda     SPP + 1
                 adc     SPS + 1
                 sta     SPC + 1
+                lda     HFLAG           ; a handle: a gap to its buffer's
+                beq     @next           ; end (to be a dead object), and
+                lda     SPP             ; its old buffer is dropped
+                ldx     SPP + 1
+                jsr     BUFPG
+                clc
+                adc     #4
+                sta     SPP + 1
+                stz     SPP
+                jsr     PUSHGAP
+                bcc     @adv1
+                jmp     SHFAIL
+@adv1:
+                lda     SPP
+                sta     SPC
+                lda     SPP + 1
+                sta     SPC + 1
+                lda     #1
+                sta     DROPF
 @next:          jsr     MPNEXT          ; MP = the next (by SPS)
                 jmp     @item
 @done:          lda     VSP             ; a page below the value stack:
@@ -1817,7 +1987,8 @@ SHMOVE:         jsr     UNBASE
                 lda     (A1L)
                 sta     (A4L)
                 bra     @copy
-@prev:          lda     HP
+@prev:          jsr     SHHAND          ; (a handle's buffer)
+                lda     HP
                 sec
                 sbc     #6
                 sta     HP
@@ -1938,6 +2109,57 @@ RUNOF:          lda     #<RUNS
 @no:            clc
                 rts
 
+; A gap from SPC to SPP into GAPS; C set if the table is full.
+PUSHGAP:        lda     RP + 1
+                cmp     #>GAPSEND
+                bcs     @rts
+                ldy     #3
+@copy:          lda     SPC,y
+                sta     (RP),y
+                dey
+                bpl     @copy
+                .assert SPP = SPC + 2, error, "SPC"
+                lda     #4
+                jsr     ADDRP
+                clc
+@rts:           rts
+
+; After SHMOVE copied the run at HP: if it is an open file's handle (its
+; old start in HADDR), its buffer moves now, while the old one is intact
+; (nothing below it has been copied yet) and the new one free (what was
+; there has been copied already); and HADDR has its new address.
+SHHAND:         ldy     #0
+                lda     (HP),y
+                sta     HA
+                iny
+                lda     (HP),y
+                sta     HA + 1
+                jsr     HLOOK
+                bcc     @rts
+                stx     PREF
+                lda     HA
+                ldx     HA + 1
+                jsr     BUFPG
+                sta     OWP
+                ldy     #4              ; HA = its new start
+                lda     HA
+                clc
+                adc     (HP),y
+                sta     HA
+                iny
+                lda     HA + 1
+                adc     (HP),y
+                sta     HA + 1
+                ldx     PREF
+                sta     HADDRH,x
+                lda     HA
+                sta     HADDRL,x
+                ldx     HA + 1
+                jsr     BUFPG
+                sta     NWP
+                jmp     BUFMOVE
+@rts:           rts
+
 ; RP += A.
 ADDRP:          clc
                 adc     RP
@@ -2004,23 +2226,54 @@ STEPBLK:        lda     HEAPLIM
 ; (NPAGES: none), and GPASS goes from 1 to 0 (pass 1) or 0 to 1 (pass 2;
 ; MEMHOOK sets it back to 1 after each collection).  With no block above
 ; GF, nothing more is done.
+; An open file's handle (at an address in HADDR; NEXTH is the next to
+; come) is followed by a dead object with ProDOS's buffer in it.  If the
+; handle is no longer kept, its file is closed in pass 1, before anything
+; moves (if ProDOS can't, the handle is kept, as if live, to try again
+; at the next collection).  If it is, its buffer goes with it: at the first page after it
+; that leaves room for a dead object's header (BUFPG), and it must fit
+; below the next block too.  Once GV is past the old buffer (BPEND), GF
+; goes to the new buffer's end, and in pass 2 the space from the handle
+; to there becomes a dead object and ProDOS moves the buffer (PENDGO):
+; everything before has moved by then, and nothing after has, so the old
+; buffer is intact and the new one free.  The ROM moves only the handle.
 ; A live object's header may be threaded (gc.s): then its size is at the
 ; end of the chain.  Uses HP; must keep GV, GT and the collector's other
 ; state but GF.
 PLACE:          lda     GV              ; at the start of a pass?
-                bne     @mid
+                bne     @pend
                 lda     GV + 1
                 cmp     #>HEAPLO
-                bne     @mid
+                bne     @pend
                 lda     GPASS
                 eor     #1
                 sta     GPASS
                 ldx     #>HEAPLO
                 jsr     NEXTUSED
                 stx     BNEXT
+                stz     BPEND
+                stz     HA              ; NEXTH: the first handle, from
+                lda     #>HEAPLO        ; HEAPLO
+                sta     HA + 1
+                jsr     FINDH
+@pend:          lda     BPEND           ; past a handle's old buffer?
+                beq     @h
+                lda     GV + 1
+                cmp     BPENDE
+                bcc     @h
+                jsr     PENDGO
+@h:             lda     GV              ; a handle?
+                cmp     NEXTH
+                bne     @mid
+                lda     GV + 1
+                cmp     NEXTH + 1
+                bne     @mid
+                jmp     @handle
 @mid:           lda     BNEXT           ; no block above GF: done
                 cmp     #NPAGES
-                beq     @rts
+                bne     @mid0
+                jmp     @rts
+@mid0:
                 lda     (GV)            ; live: threaded (top bit clear),
                 bpl     @live           ; or marked
                 lsr     a
@@ -2045,7 +2298,16 @@ PLACE:          lda     GV              ; at the start of a pass?
                 iny
                 lda     (HP),y
                 sta     HS + 1
-@fit:           lda     GF              ; fits if GF + HS + 2 is below
+@fit:           lda     HFLAG           ; a handle: to its buffer's end
+                beq     @fit1
+                lda     GF
+                ldx     GF + 1
+                jsr     BUFPG
+                clc
+                adc     #4
+                bcs     @past
+                bra     @fit2
+@fit1:          lda     GF              ; fits if GF + HS + 2 is below
                 clc                     ; page BNEXT
                 adc     HS
                 tax
@@ -2055,7 +2317,7 @@ PLACE:          lda     GV              ; at the start of a pass?
                 cpx     #$FE            ; (+ 2: one more page if the low
                 adc     #0              ; byte is $FE or $FF)
                 bcs     @past
-                cmp     BNEXT
+@fit2:          cmp     BNEXT
                 bcc     @rts
 @past:          ldx     BNEXT           ; no: past the block, to X
                 jsr     ENDUSED
@@ -2078,7 +2340,138 @@ PLACE:          lda     GV              ; at the start of a pass?
                 stx     BNEXT
                 cpx     #NPAGES
                 bne     @fit
-@rts:           rts
+@rts:           lda     HFLAG           ; a handle: where it goes
+                beq     @rts1
+                stz     HFLAG
+                lda     GF
+                sta     PNEW
+                ldx     GF + 1
+                stx     PNEW + 1
+                lda     GPASS           ; (pass 2: its new address)
+                beq     @rts1
+                ldy     PREF
+                lda     GF
+                sta     HADDRL,y
+                txa
+                sta     HADDRH,y
+@rts1:          rts
+@handle:        lda     GV              ; NEXTH: the next after it
+                clc
+                adc     #1
+                sta     HA
+                lda     GV + 1
+                adc     #0
+                sta     HA + 1
+                lda     NEXTR
+                sta     PREF
+                jsr     FINDH
+                lda     (GV)            ; live?
+                bpl     @hlive
+                lsr     a
+                bcs     @hlive
+                ldx     PREF            ; no (pass 1): close its file now,
+                stx     GCLOSEP + 1     ; while its buffer is as ProDOS
+                lda     GF              ; left it.  (GF is A4L, $42:
+                pha                     ; ProDOS's driver call puts its
+                lda     GF + 1          ; command and unit there, as CLOSE
+                pha                     ; writes out a file that was
+                jsr     CXOFF           ; written.)
+                MLICALL M_CLOSE, GCLOSEP
+                jsr     CXON            ; (keeps C)
+                pla
+                sta     GF + 1
+                pla
+                sta     GF
+                bcs     @keep
+                ldx     PREF            ; closed: no longer a handle
+                stz     HADDRL,x
+                stz     HADDRH,x
+                rts
+@keep:          lda     (GV)            ; ProDOS keeps the file open (a
+                ora     #1              ; disk gone, say): so the handle
+                sta     (GV)            ; and its buffer are kept, marked
+                                        ; live, until a later collection
+                                        ; closes it (or os.quit does)
+@hlive:         lda     GV              ; the old buffer's end (BPENDE)
+                sta     POLD
+                ldx     GV + 1
+                stx     POLD + 1
+                jsr     BUFPG
+                clc
+                adc     #4
+                sta     BPENDE
+                lda     #1
+                sta     BPEND
+                sta     HFLAG
+                jmp     @mid
+
+; NEXTH = the lowest address in HADDR at HA or above ($FFFF if none), and
+; NEXTR its reference number.
+FINDH:          lda     #$FF
+                sta     NEXTH
+                sta     NEXTH + 1
+                ldx     #8
+@loop:          lda     HADDRL,x        ; at HA or above?
+                cmp     HA
+                lda     HADDRH,x
+                sbc     HA + 1
+                bcc     @next
+                lda     HADDRL,x        ; and below NEXTH?
+                cmp     NEXTH
+                lda     HADDRH,x
+                sbc     NEXTH + 1
+                bcs     @next
+                lda     HADDRL,x
+                sta     NEXTH
+                lda     HADDRH,x
+                sta     NEXTH + 1
+                stx     NEXTR
+@next:          dex
+                bne     @loop
+                rts
+
+; The handle PLACE saw last went to PNEW: GF = the end of its new buffer
+; (at the first page after it, BUFPG, 1K).  In pass 2, the space from
+; the handle's end to there becomes a dead object, and ProDOS moves the
+; buffer from where it was, after the handle's old place (POLD), to
+; there (BUFMOVE).
+PENDGO:         stz     BPEND
+                lda     PNEW
+                ldx     PNEW + 1
+                jsr     BUFPG
+                sta     NWP
+                clc                     ; ENDPG: the page after it
+                adc     #4
+                sta     ENDPG
+                lda     GPASS
+                beq     @gf
+                lda     PNEW            ; HP = the handle's end
+                clc
+                adc     #HSIZE
+                sta     HP
+                lda     PNEW + 1
+                adc     #0
+                sta     HP + 1
+                lda     #TG_BYTES       ; the dead object, to the buffer's
+                sta     (HP)            ; end
+                ldy     #1
+                lda     #0
+                sec
+                sbc     HP
+                sta     (HP),y
+                iny
+                lda     ENDPG
+                sbc     HP + 1
+                sta     (HP),y
+                lda     POLD
+                ldx     POLD + 1
+                jsr     BUFPG
+                sta     OWP
+                jsr     BUFMOVE
+@gf:            stz     GF
+                lda     ENDPG
+                sta     GF + 1
+                rts
 
 ; The collector's hook (GCHOOK, defs.s): after a collection, mark the
 ; pages of the blocks that are live (if any may be), then HEAPLIM and
@@ -2088,7 +2481,17 @@ PLACE:          lda     GV              ; at the start of a pass?
 ; The pages that were a block's are $80 while the heap is walked, and
 ; MARKMP sets those still a block's to 1; any left at $80 were given up
 ; in this collection (FREED), which still stepped over them.
-MEMHOOK:        lda     #1              ; (PLACE: the next pass is 1)
+; If the heap's last objects were a handle and its buffer, PLACE wasn't
+; called after them: the buffer moves now (PENDGO), and the heap ends
+; after it.
+MEMHOOK:        lda     BPEND
+                beq     @gpass
+                jsr     PENDGO          ; (in pass 2 still: GPASS is 1)
+                lda     GF
+                sta     HEAPNX
+                lda     GF + 1
+                sta     HEAPNX + 1
+@gpass:         lda     #1              ; (PLACE: the next pass is 1)
                 sta     GPASS
                 lda     MANY
                 beq     SETLIM
@@ -2101,13 +2504,6 @@ MEMHOOK:        lda     #1              ; (PLACE: the next pass is 1)
                 inx
                 cpx     #NPAGES
                 bne     @clear
-                ldx     #8              ; handles' files: $80 too
-@files:         lda     FILES,x
-                beq     @f1
-                lda     #$80
-                sta     FILES,x
-@f1:            dex
-                bne     @files
                 jsr     MPFIRST         ; walk the heap, from HEAPLO
 @loop:          bcs     @freed          ; (at the end)
                 lda     (MP)
@@ -2123,18 +2519,7 @@ MEMHOOK:        lda     #1              ; (PLACE: the next pass is 1)
                 stz     USED,x
 @p1:            inx
                 cpx     #NPAGES
-                bne     @page
-                ldx     #8              ; files still $80: their handles
-@close:         lda     FILES,x         ; are gone, so close them
-                bpl     @c2
-                stz     FILES,x
-                stx     GCLOSEP + 1
-                phx
-                MLICALL M_CLOSE, GCLOSEP
-                plx
-@c2:            dex
-                bne     @close
-                                        ; (and on into SETLIM)
+                bne     @page           ; (and on into SETLIM)
 ; HEAPLIM = the page before the first block above HEAPNX ($FF if none),
 ; and VSFLR = the page after the highest block in the heap's memory (0
 ; if none), from USED.
@@ -2156,19 +2541,9 @@ SETLIM:         ldx     HEAPNX + 1
                 stx     VSFLR
                 rts
 
-; Mark the pages of the block object at MP as used, and MANY; and a
-; handle's file as open still (FILES).
-MARKMP:         ldy     #1              ; a handle, open?
-                lda     (MP),y
-                cmp     #8
-                bne     @pages
-                ldy     #HDRLEN + 4
-                lda     (MP),y
-                tax
-                lda     #1
-                sta     FILES,x         ; (FILES + 0, for a closed one,
-                                        ; is never read)
-@pages:         ldx     #6              ; (MEMHOOK's RS, RL)
+; Mark the pages of the block object at MP as used, and MANY.  (A file
+; handle's object has none: its start and length are 0.)
+MARKMP:         ldx     #6              ; (MEMHOOK's RS, RL)
                 jsr     MEMCP
                 ldx     #6
                 jsr     PAGES
@@ -2599,14 +2974,30 @@ RSP:            .byte   0
 REP:            .byte   0
                 .res    6
 MANY:           .byte   0               ; there may be blocks (MEMHOOK)
-BSIZE:          .byte   0               ; MKBLOCK: the object's size
 ONEREF:         .byte   0               ; the one-shot file (0: none)
-FILES:          .res    9               ; FILES + r nonzero: a handle has
-                                        ; reference number r (1 to 8)
+HADDRL:         .res    9               ; HADDR + r: the address of the
+HADDRH:         .res    9               ; handle with reference number r
+                                        ; (1 to 8; 0 if none)
+HTRY:           .byte   0               ; HMAKE: collected once already
+HA:             .word   0               ; an address, for FINDH and HLOOK
+NEXTH:          .word   0               ; PLACE: the next handle, its
+NEXTR:          .byte   0               ; reference number,
+HFLAG:          .byte   0               ; this object is one,
+BPEND:          .byte   0               ; one's buffer is to move: once
+BPENDE:         .byte   0               ; past this page, where it was
+POLD:           .word   0               ; and where it went (also SHIFT's
+PNEW:           .word   0               ; flags)
+PREF:           .byte   0               ; BUFMOVE: the file, the old
+OWP:            .byte   0               ; buffer's page, the new one's,
+NWP:            .byte   0
+ENDPG:          .byte   0               ; and the page after it
+BMSET:          .byte   0               ; BITMAP4: set or clear, and the
+BMBIT:          .byte   0               ; bit
+CXSAVE:         .byte   0               ; CXOFF: RDCXROM
+DROPF:          .byte   0               ; SHIFT: drop the next object
 MARK:           .res    3               ; HLEFT: the file's mark
 SLOTN:          .byte   0               ; SLOTARG: $Cn for slot n
 KSAVE:          .word   0               ; SETKSW: the input hook it had
-FSTART:         .byte   0               ; FINDBUF: the heap's end's page
 FREED:          .byte   0               ; MEMHOOK: a block was given up
 GPASS:          .byte   1               ; PLACE: 0 in the collector's pass
                                         ; 1, 1 in pass 2
@@ -2634,6 +3025,9 @@ RWDONE:         .word   0               ; and how many were moved
 CLOSEP:         .byte   1, 0            ; CLOSE: the one-shot file (0:
                                         ; all files, for os.quit)
 GCLOSEP:        .byte   1, 0            ; CLOSE: a handle's file
+SBUFP:          .byte   2               ; SET_BUF: the file and the new
+SBUFREF:        .byte   0               ; buffer
+                .word   0
 NLP:            .byte   3               ; NEWLINE: the file,
 NLREF:          .byte   0
 NLMASK:         .byte   0               ; the mask (0: off),

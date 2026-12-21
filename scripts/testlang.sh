@@ -2252,6 +2252,171 @@ checktail "file handles closed by the collector" 'os.writefile("T7", "ab")
 >[h.lseek(-1, 2), h.read()]
 [1, "b"]' 6
 
+# The collector closes a dropped handle's file in its first pass.  For a
+# file that was written, CLOSE writes it out, and ProDOS's driver call
+# puts its command and unit in $42-$43, which is GF, where the next live
+# object goes: GF must be kept across the call, or the objects after the
+# handle are given the wrong places (a type error, and k lost).
+checktail "dropped written handle, collected" 'let w = os.creat("T1")
+{WAIT6}w.write("hello")
+{WAIT6}w = null
+let k = []
+for (let i = 0; i < 150; i += 1) {LBRACE}
+{WAIT}k.push([i, "abc" + to.str(i)]) {RBRACE}
+{WAIT9}let s = "0123456789"
+for (let i = 0; i < 6; i += 1) {LBRACE}
+{WAIT}s += s {RBRACE}
+{WAIT}for (let i = 0; i < 60; i += 1) {LBRACE}
+{WAIT}let x = s + s {RBRACE}
+{WAIT9}{WAIT9}{WAIT9}{WAIT9}let t = os.readfile("T1")
+{WAIT6}[k[0], k[149], k.length(), t]
+' \
+'>let t = os.readfile("T1")
+>[k[0], k[149], k.length(), t]
+[[0, "abc0"], [149, "abc149"], 150, "hel
+lo"]' 20
+
+# A close that fails (the disk taken out, so the last of the file can't
+# be written) leaves ProDOS with the file open, and its buffer in use:
+# so the handle stays open too, and can be closed once the disk is back.
+checktail "closing with the disk out" 'let h = os.creat("T1")
+{WAIT6}h.write("abc")
+{WAIT6}{EJECT}{WAIT6}let c = h.close(0)
+{WAIT6}[c, os.error(), h]
+{WAIT6}{INSERT}{WAIT6}[h.close(), h]
+{WAIT6}let t = os.readfile("T1")
+{WAIT6}t
+' \
+'>[c, os.error(), h]
+[0, 40, <file 1>]
+>[h.close(), h]
+[true, <file closed>]
+>let t = os.readfile("T1")
+>t
+"abc"' 6
+
+# The same for a dropped handle: when the collector can't close its file,
+# it keeps the handle and its buffer for a later collection, so that the
+# buffer's pages (still ProDOS's) don't go to the heap, nor another
+# file's buffer onto them (ProDOS would refuse to move it there, and go
+# on using the old one, which the list k is then put over).
+checktail "a dropped handle the collector can't close" 'let s = "0123456789"
+for (let i = 0; i < 6; i += 1) {LBRACE}
+{WAIT}s += s {RBRACE}
+{WAIT6}let h = os.creat("T1")
+{WAIT6}h.write("abc")
+{WAIT6}let g = os.open("PRODOS")
+{WAIT6}let a = g.read(300)
+{WAIT6}h = null
+{EJECT}{WAIT6}for (let i = 0; i < 60; i += 1) {LBRACE}
+{WAIT}let x = s + s {RBRACE}
+{WAIT9}{WAIT9}{WAIT9}{INSERT}{WAIT6}for (let i = 0; i < 60; i += 1) {LBRACE}
+{WAIT}let x = s + s {RBRACE}
+{WAIT9}{WAIT9}{WAIT9}let k = []
+for (let i = 0; i < 600; i += 1) {LBRACE}
+{WAIT}k.push(-1) {RBRACE}
+{WAIT9}g.lseek(0, 0)
+{WAIT6}let b = g.read(300)
+{WAIT6}let t = os.readfile("T1")
+{WAIT6}[a == b, k[599], t]
+' \
+'>[a == b, k[599], t]
+[true, -1, "abc"]' 12
+
+# A file's buffer is in the heap, after its handle, and moves with it:
+# the collector and making a block tell ProDOS where (SET_BUF).  Here
+# collections move two open files down, past the garbage before them,
+# while one is read and the other written.
+checktail "file buffers move with the heap" 'let s = "0123456789"
+for (let i = 0; i < 6; i += 1) {LBRACE}
+{WAIT}s += s {RBRACE}
+{WAIT}let g = []
+for (let i = 0; i < 200; i += 1) {LBRACE}
+{WAIT}g.push([i]) {RBRACE}
+{WAIT6}os.writefile("T9", s)
+{WAIT6}let h = os.open("T9")
+{WAIT6}let w = os.creat("T8")
+{WAIT6}let a = h.read(100)
+{WAIT6}w.write(a)
+{WAIT6}g = null
+for (let i = 0; i < 60; i += 1) {LBRACE}
+{WAIT}let x = s + s {RBRACE}
+{WAIT9}{WAIT9}let b = h.read(600)
+{WAIT6}w.write(b)
+{WAIT6}w.close()
+{WAIT6}let t = os.readfile("T8")
+{WAIT6}[a + b == s, t == s]
+' \
+'>[a + b == s, t == s]
+[true, true]' 10
+
+# Making a block over a file's buffer moves the handle and the buffer up
+# past it (a handle that moves goes $500 up at least, so that ProDOS
+# copies the buffer to a place clear of the old one).  The first handle
+# is the heap's first object, with its buffer in hi-res page 1; then
+# both are in page 2's way.
+checktail "file buffers out of a new block's way" 'let h = os.open("PRODOS")
+{WAIT6}let a = h.read(300)
+{WAIT6}let c = h.read(300)
+{WAIT6}h.lseek(300, 0)
+{WAIT6}let p = gr.page(1)
+{WAIT9}let b = h.read(300)
+{WAIT6}h.lseek(0, 0)
+{WAIT6}[a == h.read(300), b == c]
+{WAIT6}h.lseek(300, 0)
+{WAIT6}let w = os.creat("T7")
+{WAIT6}w.write(a)
+{WAIT6}let q = gr.page(2)
+{WAIT9}w.write(b)
+{WAIT6}w.close()
+{WAIT6}os.readfile("T7") == a + b
+{WAIT6}h.read(4) == c.slice(0, 4)
+' \
+'>[a == h.read(300), b == c]
+[true, true]
+>h.lseek(300, 0)
+300
+>let w = os.creat("T7")
+>w.write(a)
+true
+>let q = gr.page(2)
+>w.write(b)
+true
+>w.close()
+true
+>os.readfile("T7") == a + b
+true
+>h.read(4) == c.slice(0, 4)
+true' 10
+
+# A handle that is no longer kept still holds its file open until a
+# collection: os.open and os.creat collect and try again when ProDOS
+# says the file is open already, or that too many are.
+checktail "opening files dropped handles hold" 'os.open("PRODOS")
+{WAIT6}os.open("PRODOS")
+{WAIT6}for (let i = 0; i < 9; i += 1) {LBRACE}
+{WAIT}os.writefile("F" + to.str(i), "x") {RBRACE}
+{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}for (let i = 0; i < 9; i += 1) {LBRACE}
+{WAIT}os.open("F" + to.str(i)) {RBRACE}
+{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}let k = []
+for (let i = 0; i < 9; i += 1) {LBRACE}
+{WAIT}k.push(os.open("F" + to.str(i), 0)) {RBRACE}
+{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}[k[8], os.error(), k[3].read()]
+' \
+'>os.open("PRODOS")
+<file 1>
+>os.open("PRODOS")
+<file 1>
+>for (let i = 0; i < 9; i += 1) {
++  os.writefile("F" + to.str(i), "x") }
+>for (let i = 0; i < 9; i += 1) {
++  os.open("F" + to.str(i)) }
+>let k = []
+>for (let i = 0; i < 9; i += 1) {
++  k.push(os.open("F" + to.str(i), 0))}
+>[k[8], os.error(), k[3].read()]
+[0, 66, "x"]' 12
+
 # math's functions from the disk, and the ROM's still there.
 check "math from the disk" 'let m = math
 [m.pi(),m.sin(1),m.cos(1),m.tan(1)]
@@ -2602,7 +2767,7 @@ let h = gr.page(2)
 >for (let i = 0; i < 400; i += 1) {
 +  j = [i, i, i, i, i] }
 >[k[49], p(243), k.length()]
-[[199, "t199"], 75, 50]
+[[199, "t199"], 114, 50]
 >g = null; t = null
 >let h = gr.page(2)
 >[p(133), p(134), p(243), k[0]]
@@ -2641,7 +2806,7 @@ k.push([i, "s" + to.str(i)]) {RBRACE}
 {WAIT9}{WAIT9}{WAIT9}gr.page(1)
 {WAIT9}k = k.slice(200)
 let f = (x) => x[0]
-g = gr.page(1)
+{WAIT9}g = gr.page(1)
 {WAIT9}{WAIT9}let s = 0
 for (let x in k) {LBRACE} s += f(x) {RBRACE}
 {WAIT9}{WAIT9}[s, k[359][1], hw.peek(134)]

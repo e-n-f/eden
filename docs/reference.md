@@ -399,9 +399,9 @@ of memory). When a new value doesn't fit, a garbage collector tidies the heap, w
 pause of about 2 seconds:
 
 - **Eden:** about 40K: $1F00 up to the value stack, which grows down from $C000.
-- **Extended Eden:** 30.5K: $1F00 up to the value stack, which grows down from $9900,
+- **Extended Eden:** 29.75K: $1F00 up to the value stack, which grows down from $9600,
   less any memory blocks (below), and 1K for each open file. EDEN.SYSTEM takes
-  $9900–$BEFF (its code, a file buffer and a directory block) and ProDOS $BF00 up.
+  $9600–$BEFF (its code, a file buffer and a directory block) and ProDOS $BF00 up.
 
 **Memory blocks** (Extended Eden). A memory block is memory at a fixed address that a
 value stands for: a hi-res page from `gr.page`, or a file loaded by `os.bload`. It
@@ -518,15 +518,18 @@ call. `os.open` and `os.creat` give a file that stays open for as many reads and
 writes as you like, from where the last one left off, until `h.close()`. It prints as
 `<file 1>` (ProDOS's number for it), and as `<file closed>` once it is closed; using a
 closed one is `?file not open error` (67). Each open file has a 1K buffer of its own,
-which ProDOS keeps the file's current block in: a memory block, placed just past the
-heap's values (but above the hi-res pages), which the heap goes round while the file
-is open. To add to the end of a file, move to its end first: `let f = os.open(name)`,
+which ProDOS keeps the file's current block in, in the heap: it moves with the heap's
+values, and out of a new memory block's way, as they do. To add to the end of a file, move to its end first: `let f = os.open(name)`,
 `f.lseek(0, 2)`, `f.write(x)`, `f.close()`. Writes reach the disk when the buffer is full and at `h.close()`, so close a
-file you have written before you switch the computer off. A file nothing refers to
+file you have written before you switch the computer off. If ProDOS can't close it (the disk
+was taken out, say), `h.close` fails and the file stays open, to be closed again once
+it can. A file nothing refers to
 any more is closed by the next garbage collection, but close files yourself all the
 same: ProDOS has room for only 8 open files (`?too many files error`), and won't open
-one that is already open (`?file open error`, 80), so `os.open("NOTES")` while an
-earlier `os.open("NOTES")` is still kept fails. There is no read-only mode: a file
+one that is already open (`?file open error`, 80). `os.open` and `os.creat` collect
+garbage and try once more when ProDOS says either, so a file whose handle was dropped
+can be opened again; but `os.open("NOTES")` while an earlier `os.open("NOTES")` is
+still kept fails. There is no read-only mode: a file
 opened with `os.open` can be written too. A place of 64K or more is a float, exact up
 to ProDOS's limit of 16M.
 
