@@ -50,7 +50,7 @@ OPSUB:          jsr     BOTHINT
 ; a * b and a / b: always in floating point (FAC2VAL makes a whole
 ; result an integer again, so 6 / 2 is 3).
 OPMUL:          ldx     #4
-                bra     NUMOP
+                .byte   $2C             ; (skip the LDX: a BIT of $06A2)
 OPDIV:          ldx     #6
 
 ; A floating-point operation (X as for FLOATOP), if both are numbers.
@@ -193,14 +193,13 @@ EQUAL:          lda     R0
                 bra     COMPARE         ; two floats
 @notfloat:      jsr     VIEW2
                 bcc     STRCMP          ; two strings
-@same:          lda     R0              ; otherwise all 3 bytes must be
-                cmp     R1              ; the same: the same integer or
-                bne     @done           ; constant, or the same object
-                lda     R0 + 1
-                cmp     R1 + 1
+                ldx     #2              ; otherwise all 3 bytes must be
+@same:          lda     R0,x            ; the same: the same integer or
+                cmp     R1,x            ; constant, or the same object
                 bne     @done
-                lda     R0 + 2
-                cmp     R1 + 2
+                dex
+                bpl     @same
+                inx                     ; (X 0: Z set)
 @done:          rts
 
 ; a == b and a != b: R0 = true or false.

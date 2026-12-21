@@ -93,19 +93,20 @@ DROP:           clc
                 inc     VSP + 1
 @1:             rts
 
-; R0 = the value under the NARGS values on top of the value stack (for
-; a call, the function or the object a method is called on, which was
-; pushed before its arguments).  The stack is not changed.
-PEEKN:          jsr     NARGY
-                bra     PEEKY
-; A and Y = where that value's last byte is, 3 * NARGS + 2, with C clear.
-; (NARGS is small: no carry from the ASL or the ADCs.)
+; A and Y = where the value under the NARGS values on top of the value
+; stack has its last byte, 3 * NARGS + 2, with C clear.  (NARGS is
+; small: no carry from the ASL or the ADCs.)
 NARGY:          lda     NARGS
                 asl     a               ; 2 * NARGS
                 adc     NARGS           ; 3 * NARGS
                 adc     #2              ; its high byte
                 tay
                 rts
+; R0 = that value (for a call, the function or the object a method is
+; called on, which was pushed before its arguments).  The stack is not
+; changed.
+PEEKN:          jsr     NARGY
+                .byte   $2C             ; (skip the LDY: a BIT of $02A0)
 ; R0 = the value on top of the value stack, or (PEEKY) the one whose last
 ; byte is Y bytes from the top (Y = 3 * N + 2 for the value N down).
 ; The stack is not changed.  Uses X and Y.
@@ -250,23 +251,23 @@ FITS:           lda     HEAPNX
 ; addresses in it again after (REBASE), from CODEBV's new address.
 ; Keeps T0-T3.
 ; GC itself is in the internal $Cxxx ROM (segment LANGCX), which is only
-; visible while SETCXROM is on; the switch is put back as it was, since a
-; caller (a math handler, through MCALL) may already be running there.
+; visible while SETCXROM is on; CXCALL (pkgs.s) puts the switch back as
+; it was, since a caller (a math handler, through MCALL) may already be
+; running there.  (It calls through MH, the method handler, which nothing
+; reads once the handler has been called.)
 COLLECT:        ldx     #3              ; save T0-T3 on the 6502 stack
 @save:          lda     T0,x            ; (T3 first: T0 is on top)
                 pha
                 dex
                 bpl     @save
                 jsr     UNBASE
-                lda     RDCXROM         ; bit 7 set: internal ROM was in
-                pha
-                sta     SETCXROM
-                jsr     GC
-                pla
-                bmi     @in             ; it was in already: leave it
-                sta     CLRCXROM        ; (any write flips the switch)
+                lda     #<GC
+                sta     MH
+                lda     #>GC
+                sta     MH + 1
+                jsr     CXCALL
                 .assert T0 + 4 < $100, error, "COLLECT: T0 + 4,x in page 0"
-@in:            ldx     #<-4            ; restore T0-T3: X = $FC up to
+                ldx     #<-4            ; restore T0-T3: X = $FC up to
 @rest:          pla                     ; $FF, and T0 + 4 + X wraps round
                 sta     T0 + 4,x        ; page 0 to T0 up to T3
                 inx

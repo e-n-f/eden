@@ -19,7 +19,7 @@ A program that uses only the first works in both. In plain Eden, a function of `
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
 what to cut. The ROM language is about 11,800 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 70 bytes are free, in pieces (20 of them in
+ROM and the Monitor's free blocks; about 132 bytes are free, in pieces (82 of them in
 $D000–$F7FF). EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
@@ -399,10 +399,10 @@ of memory). When a new value doesn't fit, a garbage collector tidies the heap, w
 pause of about 2 seconds:
 
 - **Eden:** about 40K: $1F00 up to the value stack, which grows down from $C000.
-- **Extended Eden:** 31.25K: $1F00 up to the value stack, which grows down from $9C00,
+- **Extended Eden:** 31.75K: $1F00 up to the value stack, which grows down from $9E00,
   less any memory blocks (below), and about 1.25K for each open file (a file an `os`
   function opens and closes in one call too, while it runs). EDEN.SYSTEM takes
-  $9C00–$BEFF and ProDOS $BF00 up.
+  $9E00–$BEFF and ProDOS $BF00 up.
 
 **Memory blocks** (Extended Eden). A memory block is memory at a fixed address that a
 value stands for: a hi-res page from `gr.page`, or a file loaded by `os.bload`. It
@@ -649,7 +649,7 @@ there:
 
 | Where | Used | Free | What can go there |
 |---|---|---|---|
-| $D000–$F7FF | 10,220 | 20 | anything |
+| $D000–$F7FF | 10,158 | 82 | anything |
 | The internal $Cxxx ROM | 1,263 | 41 | the collector, and what `MCALL` switches it in for: methods and package functions |
 | The Monitor's and the disassembler's free blocks | 493 | 9 | small pieces at fixed addresses, mostly the editor |
 

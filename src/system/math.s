@@ -236,6 +236,24 @@ BYTEFAC:        sta     IV + 1
                 ldx     #IV
                 jmp     INT2FAC
 
+; |FAC|, with ASIGN's bit 7 the FAC's sign (FABS); then (FNEG) -FAC if
+; ASIGN's bit 7 is set.
+FABS:           lda     M1
+                sta     ASIGN
+FNEG:           bit     ASIGN
+                bpl     @rts
+                jmp     FCOMPL
+@rts:           rts
+
+; R0 = floor(R0), the ROM's FLOOR, which is in the internal $Cxxx ROM:
+; MCALL doesn't switch that in for a handler in RAM, so it is switched
+; in around it.  X = R0, for INTX or VAL2FAC.
+FLOORR0:        sta     SETCXROM
+                jsr     FLOOR
+                sta     CLRCXROM
+                ldx     #R0
+                rts
+
 MFCERR:         jmp     FCERR           ; ("illegal quantity", for branches)
 
 ; ---------------------------------------------------------------------------
@@ -244,7 +262,7 @@ MFCERR:         jmp     FCERR           ; ("illegal quantity", for branches)
 ; math.pi()
 MPI:            lda     #<PI
                 jsr     LDFA
-                jmp     FAC2VAL
+MVAL:           jmp     FAC2VAL         ; (MVAL: for branches)
 
 ; math.sin(x), math.cos(x) (sin(x + pi/2)) and math.tan(x)
 ; (MCOS enters with C set, MSIN with C clear: the $24 makes the CLC the
@@ -253,7 +271,7 @@ MCOS:           sec
                 .byte   $24             ; (bit: skip the clc)
 MSIN:           clc
                 jsr     SINCOS
-                jmp     FAC2VAL
+                bra     MVAL
 ; tan x = sin x / cos x; an x whose cos comes out as exactly 0 is an
 ; illegal quantity error.
 MTAN:           clc                     ; sin
@@ -266,7 +284,7 @@ MTAN:           clc                     ; sin
                 beq     MFCERR          ; (cos is 0)
                 lda     #<FC            ; sin / cos
                 jsr     FDIVA
-                jmp     FAC2VAL
+                bra     MVAL
 ; FAC = sin of the first argument, or cos if C is set.  x / (2 pi) is
 ; reduced to u, from -1/4 to 1/4, by whole turns and sin(1/2 - u) = sin u.
 ; (Then sin x = sin(2 pi u) = u P(u^2), with SINC.)  The test for 1/2 or
@@ -322,11 +340,8 @@ MABS:           jsr     NUMARG
 ; -atn(x).  ASIGN, AINV and AOFS remember the three steps, to undo them.
 ; |x| = 1 counts as more than 1: atn(1) is pi/2 - atn(1).)
 MATN:           jsr     NUMARG
-                lda     M1
-                sta     ASIGN           ; (bit 7: x < 0)
-                bpl     @pos
-                jsr     FCOMPL          ; |x|
-@pos:           stz     AINV
+                jsr     FABS            ; |x| (ASIGN's bit 7: x < 0)
+                stz     AINV
                 lda     X1
                 cmp     #$80            ; (exponent $80 or more: >= 1)
                 bcc     @small
@@ -359,15 +374,13 @@ MATN:           jsr     NUMARG
                 bpl     @sign
                 lda     #<PI2           ; pi/2 - it
                 jsr     FSUBA
-@sign:          bit     ASIGN
-                bpl     @done
-                jsr     FCOMPL          ; - it
-@done:          jmp     FAC2VAL
+@sign:          jsr     FNEG            ; - it, for a negative x
+                bra     MVAL2
 
 ; math.log(x): the natural logarithm; x must be more than 0.
 MLOG:           jsr     NUMARG
                 jsr     LOGF
-                jmp     FAC2VAL
+MVAL2:          jmp     FAC2VAL         ; (MVAL2: for branches)
 LFCERR:         jmp     FCERR           ; (for branches)
 
 ; FAC = ln FAC.  x = m 2^e, m from 1/sqrt 2 to sqrt 2, so ln x = e ln 2 +
@@ -410,7 +423,7 @@ LOGF:           lda     M1
 ; math.exp(x): e to the x.
 MEXP:           jsr     NUMARG
                 jsr     EXPF
-                jmp     FAC2VAL
+                bra     MVAL2
 ; FAC = e^FAC = 2^t, t = FAC log2 e: 2^f, f the fraction of t, from 0 to
 ; 1, with the whole part of t added to the exponent.  (Not with TRUNC and
 ; FACINT: FACINT takes -1, whose exponent is $7F, as a fraction.)
@@ -421,22 +434,18 @@ MEXP:           jsr     NUMARG
 ; Uses FT.
 EXPF:           lda     #<LOG2E
                 jsr     FMULA           ; t
-                lda     M1              ; |t|, and t's sign
-                sta     ASIGN
-                bpl     @pos
-                jsr     FCOMPL
-@pos:           lda     X1              ; |t| >= 128: too big, or 0
+                jsr     FABS            ; |t|, and t's sign
+                lda     X1              ; |t| >= 128: too big, or 0
                 cmp     #$87
                 bcs     @range
                 jsr     STFT            ; FT = |t|
-                stz     MEXPN           ; n = the whole part of |t|
-                lda     X1
-                cmp     #$80
+                lda     #0              ; n = the whole part of |t|
+                ldx     X1
+                cpx     #$80
                 bcc     @frac           ; (|t| < 1: n = 0)
                 jsr     TOINT           ; (M1 + 2: the integer's low
                 lda     M1 + 2          ; byte, all of it below 128)
-                sta     MEXPN
-@frac:          lda     MEXPN           ; f = |t| - n, 0 to 1
+@frac:          sta     MEXPN           ; f = |t| - n, 0 to 1
                 jsr     BYTEFAC
                 lda     #<FT
                 jsr     FSUBA
@@ -477,8 +486,8 @@ MFCERR2:        jmp     FCERR           ; (for branches)
 ; math.mod(a, b): a - b * floor(a / b), the remainder with b's sign (as
 ; Python's %), which the language's % (taken out for room) wasn't: it had
 ; a's.  A b of 0 is a division by zero error (DIVIDE).
-; (floor is the ROM's FLOOR, on the value a / b, which is in the $Cxxx
-; ROM: switched in around it.)  Uses FX and FT.
+; (floor is the ROM's FLOOR, on the value a / b: FLOORR0.)  Uses FX
+; and FT.
 MMOD:           jsr     NUMARG          ; FX = a
                 jsr     STFX
                 jsr     ARG1FAC         ; FT = b
@@ -486,10 +495,7 @@ MMOD:           jsr     NUMARG          ; FX = a
                 lda     #<FX            ; a / b
                 jsr     FDIVA
                 jsr     FAC2VAL         ; (R0 = it, for FLOOR)
-                sta     SETCXROM        ; (FLOOR is in the $Cxxx ROM)
-                jsr     FLOOR
-                sta     CLRCXROM
-                ldx     #R0
+                jsr     FLOORR0
                 jsr     VAL2FAC
                 lda     #<FT            ; b * floor(a / b)
                 jsr     FMULA
@@ -509,45 +515,41 @@ MMOD:           jsr     NUMARG          ; FX = a
 ; the top byte, as y = -65536 has 65536 for its size.)
 MPOW:           lda     #1
                 jsr     GETARG          ; R1 = y
-                lda     R1
-                beq     @int            ; (an integer's tag: $00 or $FF)
-                cmp     #$FF
-                beq     @int
+                lda     R1              ; (an integer's tag: $00 or $FF,
+                inc     a               ; which this makes 1 or 0)
+                cmp     #2
+                bcc     @int
                 jsr     NUMARG          ; x
                 lda     X1
                 bne     @log            ; (x isn't 0)
                 jsr     ARG1FAC         ; 0 to a positive y is 0
                 lda     M1
                 bmi     MFCERR2         ; (y < 0)
-                jsr     ZEROF
-                jmp     FAC2VAL
+                rts                     ; (R0 is x, 0, from NUMARG: a
+                                        ; float is never 0)
 @log:           jsr     LOGF            ; ln x (x > 0)
                 jsr     STFT
                 jsr     ARG1FAC         ; y
                 lda     #<FT
                 jsr     FMULA           ; y ln x
                 jsr     EXPF
-                jmp     FAC2VAL
-@int:           lda     R1              ; |y|, and its sign
-                sta     ASIGN
-                bpl     @abs
-                sec                     ; (negative: 0 - y, in 24 bits:
-                lda     #0              ; the tag becomes 1 for -65536,
-                sbc     R1 + 1          ; and 0 for the rest)
-                sta     R1 + 1
-                lda     #0
-                sbc     R1 + 2
-                sta     R1 + 2
-                lda     #0
-                sbc     R1
-                sta     R1
-@abs:           lda     R1 + 1          ; PN = |y| (3 bytes)
-                sta     PN
+                bra     @val
+@int:           lda     R1 + 1          ; PN = y (3 bytes, the tag
+                sta     PN              ; the top one)
                 lda     R1 + 2
                 sta     PN + 1
                 lda     R1
                 sta     PN + 2
-                jsr     NUMARG          ; FX = x
+                sta     ASIGN           ; (y's sign)
+                bpl     @abs
+                sec                     ; (negative: PN = 0 - y, in 24
+                ldx     #<-3            ; bits: the top byte becomes 1
+@neg:           lda     #0              ; for -65536, and 0 for the rest;
+                sbc     PN - <-3,x      ; X from -3 to -1, as PN + 3 -
+                sta     PN - <-3,x      ; 256 + X is PN to PN + 2)
+                inx
+                bne     @neg
+@abs:           jsr     NUMARG          ; FX = x
                 jsr     STFX
                 lda     #<ONE           ; FT = 1
                 jsr     LDFA

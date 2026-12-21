@@ -509,7 +509,9 @@ collector's mark stack, which is free while `gr` draws. The heap is
 and can fail for want of it when memory is nearly full, but that is
 memory the fixed buffers always took: a program never has less room
 than before. EDEN.SYSTEM fitted at $9C00 only by moving 85 bytes of its
-variables to free memory at $1110–$117F, outside the heap.
+variables to free memory at $1110–$117F, outside the heap. (A sweep for
+space later took about 700 bytes out of EDEN.SYSTEM, so its code starts
+at $9E00 and the heap is 31.75K.)
 
 ## `to.str` of any length
 

@@ -254,10 +254,8 @@ PLACEHK  = PKGRAM + 23                  ; the collector's, for each object
                                         ; memory blocks the object doesn't
                                         ; fit below
 PKGRAMEND = PKGRAM + 26
-; to.str's state, after PKGRAM: how many characters (2 bytes), the
-; string they go in, and the row's length so far (up to 255).  Where the
-; next goes, CAPP, is A4L (zp.s): only the collector and MOVE use it,
-; and neither runs while a value is printed.
-CAPN     = PKGRAMEND
-CAPS     = PKGRAMEND + 2
-CAPCOL   = PKGRAMEND + 4
+; to.str's state, after PKGRAM: the row's length so far (up to 255).
+; It counts its characters in CNT (zp.s), and where the next goes, CAPP,
+; is A4L (zp.s): only the collector and MOVE use it, and neither runs
+; while a value is printed.
+CAPCOL   = PKGRAMEND

@@ -91,10 +91,10 @@ From the linker's map (`build/eden.map`):
 
 | Where | Used | Free |
 |---|---|---|
-| $D000–$F7FF (with the entry points at $E000) | 10,064 | 176 |
+| $D000–$F7FF (with the entry points at $E000) | 10,158 | 82 |
 | The internal $Cxxx ROM: the collector, most of `math`, `length`, `pop`, and some package handlers | 1,263 | 41 |
 | The Monitor's and the disassembler's free blocks: the editor and more | 493 | 9 |
-| **All** | **11,820** | **226** |
+| **All** | **11,914** | **132** |
 
 The floating point is about 2,400 bytes of it. `docs/reference.md`
 ("What each feature costs") estimates what each feature costs, and
@@ -127,9 +127,9 @@ not. `src/lang/zp.s` has every address, with comments.
 | $1110–$117F | Free in Eden; EDEN.SYSTEM keeps most of its variables there (`LOWV`), which its loader zeroes |
 | $1180–$11FF | The collector's variables |
 | $1200–$1EFF | The collector's mark stack: 1,664 object addresses |
-| $1F00–$BFFF | The heap, growing up from $1F00 (`HEAPLO`), and the value stack, growing down from `VSTOPH` × 256: $C000, or $9C00 with EDEN.SYSTEM, whose memory is $9C00–$BEFF. With EDEN.SYSTEM, memory blocks (a page `gr` draws on, or a file `os.bload` loaded) may be anywhere from $2000 up, and the heap goes round them |
+| $1F00–$BFFF | The heap, growing up from $1F00 (`HEAPLO`), and the value stack, growing down from `VSTOPH` × 256: $C000, or $9E00 with EDEN.SYSTEM, whose memory is $9E00–$BEFF. With EDEN.SYSTEM, memory blocks (a page `gr` draws on, or a file `os.bload` loaded) may be anywhere from $2000 up, and the heap goes round them |
 
-So the heap is about 40K in Eden and 31.25K in Extended Eden, less
+So the heap is about 40K in Eden and 31.75K in Extended Eden, less
 8K for each hi-res page `gr` has and about 1.25K for each open file
 (a one-shot function's too, while it runs). Aux
 memory (another 46K or so) would need the bank switched around the
@@ -559,10 +559,10 @@ turns ld65's label file into equates), and `tools/prodos.py` makes a
 and the Eden code in `disk/`. ProDOS loads EDEN.SYSTEM at $2000 and runs
 it. It checks that the ROM's $E000 jumps to the `COLD` it was built with
 (otherwise it says so and quits), copies its resident part to
-$9C00–$BEFF, puts its own package tables in `PKGRAM` with `VSTOPH` $9C
+$9E00–$BEFF, puts its own package tables in `PKGRAM` with `VSTOPH` $9E
 (the value stack starts below its memory) and its hooks (below), and
 starts the language at `COLDOS`, which makes the heap, empty, over the
-loader. Its memory is its code ($9C00–$BEFF; `RUN` is the lowest page
+loader. Its memory is its code ($9E00–$BEFF; `RUN` is the lowest page
 it fits below) and most of its variables, at $1110–$117F (`LOWV`),
 which the loader zeroes; every file's buffer is in the heap (below).
 `os.cat` reads the directory a piece at a time (a block's links, an

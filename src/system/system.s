@@ -56,7 +56,7 @@ MLI     = $BF00                         ; ProDOS's entry point
 MP      = $88                           ; a memory block, or the heap walk
 HP      = $8A                           ; the heap's hooks' pointer
 
-RUN     = $9C00
+RUN     = $9E00
                 .assert <IN = 0, error, "IN"
 RUNEND  = $BF00                         ; (ProDOS's global page)
 
@@ -196,7 +196,7 @@ PKGLEN          = * - PKGINIT
 RESSRC:
 
 ; ---------------------------------------------------------------------------
-; The resident part.  Assembled to run at RUN ($9F00), up to RUNEND.
+; The resident part.  Assembled to run at RUN, up to RUNEND.
 
         .org    RUN
 
@@ -270,6 +270,8 @@ W_NOTF          = * - OSWORDS
                 DCI     " not found"
 W_DISK          = * - OSWORDS
                 DCI     "disk"
+W_NOTA          = * - OSWORDS
+                DCI     "not a "
                 .assert * - OSWORDS <= ' ', error, "OSWORDS"
 OSMSGS:         .byte   $27
                 DCI     "I/O"
@@ -293,7 +295,7 @@ OSMSGS:         .byte   $27
                 DCI     " full"
                 .byte   $49
                 DCI     "directory full"
-                .byte   $4A, "not a ", W_PRODOS, W_FILE | $80
+                .byte   $4A, W_NOTA, W_PRODOS, W_FILE | $80
                                                 ; not a ProDOS file
                 .byte   $4B, "wrong ", W_FILE   ; wrong file type
                 DCI     " type"
@@ -303,7 +305,7 @@ OSMSGS:         .byte   $27
                 DCI     " locked"
                 .byte   $50, W_FILE             ; file open
                 DCI     " open"
-                .byte   $52, "not a ", W_PRODOS, W_DISK | $80
+                .byte   $52, W_NOTA, W_PRODOS, W_DISK | $80
                                                 ; not a ProDOS disk
                 .byte   E_INUSE
                 DCI     "memory in use"
@@ -369,8 +371,7 @@ FAILMSG:        jsr     OUTRST          ; as ERROR does
 ; (OKFAIL: OTRUE if C is clear, FAIL with ProDOS error A if it is set.)
 OKFAIL:         bcs     FAIL
 OTRUE:          jsr     OKEND
-                lda     #C_TRUE
-                jmp     ECONST          ; R0 = true, and return
+                jmp     TRUE            ; R0 = true, and return
 
 ; Failure, with ProDOS error A: the fallback, argument OBASE, if there
 ; is one; otherwise an error, with a message for the error (OSMSGS).
@@ -379,7 +380,8 @@ OTRUE:          jsr     OKEND
 ; The error is kept for os.error() either way, and the call's own file
 ; (not a handle's) is closed.
 ; (FAIL is after the message's code and before the handlers, for their
-; branches: FAILB and FAILC, further on, are JMPs to it, for theirs.)
+; branches: FAILB and the like, further on, are JMPs to it, or to OKFAIL
+; or OKR0, which are FAIL with C set, for theirs.)
 FAIL:           sta     OSERR
                 jsr     CLOSE1
                 lda     OBASE
@@ -415,8 +417,7 @@ BLKPATH:        jsr     OBASE2
 ; isn't an integer.  Slot 3 (the //e's 80-column firmware, which would
 ; take the screen from the editor) or more than 7 is an illegal quantity
 ; error.
-SLOTARG:        lda     #0
-                jsr     GETARG          ; R1 = argument 0
+SLOTARG:        jsr     GETARG0         ; R1 = argument 0
                 lda     R1
                 jsr     ISINT
                 bcs     @rts            ; a path
@@ -434,7 +435,8 @@ SLOTARG:        lda     #0
 ; $Cn00 (as IN# points it) until RESKSW puts it back, so that the card's
 ; firmware starts afresh each time; for slot 0 ($C0) it is left alone,
 ; on the keyboard.  (No error can come while a slot has KSW: Ctrl-C is
-; only looked for on the keyboard.)  Keeps A and X.
+; only looked for on the keyboard.)  Keeps A and X.  (RESKSW: and
+; os.error() becomes 0, as these can't fail.)
 SETKSW:         ldy     KSW
                 sty     KSAVE
                 ldy     KSW + 1
@@ -445,72 +447,22 @@ SETKSW:         ldy     KSW
                 stz     KSW
                 sty     KSW + 1
 @rts:           rts
-RESKSW:         ldy     KSAVE
+RESKSW:         stz     OSERR
+                ldy     KSAVE
                 sty     KSW
                 ldy     KSAVE + 1
                 sty     KSW + 1
-                rts
-
-; os.gets(slot): a line read from slot 0 (the keyboard, as con.input reads
-; one) or from the card in slot 1 to 7 (as IN# reads one), shown on the
-; screen as it comes, without the Return.
-SGETS:          jsr     SETKSW
-                jsr     GETLN1          ; IN, X long
-                jsr     RESKSW
-                stz     OSERR
-                jsr     STRIP           ; as con.input does
-                txa                     ; (the length, for INSTR)
-                jmp     INSTR
-
-; os.read(slot, n): the next n characters (up to 255) from slot 0 (keys,
-; as con.get reads them, not shown, Ctrl-C stopping the program) or from
-; the card in slot 1 to 7 (through its firmware, as IN# reads), with
-; their top bits clear.
-; os.read(slot, n) is SREAD; os.read(h, ...) is h.read(...), below.  A
-; path is a type error: that is os.readfile.
-OREAD:          jsr     SLOTARG         ; a slot?
-                bcc     SREAD
-                jmp     HREAD           ; (a type error if not a handle)
-SREAD:          lda     NARGS           ; (n must be given)
-                cmp     #2
-                bcs     @n
-                ldx     #ERRARGS
-                jmp     ERROR
-@n:             lda     #1              ; n, 0 to 255
-                ldx     #0
-                jsr     ARGLT
-                sta     CNT
-                jsr     SETKSW
-                ldx     #0
-@char:          cpx     CNT
-                beq     @done
-                phx
-                jsr     RDKEY           ; (with the cursor shown)
-                plx
-                ldy     SLOTN           ; the keyboard's Ctrl-C (bit 7
-                cpy     #$C0            ; set) stops the program
-                bne     @put
-                cmp     #$83
-                bne     @put
-                jmp     BRKERR
-@put:           and     #$7F
-                sta     IN,x
-                inx
-                bra     @char
-@done:          jsr     RESKSW
-                stz     OSERR
-                txa
-                jmp     INSTR
+ORTS:           rts
 
 ; os.readfile(path) (OREADF): the file's contents as a string.
-; os.readfile(path, f): the same, or f if ProDOS fails.
-FAILR:          jmp     FAIL            ; (for branches)
-; os.readfile(path), and os.load's file.
+; os.readfile(path, f): the same, or f if ProDOS fails.  (And os.load's
+; file.)
 OREADF:         jsr     OBASE1          ; (where the fallback would be)
                 jsr     READF           ; R0 = the contents
-                bcs     FAILR
-                stz     OSERR
-ORTS:           rts
+; The result made, R0 (OKR0): os.error() becomes 0 and the call's own
+; file is closed (OKEND); or FAIL, with ProDOS error A, if C is set.
+OKR0:           bcs     FAIL
+                jmp     OKEND
 
 ; os.load(path): to.val of the file's contents.
 ; os.load(path, f): the same, or f if ProDOS fails (but a syntax error in
@@ -522,12 +474,12 @@ OLOAD:          jsr     OREADF          ; R0 = the contents (a path, never
                                         ; a slot)
                 lda     OSERR           ; (failed: R0 is the fallback)
                 bne     ORTS
-                lda     NARGS           ; in place of the path, for TVAL
-                sta     T0              ; (argument 0 is NARGS - 1 values
-                asl     a               ; from the top, as GETARG finds
-                adc     T0              ; it: Y = 3 (NARGS - 1) + 2, its
-                tay                     ; last byte, = 3 NARGS - 1)
-                dey
+                jsr     NARGY           ; in place of the path, for TVAL
+                sbc     #2              ; (argument 0 is NARGS - 1 values
+                tay                     ; from the top, as GETARG finds
+                                        ; it: Y = 3 (NARGS - 1) + 2, its
+                                        ; last byte: NARGY's 3 NARGS + 2,
+                                        ; less 3, as C is clear)
                 ldx     #2
 @arg:           lda     R0,x            ; copy R0's 3 bytes over it,
                 sta     (VSP),y         ; last first
@@ -578,22 +530,18 @@ OBLOAD:         jsr     OBASE2          ; (the fallback is always third)
                 beq     @bin
                 lda     #E_TYPE
                 bra     FAILB
-@bin:           lda     INFOAUX
-                sta     RS
-                lda     INFOAUX + 1
-                sta     RS + 1
+@bin:           ldx     #1
+@aux:           lda     INFOAUX,x
+                sta     RS,x
+                dex
+                bpl     @aux
 @open:          jsr     OPENEOF         ; RL = the length
                 bcs     FAILB
                 bne     TOOBIG          ; (64K or more)
-                lda     EOF
-                sta     RL
-                lda     EOF + 1
-                sta     RL + 1
                 jsr     MKBLOCK         ; R0 = the block
                 bcs     FAILB
                 jsr     RDBLK           ; the file into it
-                bcs     FAILB
-                jmp     OKEND
+                jmp     OKR0
 TOOBIG:         lda     #E_TOOBIG
 FAILB:          jmp     FAIL            ; (for branches)
 
@@ -605,19 +553,16 @@ FAILB:          jmp     FAIL            ; (for branches)
 ; fallback.
 OBINTO:         jsr     BLKPATH         ; RS, RL = b, and the path
                 bcs     FAILB
-                jsr     OPENEOF
+                jsr     RWBLK           ; (RWCNT = b's length)
+                jsr     OPENEOF         ; RL = the file's
                 bcs     FAILB
                 bne     TOOBIG          ; longer than the block?
-                lda     RL
-                cmp     EOF
-                lda     RL + 1
-                sbc     EOF + 1
+                lda     RWCNT
+                cmp     RL
+                lda     RWCNT + 1
+                sbc     RL + 1
                 bcc     TOOBIG
-                lda     EOF             ; read the whole file
-                sta     RL
-                lda     EOF + 1
-                sta     RL + 1
-                jsr     RDBLK
+                jsr     RDBLK           ; read the whole file
                 jmp     OKFAIL
 
 ; os.bsave(b, path): the file is block b's bytes, a binary file (type
@@ -633,10 +578,11 @@ OBSAVE:         jsr     BLKPATH         ; RS, RL = b, and the path
                 bcc     @new
                 cmp     #E_NOFILE
                 bne     FAILB
-@new:           lda     RS              ; a binary file, aux type the
-                sta     BINAUX          ; address
-                lda     RS + 1
-                sta     BINAUX + 1
+@new:           ldx     #1              ; a binary file, aux type the
+@aux:           lda     RS,x            ; address
+                sta     BINAUX,x
+                dex
+                bpl     @aux
                 MLICALL M_CREATE, BINP
                 bcs     FAILB
                 jsr     OPENF
@@ -681,30 +627,9 @@ RWBLK:          ldx     #3
 ; os.writefile(path, x) (OWFILE): the file is x, a string or a memory
 ; block's bytes (a text file, if it is new).
 ; os.writefile(path, x, f): the same, or f if ProDOS fails.  Gives true.
-; os.write(slot, x): x printed to the screen (slot 0, as con.write
-; prints it) or to the card in slot 1 to 7 (as PR# would print it, and
-; as con.write prints any value).  Gives true.
-; os.write(h, ...) is h.write(...), below; a path is a type error.
+; (os.write is with the file handles, below.)
 ; For os.writefile, x that is neither a string nor a block is a type error,
 ; even with a fallback (checked first, so that the file is left alone).
-OWRITE:         jsr     SLOTARG         ; a slot?
-                bcs     @h
-                cmp     #$C0            ; slot 0: to the screen, as
-                beq     @print          ; con.write prints (CSW as it is)
-                ldx     CSW             ; print into the slot: CSW at
-                stx     SAVCSW          ; $Cn00, so that the card's
-                ldx     CSW + 1         ; firmware starts afresh, as PR#
-                stx     SAVCSW + 1      ; does (ERROR puts CSW back, as
-                stz     CSW             ; for to.str)
-                sta     CSW + 1
-                jsr     @print
-                jsr     OUTRST          ; CSW back
-                jmp     OTRUE
-@print:         lda     #1
-                jsr     ARGR0           ; R0 = s
-                jsr     PRRAW           ; (as con.write prints it)
-                jmp     OTRUE
-@h:             jmp     HWRITE          ; (a type error if not a handle)
 ; os.writefile(path, s), os.writefile(path, s, f).
 OWFILE:         jsr     OBASE2
                 jsr     ARG1BYTES       ; (s: a type error first)
@@ -739,14 +664,9 @@ OSAVE:          jsr     OBASE2
                 dex                     ; (STATE), after no character
                 bpl     @zero           ; (PREV)
                 .assert OCOL = WPOS + 1 && STATE = WPOS + 2 && PREV = WPOS + 3, error, "WPOS"
-                lda     CSW             ; print into the file (ERROR puts
-                sta     SAVCSW          ; CSW back, as for to.str)
-                lda     CSW + 1
-                sta     SAVCSW + 1
-                lda     #<SAVOUT
-                sta     CSW
-                lda     #>SAVOUT
-                sta     CSW + 1
+                lda     #<SAVOUT        ; print into the file
+                ldx     #>SAVOUT
+                jsr     SETCSW
                 jsr     PRVAL           ; x, through SAVOUT
                 lda     #$8D            ; and a Return
                 jsr     SAVOUT
@@ -756,9 +676,8 @@ OSAVE:          jsr     OBASE2
                 jsr     WFLUSH
 @done:          lda     OSERR           ; a write failed?
                 cmp     #1              ; (C set if so)
-                jmp     OKFAIL
-
-FAILC:          jmp     FAIL            ; (for branches)
+FAILC:          jmp     OKFAIL          ; (FAILC: with C set, FAIL, for
+                                        ; branches)
 
 ; os.delete(path): the file is removed.
 ; os.delete(path, f): the same, or f if ProDOS fails.  Gives true.
@@ -779,13 +698,9 @@ OPREFIX:        jsr     OBASE1          ; (setting it: os.prefix(path, f);
                 bcs     FAILC           ; then the characters)
                 stz     OSERR
                 lda     #<(PATH + 1)    ; R0 = it, as a string
-                sta     SA
-                lda     #>(PATH + 1)
-                sta     SA + 1
-                lda     PATH
-                sta     SAL
-                stz     SAL + 1
-                jmp     MKSTR
+                ldx     #>(PATH + 1)
+                ldy     PATH
+                jmp     YSTR
 @set:           jsr     GETPATH
                 bcs     FAILC
                 MLICALL M_SETPFX, PATHP
@@ -798,7 +713,7 @@ OERROR:         lda     OSERR
 
 ; os.quit(): leave the language, back to ProDOS.
 ; (QUIT doesn't come back: ProDOS runs its launcher.)
-OQUIT:          stz     CLOSEP + 1      ; every file, handles' too
+OQUIT:          stz     ONEREF          ; every file, handles' too
                 MLICALL M_CLOSE, CLOSEP
                 MLICALL M_QUIT, QUITP
 
@@ -830,28 +745,7 @@ OCAT:           stz     OBASE
                 jsr     NEWLIST         ; R0 = a new, empty list
                 jsr     PUSH            ; (where the collector sees it)
                 stz     EPB             ; (0: before the first block)
-                stz     RWBUF           ; every read into IN (<IN is 0)
-                lda     #>IN
-                sta     RWBUF + 1
-                bra     @block
-@end:           jsr     OKEND
-                jmp     POP             ; R0 = the list, off the stack
-; Read A bytes (0 to 255) into IN: C set, with ProDOS error A, if it
-; can't.  (@used: BUSED += ELEN.)
-@read:          sta     RWCNT
-                stz     RWCNT + 1
-                tax
-                bne     @rd
-                clc                     ; (none)
-                rts
-@rd:            jmp     READBUF
-@used:          lda     ELEN
-                clc
-                adc     BUSED
-                sta     BUSED
-                bcc     @u1
-                inc     BUSED + 1
-@u1:            rts
+                jsr     INBUF           ; every read into IN
 @block:         lda     #4              ; a block: its links
                 sta     BUSED
                 stz     BUSED + 1
@@ -883,26 +777,18 @@ OCAT:           stz     OBASE
                 bcs     @end
                 jsr     @used
                 lda     IN              ; in use, and not a header?
-                and     #$F0            ; (the storage type)
-                beq     @entry          ; 0: deleted, or never used
+                cmp     #$10            ; (the storage type, the high
+                bcc     @entry          ; nibble) 0: deleted, or never used
                 cmp     #$E0
                 bcs     @entry          ; $E, $F: a header
-                lda     IN
                 and     #$0F
-                sta     SAL             ; SA, SAL = a view of the name
-                stz     SAL + 1
+                tay                     ; the name, its length
                 lda     #<(IN + 1)
-                sta     SA
-                lda     #>(IN + 1)
-                sta     SA + 1
-                jsr     MKSTR           ; the name
-                ldx     #R0
-                ldy     #R2
-                jsr     MOVR            ; (to R2, while R0 is the list)
+                ldx     #>(IN + 1)
+                jsr     YSTR
+                jsr     R0TOR2          ; (to R2, while R0 is the list)
                 jsr     PEEK            ; and the list
-                jsr     LISTINFO        ; (OBJ, LEN: it, its length)
-                jsr     R2TOR0
-                jsr     APPEND          ; the name at the list's end
+                jsr     ADDLIST         ; the name at the list's end
                 bra     @entry
 @skip:          lda     #0              ; the rest of the block: 512 -
                 sec                     ; BUSED bytes
@@ -914,9 +800,26 @@ OCAT:           stz     OBASE
                 ora     RWCNT
                 beq     @next
                 jsr     READBUF
-                bcc     @next
-                jmp     @end
+                bcs     @end
 @next:          jmp     @block
+@end:           jsr     OKEND
+                jmp     POP             ; R0 = the list, off the stack
+; Read A bytes (0 to 255) into IN: C set, with ProDOS error A, if it
+; can't.  (@used: BUSED += ELEN.)
+@read:          sta     RWCNT
+                stz     RWCNT + 1
+                tax
+                bne     @rd
+                clc                     ; (none)
+                rts
+@rd:            jmp     READBUF
+@used:          lda     ELEN
+                clc
+                adc     BUSED
+                sta     BUSED
+                bcc     @u1
+                inc     BUSED + 1
+@u1:            rts
 
 ; ---------------------------------------------------------------------------
 ; File handles: a file held open for many reads and writes.
@@ -948,29 +851,18 @@ OOPEN:          jsr     OBASE1
                 jsr     GETPATH
                 bcs     FAILH
                 jsr     HMAKE           ; R0 = the handle
-                bcs     FAILH
-                stz     OSERR
-                rts
+                jmp     OKR0
 
 ; os.creat(path): a handle on the file, made (a text file) if it isn't
 ; there and emptied if it is.
 ; os.creat(path, f): the same, or f if ProDOS fails.
+; It is made as a one-shot function's file is (CREATEF), and then kept
+; as a handle: no longer the one-shot file.
 OCREAT:         jsr     OBASE1
-                jsr     GETPATH
-                bcs     FAILH
-                MLICALL M_CREATE, CREATEP
-                bcc     @open
-                cmp     #E_DUP          ; (it is there: use it)
-                bne     FAILH
-@open:          jsr     HMAKE           ; R0 = the handle
-                bcs     FAILH
-                stz     EOF             ; its length = 0
-                stz     EOF + 1
-                stz     EOF + 2
-                MLICALL M_SETEOF, EOFP
-                bcs     FAILH
-                stz     OSERR
-                rts
+                jsr     CREATEF         ; R0 = the handle
+                stz     ONEREF          ; (kept, even if it failed)
+FAILH:          jmp     OKR0            ; (FAILH: with C set, FAIL, for
+                                        ; branches)
 
 ; h.read(): the rest of the file, as a string ("" at its end).
 ; h.read(n): the next n bytes, or as many as are left.
@@ -1004,11 +896,54 @@ HREAD:          jsr     OBASE2
 @1:             lda     EOF
                 ldx     EOF + 1
 @read:          jsr     READN           ; R0 = the string
-                bcs     FAILH
-                stz     OSERR
-                rts
+                jmp     OKR0
 
-FAILH:          jmp     FAIL            ; (for branches)
+; os.read(slot, n): the next n characters (up to 255) from slot 0 (keys,
+; as con.get reads them, not shown, Ctrl-C stopping the program) or from
+; the card in slot 1 to 7 (through its firmware, as IN# reads), with
+; their top bits clear.
+; os.read(slot, n) is SREAD; os.read(h, ...) is h.read(...), above.  A
+; path is a type error: that is os.readfile.
+OREAD:          jsr     SLOTARG         ; a slot?
+                bcs     HREAD           ; (a type error if not a handle)
+SREAD:          lda     NARGS           ; (n must be given)
+                cmp     #2
+                bcs     @n
+                jmp     ARGSERR
+@n:             lda     #1              ; n, 0 to 255
+                ldx     #0
+                jsr     ARGLT
+                sta     CNT
+                jsr     SETKSW
+                ldx     #0
+@char:          cpx     CNT
+                beq     @done
+                phx
+                jsr     RDKEY           ; (with the cursor shown)
+                plx
+                ldy     SLOTN           ; the keyboard's Ctrl-C (bit 7
+                cpy     #$C0            ; set) stops the program
+                bne     @put
+                cmp     #$83
+                bne     @put
+                jmp     BRKERR
+@put:           and     #$7F
+                sta     IN,x
+                inx
+                bra     @char
+@done:          jsr     RESKSW
+                bra     XSTR
+
+; os.gets(slot): a line read from slot 0 (the keyboard, as con.input reads
+; one) or from the card in slot 1 to 7 (as IN# reads one), shown on the
+; screen as it comes, without the Return.
+SGETS:          jsr     SETKSW
+                jsr     GETLN1          ; IN, X long
+                jsr     RESKSW
+                jsr     STRIP           ; as con.input does
+; R0 = the first X characters of IN, as a string.
+XSTR:           txa                     ; (the length, for INSTR)
+                jmp     INSTR
 
 ; h.gets(): the next line, to a Return, without the Return; null at the
 ; end of the file.  A line of more than 255 characters comes in pieces of
@@ -1017,21 +952,17 @@ FAILH:          jmp     FAIL            ; (for branches)
 ; ProDOS reads to the Return itself in newline mode (NEWLINE), which is
 ; on only for this read, into IN.
 OGETS:          jsr     SLOTARG         ; a slot?
-                bcs     @file
-                jmp     SGETS
-@file:          jsr     OBASE1
+                bcc     SGETS
+                jsr     OBASE1
                 jsr     HREF
-                bcs     FAILH
+                bcs     FAILH2
                 lda     #$7F            ; newline mode: to a Return
                 sta     NLMASK          ; (either high bit)
                 MLICALL M_NEWLINE, NLP
-                bcs     FAILH
-                stz     RWBUF           ; up to 255 bytes into IN
-                lda     #>IN            ; (<IN is 0)
-                sta     RWBUF + 1
-                lda     #255
-                sta     RWCNT
-                stz     RWCNT + 1
+                bcs     FAILH2
+                ldx     #255            ; up to 255 bytes into IN
+                ldy     #0
+                jsr     SETRW
                 jsr     READBUF
                 php                     ; newline mode off again
                 pha
@@ -1039,30 +970,46 @@ OGETS:          jsr     SLOTARG         ; a slot?
                 MLICALL M_NEWLINE, NLP
                 pla
                 plp
+                stz     OSERR           ; (FAIL sets it again)
                 bcc     @line
                 cmp     #E_EOF          ; at the end: null
-                bne     FAILH
-                stz     OSERR
-                lda     #C_NULL
-                jmp     ECONST
-@line:          stz     OSERR
-                ldx     RWDONE          ; the bytes read (255 at most)
-                beq     @str
+                bne     FAILH2
+                jmp     ENULL
+@line:          ldx     RWDONE          ; the bytes read (255 at most)
+                beq     XSTR
                 lda     IN - 1,x        ; without the Return
                 and     #$7F
                 cmp     #$0D
-                bne     @str
+                bne     XSTR
                 dex
-@str:           txa
-                jmp     INSTR
+                bra     XSTR
 
+FAILH2:         jmp     FAIL            ; (for branches)
+
+; os.write(slot, x): x printed to the screen (slot 0, as con.write
+; prints it) or to the card in slot 1 to 7 (as PR# would print it, and
+; as con.write prints any value).  Gives true.
+; os.write(h, ...) is h.write(...), below; a path is a type error.
+OWRITE:         jsr     SLOTARG         ; a slot?
+                bcs     HWRITE          ; (a type error if not a handle)
+                cmp     #$C0            ; slot 0: to the screen, as
+                beq     @print          ; con.write prints (CSW as it is)
+                tax                     ; print into the slot: CSW at
+                lda     #0              ; $Cn00, so that the card's
+                jsr     SETCSW          ; firmware starts afresh, as PR#
+                                        ; does
+@print:         lda     #1
+                jsr     ARGR0           ; R0 = s
+                jsr     PRRAW           ; (as con.write prints it)
+                jsr     OUTRST          ; CSW back (if it was taken)
+                jmp     OTRUE
 ; h.write(x): x, a string or a memory block's bytes, written to the file
 ; where it is, at the mark.  Gives true.
 ; h.write(x, f): the same, or f if ProDOS fails.
 ; x that is neither is a type error, even with a fallback.
 HWRITE:         jsr     OBASE2
                 jsr     HREF            ; (RWREF)
-                bcs     FAILH
+                bcs     FAILH2
                 jsr     ARG1BYTES       ; RS, RL = x's bytes
                 jmp     WRBLK
 
@@ -1077,13 +1024,11 @@ HWRITE:         jsr     OBASE2
 OLSEEK:         lda     #3
                 sta     OBASE
                 jsr     HREF
-                bcs     FAILH
+                bcs     FAILH2
                 lda     #2              ; whence, 0 to 2
                 ldx     #3
                 jsr     ARGLT
-                stz     EOF             ; 0: from 0
-                stz     EOF + 1
-                stz     EOF + 2
+                jsr     EOF0            ; 0: from 0
                 tax
                 beq     @off
                 dex
@@ -1091,7 +1036,7 @@ OLSEEK:         lda     #3
                 MLICALL M_GETEOF, EOFP  ; 2: from the end
                 bra     @got
 @mark:          MLICALL M_GETMARK, EOFP ; 1: from the mark
-@got:           bcs     FAILH2
+@got:           bcs     FAILH3
 @off:           lda     #1              ; off, as a 24-bit integer
                 jsr     ARGR0           ; (M1: its top byte, then the
                 ldx     #R0             ; middle and the low)
@@ -1100,23 +1045,20 @@ OLSEEK:         lda     #3
                 bcs     @range
                 beq     @add
                 jmp     FCERR           ; (a fraction)
-@add:           clc                     ; EOF += off
-                lda     EOF
-                adc     M1 + 2
-                sta     EOF
-                lda     EOF + 1
-                adc     M1 + 1
-                sta     EOF + 1
-                lda     EOF + 2
-                adc     M1
-                sta     EOF + 2
-                lda     M1              ; off's sign: negative and no
-                bpl     @pos            ; carry is before 0; positive
-                bcs     @set            ; and a carry is past 16M
-                bra     @range
-@pos:           bcs     @range
-@set:           MLICALL M_SETMARK, EOFP ; (past the end: ProDOS's
-                bcs     FAILH2          ; "position out of range")
+@add:           ldx     #0              ; EOF += off (X up EOF's bytes, Y
+                ldy     #2              ; down M1's)
+                clc
+@byte:          lda     EOF,x
+                adc     M1,y
+                sta     EOF,x
+                inx
+                dey
+                bpl     @byte
+                ror     a               ; the carry must be off's sign:
+                eor     M1              ; negative and no carry is before
+                bmi     @range          ; 0, positive and a carry past 16M
+                MLICALL M_SETMARK, EOFP ; (past the end: ProDOS's
+                bcs     FAILH3          ; "position out of range")
                 stz     OSERR
                 lda     EOF + 2         ; R0 = where it is (IV: its top
                 sta     IV              ; byte, then the low and the
@@ -1128,82 +1070,67 @@ OLSEEK:         lda     #3
                 jsr     INT2FAC
                 jmp     FAC2VAL
 @range:         lda     #E_RANGE
-FAILH2:         jmp     FAIL
+FAILH3:         jmp     FAIL
 
 ; h.close(): close the file.  Gives true; again, after it is closed, too.
 ; h.close(f): the same, or f if ProDOS fails (as it may, writing out what
 ; it hadn't yet).  If it fails, ProDOS keeps the file open, and so the
 ; handle stays open too (its buffer with it), to be closed again later.
 OCLOSE:         jsr     OBASE1
-                jsr     HTEST
-                bcc     @handle
-                jmp     TYPERR
-@handle:        tax                     ; (closed already: true)
-                beq     @ok
-                stx     GCLOSEP + 1
+                jsr     HREF
+                bcs     @ok             ; (closed already: true)
+                sta     GCLOSEP + 1
                 MLICALL M_CLOSE, GCLOSEP
-                bcs     FAILH2          ; (still open)
-                ldx     GCLOSEP + 1     ; closed: the handle too
-                ldy     #HDRLEN + 4
-                lda     #0
+                bcs     FAILH3          ; (still open)
+                ldx     GCLOSEP + 1     ; closed: the handle too (A = 0,
+                ldy     #HDRLEN + 4     ; from the MLI)
                 sta     (MP),y
                 stz     HADDRL,x
                 stz     HADDRH,x
 @ok:            jmp     OTRUE
 
-; C clear if argument 0 is a file handle, with A its reference number (0
-; if it is closed), Y its offset, and MP the object; C set if it isn't.
-HTEST:          lda     #0
-                jsr     ARGR0
+; Argument 0, a file handle that is open: its reference number in A, and
+; into the MLI calls' parameters (SETREF: A's), C clear, with MP the
+; handle.  C set, with A = E_NOTOPEN, if it is closed; a type error if it
+; isn't a handle.  (SETREF keeps A, X and Y.)
+HREF:           jsr     ARG0R0
                 jsr     MEMR0           ; (C set: not a block)
-                bcs     @rts
+                bcs     @type
                 ldy     #1              ; a block, 8 bytes?
                 lda     (MP),y
                 cmp     #8
-                bne     @no
-                ldy     #HDRLEN + 4
+                bne     @type
+                ldy     #HDRLEN + 4     ; its reference number
                 lda     (MP),y
-                clc
-                rts
-@no:            sec
-@rts:           rts
-
-; Argument 0, a file handle that is open: its reference number into the
-; MLI calls' parameters, C clear.  C set, with A = E_NOTOPEN, if it is
-; closed; a type error if it isn't a handle.
-HREF:           jsr     HTEST
-                bcc     @handle
-                jmp     TYPERR
-@handle:        tax
-                beq     @closed
-                stx     RWREF
-                stx     EOFREF
-                stx     NLREF
-                clc
-                rts
-@closed:        lda     #E_NOTOPEN
+                bne     SETREF
+                lda     #E_NOTOPEN      ; (0: closed)
                 sec
                 rts
+@type:          jmp     TYPERR
+SETREF:         sta     RWREF
+                sta     EOFREF
+                sta     NLREF
+                clc
+                rts
 
-; EOF = the bytes left in the handle's file, its length less the mark.
-; C set, with ProDOS error A, if it can't.
+; EOF = the bytes left in the handle's file, its length less the mark
+; (kept in IV, a scratch value in zero page).  C set, with ProDOS error A,
+; if it can't.
 HLEFT:          MLICALL M_GETMARK, EOFP
                 bcs     @rts
                 ldx     #2
 @mark:          lda     EOF,x
-                sta     MARK,x
+                sta     IV,x
                 dex
                 bpl     @mark
                 MLICALL M_GETEOF, EOFP
                 bcs     @rts
-                ldx     #0
-                ldy     #3
-                sec
-@sub:           lda     EOF,x
-                sbc     MARK,x
-                sta     EOF,x
+                ldx     #$FD            ; (X = $FD to $FF: bytes 0 to 2;
+                sec                     ; IV + 3,x wraps in zero page)
+@sub:           lda     EOF - $FD,x
+                sbc     IV + 3,x
+                sta     EOF - $FD,x
                 inx
-                dey
                 bne     @sub
                 clc
 @rts:           rts
@@ -1230,21 +1157,11 @@ HMAKE:          stz     HTRY
                 sta     MP
                 ldx     R0 + 2
                 stx     MP + 1
-                ldy     #1              ; the handle: 8 bytes
-                lda     #HSIZE
+                ldy     #HSIZE + 2      ; the handle's size and the dead
+@hdr:           lda     HINIT - 1,y     ; object's header
                 sta     (MP),y
-                iny
-                lda     #0
-                sta     (MP),y
-                ldy     #HSIZE          ; and the dead object, the rest
-                lda     #TG_BYTES
-                sta     (MP),y
-                iny
-                lda     #<(HALLOC - HSIZE)
-                sta     (MP),y
-                iny
-                lda     #>(HALLOC - HSIZE)
-                sta     (MP),y
+                dey
+                bne     @hdr
                 lda     MP              ; ProDOS's buffer
                 jsr     BUFPG
                 sta     OPENP + 4
@@ -1262,8 +1179,7 @@ HMAKE:          stz     HTRY
 @fail:          sec
                 rts
 @open:          lda     OPENREF
-                sta     RWREF
-                sta     EOFREF
+                jsr     SETREF          ; (C clear)
                 ldy     #HDRLEN + 4
                 sta     (MP),y
                 tax
@@ -1273,6 +1189,15 @@ HMAKE:          stz     HTRY
                 sta     HADDRH,x
                 clc
                 rts
+
+; HMAKE's bytes 1 to 10 of the handle: its size, 8 bytes (its start,
+; length and reference number are 0); then the dead object's header, a
+; block of bytes, the rest.
+HINIT:          .word   HSIZE, 0, 0
+                .byte   0
+                .byte   TG_BYTES
+                .word   HALLOC - HSIZE
+                .assert * - HINIT = HSIZE + 2, error, "HINIT"
 
 ; A = the page of the buffer of a handle at A (low byte), X (high): the
 ; first page that starts at least 11 bytes after it (its 8 bytes and a
@@ -1296,10 +1221,6 @@ BUFMOVE:        lda     OWP
                 beq     @rts            ; (it stays)
                 ldx     #0              ; the old pages: free
                 jsr     BITMAP4
-                lda     PREF
-                sta     SBUFREF
-                lda     NWP
-                sta     SBUFP + 3
                 jsr     CXOFF
                 MLICALL M_SETBUF, SBUFP
                 jsr     CXON
@@ -1309,27 +1230,26 @@ BUFMOVE:        lda     OWP
 @rts:           rts
 
 ; ProDOS's memory bitmap: pages A to A + 3 used (X = $FF) or free (X = 0).
+; (The page's bit in its byte B becomes BMSET's: B EOR ((B EOR BMSET)
+; AND the bit).)
 BITMAP4:        stx     BMSET
                 ldy     #4
 @page:          pha
-                and     #7              ; the page's bit
+                lsr     a               ; the page's byte
+                lsr     a
+                lsr     a
                 tax
-                lda     BITS,x
-                sta     BMBIT
                 pla
                 pha
-                lsr     a               ; and its byte
-                lsr     a
-                lsr     a
-                tax
-                lda     BMBIT
-                bit     BMSET
-                bmi     @set
-                eor     #$FF            ; free: clear the bit
-                and     BITMAP,x
-                bra     @put
-@set:           ora     BITMAP,x
-@put:           sta     BITMAP,x
+                phy
+                and     #7              ; and its bit
+                tay
+                lda     BITMAP,x
+                eor     BMSET
+                and     BITS,y
+                eor     BITMAP,x
+                sta     BITMAP,x
+                ply
                 pla
                 inc     a
                 dey
@@ -1358,13 +1278,11 @@ HLOOK:          ldx     #8
                 bne     @next
                 lda     HADDRH,x
                 cmp     HA + 1
-                beq     @yes
+                beq     @rts            ; (C set: equal)
 @next:          dex
                 bne     @loop
                 clc
-                rts
-@yes:           sec
-                rts
+@rts:           rts
 
 ; ---------------------------------------------------------------------------
 ; to.val.
@@ -1409,16 +1327,15 @@ HSLEEP:         jsr     NUMARG          ; FAC = n
                 jsr     FMULA
                 jsr     FAC2VAL         ; R0 = 100 n
                 jsr     GINTR0          ; floored: hundredths, in R0 + 1
-@loop:          lda     R0 + 1          ; and R0 + 2
-                ora     R0 + 2
+@loop:          lda     R0 + 1          ; and R0 + 2: one fewer, or done
+                bne     @low
+                lda     R0 + 2
                 beq     @done
+                dec     R0 + 2
+@low:           dec     R0 + 1
                 jsr     CHKBRK
                 lda     #61
                 jsr     WAIT
-                lda     R0 + 1
-                bne     @low
-                dec     R0 + 2
-@low:           dec     R0 + 1
                 bra     @loop
 @done:          jmp     ENULL
 @fcerr:         jmp     FCERR
@@ -1586,10 +1503,8 @@ MKBLOCK:        ldx     #0
 @objs:          lda     RSP             ; in the heap's memory: out of
                 cmp     #3              ; the way, the objects in it
                 beq     @take
-                jsr     INWAY
-                bcc     @take
-                jsr     SHIFT
-                bcs     MKFAIL2
+                jsr     INWAY           ; (and SHIFT)
+                bcs     MKFAIL
 @take:          lda     #1              ; the pages are the block's
                 jsr     MARKRS
                 sta     MANY
@@ -1598,24 +1513,24 @@ MKBLOCK:        ldx     #0
                 sta     MP              ; object
                 lda     R2 + 2
                 sta     MP + 1
-                ldy     #HDRLEN
-                ldx     #0
-@fill:          lda     RS,x
+                ldy     #HDRLEN + 3
+@fill:          lda     RS - HDRLEN,y
                 sta     (MP),y
-                iny
-                inx
-                cpx     #4
-                bne     @fill
+                dey
+                cpy     #HDRLEN
+                bcs     @fill
                 jsr     R2TOR0          ; R0 = it
                 clc
                 rts
-MKFAIL2:        lda     #E_INUSE        ; (for branches)
-                sec
-                rts
 
-; USED = A for each of the new block's pages, RSP up to REP.  Keeps A.
-MARKRS:         ldx     RSP
-@mark:          cpx     REP
+; USED = A for each of the new block's pages, RSP up to REP (MARKRS),
+; or RSP + Y up to REP + Y (MARKY).  Keeps A.
+MARKRS:         ldy     #0
+MARKY:          ldx     RSP,y
+@mark:          pha
+                txa
+                cmp     REP,y
+                pla
                 bcs     @rts
                 sta     USED,x
                 inx
@@ -1639,76 +1554,43 @@ PAGES:          lda     RS + 1,x
                 sta     REP,x
 @rts:           rts
 
-; C set if there are objects in the way of a block at page RSP, with MP
-; the first: the first object (walking the heap, after a collection) that
-; ends after RSP * 256 - 3 (those 3 bytes are for the dead object that
-; will step over the block), or the handle before it if it is an open
-; file's buffer.  C clear if there is none.  Uses HP and HA.
-INWAY:          stz     HA              ; (no object before it)
-                stz     HA + 1
-                jsr     MPFIRST         ; MP = HEAPLO
+; Move the objects in the way of a block at pages RSP up to REP out of
+; it (SHIFT), if there are any: the first object (walking the heap, after
+; a collection) that ends after RSP * 256 - 3 (those 3 bytes are for the
+; dead object that will step over the block), or the handle before it if
+; it is an open file's buffer, and those after it.  C clear if there are
+; none, or they moved; C set if they can't.  Uses MP, HP, RP and HA.
+INWAY:          jsr     MPFIRST         ; MP = HEAPLO
 @loop:          bcs     @none           ; (at the end)
-                ldy     #1              ; HP = its end
-                lda     (MP),y
-                clc
+                ldy     #1              ; in the way if end + 3 > RSP *
+                lda     (MP),y          ; 256: if end + 2 is in page RSP
+                clc                     ; or above
                 adc     MP
-                sta     HP
+                tax
                 iny
                 lda     (MP),y
                 adc     MP + 1
-                sta     HP + 1
-                lda     HP              ; in the way if end + 3 > RSP * 256:
-                adc     #2              ; if end + 2 is in page RSP or
-                lda     HP + 1          ; above (the ADC's carry is clear)
-                adc     #0
+                cpx     #$FE            ; (+ 2: one more page if the low
+                adc     #0              ; byte is $FE or $FF)
                 cmp     RSP
-                bcs     @way            ; (C set: in the way)
-                lda     MP              ; HA = it, MP = the next
-                sta     HA
-                lda     MP + 1
-                sta     HA + 1
-                lda     HP
-                sta     MP
-                lda     HP + 1
-                sta     MP + 1
-                jsr     MPEND
+                bcs     @way
+                jsr     MPNEXT          ; no: the next
                 bra     @loop
 @none:          clc
                 rts
-@way:           lda     HA + 1          ; after an open file's handle, it
-                beq     @in             ; is the handle's buffer: the
-                jsr     HLOOK           ; handle is in the way too (HA 0:
-                bcc     @in             ; none before it)
+@way:           lda     MP              ; an open file's buffer, after its
+                sec                     ; handle (HSIZE bytes before it)?
+                sbc     #HSIZE          ; The handle is in the way too
+                sta     HA
+                lda     MP + 1
+                sbc     #0
+                sta     HA + 1
+                jsr     HLOOK
+                bcc     SHIFT
                 lda     HA
                 sta     MP
                 lda     HA + 1
-                sta     MP + 1
-@in:            sec
-@rts:           rts
-
-; MP = HEAPLO, the heap's first object (MPFIRST), or the object after
-; MP's (MPNEXT); then C set if MP is at the heap's end, HEAPNX (MPEND).
-; Uses Y.
-MPFIRST:        stz     MP              ; (HEAPLO is a page start)
-                lda     #>HEAPLO
-                sta     MP + 1
-                bra     MPEND
-MPNEXT:         ldy     #1              ; MP += the object's size
-                lda     (MP),y
-                clc
-                adc     MP
-                pha
-                iny
-                lda     (MP),y
-                adc     MP + 1
-                sta     MP + 1
-                pla
-                sta     MP
-MPEND:          lda     MP
-                cmp     HEAPNX
-                lda     MP + 1
-                sbc     HEAPNX + 1
-                rts
+                sta     MP + 1          ; (and on into SHIFT)
 
 ; Move the objects from MP (INWAY's) up to HEAPNX out of the way of the
 ; block at pages RSP up to REP (SHIFT), stepping over the other blocks.
@@ -1719,13 +1601,14 @@ MPEND:          lda     MP
 ; never moves down, so the bytes can be copied from the last down.  The
 ; dead objects over the old blocks are dropped: the space an object skips
 ; becomes a gap, which will be a dead object (a block of bytes) again,
-; at least 3 bytes long.  The plan is two tables in MSTK's memory, which
-; is free outside a collection:
+; at least 3 bytes long.  An open file's handle moves with its buffer
+; after it (OBJEND), or stays; its old buffer is dropped too.  The plan
+; is two tables in MSTK's memory, which is free outside a collection:
 ; - RUNS: the runs of objects that move, each from its start to its end
 ;   (the old addresses) and how far, 6 bytes each; objects next to each
 ;   other that move as far are one run.  HP points to the last.
 ; - GAPS: the gaps, from their start to their end (the new addresses), 4
-;   bytes each, up to GAPEND (RP while planning).
+;   bytes each, up to RP while planning, and then MP (SHPTR uses RP).
 ; Then everything that points into a run is moved by as much (SHMOVE),
 ; and HEAPNX goes to where the last object ends; it must be a page below
 ; the value stack (RESERVE).  C set if it can't be done (no room, or a
@@ -1733,17 +1616,12 @@ MPEND:          lda     MP
 RUNS    = MSTK
 RUNSEND = MSTK + $600                   ; (an entry may start below it)
 GAPS    = MSTK + $700
+                .assert <GAPS = 0, error, "GAPS"
 GAPSEND = MSTKEND                       ; (a whole number of entries)
 RP      = $8C                           ; a run or a gap
 
-SHFAIL:         lda     #0              ; the new block's pages: not yet
-                jsr     MARKRS
-                sec
-                rts
 SHIFT:          lda     #2              ; the new block's pages: 2
                 jsr     MARKRS
-                stz     DROPF
-                stz     HFLAG
                 lda     MP              ; SPC = MP
                 sta     SPC
                 lda     MP + 1
@@ -1757,13 +1635,11 @@ SHIFT:          lda     #2              ; the new block's pages: 2
                 lda     #>GAPS
                 sta     RP + 1
                 jsr     MPEND           ; at the end?
+                bra     @item
+@next:          jsr     MPNEXT          ; MP = the next (by SPS)
 @item:          bcc     @size
                 jmp     @done
-@size:          lda     DROPF           ; an open file's buffer: dropped
-                beq     @size1          ; (its handle made a gap for it)
-                stz     DROPF
-                jmp     @next
-@size1:         ldy     #1              ; SPS = its size
+@size:          ldy     #1              ; SPS = its size
                 lda     (MP),y
                 sta     SPS
                 iny
@@ -1777,9 +1653,8 @@ SHIFT:          lda     #2              ; the new block's pages: 2
                 adc     SPS + 1
                 tax
                 lda     USED - 1,x
-                cmp     #1
-                bne     @live
-                jmp     @next           ; (dead: dropped)
+                dec     a
+                beq     @next           ; (dead: dropped)
 @live:          lda     MP              ; an open file's handle?
                 sta     HA
                 lda     MP + 1
@@ -1792,26 +1667,11 @@ SHIFT:          lda     #2              ; the new block's pages: 2
                 sta     SPP
                 lda     SPC + 1
                 sta     SPP + 1
-@place:         lda     HFLAG           ; a handle: SPE = the page after
-                beq     @place1         ; its buffer
-                lda     SPP
-                ldx     SPP + 1
-                jsr     BUFPG
-                clc
-                adc     #4
+@place:         lda     SPP             ; SPE = the page of its end + 2
+                ldx     SPP + 1         ; (a handle's: the page after its
+                jsr     OBJEND          ; buffer)
                 bcs     @full
-                bra     @place2
-@place1:        lda     SPP             ; SPE = the page of its end + 2
-                clc
-                adc     SPS
-                tay
-                lda     SPP + 1
-                adc     SPS + 1
-                bcs     @full
-                cpy     #$FE            ; (+ 2: one more page if the low
-                adc     #0              ; byte is $FE or $FF)
-                bcs     @full
-@place2:        sta     SPE
+                sta     SPE
                 ldx     SPP + 1         ; it fits below the next block
                 jsr     NEXTUSED        ; (or there is none) if SPE is
                 cpx     #NPAGES         ; below the block's page
@@ -1823,29 +1683,28 @@ SHIFT:          lda     #2              ; the new block's pages: 2
                 stz     SPP
                 stx     SPP + 1
                 bra     @place
-@full:          jmp     SHFAIL          ; (for branches)
-@fits:          lda     HFLAG           ; a handle that moves goes $500
-                beq     @fits1          ; up at least, so that its new
-                lda     SPP             ; buffer is past the old one
-                sec                     ; (ProDOS copies it from the
-                sbc     MP              ; first byte up)
-                tax
+@full:          jmp     @fail           ; (for branches)
+@fits:          lda     SPP             ; SHO = how far: SPP - MP
+                sec
+                sbc     MP
+                sta     SHO
                 lda     SPP + 1
                 sbc     MP + 1
-                cmp     #5
-                bcs     @fits1
-                cmp     #0
-                bne     @up
-                cpx     #0
+                sta     SHO + 1
+                ldx     HFLAG           ; a handle that moves goes $500
+                beq     @fits1          ; up at least, so that its new
+                cmp     #5              ; buffer is past the old one
+                bcs     @fits1          ; (ProDOS copies it from the
+                ora     SHO             ; first byte up)
                 beq     @fits1          ; (it stays)
-@up:            lda     MP
+                lda     MP
                 sta     SPP
                 lda     MP + 1
                 clc
                 adc     #5
                 sta     SPP + 1
                 bcs     @full
-                jmp     @place
+                bra     @place
 @fits1:         lda     SPP             ; a gap from SPC to SPP?
                 cmp     SPC
                 bne     @gap
@@ -1854,15 +1713,9 @@ SHIFT:          lda     #2              ; the new block's pages: 2
                 beq     @far
 @gap:           jsr     PUSHGAP
                 bcs     @full
-@far:           lda     SPP             ; SHO = how far: SPP - MP
-                sec
-                sbc     MP
-                sta     SHO
-                lda     SPP + 1
-                sbc     MP + 1
-                sta     SHO + 1
-                ora     SHO
-                beq     @adv            ; (not at all: no run)
+@far:           lda     SHO             ; not moving at all: no run
+                ora     SHO + 1
+                beq     @adv
                 lda     HFLAG           ; (a handle: a run of its own)
                 bne     @new
                 lda     HP + 1          ; the last run, if there is one,
@@ -1892,9 +1745,7 @@ SHIFT:          lda     #2              ; the new block's pages: 2
                 inc     HP + 1
 @new1:          lda     HP + 1          ; (the table full)
                 cmp     #>RUNSEND
-                bcc     @up1
-                jmp     SHFAIL
-@up1:
+                bcs     @fail
                 ldy     #0
                 lda     MP
                 sta     (HP),y
@@ -1924,36 +1775,31 @@ SHIFT:          lda     #2              ; the new block's pages: 2
                 adc     SPS + 1
                 sta     SPC + 1
                 lda     HFLAG           ; a handle: a gap to its buffer's
-                beq     @next           ; end (to be a dead object), and
-                lda     SPP             ; its old buffer is dropped
-                ldx     SPP + 1
-                jsr     BUFPG
-                clc
-                adc     #4
+                beq     @adv1           ; end (SPE; to be a dead object),
+                stz     SPP             ; and its old buffer is dropped
+                lda     SPE
                 sta     SPP + 1
-                stz     SPP
                 jsr     PUSHGAP
-                bcc     @adv1
-                jmp     SHFAIL
-@adv1:
-                lda     SPP
-                sta     SPC
-                lda     SPP + 1
+                bcs     @fail
+                stz     SPC
+                lda     SPE
                 sta     SPC + 1
-                lda     #1
-                sta     DROPF
-@next:          jsr     MPNEXT          ; MP = the next (by SPS)
-                jmp     @item
+                jsr     MPNEXT          ; (MP = the old buffer)
+@adv1:          jmp     @next
+@fail:          lda     #0              ; the new block's pages: not yet
+                jsr     MARKRS
+                sec
+                rts
 @done:          lda     VSP             ; a page below the value stack:
                 cmp     SPC             ; VSP - SPC at least a page (C
                 lda     VSP + 1         ; set and a high byte of 1 or
                 sbc     SPC + 1         ; more)
-                bcc     @nofit
-                beq     @nofit
-                lda     RP
-                sta     GAPEND
+                bcc     @fail
+                beq     @fail
+                lda     RP              ; MP = the gaps' end
+                sta     MP
                 lda     RP + 1
-                sta     GAPEND + 1
+                sta     MP + 1
                 jsr     SHMOVE
                 lda     SPC             ; HEAPNX = where the last ends
                 sta     HEAPNX
@@ -1961,7 +1807,30 @@ SHIFT:          lda     #2              ; the new block's pages: 2
                 sta     HEAPNX + 1
                 clc
                 rts
-@nofit:         jmp     SHFAIL
+
+; MP = HEAPLO, the heap's first object (MPFIRST), or the object after
+; MP's (MPNEXT); then C set if MP is at the heap's end, HEAPNX (MPEND).
+; Uses Y.
+MPFIRST:        stz     MP              ; (HEAPLO is a page start)
+                lda     #>HEAPLO
+                sta     MP + 1
+                bra     MPEND
+MPNEXT:         ldy     #1              ; MP += the object's size
+                lda     (MP),y
+                clc
+                adc     MP
+                pha
+                iny
+                lda     (MP),y
+                adc     MP + 1
+                sta     MP + 1
+                pla
+                sta     MP
+MPEND:          lda     MP
+                cmp     HEAPNX
+                lda     MP + 1
+                sbc     HEAPNX + 1
+                rts
 
 ; Carry out SHIFT's plan.  First every value that points into a run, in
 ; the roots and in the heap's objects, is moved as far as the run (SHVAL,
@@ -1969,7 +1838,7 @@ SHIFT:          lda     #2              ; the new block's pages: 2
 ; ROM), and the raw pointers OBJ, SA and SB; CODEP and TOKP, in the
 ; running code block, are offsets in it meanwhile (UNBASE, REBASE, as in
 ; COLLECT).  Then the runs' bytes, from the last run's last byte down;
-; then the gaps' dead objects.
+; then the gaps' dead objects (from MP down to GAPS).
 SHMOVE:         jsr     UNBASE
                 sta     SETCXROM        ; (the collector's routines)
                 lda     #<SHVAL         ; the roots (and GVEC = SHVAL
@@ -2029,40 +1898,32 @@ SHMOVE:         jsr     UNBASE
                 bcs     @run
                 dec     HP + 1
                 bra     @run
-@gaps:          lda     #<GAPS          ; each gap: a dead object
-                sta     RP
-                lda     #>GAPS
-                sta     RP + 1
-@gap:           lda     RP
-                cmp     GAPEND
-                bne     @dead
-                lda     RP + 1
-                cmp     GAPEND + 1
+@gaps:          lda     MP              ; each gap, from the last: a dead
+                bne     @dead           ; object
+                lda     MP + 1
+                cmp     #>GAPS
                 beq     @rts
-@dead:          ldy     #0              ; A1 = its start
-                lda     (RP),y
-                sta     A1L
-                iny
-                lda     (RP),y
-                sta     A1L + 1
-                lda     #TG_BYTES
-                sta     (A1L)
-                iny                     ; its size: the end - A1
-                lda     (RP),y
+@dead:          lda     MP              ; MP -= 4: the gap
                 sec
-                sbc     A1L
+                sbc     #4
+                sta     MP
+                bcs     @dead1
+                dec     MP + 1
+@dead1:         ldy     #0              ; from its start (HP) to its end
+                lda     (MP),y
+                sta     HP
+                iny
+                lda     (MP),y
+                sta     HP + 1
+                iny
+                lda     (MP),y
                 pha
                 iny
-                lda     (RP),y
-                sbc     A1L + 1
-                ldy     #2
-                sta     (A1L),y
+                lda     (MP),y
+                tax
                 pla
-                dey
-                sta     (A1L),y
-                lda     #4
-                jsr     ADDRP
-                bra     @gap
+                jsr     DEAD
+                bra     @gaps
 @rts:           rts
 
 ; For WALK: the values of the object at GV (FIELDS calls SHVAL for each).
@@ -2074,39 +1935,25 @@ SHOBJ:          lda     GV
                 jmp     FIELDS
 
 ; For ROOTS and FIELDS: if the value at GQ points into a run (HEAPV: an
-; object in the heap), move its address as far as the run (RUNOF).
+; object in the heap), move its address as far as the run (SHPTR on GR,
+; which is put back, moved or not).
 SHVAL:          jsr     HEAPV           ; GR = where it points
                 bcc     @rts
                 ldx     #GR
-                jsr     RUNOF
-                bcc     @rts
+                jsr     SHPTR
                 ldy     #1
-                lda     (GQ),y
-                clc
-                adc     SHO
+                lda     GR
                 sta     (GQ),y
                 iny
-                lda     (GQ),y
-                adc     SHO + 1
+                lda     GR + 1
                 sta     (GQ),y
 @rts:           rts
 
-; The same for the raw pointer at zero-page X.
-SHPTR:          jsr     RUNOF
-                bcc     @rts
-                lda     0,x
-                clc
-                adc     SHO
-                sta     0,x
-                lda     1,x
-                adc     SHO + 1
-                sta     1,x
-@rts:           rts
-
-; C set, with SHO how far its run moves, if the address at zero-page X is
-; in a run (from its start to its end).  Keeps X.  Uses RP.
-; The runs are in order, so the search stops at one that starts after it.
-RUNOF:          lda     #<RUNS
+; The same for the raw pointer at zero-page X: if the address there is
+; in a run (from its start to its end), move it as far as the run.  Keeps
+; X.  Uses RP.  The runs are in order, so the search stops at one that
+; starts after it.
+SHPTR:          lda     #<RUNS
                 sta     RP
                 lda     #>RUNS
                 sta     RP + 1
@@ -2114,14 +1961,14 @@ RUNOF:          lda     #<RUNS
                 cmp     RP
                 lda     HP + 1
                 sbc     RP + 1
-                bcc     @no
+                bcc     @rts
                 ldy     #0              ; before this one's start: no
                 lda     0,x
                 cmp     (RP),y
                 iny
                 lda     1,x
                 sbc     (RP),y
-                bcc     @no
+                bcc     @rts
                 iny                     ; before its end: in it
                 lda     0,x
                 cmp     (RP),y
@@ -2132,16 +1979,16 @@ RUNOF:          lda     #<RUNS
                 lda     #6              ; the next
                 jsr     ADDRP
                 bra     @loop
-@yes:           iny
-                lda     (RP),y
-                sta     SHO
+@yes:           iny                     ; as far as it moves
+                lda     0,x
+                clc
+                adc     (RP),y
+                sta     0,x
                 iny
-                lda     (RP),y
-                sta     SHO + 1
-                sec
-                rts
-@no:            clc
-                rts
+                lda     1,x
+                adc     (RP),y
+                sta     1,x
+@rts:           rts
 
 ; A gap from SPC to SPP into GAPS; C set if the table is full.
 PUSHGAP:        lda     RP + 1
@@ -2171,26 +2018,24 @@ SHHAND:         ldy     #0
                 jsr     HLOOK
                 bcc     @rts
                 stx     PREF
-                lda     HA
-                ldx     HA + 1
-                jsr     BUFPG
-                sta     OWP
-                ldy     #4              ; HA = its new start
+                ldy     #4              ; HADDR = its new start
                 lda     HA
                 clc
                 adc     (HP),y
-                sta     HA
+                sta     HADDRL,x
+                pha
                 iny
                 lda     HA + 1
                 adc     (HP),y
-                sta     HA + 1
-                ldx     PREF
                 sta     HADDRH,x
-                lda     HA
-                sta     HADDRL,x
-                ldx     HA + 1
+                tax
+                pla
                 jsr     BUFPG
                 sta     NWP
+                lda     HA              ; (HA: the old start)
+                ldx     HA + 1
+                jsr     BUFPG
+                sta     OWP
                 jmp     BUFMOVE
 @rts:           rts
 
@@ -2219,32 +2064,58 @@ ENDUSED:        inx
                 bne     ENDUSED
 @rts:           rts
 
+; A = the page of the end + 2 of an object of SPS bytes at A (low), X
+; (high), or for an open file's handle (HFLAG) the page after its buffer
+; (BUFPG): the page that must be below the next block for it to fit
+; there.  C set if that is past $FFFF.  Keeps X.
+OBJEND:         ldy     HFLAG
+                bne     BUFEND
+                clc
+                adc     SPS
+                tay
+                txa
+                adc     SPS + 1
+                bcs     @rts
+                cpy     #$FE            ; (+ 2: one more page if the low
+                adc     #0              ; byte is $FE or $FF)
+@rts:           rts
+; A = the page after the buffer of a handle at A (low), X (high): BUFPG
+; + 4.  C clear.  Keeps X, Y.
+BUFEND:         jsr     BUFPG
+                clc
+                adc     #4
+                rts
+
+; A dead object (a block of bytes) at HP, up to page X's start (DEADX),
+; or up to A (low), X (high) (DEAD).  Keeps X.
+DEADX:          lda     #0
+DEAD:           sec                     ; its size: the end - HP
+                sbc     HP
+                ldy     #1
+                sta     (HP),y
+                txa
+                sbc     HP + 1
+                iny
+                sta     (HP),y
+                lda     #TG_BYTES
+                sta     (HP)
+                rts
+
 ; ALLOCH's hook (HOLEHK, defs.s), STEPBLK: the object doesn't fit below
 ; HEAPLIM.
 ; If there is a block above HEAPNX, step over it: a dead object (a block
 ; of bytes) from HEAPNX to the block's end, HEAPNX there, HEAPLIM the
 ; next; C clear, to try again.  C set if there is none.  Keeps T0-T3.
-STEPBLK:        lda     HEAPLIM
-                cmp     #$FF            ; (none: C set)
-                beq     @rts
-                tax                     ; the block's first page,
+STEPBLK:        ldx     HEAPLIM         ; the block's first page
                 inx
+                sec                     ; (none: HEAPLIM is $FF; C set)
+                beq     @rts
                 jsr     ENDUSED         ; and X = its end
                 lda     HEAPNX          ; the dead object, at HEAPNX
                 sta     HP
                 lda     HEAPNX + 1
                 sta     HP + 1
-                lda     #TG_BYTES
-                sta     (HP)
-                ldy     #1
-                lda     #0              ; X * 256 - HEAPNX bytes
-                sec
-                sbc     HP
-                sta     (HP),y
-                iny
-                txa
-                sbc     HP + 1
-                sta     (HP),y
+                jsr     DEADX
                 stz     HEAPNX          ; HEAPNX at the block's end
                 stx     HEAPNX + 1
                 jsr     SETLIM
@@ -2286,8 +2157,13 @@ PLACE:          lda     GV              ; at the start of a pass?
                 jsr     NEXTUSED
                 stx     BNEXT
                 stz     BPEND
-                stz     HA              ; NEXTH: the first handle, from
-                lda     #>HEAPLO        ; HEAPLO
+                stz     HFLAG           ; (SHIFT may have left it set, if
+                                        ; it failed at a handle: then the
+                                        ; first object would be taken
+                                        ; for one, in pass 1 only)
+                lda     #<(HEAPLO - 1)  ; NEXTH: the first handle, from
+                sta     HA              ; HEAPLO
+                lda     #>(HEAPLO - 1)
                 sta     HA + 1
                 jsr     FINDH
 @pend:          lda     BPEND           ; past a handle's old buffer?
@@ -2302,99 +2178,9 @@ PLACE:          lda     GV              ; at the start of a pass?
                 lda     GV + 1
                 cmp     NEXTH + 1
                 bne     @mid
-                jmp     @handle
-@mid:           lda     BNEXT           ; no block above GF: done
-                cmp     #NPAGES
-                bne     @mid0
-                jmp     @rts
-@mid0:
-                lda     (GV)            ; live: threaded (top bit clear),
-                bpl     @live           ; or marked
-                lsr     a
-                bcc     @rts
-@live:          lda     GV              ; HP = the end of the chain: its
-                sta     HP              ; header
-                lda     GV + 1
-                sta     HP + 1
-@chain:         lda     (HP)
-                bmi     @size
-                ldy     #1
-                lda     (HP),y
-                tax
-                iny
-                lda     (HP),y
-                sta     HP + 1
-                stx     HP
-                bra     @chain
-@size:          ldy     #1              ; HS = its size
-                lda     (HP),y
-                sta     HS
-                iny
-                lda     (HP),y
-                sta     HS + 1
-@fit:           lda     HFLAG           ; a handle: to its buffer's end
-                beq     @fit1
-                lda     GF
-                ldx     GF + 1
-                jsr     BUFPG
-                clc
-                adc     #4
-                bcs     @past
-                bra     @fit2
-@fit1:          lda     GF              ; fits if GF + HS + 2 is below
-                clc                     ; page BNEXT
-                adc     HS
-                tax
-                lda     GF + 1
-                adc     HS + 1
-                bcs     @past
-                cpx     #$FE            ; (+ 2: one more page if the low
-                adc     #0              ; byte is $FE or $FF)
-                bcs     @past
-@fit2:          cmp     BNEXT
-                bcc     @rts
-@past:          ldx     BNEXT           ; no: past the block, to X
-                jsr     ENDUSED
-                lda     GPASS           ; (pass 2: the dead object)
-                beq     @moved
-                lda     #TG_BYTES
-                sta     (GF)
-                ldy     #1
-                lda     #0
-                sec
-                sbc     GF
-                sta     (GF),y
-                iny
-                txa
-                sbc     GF + 1
-                sta     (GF),y
-@moved:         stz     GF
-                stx     GF + 1
-                jsr     NEXTUSED        ; the next block
-                stx     BNEXT
-                cpx     #NPAGES
-                bne     @fit
-@rts:           lda     HFLAG           ; a handle: where it goes
-                beq     @rts1
-                stz     HFLAG
-                lda     GF
-                sta     PNEW
-                ldx     GF + 1
-                stx     PNEW + 1
-                lda     GPASS           ; (pass 2: its new address)
-                beq     @rts1
-                ldy     PREF
-                lda     GF
-                sta     HADDRL,y
-                txa
-                sta     HADDRH,y
-@rts1:          rts
-@handle:        lda     GV              ; NEXTH: the next after it
-                clc
-                adc     #1
+                lda     GV              ; NEXTH: the next after it
                 sta     HA
                 lda     GV + 1
-                adc     #0
                 sta     HA + 1
                 lda     NEXTR
                 sta     PREF
@@ -2433,26 +2219,85 @@ PLACE:          lda     GV              ; at the start of a pass?
                 sta     POLD
                 ldx     GV + 1
                 stx     POLD + 1
-                jsr     BUFPG
-                clc
-                adc     #4
+                jsr     BUFEND
                 sta     BPENDE
                 lda     #1
                 sta     BPEND
                 sta     HFLAG
-                jmp     @mid
+@mid:           lda     BNEXT           ; no block above GF: done
+                cmp     #NPAGES
+                beq     @rts
+                lda     (GV)            ; live: threaded (top bit clear),
+                bpl     @live           ; or marked
+                lsr     a
+                bcc     @rts
+@live:          lda     GV              ; HP = the end of the chain: its
+                sta     HP              ; header
+                lda     GV + 1
+                sta     HP + 1
+@chain:         lda     (HP)
+                bmi     @size
+                ldy     #1
+                lda     (HP),y
+                tax
+                iny
+                lda     (HP),y
+                sta     HP + 1
+                stx     HP
+                bra     @chain
+@size:          ldy     #1              ; SPS = its size
+                lda     (HP),y
+                sta     SPS
+                iny
+                lda     (HP),y
+                sta     SPS + 1
+@fit:           lda     GF              ; it fits if the page of its end
+                ldx     GF + 1          ; + 2 (OBJEND) is below page BNEXT
+                jsr     OBJEND
+                bcs     @past
+                cmp     BNEXT
+                bcc     @rts
+@past:          ldx     BNEXT           ; no: past the block, to X
+                jsr     ENDUSED
+                lda     GPASS           ; (pass 2: the dead object)
+                beq     @moved
+                lda     GF
+                sta     HP
+                lda     GF + 1
+                sta     HP + 1
+                jsr     DEADX
+@moved:         stz     GF
+                stx     GF + 1
+                jsr     NEXTUSED        ; the next block
+                stx     BNEXT
+                cpx     #NPAGES
+                bne     @fit
+@rts:           lsr     HFLAG           ; a handle: where it goes
+                bcc     @rts1
+                lda     GF
+                sta     PNEW
+                ldx     GF + 1
+                stx     PNEW + 1
+                lda     GPASS           ; (pass 2: its new address)
+                beq     @rts1
+                ldy     PREF
+                lda     GF
+                sta     HADDRL,y
+                txa
+                sta     HADDRH,y
+@rts1:          rts
 
-; NEXTH = the lowest address in HADDR at HA or above ($FFFF if none), and
+; NEXTH = the lowest address in HADDR above HA ($FFFF if none), and
 ; NEXTR its reference number.
 FINDH:          lda     #$FF
                 sta     NEXTH
                 sta     NEXTH + 1
                 ldx     #8
-@loop:          lda     HADDRL,x        ; at HA or above?
-                cmp     HA
-                lda     HADDRH,x
-                sbc     HA + 1
-                bcc     @next
+@loop:          lda     HA              ; above HA?
+                cmp     HADDRL,x
+                lda     HA + 1
+                sbc     HADDRH,x
+                bcs     @next
                 lda     HADDRL,x        ; and below NEXTH?
                 cmp     NEXTH
                 lda     HADDRH,x
@@ -2489,17 +2334,8 @@ PENDGO:         stz     BPEND
                 lda     PNEW + 1
                 adc     #0
                 sta     HP + 1
-                lda     #TG_BYTES       ; the dead object, to the buffer's
-                sta     (HP)            ; end
-                ldy     #1
-                lda     #0
-                sec
-                sbc     HP
-                sta     (HP),y
-                iny
-                lda     ENDPG
-                sbc     HP + 1
-                sta     (HP),y
+                ldx     ENDPG           ; the dead object, to the buffer's
+                jsr     DEADX           ; end
                 lda     POLD
                 ldx     POLD + 1
                 jsr     BUFPG
@@ -2524,8 +2360,7 @@ PENDGO:         stz     BPEND
 MEMHOOK:        lda     BPEND
                 beq     @gpass
                 jsr     PENDGO          ; (in pass 2 still: GPASS is 1)
-                lda     GF
-                sta     HEAPNX
+                stz     HEAPNX          ; (GF is a page start)
                 lda     GF + 1
                 sta     HEAPNX + 1
 @gpass:         lda     #1              ; (PLACE: the next pass is 1)
@@ -2584,15 +2419,10 @@ MARKMP:         ldx     #6              ; (MEMHOOK's RS, RL)
                 jsr     MEMCP
                 ldx     #6
                 jsr     PAGES
-                ldx     RSP + 6
                 lda     #1
-@mark:          cpx     REP + 6
-                bcs     @done
-                sta     USED,x
-                inx
-                bra     @mark
-@done:          sta     MANY            ; (A is 1)
-                rts
+                sta     MANY
+                ldy     #6
+                jmp     MARKY
 
 ; RS + X, RL + X = the start and length in the block object at MP.
 MEMCP:          ldy     #HDRLEN
@@ -2605,32 +2435,32 @@ MEMCP:          ldy     #HDRLEN
                 rts
 
 ; R0, a block: RS, RL = its start and length, and C clear (MP the
-; object).  C set if R0 isn't a block.
+; object), with Z set if it is a file handle (8 bytes long, not 7).  C
+; set if R0 isn't a block.
 MEMR0:          lda     R0
                 cmp     #TG_MEM
-                bne     @no
+                sec
+                bne     @rts
                 lda     R0 + 1
                 sta     MP
                 lda     R0 + 2
                 sta     MP + 1
                 ldx     #0
                 jsr     MEMCP
+                ldy     #1              ; a handle?
+                lda     (MP),y
+                cmp     #8
                 clc
-                rts
-@no:            sec
-                rts
+@rts:           rts
 
 ; Argument A, a block: R0 = it, and RS, RL its start and length.  A type
 ; error if it isn't one, or is a file handle (whose memory is ProDOS's).
 MEMARG:         jsr     ARGR0
                 jsr     MEMR0
-                bcs     @type
-                ldy     #1
-                lda     (MP),y
-                cmp     #8
-                beq     @type
+                bcs     MTYPE
+                beq     MTYPE
                 rts
-@type:          jmp     TYPERR
+MTYPE:          jmp     TYPERR
 
 ; s.indexOf(t), through SIDXHK (defs.s; the ROM's METHTAB names it):
 ; where t first appears in s, or -1.  A type error if t
@@ -2641,7 +2471,7 @@ SINDEXOF:       jsr     GETARG0
                 ldx     #R1
                 ldy     #SB - SA
                 jsr     VIEW
-                bcs     @type
+                bcs     MTYPE
                 stz     IDX
                 stz     IDX + 1
 @try:           lda     SAL             ; is what's left of s long enough?
@@ -2675,33 +2505,26 @@ SINDEXOF:       jsr     GETARG0
                 bra     @try
 @none:          jmp     MINUS1
 @found:         jmp     RETIDX
-@type:          jmp     TYPERR
 
 ; The printer's hook (PRHOOK, defs.s): print the block in R0 as
 ; <length bytes at start>, in decimal; anything else is a function.
 PRMEM:          jsr     MEMR0
                 bcc     @mem
                 jmp     PRFN
-@mem:           lda     #'<'
-                jsr     PRCH
-                ldy     #1              ; a file handle: <file n>, or
-                lda     (MP),y          ; <file closed>
-                cmp     #8
-                bne     @block
-                lda     #<FILEMSG
+@mem:           bne     @block          ; a file handle: <file n>, or
+                lda     #<FILEMSG       ; <file closed>
                 ldy     #>FILEMSG
                 jsr     STROUT
+                ldx     #0              ; (its reference number, or 0)
                 ldy     #HDRLEN + 4
                 lda     (MP),y
-                bne     @ref
+                bne     @num
                 lda     #<CLOSEDMSG
                 ldy     #>CLOSEDMSG
                 jsr     STROUT
                 bra     @end
-@ref:           ldx     #0
-                jsr     PRNUM
-                bra     @end
-@block:
+@block:         lda     #'<'
+                jsr     PRCH
                 lda     RL
                 ldx     RL + 1
                 jsr     PRNUM
@@ -2710,11 +2533,11 @@ PRMEM:          jsr     MEMR0
                 jsr     STROUT
                 lda     RS
                 ldx     RS + 1
-                jsr     PRNUM
+@num:           jsr     PRNUM
 @end:           lda     #'>'
                 jmp     PRCH
 BYTESAT:        .byte   " bytes at ", 0
-FILEMSG:        .byte   "file ", 0
+FILEMSG:        .byte   "<file ", 0
 CLOSEDMSG:      .byte   "closed", 0
 
 ; Print A (low), X (high), 0-65535, in decimal.
@@ -2735,7 +2558,7 @@ PRNUM:          stz     IV              ; IV = it as an integer value (tag
 ; while a line runs) and copied into a string by MKSTR; a longer one is
 ; read straight into a new heap string (NEWSTR).  A file of 64K or more is
 ; a "string too long" error (LONGERR), even with a fallback.  The file is
-; closed on success; on a failure FAIL closes it.
+; left open, for OKR0 or FAIL to close.
 READF:          jsr     GETPATH
                 bcs     @rts
                 jsr     OPENEOF         ; EOF = the file's length
@@ -2743,10 +2566,7 @@ READF:          jsr     GETPATH
                 bne     @long           ; (64K or more)
                 lda     EOF             ; read all of it
                 ldx     EOF + 1
-                jsr     READN
-                bcs     @rts
-                jsr     CLOSE1
-                clc
+                jmp     READN
 @rts:           rts
 @long:          jsr     CLOSE1
                 jmp     LONGERR
@@ -2761,9 +2581,7 @@ READN:          sta     RWCNT           ; RWCNT and CNT = the length
                 bne     @heap           ; (256 or more)
                 lda     CNT             ; 255 or fewer: into IN, then a
                 beq     @in             ; string (nothing to read)
-                stz     RWBUF           ; (<IN is 0)
-                lda     #>IN
-                sta     RWBUF + 1
+                jsr     INBUF
                 jsr     READBUF
                 bcs     @rts2
 @in:            lda     CNT
@@ -2793,19 +2611,16 @@ GETPATH:        lda     #0
 GETPATHA:       pha
                 jsr     CLOSE1
                 pla
-                jsr     ARGR0           ; R0, SA = the argument
-                jsr     R0STR
-                bcc     @str
-                jmp     TYPERR
-@str:           lda     SAL + 1
+                jsr     STRARG          ; R0, SA = the argument (a string)
+                lda     SAL + 1
                 bne     @bad            ; (256 or more)
                 lda     SAL
                 cmp     #65
                 bcs     @bad            ; (65 or more)
                 sta     PATH
-                ldy     #0
-@char:          cpy     SAL
-                beq     @ok
+                tay
+@char:          dey                     ; (from the last: Y is 64 or less)
+                bmi     @ok
                 lda     (SA),y
                 and     #$7F
                 cmp     #'a'
@@ -2814,36 +2629,31 @@ GETPATHA:       pha
                 bcs     @put
                 and     #$DF            ; (a small letter: a capital)
 @put:           sta     PATH + 1,y
-                iny
                 bra     @char
 @ok:            clc
                 rts
 @bad:           lda     #E_BADPATH
                 sec
                 rts
+PTYPE:          jmp     TYPERR          ; (for branches)
 
-; RS, RL = argument 1's bytes, for os.writefile: a memory
-; block's, or a string's (ARG1STR), a view of it.  A type error if it is
-; neither.
+; RS, RL = argument 1's bytes, for os.writefile and h.write: a memory
+; block's, or a string's, a view of it.  A type error if it is neither.
 ARG1BYTES:      lda     #1
                 jsr     ARGR0
                 jsr     MEMR0           ; a block: RS, RL
                 bcc     ARG1RTS
-; It is viewed in a copy in R2: GETPATH fetches the path with GETARG
-; into R1, and a string of 1 or 2 characters is kept inside the value
-; itself, so a view of it in R1 would then see the path (VIEW, value.s).
-; Opening the file leaves R2 alone.  (The fix is PR #3's.)
-ARG1STR:        lda     #1
-                jsr     GETARG          ; R1 = s
-                ldx     #R1
-                ldy     #R2
-                jsr     MOVR            ; R2 = s
+; A string is viewed in a copy in R2: GETPATH fetches the path with
+; GETARG into R1 and R0, and a string of 1 or 2 characters is kept inside
+; the value itself, so a view of it in R0 or R1 would then see the path
+; (VIEW, value.s).  Opening the file leaves R2 alone.  (The fix is PR
+; #3's.)
+                jsr     R0TOR2          ; R2 = s (MEMR0 left R0 alone)
                 ldx     #R2
                 ldy     #SB - SA
                 jsr     VIEW            ; SB, SBL = a view of s
-                bcc     @str
-                jmp     TYPERR          ; (not a string)
-@str:           ldx     #3              ; as a block's (RS, RL)
+                bcs     PTYPE           ; (not a string)
+                ldx     #3              ; as a block's (RS, RL)
 @rs:            lda     SB,x
                 sta     RS,x
                 dex
@@ -2869,17 +2679,28 @@ CREATEF:        jsr     GETPATH
                 MLICALL M_SETEOF, EOFP
 @rts:           rts
 
-; Open PATH (OPENF), and EOF = its length (OPENEOF).  C set, with
-; ProDOS error A, if it can't; for OPENEOF, Z clear if the file is 64K
-; or more.
+; EOF = 0.  Keeps A, X and Y.
+EOF0:           stz     EOF
+                stz     EOF + 1
+                stz     EOF + 2
+                rts
+
+; Open PATH (OPENF), and EOF = its length (OPENEOF), and RL its low 16
+; bits.  C set, with ProDOS error A, if it can't; for OPENEOF, Z clear if
+; the file is 64K or more.
 OPENEOF:        jsr     OPENF
                 bcs     @rts
                 MLICALL M_GETEOF, EOFP
                 bcs     @rts
+                ldx     #1
+@rl:            lda     EOF,x
+                sta     RL,x
+                dex
+                bpl     @rl
                 lda     EOF + 2
 @rts:           rts
-; OPENF: its reference number goes in the parameters of READ, WRITE and
-; the EOF calls.  The file has a handle, as os.open's (HMAKE), with its
+; OPENF: its reference number goes in the other calls' parameters
+; (HMAKE's SETREF), and in ONEREF.  The file has a handle, as os.open's (HMAKE), with its
 ; buffer in the heap after it; nothing keeps the handle, but while it is
 ; the one-shot file (ONEREF) the collector keeps it as if it were kept
 ; (PLACE), until CLOSE1.  (So the heap may move: a raw pointer into it
@@ -2889,6 +2710,22 @@ OPENF:          jsr     HMAKE           ; (R0 = the handle)
                 lda     OPENREF
                 sta     ONEREF          ; (for CLOSE1)
 @rts:           rts
+
+; R0 = a string of the Y characters at A (low), X (MKSTR).
+YSTR:           sta     SA
+                stx     SA + 1
+                sty     SAL
+                stz     SAL + 1
+                jmp     MKSTR
+
+; RWBUF = IN (INBUF), and RWCNT = X (low), Y (SETRW): for READBUF or
+; WRITEBUF.
+SETRW:          stx     RWCNT
+                sty     RWCNT + 1
+INBUF:          stz     RWBUF           ; (<IN is 0)
+                lda     #>IN
+                sta     RWBUF + 1
+                rts
 
 ; Read RWCNT bytes of the open file to RWBUF.  C set, with ProDOS error
 ; A, if it can't (at the file's end too).
@@ -2908,11 +2745,10 @@ WRITEBUF:       MLICALL M_WRITE, RWP
 OKEND:          stz     OSERR
 CLOSE1:         ldx     ONEREF
                 beq     @rts
-                stx     CLOSEP + 1
-                stz     ONEREF
                 MLICALL M_CLOSE, CLOSEP
+                ldx     ONEREF          ; (no longer the one-shot file,
+                stz     ONEREF          ; either way)
                 bcs     @rts
-                ldx     CLOSEP + 1
                 stz     HADDRL,x
                 stz     HADDRH,x
 @rts:           rts
@@ -2933,27 +2769,23 @@ SAVOUT:         pha
                 phy
                 and     #$7F            ; (as it goes in the file)
                 cmp     #$0D
-                bne     @notcr
-                stz     OCOL            ; a Return: a new row
-                bra     @put
-@notcr:         inc     OCOL            ; (past 255 it wraps, but such a
-                ldx     STATE           ; row can't be read back anyway)           ; 0, 1 or 2: @code, @str or
-                beq     @code           ; @esc
+                beq     @cr             ; a Return: a new row
+                inc     OCOL            ; (past 255 it wraps, but such a
+                                        ; row can't be read back anyway)
+                ldx     STATE           ; 0, 1 or 2: code, a string, an
+                beq     @code           ; escape
                 dex
-                beq     @str
-@esc:           dec     STATE           ; back in the string
-                bra     @put
-@str:           cmp     #'\'
-                bne     @strend
-                inc     STATE           ; an escape: skip the next
-                bra     @put
-@strend:        cmp     #'"'
+                bne     @state          ; an escape: back in the string (1)
+                cmp     #'"'
+                beq     @state          ; the string ends (0)
+                cmp     #'\'
                 bne     @put
-                stz     STATE           ; the string ends
-                bra     @put
+                ldx     #2              ; an escape: skip the next
+                bra     @state
 @code:          cmp     #'"'
                 bne     @space
-                inc     STATE           ; a string starts
+                inx                     ; a string starts (1)
+@state:         stx     STATE
                 bra     @put
 @space:         cmp     #' '            ; ", " in a long row: ",", Return
                 bne     @put            ; (and "; " and "{ ", as a
@@ -2967,7 +2799,8 @@ SAVOUT:         pha
 @long:          bit     OCOL            ; 128 or more?
                 bpl     @put            ; (not long yet: the space)
                 lda     #$0D            ; the Return in place of the
-                stz     OCOL            ; space, and a new row
+                                        ; space, and a new row
+@cr:            stz     OCOL
 @put:           sta     PREV
                 ldx     WPOS            ; the character into IN
                 sta     IN,x
@@ -2983,15 +2816,12 @@ SAVOUT:         pha
 ; Write the WPOS bytes in IN (256 if WPOS is 0) to the file, unless a
 ; write has failed already.
 ; WPOS becomes 0.  A failed write's error goes in OSERR, for OSAVE.
-WFLUSH:         lda     WPOS            ; RWCNT = WPOS, or 256 for 0
-                sta     RWCNT
-                stz     RWCNT + 1
+WFLUSH:         ldy     #0              ; WPOS bytes, or 256 for 0
+                ldx     WPOS
                 bne     @1
-                inc     RWCNT + 1
+                iny
 @1:             stz     WPOS
-                stz     RWBUF           ; (<IN is 0)
-                lda     #>IN
-                sta     RWBUF + 1
+                jsr     SETRW
                 lda     OSERR
                 bne     @rts            ; (a write has failed: no more)
                 jsr     WRITEBUF
@@ -3023,7 +2853,8 @@ RSP     = LOWV + 15
 REP     = LOWV + 16
                                         ; (6 more bytes)
 MANY    = LOWV + 23                     ; there may be blocks (MEMHOOK)
-ONEREF  = LOWV + 24                     ; the one-shot file (0: none)
+                                        ; (LOWV + 24 is free: ONEREF is
+                                        ; in CLOSEP)
 HADDRL  = LOWV + 25                     ; HADDR + r: the address of the
 HADDRH  = LOWV + 34                     ; handle with reference number r
                                         ; (1 to 8; 0 if none)
@@ -3036,29 +2867,25 @@ BPEND   = LOWV + 50                     ; one's buffer is to move: once
 BPENDE  = LOWV + 51                     ; past this page, where it was
 POLD    = LOWV + 52                     ; and where it went (also SHIFT's
 PNEW    = LOWV + 54                     ; flags)
-PREF    = LOWV + 56                     ; BUFMOVE: the file, the old
-OWP     = LOWV + 57                     ; buffer's page, the new one's,
-NWP     = LOWV + 58
-ENDPG   = LOWV + 59                     ; and the page after it
-BMSET   = LOWV + 60                     ; BITMAP4: set or clear, and the
-BMBIT   = LOWV + 61                     ; bit
+                                        ; (LOWV + 56 and + 58 are free:
+                                        ; PREF and NWP are in SBUFP)
+OWP     = LOWV + 57                     ; BUFMOVE: the old buffer's page
+ENDPG   = LOWV + 59                     ; and the page after the new one
+BMSET   = LOWV + 60                     ; BITMAP4: set or clear
 CXSAVE  = LOWV + 62                     ; CXOFF: RDCXROM
-DROPF   = LOWV + 63                     ; SHIFT: drop the next object
-MARK    = LOWV + 64                     ; HLEFT: the file's mark
 SLOTN   = LOWV + 67                     ; SLOTARG: $Cn for slot n
 KSAVE   = LOWV + 68                     ; SETKSW: the input hook it had
 FREED   = LOWV + 70                     ; MEMHOOK: a block was given up
 GPASS:          .byte   1               ; PLACE: 0 in the collector's pass
                                         ; 1, 1 in pass 2
 BNEXT   = LOWV + 71                     ; PLACE: the next block's page
-HS      = LOWV + 72                     ; PLACE: the object's size
 SPC     = LOWV + 74                     ; SHIFT: where the next object
 SPP     = LOWV + 76                     ; goes, where this one goes, its
 SPS     = LOWV + 78                     ; size, the page of its end + 2,
 SPE     = LOWV + 80
-SHO     = LOWV + 81                     ; how far it moves (or its run),
-GAPEND  = LOWV + 83                     ; and the end of the gaps' table
-LOWLEN  = 85
+SHO     = LOWV + 81                     ; and how far it moves
+LOWLEN  = 83                            ; (LOWV + 24, 56, 58, 61, 63 to 66,
+                                        ; 72 and 73 are free)
                 .assert LOWV + LOWLEN <= DSLOT, error, "LOWV"
 NPAGES          = >RUN                  ; (no block is at RUN or above)
 USED:           .res    NPAGES          ; nonzero: page X is a block's
@@ -3073,12 +2900,14 @@ RWREF:          .byte   0               ; the file,
 RWBUF:          .word   0               ; where the data is,
 RWCNT:          .word   0               ; how many bytes,
 RWDONE:         .word   0               ; and how many were moved
-CLOSEP:         .byte   1, 0            ; CLOSE: the one-shot file (0:
-                                        ; all files, for os.quit)
+CLOSEP:         .byte   1               ; CLOSE: the one-shot file, if
+ONEREF:         .byte   0               ; one is open (0: none; and all
+                                        ; files, for os.quit)
 GCLOSEP:        .byte   1, 0            ; CLOSE: a handle's file
-SBUFP:          .byte   2               ; SET_BUF: the file and the new
-SBUFREF:        .byte   0               ; buffer
-                .word   0
+SBUFP:          .byte   2               ; SET_BUF (BUFMOVE): the file,
+PREF:           .byte   0               ; and the new buffer, at page NWP
+                .byte   0
+NWP:            .byte   0
 NLP:            .byte   3               ; NEWLINE: the file,
 NLREF:          .byte   0
 NLMASK:         .byte   0               ; the mask (0: off),

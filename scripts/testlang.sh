@@ -2436,9 +2436,12 @@ c += os.cat().length() {RBRACE}
 [true, 140, 2560]' 8
 
 # os.bload at $2000, over the heap's objects: they move up out of its
-# way, the call's own file (its handle and buffer) with them.
+# way, the call's own file (its handle and buffer) with them.  (The page
+# is cleared first: it holds what EDEN.SYSTEM's loader left there, which
+# changes with every build.)
 checktail "os.bload moves its own file's buffer" 'let g = gr.page(1)
-{WAIT6}gr.hoval(g, 140, 96, 100, 60)
+{WAIT6}gr.clear(g)
+{WAIT}gr.hoval(g, 140, 96, 100, 60)
 {WAIT}let s1 = 0
 for (let i = 0; i < 8192; i += 16) {LBRACE}
 s1 += hw.peek(8192 + i) {RBRACE}
@@ -2465,7 +2468,7 @@ os.open("P").read(2).length()
 >for (let i = 0; i < 8192; i += 16) {
 +  s2 += hw.peek(8192 + i) }
 >[s1 == s2, s1, k[299], hw.peek(134)]
-[true, 56803, [299, "s299"], 64]
+[true, 258, [299, "s299"], 64]
 >os.open("P").read(2).length()
 2' 6
 
@@ -2819,7 +2822,7 @@ let h = gr.page(2)
 >for (let i = 0; i < 400; i += 1) {
 +  j = [i, i, i, i, i] }
 >[k[49], p(243), k.length()]
-[[199, "t199"], 153, 50]
+[[199, "t199"], 151, 50]
 >g = null; t = null
 >let h = gr.page(2)
 >[p(133), p(134), p(243), k[0]]
