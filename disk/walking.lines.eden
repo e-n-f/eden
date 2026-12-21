@@ -1,5 +1,5 @@
 () => {
-  let lines = [for (let i = 0; i < 40; i += 1)[-1, -1, -1, -1]]
+  let lines = [for (let i in 40)[-1, -1, -1, -1]]
   let g = gr.page(1)
   g.show()
   g.clear()

@@ -595,22 +595,33 @@ FOR:            jsr     NEXTLP          ; past "for ("
                 pla
                 rts
 
-; FORIN: for (name in coll) block.  The name is on the value stack (as a
-; TG_NAME value, pushed by POSTFIX or by STMT's let), and the current
-; token is in.  The collection and the position in it (an integer) are
-; pushed above the name, so the value stack has, from the top: the
-; position (bytes 0-2), the collection (3-5), the name (6-8).  The 6502
-; stack has where the body starts (low, high).  Each pass sets the
-; variable to the next element (NEXTEL) and runs the body.  When
-; skipping, nothing was pushed (PUSHV and PUSHNX do nothing then), and
-; the body is only read through.
+; FORIN: for (name in coll) block, or for (name in start, coll) block.
+; The name is on the value stack (as a TG_NAME value, pushed by POSTFIX
+; or by STMT's let), and the current token is in.  The position in the
+; collection (an integer: start, or 0) and the collection are pushed
+; above the name, so the value stack has, from the top: the collection
+; (bytes 0-2), the position (3-5), the name (6-8).  The 6502 stack has
+; where the body starts (low, high).  Each pass sets the variable to
+; the next element (NEXTEL) and runs the body.  When skipping, nothing
+; was pushed (PUSHV and PUSHNX do nothing then), and the body is only
+; read through.
 FORIN:          jsr     NEXT            ; past in
-                jsr     EXPR1
-                jsr     PUSHV           ; the collection
+                jsr     EXPR1           ; the collection, or the start
+                ldx     TOK
+                cpx     #T_COMMA
+                beq     @from
+                jsr     R0TOR1          ; (the collection)
                 stz     R0              ; position 0
                 stz     R0 + 1
                 stz     R0 + 2
                 jsr     PUSHV
+                jsr     R1TOR0
+                bra     @coll
+@from:          jsr     STARTV          ; the start: the position
+                jsr     PUSHV
+                jsr     NEXT            ; past the ,
+                jsr     EXPR1
+@coll:          jsr     PUSHV           ; the collection
                 jsr     EXPRP           ; past the ")"
                 jsr     HERE            ; where the body starts
                 pha
@@ -638,18 +649,19 @@ FORIN:          jsr     NEXT            ; past in
 
 ; NEXTEL: R0 = the next element of the collection on the value stack (a
 ; list's values, a string's characters as 1-character strings, a dict's
-; keys), and move the position on by one.  The collection's value ends 5
-; bytes from the top, and the position (an integer, so its low and high
-; bytes are at 1 and 2) is on top.  C set if there are no more.  Other
+; keys, or for an integer n, 0 to n - 1: none if n is negative), and
+; move the position on by one.  The collection is on top of the value
+; stack, and the position under it (an integer, so its low and high
+; bytes are at 4 and 5).  C set if there are no more.  Other
 ; types are a type error.  Positions are counted afresh each pass, so a
 ; list that grows during the loop gives its new values too.
-NEXTEL:         ldy     #5
+NEXTEL:         ldy     #2
                 jsr     PEEKY           ; R0 = the collection
-                ldy     #1              ; IDX = the position, and add 1
+                ldy     #4              ; IDX = the position, and add 1
                 ldx     #2              ; to the one on the value stack
                 sec                     ; (the 1)
 @inc:           lda     (VSP),y
-                sta     IDX - 1,y
+                sta     IDX - 4,y
                 adc     #0
                 sta     (VSP),y
                 iny
@@ -672,12 +684,31 @@ NEXTEL:         ldy     #5
                 jsr     GETELEM         ; R0 = element IDX
                 clc
 @done:          rts
-@str:           jsr     R0STR           ; SA, LEN = the string (C set if
+@str:           tax                     ; an integer, 0-65535 (tag 0):
+                bne     @neg            ; the position, while it is below
+                lda     IDX             ; it
+                cmp     R0 + 1
+                lda     IDX + 1
+                sbc     R0 + 2
+                bcs     @done
+                lda     IDX
+                ldx     IDX + 1
+                jmp     SETINT          ; (C clear)
+@neg:           cmp     #$FF            ; a negative one: none (C set)
+                beq     @done
+                jsr     R0STR           ; SA, LEN = the string (C set if
                 bcs     @type           ; it isn't one)
                 jsr     IDXGE
                 bcs     @done
                 jmp     STRCHAR         ; R0 = character IDX (C clear)
 @type:          jmp     TYPERR
+
+; STARTV: R0, for (name in start, coll)'s start, must be an integer,
+; taken as 16 bits unsigned (so a negative one is past any end), unless
+; skipping: a float or anything else is a type error.
+STARTV:         jsr     IFRUN
+                ldx     #R0
+                jmp     INTX
 
 ; IDXGE: C set if IDX >= LEN (unsigned 16-bit).
 IDXGE:          lda     IDX

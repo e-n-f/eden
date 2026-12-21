@@ -209,7 +209,7 @@ check "indexing" '[10,20,30][-1]\n[10,20,30][3]\n"hello"[1]\n"hello"[-1]\n[[1,2]
 >[1]["a"]
 ?type error'
 
-check "list methods" '[1,2,3].length()\n[1,2].push(3)\n[].push(1)\n[1,2,3].pop()\n[[].pop()]\n[1,2,3,4,5].slice(1,-1)\n[1,"a",2.5].indexOf(2.5)\n' \
+check "list methods" '[1,2,3].length()\n[1,2].push(3)\n[].push(1)\n[1,2,3].pop()\n[[].pop()]\n[1,"a",[2.5]].join()\n[1,"a",2.5].indexOf(2.5)\n' \
 '>[1,2,3].length()
 3
 >[1,2].push(3)
@@ -220,25 +220,19 @@ check "list methods" '[1,2,3].length()\n[1,2].push(3)\n[].push(1)\n[1,2,3].pop()
 3
 >[[].pop()]
 [null]
->[1,2,3,4,5].slice(1,-1)
-[2, 3, 4]
+>[1,"a",[2.5]].join()
+"1a[2.5]"
 >[1,"a",2.5].indexOf(2.5)
 2'
 
 # (A string's indexOf is EDEN.SYSTEM's: without it, no method.)
-check "string methods" '"hello".length()\n"hello".slice(1,3)\n"hello".slice(-3)\n"hi".slice(5)\n"banana".indexOf("nan")\n[1,2,3].slice(1).indexOf(3)\n' \
+check "string methods" '"hello".length()\n"banana".indexOf("nan")\n"ab".join()\n' \
 '>"hello".length()
 5
->"hello".slice(1,3)
-"el"
->"hello".slice(-3)
-"llo"
->"hi".slice(5)
-""
 >"banana".indexOf("nan")
 ?no method error
->[1,2,3].slice(1).indexOf(3)
-1'
+>"ab".join()
+?no method error'
 
 check "method errors" '[1,2].foo()\n[1].push()\n(5).length()\n"ab".push(1)\n"x".y\nmath.foo()\ncon.print\n[,]\n{^X}' \
 '>[1,2].foo()
@@ -715,6 +709,84 @@ check "for in" 'let l = []\nfor (let x in [1, 2, 3]) {LBRACE}\nl.push(x * x) {RB
 >for (x in []) { l = 0 } x
 "i"'
 
+# for (x in n) counts from 0 to n - 1; for (x in b, c) starts at b,
+# where c is a count, a list, a string or a dict.  A start at or past the end
+# (or negative) runs nothing; a start that isn't whole is a type error.
+check "for counts and ranges" '[for (let i in 5) i]
+[for (let i in 2, 5) i]
+let a = [10, 20, 30, 40]
+[for (let x in 2, a) x]
+[for (let c in 1, "hello") c].join()
+[for (let i in -1, 3) i]
+[for (let i in 0.5, 3) i]
+[for (let i in 5, 3) i]
+' \
+'>[for (let i in 5) i]
+[0, 1, 2, 3, 4]
+>[for (let i in 2, 5) i]
+[2, 3, 4]
+>let a = [10, 20, 30, 40]
+>[for (let x in 2, a) x]
+[30, 40]
+>[for (let c in 1, "hello") c].join()
+"ello"
+>[for (let i in -1, 3) i]
+[]
+>[for (let i in 0.5, 3) i]
+?type error
+>[for (let i in 5, 3) i]
+[]'
+
+check "for counts, in a function" 'let n = 0
+for (let i in 1000) {LBRACE} n += i {RBRACE}
+{WAIT6}n
+let f = (l) => [for (let i in 1, l) i]
+f
+[f(3), f("ab"), f(0)]
+let d = {LBRACE}"a": 1, "b": 2, "c": 3{RBRACE}
+[for (let k in 1, d) k]
+' \
+'>let n = 0
+>for (let i in 1000) { n += i }
+>n
+499500
+>let f = (l) => [for (let i in 1, l) i]
+>f
+(l) => [for (let i in 1, l) i]
+>[f(3), f("ab"), f(0)]
+[[1, 2], ["b"], []]
+>let d = {"a": 1, "b": 2, "c": 3}
+>[for (let k in 1, d) k]
+["b", "c"]'
+
+# l.join() is to.str of each element, one after another, strings as
+# they are (all 8 bits of each character); as long as to.str allows.
+check "join" '[].join()
+["a", "b"].join()
+[1, ["a"], 2.5, null].join()
+let l = [for (let i in 300) i]
+{WAIT9}let s = l.join()
+{WAIT6}[s.length(), s[789]]
+let t = "a\x00\x80\xff\x0d\x84b"
+[for (let c in t) c].join() == t
+[1].join(2)
+' \
+'>[].join()
+""
+>["a", "b"].join()
+"ab"
+>[1, ["a"], 2.5, null].join()
+"1[\"a\"]2.5null"
+>let l = [for (let i in 300) i]
+>let s = l.join()
+>[s.length(), s[789]]
+[790, "9"]
+>let t = "a\x00\x80\xff\x0d\x84b"
+>[for (let c in t) c].join() == t
+true
+>[1].join(2)
+?arg count error'
+
 check "nested loops" 'let l = []\nfor (let i = 0; i < 3; i += 1) {LBRACE}\nlet t = i * 2\nfor (let j in [1, 2, 3]) {LBRACE}\nif (j == 2) {LBRACE} continue {RBRACE}\nif (j > i) {LBRACE} break {RBRACE}\nl.push(t + j) {RBRACE} {RBRACE}\nl
 {WAIT}t
 let i = 0
@@ -738,7 +810,7 @@ t
 check "statement errors" 'break
 {^X}for (1 in [1]) {LBRACE}{RBRACE}
 {^X}for (let z = 1 in [1]) {LBRACE}{RBRACE}
-{^X}for (x in 5) {LBRACE}{RBRACE}
+{^X}for (let x in null) {LBRACE}{RBRACE}
 if (1) {LBRACE}{RBRACE}
 else {LBRACE}{RBRACE}
 {^X}' \
@@ -751,7 +823,7 @@ else {LBRACE}{RBRACE}
 >for (let z = 1 in [1]) {}
                 ^
 ?syntax error
->for (x in 5) {}
+>for (let x in null) {}
 ?type error
 >if (1) {}
 ?type error
@@ -1062,28 +1134,36 @@ check "to.str longer than 255" 'let l = []
 for (let i = 0; i < 100; i += 1) {LBRACE}
 {WAIT}l.push(i) {RBRACE}
 {WAIT6}let t = to.str(l)
-{WAIT6}[t.length(), t.slice(380)]
+{WAIT6}t.length()
+[for (let c in 380, t) c].join()
 let s = "0123456789"
 for (let i = 0; i < 10; i += 1) {LBRACE}
 {WAIT}s += s {RBRACE}
 {WAIT9}to.str([s, s, s, s, s, s, s])
 {WAIT9}{WAIT9}let u = to.str([s, s])
-{WAIT9}{WAIT9}{WAIT9}{WAIT9}[u.length(), u.slice(10239, 10245)]
+{WAIT9}{WAIT9}{WAIT9}{WAIT9}u.length()
+let b = 10239
+[for (let i in b, b + 6) u[i]].join()
 ' \
 '>let l = []
 >for (let i = 0; i < 100; i += 1) {
 +  l.push(i) }
 >let t = to.str(l)
->[t.length(), t.slice(380)]
-[390, "7, 98, 99]"]
+>t.length()
+390
+>[for (let c in 380, t) c].join()
+"7, 98, 99]"
 >let s = "0123456789"
 >for (let i = 0; i < 10; i += 1) {
 +  s += s }
 >to.str([s, s, s, s, s, s, s])
 ?too long error
 >let u = to.str([s, s])
->[u.length(), u.slice(10239, 10245)]
-[20488, "789\", "]' 10
+>u.length()
+20488
+>let b = 10239
+>[for (let i in b, b + 6) u[i]].join()
+"789\", "' 10
 
 # Underflow: a result under 2^-127 (about 5.9e-39) is 0, from reading
 # a number, multiplying or dividing; never an exponent of 0 with a
@@ -1249,11 +1329,13 @@ check "-1.0 and exponents" '[0.5 - 1.5 == -1, 1/3 - 4/3]
 
 # More than the mark stack's 1,792 objects waiting to be looked at: the
 # collector walks the heap again for them (WALK once used the last
-# collection's bounds, and freed what they led to).
+# collection's bounds, and freed what they led to).  to.keys makes a
+# list with room for exactly its one value; 1,850 literals [i], with
+# room for 4, don't fit.
 W9='{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}'
 check "the mark stack overflows" "let l = []
 for (let i = 0; i < 1850; i += 1) {LBRACE}
-l.push([i].slice())
+l.push(to.keys({LBRACE}i: 0{RBRACE}))
 {RBRACE}
 $W9$W9${W9}for (let j = 0; j < 3000; j += 1) {LBRACE}
 [j] {RBRACE}
@@ -1263,7 +1345,7 @@ $W9${W9}[s, l[1849], l[5]]
 " \
 '>let l = []
 >for (let i = 0; i < 1850; i += 1) {
-+  l.push([i].slice())
++  l.push(to.keys({i: 0}))
 +}
 >for (let j = 0; j < 3000; j += 1) {
 +  [j] }
@@ -1901,7 +1983,8 @@ check "string indexOf" '"banana".indexOf("nan")
 ?type error'
 
 check "os files" 'os.prefix()
-{WAIT6}os.cat().slice(0, 2)
+{WAIT6}let c = os.cat()
+{WAIT6}[c[0], c[1]]
 {WAIT6}os.writefile("HI", "hello\{n}")
 {WAIT9}os.readfile("hi")
 {WAIT6}os.readfile("nope", null)
@@ -1911,7 +1994,8 @@ os.delete("hi")
 ' \
 '>os.prefix()
 "/EDEN/"
->os.cat().slice(0, 2)
+>let c = os.cat()
+>[c[0], c[1]]
 ["PRODOS", "EDEN.SYSTEM"]
 >os.writefile("HI", "hello\n")
 true
@@ -2370,7 +2454,8 @@ checktail "file buffers out of a new block's way" 'let h = os.open("PRODOS")
 {WAIT9}w.write(b)
 {WAIT6}w.close()
 {WAIT6}os.readfile("T7") == a + b
-{WAIT6}h.read(4) == c.slice(0, 4)
+{WAIT6}let d = [for (let i in 4) c[i]]
+{WAIT6}d.join() == h.read(4)
 ' \
 '>[a == h.read(300), b == c]
 [true, true]
@@ -2386,7 +2471,8 @@ true
 true
 >os.readfile("T7") == a + b
 true
->h.read(4) == c.slice(0, 4)
+>let d = [for (let i in 4) c[i]]
+>d.join() == h.read(4)
 true' 10
 
 # A handle that is no longer kept still holds its file open until a
@@ -2809,8 +2895,8 @@ for (let i = 0; i < 200; i += 1) {LBRACE}
 k.push([i, "t" + to.str(i)]) {RBRACE}
 {WAIT9}{WAIT9}[k[199], p(243)]
 gr.page(2)
-{WAIT9}k = k.slice(150)
-let j = 0
+{WAIT9}k = [for (let x in 150, k) x]
+{WAIT6}let j = 0
 for (let i = 0; i < 400; i += 1) {LBRACE}
 j = [i, i, i, i, i] {RBRACE}
 {WAIT9}{WAIT9}[k[49], p(243), k.length()]
@@ -2827,12 +2913,12 @@ let h = gr.page(2)
 [[199, "t199"], 136]
 >gr.page(2)
 ?memory in use error
->k = k.slice(150)
+>k = [for (let x in 150, k) x]
 >let j = 0
 >for (let i = 0; i < 400; i += 1) {
 +  j = [i, i, i, i, i] }
 >[k[49], p(243), k.length()]
-[[199, "t199"], 151, 50]
+[[199, "t199"], 152, 50]
 >g = null; t = null
 >let h = gr.page(2)
 >[p(133), p(134), p(243), k[0]]
@@ -2869,8 +2955,8 @@ let t = os.bload("pic", 16384)
 for (let i = 0; i < 560; i += 1) {LBRACE}
 k.push([i, "s" + to.str(i)]) {RBRACE}
 {WAIT9}{WAIT9}{WAIT9}gr.page(1)
-{WAIT9}k = k.slice(200)
-let f = (x) => x[0]
+{WAIT9}k = [for (let x in 200, k) x]
+{WAIT9}let f = (x) => x[0]
 {WAIT9}g = gr.page(1)
 {WAIT9}{WAIT9}let s = 0
 for (let x in k) {LBRACE} s += f(x) {RBRACE}
@@ -2886,7 +2972,7 @@ true
 +  k.push([i, "s" + to.str(i)]) }
 >gr.page(1)
 ?memory in use error
->k = k.slice(200)
+>k = [for (let x in 200, k) x]
 >let f = (x) => x[0]
 >g = gr.page(1)
 >let s = 0
