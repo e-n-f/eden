@@ -1402,7 +1402,7 @@ HSLEEP:         jsr     NUMARG          ; FAC = n
 ; in it (UNBASE), and made addresses again after (REBASE).  While it is
 ; parsed there is no code block (CODEBV and CODEBLK 0), as for an entry.
 ; The expression is gone through
-; twice, as an entry is: parsed (and checked) with PSTART ... BPEND, then
+; twice, as an entry is: parsed (and checked) with PSTART ... PEND, then
 ; run from the tokens.  Each time it must be one expression and then the
 ; end (T_EOF): anything more is a syntax error.  The value is left in R0.
 TVAL:           jsr     STRARG0
@@ -1429,14 +1429,14 @@ TVAL:           jsr     STRARG0
                 stz     CODEBLK
                 stz     CODEBLK + 1
                 stz     HASFN           ; (set if it makes a function:
-                                        ; then BPEND copies the code to the
+                                        ; then PEND copies the code to the
                                         ; heap, for the closure)
                 jsr     NEXTLS          ; its first row
                 ldx     #$FF            ; (X is no token: a { is a dict's)
                 lda     #$40
                 jsr     PSTART
                 jsr     @expr
-                jsr     BPEND
+                jsr     PEND
                 jsr     @expr
                 ldx     #0
 @rest:          ldy     VALTAB,x
@@ -1638,13 +1638,15 @@ INWAY:          stz     HA              ; (no object before it)
                 bra     @loop
 @none:          clc
                 rts
-@way:           jsr     HLOOK           ; after an open file's handle, it
-                bcc     @rts            ; is the handle's buffer: the
-                lda     HA              ; handle is in the way too
+@way:           lda     HA + 1          ; after an open file's handle, it
+                beq     @in             ; is the handle's buffer: the
+                jsr     HLOOK           ; handle is in the way too (HA 0:
+                bcc     @in             ; none before it)
+                lda     HA
                 sta     MP
                 lda     HA + 1
                 sta     MP + 1
-                sec
+@in:            sec
 @rts:           rts
 
 ; MP = HEAPLO, the heap's first object (MPFIRST), or the object after
@@ -2250,7 +2252,7 @@ PLACE:          lda     GV              ; at the start of a pass?
                 lda     #>HEAPLO        ; HEAPLO
                 sta     HA + 1
                 jsr     FINDH
-@pend:          lda     BPEND            ; past a handle's old buffer?
+@pend:          lda     BPEND           ; past a handle's old buffer?
                 beq     @h
                 lda     GV + 1
                 cmp     BPENDE
@@ -2961,8 +2963,8 @@ HA:             .word   0               ; an address, for FINDH and HLOOK
 NEXTH:          .word   0               ; PLACE: the next handle, its
 NEXTR:          .byte   0               ; reference number,
 HFLAG:          .byte   0               ; this object is one,
-BPEND:           .byte   0               ; one's buffer is to move: once
-BPENDE:          .byte   0               ; past this page, where it was
+BPEND:          .byte   0               ; one's buffer is to move: once
+BPENDE:         .byte   0               ; past this page, where it was
 POLD:           .word   0               ; and where it went (also SHIFT's
 PNEW:           .word   0               ; flags)
 PREF:           .byte   0               ; BUFMOVE: the file, the old

@@ -2696,7 +2696,7 @@ let h = gr.page(2)
 >for (let i = 0; i < 400; i += 1) {
 +  j = [i, i, i, i, i] }
 >[k[49], p(243), k.length()]
-[[199, "t199"], 75, 50]
+[[199, "t199"], 114, 50]
 >g = null; t = null
 >let h = gr.page(2)
 >[p(133), p(134), p(243), k[0]]
@@ -2735,7 +2735,7 @@ k.push([i, "s" + to.str(i)]) {RBRACE}
 {WAIT9}{WAIT9}{WAIT9}gr.page(1)
 {WAIT9}k = k.slice(200)
 let f = (x) => x[0]
-g = gr.page(1)
+{WAIT9}g = gr.page(1)
 {WAIT9}{WAIT9}let s = 0
 for (let x in k) {LBRACE} s += f(x) {RBRACE}
 {WAIT9}{WAIT9}[s, k[359][1], hw.peek(134)]
