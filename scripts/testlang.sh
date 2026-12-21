@@ -2252,6 +2252,30 @@ checktail "file handles closed by the collector" 'os.writefile("T7", "ab")
 >[h.lseek(-1, 2), h.read()]
 [1, "b"]' 6
 
+# The collector closes a dropped handle's file in its first pass.  For a
+# file that was written, CLOSE writes it out, and ProDOS's driver call
+# puts its command and unit in $42-$43, which is GF, where the next live
+# object goes: GF must be kept across the call, or the objects after the
+# handle are given the wrong places (a type error, and k lost).
+checktail "dropped written handle, collected" 'let w = os.creat("T1")
+{WAIT6}w.write("hello")
+{WAIT6}w = null
+let k = []
+for (let i = 0; i < 150; i += 1) {LBRACE}
+{WAIT}k.push([i, "abc" + to.str(i)]) {RBRACE}
+{WAIT9}let s = "0123456789"
+for (let i = 0; i < 6; i += 1) {LBRACE}
+{WAIT}s += s {RBRACE}
+{WAIT}for (let i = 0; i < 60; i += 1) {LBRACE}
+{WAIT}let x = s + s {RBRACE}
+{WAIT9}{WAIT9}{WAIT9}{WAIT9}let t = os.readfile("T1")
+{WAIT6}[k[0], k[149], k.length(), t]
+' \
+'>let t = os.readfile("T1")
+>[k[0], k[149], k.length(), t]
+[[0, "abc0"], [149, "abc149"], 150, "hel
+lo"]' 20
+
 # A file's buffer is in the heap, after its handle, and moves with it:
 # the collector and making a block tell ProDOS where (SET_BUF).  Here
 # collections move two open files down, past the garbage before them,

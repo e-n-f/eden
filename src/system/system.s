@@ -2369,9 +2369,18 @@ PLACE:          lda     GV              ; at the start of a pass?
                 stz     HADDRL,x        ; while its buffer is as ProDOS
                 stz     HADDRH,x        ; left it
                 stx     GCLOSEP + 1
+                lda     GF              ; (GF is A4L, $42: ProDOS's
+                pha                     ; driver call puts its command
+                lda     GF + 1          ; and unit there, as CLOSE writes
+                pha                     ; out a file that was written)
                 jsr     CXOFF
                 MLICALL M_CLOSE, GCLOSEP
-                jmp     CXON
+                jsr     CXON
+                pla
+                sta     GF + 1
+                pla
+                sta     GF
+                rts
 @hlive:         lda     GV              ; the old buffer's end (BPENDE)
                 sta     POLD
                 ldx     GV + 1

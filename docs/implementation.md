@@ -673,7 +673,8 @@ buffer, has ProDOS copy it (`PENDGO`, `BUFMOVE`: `SET_BUF`, which
 copies from the first byte up, so the new buffer, never above the old,
 may overlap it). If the heap ends with a handle and its buffer,
 `MEMHOOK` finishes the move. In its first pass `PLACE` closes the file
-of a handle that isn't live. `SHIFT` moves a handle that is in a new
+of a handle that isn't live, keeping `GF` across the call (it is $42,
+where ProDOS puts a driver call's command and unit). `SHIFT` moves a handle that is in a new
 block's way (or whose buffer is: `INWAY`) $500 up at least, as a run of
 its own, drops the old dead object, leaves a gap to the new buffer's
 end, and has ProDOS copy the buffer as soon as the run is copied
