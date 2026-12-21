@@ -132,6 +132,8 @@ STMT:           jsr     STKCHK          ; leave room on the 6502 stack
                 beq     @brk
                 cmp     #T_RETURN
                 beq     @ret
+                cmp     #T_WITH
+                beq     @with
                 lda     #1              ; an expression or assignment:
                 sta     STMTOK          ; STMTOK tells POSTFIX that what
                 jsr     EXPR            ; starts it may be assigned to
@@ -140,6 +142,8 @@ STMT:           jsr     STKCHK          ; leave room on the 6502 stack
 @if:            jsr     IF
                 bra     @comp
 @for:           jsr     FORS
+                bra     @comp
+@with:          jsr     WITH
                 bra     @comp
 @block:         jsr     BLOCK
 @comp:          inc     QUIET           ; a compound statement: nothing to
@@ -314,6 +318,42 @@ FORS:           jsr     SCOPEIN
                 jsr     FOR
                 pla
                 jmp     SCOPEOUT
+
+; WITH: with (let name = value) { ... }: the let, with its own scope as
+; a for's header has, then the block; and when the block is done, or
+; left in any way (break, continue, return, an error or Ctrl-C), the
+; value is closed.  That is EDEN.SYSTEM's, through WITHHK (defs.s), as
+; there is nothing to close without it: it closes a file handle, and
+; gives back a memory block's memory (or a graphics context's).  When
+; the block starts, WITHHK (C set) pushes the value (the let leaves it
+; in R2: DOLET, dicts.s), where it is a root, and notes where it is; it
+; is closed once it is no longer on the value stack.  At the block's end
+; WITHHK (C clear) drops it and closes it (it is the value at VSP); a
+; return drops it in CALL, and an error in LOOP, and WITHHK then closes
+; it there.  Only while running (PARSING and SKIPN 0: a 0 kept on the
+; 6502 stack for the end).
+WITH:           jsr     SCOPEIN
+                pha
+                jsr     NEXTLP          ; past "with ("
+                cmp     #T_LET
+                bne     @syn
+                jsr     STMT            ; the let
+                jsr     EXPRP           ; past the ")"
+                lda     PARSING         ; running?
+                ora     SKIPN
+                pha
+                bne     @body
+                sec                     ; (keep the value, to close)
+                jsr     WITHHK
+@body:          jsr     FIXBLK          ; (BLOCK expects it)
+                jsr     BLOCK
+                pla
+                bne     @out
+                clc                     ; drop it, and close it
+                jsr     WITHHK
+@out:           pla
+                jmp     SCOPEOUT
+@syn:           jmp     SYNERR
 
 ; LBLOCK: a loop body: a block that break and continue may be in, or,
 ; for a for in a list or dict literal, an element (BODY).  LOOPD counts

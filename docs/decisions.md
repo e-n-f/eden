@@ -542,6 +542,72 @@ prompt's own printing never breaks (`CAPCOL` stays 0 outside
 `to.str`). In all, `to.str` of any length with the breaking cost about
 130 bytes of ROM, leaving 20 in $D000–$F7FF.
 
+## `with`
+
+*Done.* A file handle or a hi-res page is let go of when the collector
+finds nothing refers to it. That is soon enough for memory, but not
+for things that are scarce in themselves: ProDOS has room for 8 open
+files and won't open one twice, and a page is 8K of a 31.75K heap.
+`with (let f = os.open(name)) { … }` closes `f` when its block is done,
+however it is left, as Python's `with` does, rather than when it is
+collected.
+
+**A `let`, in parentheses.** The variable is declared in a scope of its
+own, as a `for`'s header is, so two `with`s in one block can use the
+same name, and it has the brackets that `if` and `for` have, so the
+lister and the row rules treat it as they do those. Python's
+`with e as f` would need a new keyword, `as`.
+
+**Closing is a hook.** Only EDEN.SYSTEM makes things that can be closed,
+so the ROM has the statement and a hook in page 3, `WITHHK`, which is an
+`RTS` without EDEN.SYSTEM; the closing (and keeping track of what to
+close) is in RAM, where there is room. "Closing" is what each kind of
+value can sensibly have done to it at once: a file is closed, and a
+memory block's memory (a graphics context's page) is given back,
+leaving a block of nothing. Anything else is left alone, so `with` can
+be used on any value.
+
+**Found by the value stack, not by unwinding.** A block is left by its
+end, `break` and `continue` (which read through to its end), `return`
+(which resets the value stack to the call's frame) and errors (which
+empty it, back at the prompt). Rather than make each of those unwind,
+the value is pushed on the value stack while its block runs, and its
+address noted. Whatever leaves the block also takes the value stack
+below that address, so "no longer on the value stack" is "out of
+scope": `CALL` and `LOOP` call the hook, which closes everything noted
+that is now below `VSP`. That is two calls of 4 bytes, in places that
+already reset the stack, rather than code in `RETURN`, the error path
+and each loop. The value stack never moves, so the addresses stay right.
+
+**A chain, not a table.** At first the addresses were in a table of 12
+in EDEN.SYSTEM's variables, and a 13th `with` was "too complex". Rather
+than an arbitrary limit, each value is now pushed with a link above it,
+an integer that is the address of the `with` before, so the open ones
+are a chain through the value stack, and only the newest's address is
+kept elsewhere. A `with` takes 6 bytes of the value stack instead of 3,
+and nests as deep as anything else.
+
+**Room.** The ROM had 82 bytes free in $D000–$F7FF. The statement, the
+keyword, the hook's default and its three calls took 72 of them (with
+`hw.call` moved into $D000's last bytes for room), leaving 10 (4 once
+allocation stopped clearing strings and floats). Pushing
+and dropping the value is the hook's too, to save the ROM 9 bytes: the
+value at `VSP` when the block ends is its own. The hook added 3 bytes
+to page 3. EDEN.SYSTEM's part, with closing pages and switching the screen back
+to text, didn't fit below ProDOS, so `PATH` (65 bytes) moved out of the
+resident part to $11A0, past the collector's variables.
+
+Merged after the counting `for` and `join`, which left 23 bytes in
+$D000–$F7FF, `with` needed 55 more than $E007–$F7FF had. Handlers that
+are in the $Cxxx ROM run with it switched in, so `to.str`'s and
+`join`'s entries, `con.print`, `con.write` and `con.input` moved there
+(`con.print` from the Monitor's free blocks, as it calls `con.write`): they only
+print to the screen or to the capture, or read the keyboard, through
+the Monitor's routines at $F800 up, which don't need the slots' ROMs.
+(Not `hw.poke`, which could switch out the ROM it was running from.)
+`hw.peek` moved to $D000's last bytes, leaving 5 there, 16 in the
+$Cxxx ROM and 15 in the Monitor's free blocks.
+
 ## Counting and ranges in `for (x in …)`, `join` in place of `slice`
 
 *Done.* `for (let i = 0; i < n; i += 1)` parses and runs three

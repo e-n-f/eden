@@ -92,6 +92,8 @@ LOOP:           ldx     #$FF            ; drop whatever was on the 6502
                 txs                     ; stack (an error may come here
                                         ; from deep in a call)
                 jsr     EMPTY           ; and on the value stack
+                clc                     ; (with's values that were there:
+                jsr     WITHHK          ; closed)
                 jsr     NORMAL          ; (normal text, to the screen)
                 ldy     #LOOPZN - 1     ; the zero-page bytes in LOOPZ = 0
 @zero:          ldx     LOOPZ,y

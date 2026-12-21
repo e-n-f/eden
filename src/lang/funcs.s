@@ -494,6 +494,8 @@ CALL:           jsr     IFRUN
                 sta     VSP
                 lda     FRAMEV + 1
                 sta     VSP + 1
+                clc                     ; with's values that were the
+                jsr     WITHHK          ; function's: closed (keeps R0)
                 lda     (VSP)           ; put the 6502 stack back
                 eor     #$FF
                 tax

@@ -207,6 +207,10 @@ GLOBKEY:        lda     #3
 ; con.write(a, b, …): strings as they are, anything else as the prompt
 ; would print it.  Gives null.  (With A the argument's number, 0 up,
 ; kept on the 6502 stack while it is printed.)
+        .pushseg
+        .segment "LANGCX"               ; (for room: a handler there runs
+                                        ; with the $Cxxx ROM switched in;
+                                        ; the screen's COUT1 is at $FDF0)
 CWRITE:         lda     #0
 @loop:          cmp     NARGS
                 beq     @done
@@ -217,14 +221,21 @@ CWRITE:         lda     #0
                 inc     a
                 bra     @loop
 @done:          jmp     ENULL
+        .popseg
 
 ; con.input(): a line typed at the keyboard, as a string.  (It takes no
 ; arguments: a prompt is printed with con.write first.)  GETLN1 reads the
 ; line into IN, with X its length; STRIP ends it with a zero and clears
 ; the characters' top bits.
+        .pushseg
+        .segment "LANGCF"               ; (for room: a handler there runs
+                                        ; with the $Cxxx ROM switched in;
+                                        ; KEYIN is at $FD1B)
 CINPUT:         jsr     GETLN1
                 jsr     STRIP
                 txa                     ; (X: the length)
+                jmp     INSTR
+        .popseg
 ; R0 = a string of the first A characters of IN.  (IN is $0200, a page
 ; start.)  MKSTR copies them to the heap, or inline.
 INSTR:          sta     SAL
@@ -270,7 +281,8 @@ PRJOIN:         jsr     R0STR
 ; a function, s.indexOf is an unknown method, and with no memory blocks
 ; there is nothing for the heap to step over: HOLEHK and PLACEHK are
 ; code in page 3 that does nothing (an object that doesn't fit below
-; HEAPLIM, $FF, doesn't fit at all).
+; HEAPLIM, $FF, doesn't fit at all), as is WITHHK (nothing that with
+; could close is made without EDEN.SYSTEM).
 PKGTABS:        .word   NOTAB, OSTABR, MATHTAB, TOTAB, HWTAB, CONTAB ; C_GR …
                 .byte   >VSTOP
                 .word   ISRTS, PRFN
@@ -279,6 +291,8 @@ PKGTABS:        .word   NOTAB, OSTABR, MATHTAB, TOTAB, HWTAB, CONTAB ; C_GR …
                 rts
                 .byte   0
                 rts                     ; (PLACEHK)
+                .byte   0, 0
+                rts                     ; (WITHHK)
                 .byte   0, 0
 PKGEND:
                 .assert C_OS = C_GR + 1 && C_CON = C_GR + 5, error, "PKGTABS order"
@@ -296,19 +310,26 @@ PKGEND:
 ; drops the rest), and must be false or true (BOOLR0: else a type error;
 ; A is 1 or 2, so LSR sets C for false).  Plain, a string x is the result
 ; as it is: R0 (R0STR clears C for a string).
+        .pushseg
+        .segment "LANGC8"               ; (for room: a handler there runs
+                                        ; with the $Cxxx ROM switched in,
+                                        ; and so does to.str's printing,
+                                        ; which only captures)
 TSTRP:          stz     JOINF           ; (to.str, not a.join)
                 lda     NARGS           ; one argument: as the prompt
                 lsr     a               ; prints it
-                bcs     TSTR
+                bcs     @tstr
                 dec     NARGS
                 jsr     POP             ; R0 = plain
                 jsr     BOOLR0
                 lsr     a
-                bcs     TSTR            ; (false)
+                bcs     @tstr           ; (false)
                 jsr     ARG0R0
                 jsr     R0STR
-                bcs     TSTR            ; not a string: as the prompt
-                rts                     ; prints it
+                bcc     @rts            ; a string: itself
+@tstr:          jmp     TSTR            ; else as the prompt prints it
+@rts:           rts
+        .popseg
 
 ; to.str(x), and to.str(x, plain) but for a plain string.
 ; The first argument is printed twice with PRVAL, with the output (CSW,
@@ -363,9 +384,15 @@ TSTR:           stz     CNT             ; (none counted yet)
 ; ["a", 1].join() is "a1" ("" for none).  It is to.str's capture, two
 ; passes and all (TSTR), printing each element (JALL) in place of one
 ; value.
+        .pushseg
+        .segment "LANGCF"               ; (for room: a handler there runs
+                                        ; with the $Cxxx ROM switched in,
+                                        ; and so does join's printing,
+                                        ; which only captures)
 LJOIN:          lda     #$80
                 sta     JOINF
-                bra     TSTR
+                jmp     TSTR
+        .popseg
 ; Print each element of the list on top of the value stack (the object,
 ; a.join's), as con.print does.  The position is kept on the 6502 stack
 ; (low on top), as printing may use IDX; the list is found afresh each
@@ -646,10 +673,13 @@ MHJMP:          jmp     (MH)
 ; hw.peek(address): the byte there.  (The address is an integer, taken as
 ; 16 bits unsigned, so -1 is $FFFF; it is in R1 + 1, a pointer in zero
 ; page.)
+        .pushseg
+        .segment "LANG"                 ; (for room)
 HPEEK:          jsr     ARGINT0
                 lda     (R1 + 1)
 BYTER0:         ldx     #0              ; R0 = the byte A
                 jmp     SETINT
+        .popseg
 
 ; hw.poke(address, byte).  Gives null.  A byte over 255 (or negative) is
 ; an illegal quantity error.
@@ -663,6 +693,15 @@ HPOKE:          lda     #1              ; the byte
                 jmp     ENULL
 
         .pushseg
+        .segment "LANG"                 ; (for room)
+; hw.call(address): JSR there.  Gives null.
+; (@go jumps through the address in R1 + 1, so the machine code's RTS
+; comes back after the JSR @go.)
+HCALL:          jsr     ARGINT0
+                jsr     @go
+                jmp     ENULL
+@go:            jmp     (R1 + 1)
+
         .segment "LANGCE"               ; (for room: a handler there runs
                                         ; with the $Cxxx ROM switched in)
 ; hw.pdl(n): paddle n (0 to 3), 0 to 255.  (Reading one right after
@@ -676,13 +715,6 @@ HPDL:           ldx     #4
 
         .popseg
 
-; hw.call(address): JSR there.  Gives null.
-; (@go jumps through the address in R1 + 1, so the machine code's RTS
-; comes back after the JSR @go.)
-HCALL:          jsr     ARGINT0
-                jsr     @go
-                jmp     ENULL
-@go:            jmp     (R1 + 1)
 
 ; ---------------------------------------------------------------------------
 ; math (and to.chr, to.code), in the internal $Cxxx ROM: MCALL, called by
@@ -851,7 +883,9 @@ ARGINT:         jsr     GETARG
                 ldx     #R1
                 jmp     INTX
 
-        .segment "LANGM3"
+        .segment "LANGC3"               ; (where CWRITE can be called: a
+                                        ; handler there runs with the $Cxxx
+                                        ; ROM switched in)
 
 ; con.print(a, b, …): each value as con.write does, then a return.
 CPRINT:         jsr     CWRITE

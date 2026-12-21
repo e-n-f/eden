@@ -19,7 +19,7 @@ A program that uses only the first works in both. In plain Eden, a function of `
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
 what to cut. The ROM language is about 11,800 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 116 bytes are free, in pieces (18 of them in
+ROM and the Monitor's free blocks; about 36 bytes are free, in pieces (5 of them in
 $D000–$F7FF). EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
@@ -226,12 +226,41 @@ string gives a one-character string.
 | `for (x in b, c) { … }` | starts at position `b`: from `b` up to `n - 1` if `c` is a number `n`, else `c`'s values, characters or keys from position `b` on. A `b` at or past the end, or negative, runs nothing; `b` must be whole |
 | `break`, `continue` | in a loop |
 | `return expr` | in a function; `return` alone returns null |
+| `with (let x = expr) { … }` | runs the block with `x`, then closes `x`'s value, however the block is left (below) |
 | `{ … }` | a block |
 
 Bodies of `if`, `else` and `for` must be blocks in braces, or another `if` (so
 `else if` works, as does `for (x in l) if (x > 0) { … }`); in a list or dict literal
 the body may also be an element (see "`for` in a list or dict literal"). Assignment is a statement,
 not an expression: `a = b = 1` is a syntax error, and so is `let a, b`.
+
+**`with`** is for things that should be let go of as soon as they are done with,
+rather than at the next garbage collection: an open file, a hi-res page. Its variable
+is known only in its block, and its value is closed when the block is done, however
+the block is left: at its end, by `break`, `continue` or `return`, or by an error or
+Ctrl-C. Closing is Extended Eden's (Eden alone has nothing to close):
+
+- an open file is closed, as by `h.close()` (if ProDOS can't close it, it stays open,
+  with no error);
+- a memory block gives its memory back to the heap at once, and is then a block of
+  nothing (`<0 bytes at 0>`); a graphics context gives back its page. If that page is
+  on the screen, the screen goes back to text, as `con.text()` does;
+- anything else is left as it is.
+
+```
+with (let f = os.creat("LOG")) {
+  f.write("one\n"); f.write("two\n")
+}
+with (let g = gr.page(1)) {
+  gr.clear(g); gr.show(g)
+  gr.hplot(g, 0, 0, 279, 191); con.get()
+}
+```
+
+The value can be kept in another variable, but it stays closed: a closed file is
+`?file not open error`, and a context whose page is given back a type error to `gr`.
+Each open `with` takes 6 bytes of the value stack, so they can nest as deep as
+anything else (a function that calls itself inside one has one open for each call).
 
 ## Variables
 
@@ -420,7 +449,8 @@ its class were `os` (see "Classes"): `b.length()` is `os.length(b)`, `b.bsave(na
 is `os.bsave(b, name)`, `b.bload_into(name)` is `os.bload_into(b, name)`. While the block is kept,
 its memory is its own: the heap goes round it, and no other block can have it. Once
 nothing refers to the block any more, the next garbage collection gives its memory
-back to the heap. A block can be anywhere in the heap's memory from $2000 up to a page
+back to the heap; at the end of a `with` that has it (see "Statements"), it is given
+back at once. A block can be anywhere in the heap's memory from $2000 up to a page
 below the value stack, or in page 3's free bytes, $0300–$033F. In the heap's memory it
 takes whole 256-byte pages: two blocks can't share one.
 
@@ -457,8 +487,8 @@ address: read one with `os.readfile`, or load it with `os.bload(name, address)`.
 |---|---|---|
 | `QSORT` | `let qsort = os.load("QSORT")` | `qsort(a, lo, hi)`: sorts list `a` from `lo` up to but not including `hi` in place, by quicksort; numbers or strings. `qsort(a, 0, a.length())` sorts it all |
 | `GARAMOND` | `let font = os.readfile("GARAMOND")` | a shape-table font, Garamond, of 100 characters: shape `to.code(c) - 31` is character `c`, from space (shape 1) through all of printable ASCII, each in a cell 7 dots high from the pen down. A character leaves the pen 7 dots below the line, at its right edge; shape 99, which draws nothing, moves it 1 right and 7 up, to where the next character starts (97 and 98 are the same shape). So `g.xdraw(font, to.code(c) - 31)` then `g.xdraw(font, 99)` for each character writes a line, and the next line is 8 dots down. Shape 100 draws nothing and ends where it starts: Applesoft's `XDRAW 100 AT X,Y` put the pen at X,Y, which is `g.x = x; g.y = y` here |
-| `DRAW.TEXT` | `os.load("DRAW.TEXT")()` | a demonstration: writes "Hello world" in `GARAMOND` on hi-res page 1, which it clears and shows, and waits 2 seconds (`con.text()` for text again) |
-| `WALKING.LINES` | `os.load("WALKING.LINES")()` | a demonstration: 40 lines on hi-res page 1, which it clears and shows, each drawn with `gr.xplot` a step on from the one before and erased 40 lines later, their ends bouncing off the edges, until Ctrl-C (`con.text()` for text again) |
+| `DRAW.TEXT` | `os.load("DRAW.TEXT")()` | a demonstration: writes "Hello world" in `GARAMOND` on hi-res page 1, which it clears and shows for 2 seconds; then, as it was had with `with`, the page is given back and the screen is text again |
+| `WALKING.LINES` | `os.load("WALKING.LINES")()` | a demonstration: 40 lines on hi-res page 1, which it clears and shows, each drawn with `gr.xplot` a step on from the one before and erased 40 lines later, their ends bouncing off the edges, until Ctrl-C, which (as the page was had with `with`) gives the page back and the screen is text again |
 
 ### os
 
@@ -536,7 +566,7 @@ file you have written before you switch the computer off. If ProDOS can't close 
 was taken out, say), `h.close` fails and the file stays open, to be closed again once
 it can. A file nothing refers to
 any more is closed by the next garbage collection, but close files yourself all the
-same: ProDOS has room for only 8 open files (`?too many files error`), and won't open
+same (or open them with `with`, which closes them at its block's end): ProDOS has room for only 8 open files (`?too many files error`), and won't open
 one that is already open (`?file open error`, 80). `os.open` and `os.creat` collect
 garbage and try once more when ProDOS says either, so a file whose handle was dropped
 can be opened again; but `os.open("NOTES")` while an earlier `os.open("NOTES")` is
@@ -658,9 +688,9 @@ there:
 
 | Where | Used | Free | What can go there |
 |---|---|---|---|
-| $D000–$F7FF | 10,217 | 23 | anything |
-| The internal $Cxxx ROM | 1,215 | 89 | the collector, and what `MCALL` switches it in for: methods and package functions |
-| The Monitor's and the disassembler's free blocks | 493 | 9 | small pieces at fixed addresses, mostly the editor |
+| $D000–$F7FF | 10,235 | 5 | anything |
+| The internal $Cxxx ROM | 1,288 | 16 | the collector, and what `MCALL` switches it in for: methods and package functions |
+| The Monitor's and the disassembler's free blocks | 487 | 15 | small pieces at fixed addresses, mostly the editor |
 
 Some features can't be cut without cutting the language:
 
@@ -689,8 +719,8 @@ These are the parts that could go, with the ROM they would free and what would b
 | `for (x in c)` | ~180 | $D000 | only the counting `for` |
 | `for (x in n)` and `for (x in b, c)` | ~40 | $D000 | `for (let i = 0; i < n; i += 1)`, about five times slower for an empty body |
 | Error message text | 162 | $D000 | numbered errors (about 20 to print the number) |
-| `con` (`print`, `write`, `input`) | 117 | $D000 | |
-| `join` | ~88 | $D000 | `s += x` in a loop, which takes time in proportion to the square of the length |
+| `con` (`print`, `write`, `input`) | 120 | about half $Cxxx | |
+| `join` | ~89 | mostly $D000 | `s += x` in a loop, which takes time in proportion to the square of the length |
 | Ctrl-E | 110 | $D000 | no way to edit a function but typing it again |
 | Tab, and `}` indenting its row (`ECLOSE`, `EREIND`, and `ECTRL` for the control keys) | 100 | $D000 | rows indented by hand: Delete and Space |
 | Packages: the mechanism and argument checks | 97 | $D000 | (needed for any package) |
@@ -698,13 +728,14 @@ These are the parts that could go, with the ROM they would free and what would b
 | `math.rnd` | 87 | 48 in $D000 | |
 | `math.sqrt` | 58 | $Cxxx | |
 | `to.keys` and `os.new` | 123 | mostly $Cxxx | no way to list a dict's keys, or to list or forget the globals but a cold start |
-| `to.str` (with output capture, of any length, rows broken for `to.val`, and `plain`) | ~236 | $D000 | |
+| `to.str` (with output capture, of any length, rows broken for `to.val`, and `plain`) | ~239 | mostly $D000 | |
 | `con.at` (and the range check `hw.pdl` shares) | 80 | $D000 | no HTAB, VTAB or POS but `hw.poke` and `hw.peek` of 36 and 37 (`con.at(x, y)` also sets the row's address) |
 | `con.inverse` (with lowercase in `PRCH`, and the resets) | 55 | $D000 | no inverse text |
 | `con.get` | 23 | $D000 | `hw.peek(49152)` and `hw.poke(49168, 0)` |
 | `hw.pdl` | 21 | $D000 | |
 | `con.home` | 15 | $D000 | `hw.call(64600)` |
 | `con.text` | 18 | $D000 | `hw.peek(49236)` and `hw.call(64313)` |
+| `with` | 72 | $D000 | files and pages are let go of by `h.close()` or the collector |
 | `for` in list and dict literals | 78 | $D000 | `push` in a loop, or setting keys in a loop |
 | Classes (`"class"` in `d.f(x)`) | 74 | $D000 | `gr.hplot(g, …)` only; a dict's functions aren't passed the dict |
 | `hw` | 71 | $D000 | no way to reach the machine without EDEN.SYSTEM |
