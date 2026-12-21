@@ -176,11 +176,11 @@ argument than it needs as its fallback. `os.bload`'s second argument,
 where to load, can be left out (the file's own address), so its
 fallback is always the third, with `true` standing for the file's
 address when a fallback is given. For data that can go anywhere, such
-as a shape table, `os.read` gives any file as a string; it can't be
+as a shape table, `os.readfile` gives any file as a string; it can't be
 called as machine code, since it moves. (`os.bload(name, null)` used to
 give the string too, but a function whose result was a string or a
 block depending on its argument was one too many ways to say it: now
-`os.bload` always gives a block, and `os.read` always a string, and
+`os.bload` always gives a block, and `os.readfile` always a string, and
 each reads a file of any type.)
 
 ## Running code from copies
@@ -363,9 +363,12 @@ the editor reads the screen as its buffer.
 
 **Slots for one call.** PR#n and IN#n point the output and input hooks
 at a card until told otherwise. Eden's editor needs the keyboard and the
-40-column screen, so `os.write(slot, x)` and `os.read(slot)` point a
+40-column screen, so `os.write(slot, x)` and `os.gets(slot)` point a
 hook at the card only for the call. Slot 3, the 80-column firmware, is
-refused.
+refused. Slot 0 is the keyboard and screen, so that a program can read
+and write through `os` whether it talks to a person, a card or a file;
+`con.input`, `con.get` and `con.write` stay in the ROM for Eden without
+the disk.
 
 **ROT= and SCALE= as fields.** A graphics context is a dict, so `g.rot`
 and `g.scale` are its state, as `g.hcolor` is; `gr.draw`'s own `rot` and
@@ -406,8 +409,7 @@ building text, such as a `join` written in Eden, where a string should
 go in as it is and anything else as it prints.
 
 **An argument, not a new name.** A second argument, `true`, gives the
-plain form: a string is itself (so it isn't limited to 255 characters,
-as captured output is), and anything else is unchanged. A new name
+plain form: a string is itself, and anything else is unchanged. A new name
 would cost its table entry in both tables (the ROM's and EDEN.SYSTEM's)
 as well as the code. The argument must be a boolean, as conditions
 must, so a mistaken `to.str(x, 1)` is a type error, not a guess.
@@ -417,3 +419,78 @@ quoted, as `con.print` shows it: `con.print([1, "b"])` prints
 `[1, "b"]`, and so does `to.str([1, "b"], true)`. Plain text for a
 whole list would need a second printer; a `join` can loop over the
 elements instead.
+
+## Open files as memory blocks
+
+*Done.* `os`'s functions each open a file, use it and close it in one
+call, with ProDOS's buffer at a fixed 1K. Reading a file a line at a
+time, or writing a log as a program runs, needs a file that stays open:
+`os.open` and `os.creat` give one, with `read`, `gets`, `write`,
+`lseek` and `close`, named as in Unix (`creat` included). ProDOS has no
+read-only open, and it isn't faked. `os.append` went: opening the
+file, `lseek(0, 2)` and `write` do the same.
+
+**Whole files are `os.readfile` and `os.writefile`.** `os.read` and
+`os.write` once took a name and read or wrote the whole file. With
+slots and handles they mean what Unix's `read` and `write` do, on
+something already open, so the whole-file pair was renamed rather
+than left as a third meaning of the same name. `os.open(name).read()`
+isn't the same: the file stays open until the handle is collected, so
+opening it again before then is "file open".
+
+**Each file's buffer is a memory block.** ProDOS needs 1K of its own
+for each open file, page-aligned, which it keeps using until the file
+is closed. Moving it with the heap would mean telling ProDOS each time
+(`SET_BUF`), from inside the collector. A block never moves, the heap
+already goes round blocks, and a block's methods are already `os`'s
+functions with the block first, so a handle is a block, told from the
+others by one more byte in its object: the reference number. The
+buffer goes just past the heap's values (after the collection that
+making a block does), so nothing has to move out of its way, but not
+below $6000, so that `gr.page` can still have the hi-res pages.
+
+**The collector closes what is dropped.** A handle nothing refers to
+would leave its file open, with ProDOS still writing into memory the
+heap has taken back. So the collector's hook, which already walks the
+live blocks, closes the file of any handle it no longer finds. Errors
+and Ctrl-C don't close handles, so a file stays open while a program is
+fixed and run again; closing is still the program's job, as ProDOS has
+room for only 8 files, won't open one twice, and writes the last
+block only at the close.
+
+**Space.** About 1,000 bytes of EDEN.SYSTEM (the handlers, the
+messages for files not open, too many files and positions out of range,
+and the collector's part), so its code starts at $9F00 instead of
+$A300, and Extended Eden's heap is 30.5K. Dropping the fixed buffer,
+and giving the one-shot functions a block of their own each time, would
+win 1K back, but every `os.readfile` would then collect garbage first, and
+could fail for want of 1K when memory is nearly full.
+
+## `to.str` of any length
+
+*Done.* `to.str` captured its output in `IN`, so it stopped at 255
+characters. Growing a heap string as the characters come isn't safe:
+making room may collect, and move the very values being printed. So it
+prints twice: once only counting, then into a string made that long
+before the second pass starts. The printer allocates nothing, so the
+second pass prints what the first counted. A result of 64K or more is
+"too long", found by the count, before anything is allocated. The
+second pass stores through `A4L` ($42), which nothing that prints uses,
+so there is no pointer to save and restore.
+
+**Rows broken so that `to.val` reads them back.** `to.val` reads rows
+of at most 255 characters, as the lexer does. While `to.str` prints,
+its hook keeps the row's length so far (`CAPCOL`), and `COMMA`, the
+`, ` between a list's or a dict's items, prints `,` and a Return in
+place of the space once the row is 128 long. A Return after a `,`
+doesn't end anything, and doing it in the printer rather than in the
+reader needs no tracking of strings and escapes: a `, ` inside a
+string isn't printed by `COMMA`. So a row is at most 127, a space, one
+item and a `,`: it reads back as long as no single item is longer than
+125 characters, which a long string or a function can be. 128 rather
+than 200 (as `os.save` used) makes that limit useful, and testing one
+bit is shorter than comparing; `os.save` now breaks at 128 too, which
+made its routine 7 bytes shorter. Short results are unchanged, and the
+prompt's own printing never breaks (`CAPCOL` stays 0 outside
+`to.str`). In all, `to.str` of any length with the breaking cost about
+130 bytes of ROM, leaving 20 in $D000–$F7FF.

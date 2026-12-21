@@ -218,7 +218,6 @@ SAVEV    = $0340                        ; string views saved by indexOf
                                         ; (SA to SBL, 8 bytes)
 SAVCSW   = $0348                        ; CSW while to.str captures output
                                         ; (high byte 0: not capturing)
-CAPN     = $034A                        ; how much it has captured
 BBASE    = $034D                        ; parsing: the first of SCOPES's
                                         ; names that are in this block,
 SDEPTH   = $034E                        ; and how many blocks deep (at the
@@ -255,3 +254,10 @@ PLACEHK  = PKGRAM + 23                  ; the collector's, for each object
                                         ; memory blocks the object doesn't
                                         ; fit below
 PKGRAMEND = PKGRAM + 26
+; to.str's state, after PKGRAM: how many characters (2 bytes), the
+; string they go in, and the row's length so far (up to 255).  Where the
+; next goes, CAPP, is A4L (zp.s): only the collector and MOVE use it,
+; and neither runs while a value is printed.
+CAPN     = PKGRAMEND
+CAPS     = PKGRAMEND + 2
+CAPCOL   = PKGRAMEND + 4

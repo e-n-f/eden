@@ -118,7 +118,7 @@ not. `src/lang/zp.s` has every address, with comments.
 | $C7–$CF | EDEN.SYSTEM: `os.cat`'s entry, `gr`'s point, colour and shape state |
 | $D0–$FF | The interpreter: pointers, string views, the value stack pointer, the heap's next free byte, the lexer, scratch; `GOVF` at $FF |
 | $0100–$01FF | The 6502 stack. `FOUT` builds a number's text at its bottom. Nesting stops with `too complex` well before it fills |
-| $0200–$02FF | `IN`: the row being lexed, or a line `con.input` or `os.read(slot)` reads, or what `to.str` captures |
+| $0200–$02FF | `IN`: the row being lexed, or a line `con.input` or `os.gets(slot)` reads (or keys `os.read(slot, n)` does), or what `to.str` captures |
 | $0340–$034E | `indexOf`'s saved views, `to.str`'s capture state, `math.rnd`'s state, the parser's `BBASE` and `SDEPTH` |
 | $0350–$0369 | `PKGRAM`: the six packages' tables, then `VSTOPH` and the hooks: `GCHOOK`, `PRHOOK`, `SIDXHK` (a string's `indexOf`), and the heap's for memory blocks, `HOLEHK` and `PLACEHK` (copied from the ROM by `COLD`, or put there by EDEN.SYSTEM) |
 | $0400–$07FF | Text page 1: the screen, which is also the editor's text |
@@ -126,10 +126,10 @@ not. `src/lang/zp.s` has every address, with comments.
 | $1000–$117F | The parser's tables: where each local's name is in the code (`SCOPES`) and where each nested function's names start (`FBASE`) |
 | $1180–$11FF | The collector's variables |
 | $1200–$1EFF | The collector's mark stack: 1,664 object addresses |
-| $1F00–$BFFF | The heap, growing up from $1F00 (`HEAPLO`), and the value stack, growing down from `VSTOPH` × 256: $C000, or $9D00 with EDEN.SYSTEM, whose memory is $9D00–$BEFF. With EDEN.SYSTEM, memory blocks (a page `gr` draws on, or a file `os.bload` loaded) may be anywhere from $2000 up, and the heap goes round them |
+| $1F00–$BFFF | The heap, growing up from $1F00 (`HEAPLO`), and the value stack, growing down from `VSTOPH` × 256: $C000, or $9900 with EDEN.SYSTEM, whose memory is $9900–$BEFF. With EDEN.SYSTEM, memory blocks (a page `gr` draws on, a file `os.bload` loaded, or an open file's buffer) may be anywhere from $2000 up, and the heap goes round them |
 
-So the heap is about 40K in Eden and 31.5K in Extended Eden, less
-8K for each hi-res page `gr` has. Aux
+So the heap is about 40K in Eden and 30.5K in Extended Eden, less
+8K for each hi-res page `gr` has and 1K for each open file. Aux
 memory (another 46K or so) would need the bank switched around the
 roughly 130 places that read or write heap objects, which there has
 not been room for.
@@ -453,9 +453,16 @@ where the primary one flashes, so there is no FLASH. `NORMAL` puts
 its rows back from the screen with the top bit cleared, and an error
 message in inverse is garbled.
 
-`to.str` points the Monitor's output hook (`CSW`) at a routine that
-stores into `IN`, and prints the value the usual way, so its result is
-at most 255 characters. `to.val` parses its string as an entry is
+`to.str` points the Monitor's output hook (`CSW`) at a routine of its
+own and prints the value the usual way, twice: first only counting the
+characters, then, with a string made that long (in `IN` for 255 or
+fewer, else on the heap), storing them in it. Printing allocates
+nothing, so nothing moves between the passes; the second stops at the
+count whatever happens, so it can't write past the string. In both
+passes the hook keeps `CAPCOL`, the row's length so far, and `COMMA`
+(the `, ` between a list's or a dict's items) prints `,` and a Return
+once it is 128 or more, so that `to.val` can read the rows back;
+`OUTRST` sets it back to 0, so other printing never breaks. `to.val` parses its string as an entry is
 parsed, to code after the running line's, then runs it there; the
 caller's place in the code is saved on the 6502 stack. Names in it are
 globals, whatever function calls it.
@@ -550,12 +557,13 @@ turns ld65's label file into equates), and `tools/prodos.py` makes a
 and the Eden code in `disk/`. ProDOS loads EDEN.SYSTEM at $2000 and runs
 it. It checks that the ROM's $E000 jumps to the `COLD` it was built with
 (otherwise it says so and quits), copies its resident part to
-$A300–$BEFF, puts its own package tables in `PKGRAM` with `VSTOPH` $9D
+$9F00–$BEFF, puts its own package tables in `PKGRAM` with `VSTOPH` $99
 (the value stack starts below its memory) and its hooks (below), and
 starts the language at `COLDOS`, which makes the heap, empty, over the
-loader. Its memory, from $9D00: a block for `os.cat`'s directory or
-`os.save`'s output ($9D00–$9EFF), ProDOS's buffer for the open file
-($9F00–$A2FF), and its code ($A300–$BEFF;
+loader. Its memory, from $9900: a block for `os.cat`'s directory or
+`os.save`'s output ($9900–$9AFF), ProDOS's buffer for the file an `os`
+function opens and closes in one call ($9B00–$9EFF), and its code
+($9F00–$BEFF;
 `RUN`, the lowest page it fits below, sets the rest). These pages
 aren't marked in ProDOS's memory map, since ProDOS refuses buffers in
 marked pages.
@@ -619,15 +627,17 @@ again. A block given up in that collection was still stepped over by
 it, so `MKBLOCK` collects again if one was (`FREED`). A flag skips the
 walk when no block can be live. `PRVAL` sends any value it doesn't know
 to `PRHOOK` (the ROM's is `PRFN`, which prints a function), where
-EDEN.SYSTEM prints a block as `<length bytes at start>`.
+EDEN.SYSTEM prints a block as `<length bytes at start>`, and an open
+file as `<file n>`.
 
 `MCALL` switches the internal $Cxxx ROM in only for a handler in
 $C000–$CFFF, not for one in RAM, since ProDOS's drivers may need a
 card's ROM; a handler in RAM that calls the ROM's $Cxxx code (as `gr`
 does `FLOOR`) switches it in itself.
 
-**`os`.** Each function closes any file an error left open, and opens,
-uses and closes its file within the call. A ProDOS failure is an error,
+**`os`.** Each function closes any file an error left open (its own:
+`ONEREF`), and opens, uses and closes its file within the call, with
+ProDOS's buffer at a fixed 1K. A ProDOS failure is an error,
 with a message from EDEN.SYSTEM's own table (`OSMSGS`), unless the call
 was given one more argument than it needs, its fallback, which it then
 gives instead (`FAIL`); either way `os.error()` gives the ProDOS error
@@ -636,18 +646,37 @@ long for one (225, file too big) is reported the same way. `os.bload`
 reads the file's type and aux type (`GET_FILE_INFO`) and length, makes
 the block and reads the file into it; `os.bsave` destroys any old file
 and creates a binary one with the block's address as its aux type.
-`os.write` and `os.append` take a string or a block (`ARG1BYTES`);
-`os.append` opens the file, sets the place to write (`SET_MARK`) to its
-length (`GET_EOF`), and writes the bytes there.
-`os.write` to a slot points `CSW` at $Cn00, as PR# does, and `os.read`
-from one points `KSW` at it while `GETLN` reads a line, as IN# does;
-each puts the hook back before it returns, so the card's firmware
+`os.writefile` takes a string or a block (`ARG1BYTES`).
+`os.write` to a slot points `CSW` at $Cn00, as PR# does, and `os.gets`
+and `os.read` from one point `KSW` at it while `GETLN` reads a line or
+`RDKEY` keys, as IN# does (slot 0 leaves both hooks alone); each puts the hook back before it returns, so the card's firmware
 starts afresh each time and the editor always has the keyboard and the
 40-column screen. `os.save` points `CSW` at its own routine, as `to.str` does, and
 writes 256 bytes at a time; it tracks strings and escapes so
 that it breaks a row only after a `, `, `; ` or `{ ` in code, none of
-which can end a statement. `os.load` reads the file, puts the string in
+which can end a statement, once the row is 128 long, as `to.str` does. `os.load` reads the file, puts the string in
 place of its argument and goes on into `to.val`.
+
+**Open files.** `os.open` and `os.creat` give a handle: a memory block
+of 1K that is ProDOS's buffer for the file, so it never moves and
+ProDOS never has to be told of a new place (`SET_BUF`). Its object is
+8 bytes, a block's 7 and the file's reference number (0 once it is
+closed), which is how it is told from other blocks. `MKBLOCK` places
+it itself, after its collection (`FINDBUF`): at the first 1K past the
+heap's objects, so that none has to move, but from $6000 up if the heap
+ends below that, leaving the hi-res pages free. Its methods are `os`'s
+functions, as any block's are; `os.read` and `os.write` with a handle
+first read and write at the file's mark, `h.read(n)` asks for no more
+than is left (`GET_EOF` less `GET_MARK`), so the string is the right
+size before it is read, and `h.gets()` reads into `IN` with ProDOS's
+newline mode (`NEWLINE`) on for that read. `h.lseek` takes a 24-bit
+offset from the FAC (`TOINT`), and gives a place of 64K or more as a
+float. `FILES` marks the reference numbers handles have; `MEMHOOK`
+marks those whose handles are still live as it walks the heap, and
+closes the others, so a handle nothing refers to has its file closed
+before its memory can go to anything else. The other functions close
+only their own file, so handles stay open through them and through
+errors; `os.quit` closes everything.
 
 **`hw`**: EDEN.SYSTEM's table lists the ROM's four functions and its
 own `hw.sleep`, which multiplies its argument by 100 and waits that
@@ -829,7 +858,7 @@ a dict literal (the test of the right side took the carry `NEXT` left); the coll
 rescan after its mark stack overflows, which walked nothing after the
 first collection (`WALK`); −1.0 not taken as whole (`TOINT`); exponents
 of 128 or more wrapping round, and a third exponent digit dropped
-(`FIN`), and `0e64` and more an overflow (`SCALE`); `os.write` of a 1-
+(`FIN`), and `0e64` and more an overflow (`SCALE`); `os.write` (now `os.writefile`) of a 1-
 or 2-character string writing the path's bytes; and `math.pow(x,
 -65536)` giving 1.
 

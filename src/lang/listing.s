@@ -368,9 +368,16 @@ LFOUT:          jsr     FOUT
 LSTR:           jsr     ESTRVIEW
                 jmp     PRQSTR
 
-; Print ", ".
-; (For PRLIST, ops.s.)
+; Print ", ", for PRLIST (ops.s); or, while to.str captures a row of
+; 128 characters or more (CAPCOL, pkgs.s), "," and a Return, so that
+; to.val can read it back (the lexer reads rows of up to 255, and a
+; Return after a , doesn't end a statement): so a row is at most 127, a
+; space, an item and a , long, which fits for items of up to 125.
 COMMA:          lda     #','
+                bit     CAPCOL
+                bpl     PRCHSP
+                jsr     PRCH
+                jmp     CROUT
 ; Print A and a space.
 PRCHSP:         jsr     PRCH
                 jmp     PRSP

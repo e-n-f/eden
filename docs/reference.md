@@ -19,7 +19,7 @@ A program that uses only the first works in both. In plain Eden, a function of `
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
 what to cut. The ROM language is about 11,800 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 226 bytes are free, in pieces (176 of them in
+ROM and the Monitor's free blocks; about 70 bytes are free, in pieces (20 of them in
 $D000–$F7FF). EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
@@ -350,7 +350,7 @@ package doesn't have (`math.foo()`); either prints the name first, as for a vari
 | `hw.call(address)` | runs the machine code there (`JSR`); gives null |
 | `hw.pdl(n)` | paddle `n` (0–3), 0–255 (PDL). Read two paddles straight after each other and the second may be off: the timers need a moment to run down |
 | `hw.sleep(n)` | waits about `n` seconds, to a hundredth: `hw.sleep(0.5)` is half a second. `n` is 0 to 655.35; a negative `n` is a bad quantity error. Ctrl-C stops it, as it stops the program anywhere. Gives null. Extended Eden only |
-| `to.str(x)` | `x` as the prompt would print it, so a string is quoted; functions are printed as their code. At most 255 characters |
+| `to.str(x)` | `x` as the prompt would print it, so a string is quoted; functions are printed as their code. Of any length (up to 65,535 characters); a list's or dict's row is broken after a `,` once it is 128 long, so that `to.val` can read it back (see below) |
 | `to.str(x, plain)` | with `plain` true, a string `x` is itself, as `con.print` shows it, of any length: `"a" + to.str("b", true)` is `"ab"`. Anything else is as `to.str(x)` writes it, so a string in a list is still quoted. With `plain` false, as `to.str(x)`; neither is a type error |
 | `to.val(s)` | the value of the expression written in `s`, as `to.str` writes it: `to.val(to.str(x))` is a copy of `x`. `s` may have several rows, each ending with a Return (`to.chr(13)`); names in it are globals. A statement, or anything after the expression, is a syntax error. A function's copy has lost what it captured (see below). Extended Eden only |
 | `to.keys(d)` | a list of the dict `d`'s keys, in the order they were added (until a key is removed: the last key takes its place). Anything but a dict is a type error |
@@ -374,7 +374,12 @@ editor can't read inverse capitals back if you move up into them.
 numbers, constants and functions. What the text can't hold: a function's captured
 variables (a copy of `mk(2)` from `let mk = (n) => (x) => x + n` has no `n`), shared
 structure (a list in two places becomes two lists), cycles (`too complex`), and float
-digits past the sixth. A row is at most 255 characters.
+digits past the sixth. `to.val` reads rows of at most 255 characters, so `to.str`
+breaks a list's or a dict's row after a `,` once the row is 128 characters long (a
+Return in place of the space); what it writes reads back unless one item, such as a
+string, is longer than 125 characters. `os.save` breaks rows at 128 too, and inside
+functions as well (after a `, `, `; ` or `{ `), and `os.load` reads them back on the
+same terms.
 
 ## Errors
 
@@ -394,9 +399,9 @@ of memory). When a new value doesn't fit, a garbage collector tidies the heap, w
 pause of about 2 seconds:
 
 - **Eden:** about 40K: $1F00 up to the value stack, which grows down from $C000.
-- **Extended Eden:** 31.5K: $1F00 up to the value stack, which grows down from $9D00,
-  less any memory blocks (below). EDEN.SYSTEM takes $9D00–$BEFF (its code, a file
-  buffer and a directory block) and ProDOS $BF00 up.
+- **Extended Eden:** 30.5K: $1F00 up to the value stack, which grows down from $9900,
+  less any memory blocks (below), and 1K for each open file. EDEN.SYSTEM takes
+  $9900–$BEFF (its code, a file buffer and a directory block) and ProDOS $BF00 up.
 
 **Memory blocks** (Extended Eden). A memory block is memory at a fixed address that a
 value stands for: a hi-res page from `gr.page`, or a file loaded by `os.bload`. It
@@ -437,12 +442,12 @@ The disk also holds Eden code, as text files that `os.load` reads: each is one v
 usually a function. They come from `disk/*.eden` in the source (`disk/qsort.eden` is
 the file `QSORT`). A function that calls itself by a global name needs to be loaded
 into that name. Binary data comes from `disk/*.bin`, as binary files without a load
-address: read one with `os.read`, or load it with `os.bload(name, address)`.
+address: read one with `os.readfile`, or load it with `os.bload(name, address)`.
 
 | File | Load it with | Is |
 |---|---|---|
 | `QSORT` | `let qsort = os.load("QSORT")` | `qsort(a, lo, hi)`: sorts list `a` from `lo` up to but not including `hi` in place, by quicksort; numbers or strings. `qsort(a, 0, a.length())` sorts it all |
-| `GARAMOND` | `let font = os.read("GARAMOND")` | a shape-table font, Garamond, of 100 characters: shape `to.code(c) - 31` is character `c`, from space (shape 1) through all of printable ASCII, each in a cell 7 dots high from the pen down. A character leaves the pen 7 dots below the line, at its right edge; shape 99, which draws nothing, moves it 1 right and 7 up, to where the next character starts (97 and 98 are the same shape). So `g.xdraw(font, to.code(c) - 31)` then `g.xdraw(font, 99)` for each character writes a line, and the next line is 8 dots down. Shape 100 draws nothing and ends where it starts: Applesoft's `XDRAW 100 AT X,Y` put the pen at X,Y, which is `g.x = x; g.y = y` here |
+| `GARAMOND` | `let font = os.readfile("GARAMOND")` | a shape-table font, Garamond, of 100 characters: shape `to.code(c) - 31` is character `c`, from space (shape 1) through all of printable ASCII, each in a cell 7 dots high from the pen down. A character leaves the pen 7 dots below the line, at its right edge; shape 99, which draws nothing, moves it 1 right and 7 up, to where the next character starts (97 and 98 are the same shape). So `g.xdraw(font, to.code(c) - 31)` then `g.xdraw(font, 99)` for each character writes a line, and the next line is 8 dots down. Shape 100 draws nothing and ends where it starts: Applesoft's `XDRAW 100 AT X,Y` put the pen at X,Y, which is `g.x = x; g.y = y` here |
 | `DRAW` | `os.load("DRAW")()` | a demonstration: writes "Hello world" in `GARAMOND` on hi-res page 1, which it clears and shows (`con.text()` for text again) |
 | `WALKING.LINES` | `os.load("WALKING.LINES")()` | a demonstration: 40 lines on hi-res page 1, which it clears and shows, each drawn with `gr.xplot` a step on from the one before and erased 40 lines later, their ends bouncing off the edges, until Ctrl-C (`con.text()` for text again) |
 
@@ -460,53 +465,94 @@ fallback: the function then gives it in place of the error, and `os.error()` say
 let qsort = os.load("QSORT")         → missing: ?file not found error
 let cfg = os.load("CONFIG", null)    → missing: null
 os.delete("TEMP", false)             → delete it if it is there
-if (os.read("NOTES", null) == null && os.error() == 70) { … }
+if (os.readfile("NOTES", null) == null && os.error() == 70) { … }
 ```
 
 The fallback is for ProDOS's failures, and for a memory block's (`?memory in use
 error`, 224 from `os.error()`, and `?file too big error`, 225). These are errors even
 with one: a file that `os.load` can't read as a value (a syntax error in it), a file too
-long for a string (`os.read` of 64K or more: too long), and a name or contents
+long for a string (`os.readfile` of 64K or more: too long), and a name or contents
 of the wrong type (type error).
 
 | Function | Gives | Fallback |
 |---|---|---|
-| `os.read(name)` | the file's contents, as a string (less than 64K), whatever the file's type | `os.read(name, f)` |
-| `os.write(name, x)` | writes `x`, a string or a memory block's bytes, as the file's contents (a new file is a text file; `b.bsave` writes a binary one, with the block's address); true | `os.write(name, x, f)` |
-| `os.append(name, x)` | adds `x`, a string or a memory block's bytes, to the end of the file, which must be there (a file not found error if it isn't); true | `os.append(name, x, f)` |
-| `os.save(name, x)` | writes `x` as `to.str` would, with no limit on length, a row broken after a `, `, `; ` or `{ ` once it is 200 characters long, and a Return at the end; true | `os.save(name, x, f)` |
+| `os.readfile(name)` | the file's contents, as a string (less than 64K), whatever the file's type | `os.readfile(name, f)` |
+| `os.writefile(name, x)` | writes `x`, a string or a memory block's bytes, as the file's contents (a new file is a text file; `b.bsave` writes a binary one, with the block's address); true | `os.writefile(name, x, f)` |
+| `os.save(name, x)` | writes `x` as `to.str` would, with no limit on length, a row broken after a `, `, `; ` or `{ ` once it is 128 characters long (as `to.str` breaks a list's rows), and a Return at the end; true | `os.save(name, x, f)` |
 | `os.load(name)` | `to.val` of the file: what `os.save` wrote | `os.load(name, f)` |
 | `os.bload(name)` | a memory block holding the file, at the address it was saved from (a binary file's aux type, as `os.bsave` and BSAVE write it); a file that isn't binary has no such address: a wrong file type error | `os.bload(name, true, f)` |
 | `os.bload(name, a)` | the same, at address `a`, for a file of any type | `os.bload(name, a, f)` |
 | `b.bload_into(name)`, `os.bload_into(b, name)` | reads the file into block `b`, from its start; a file longer than the block is a file too big error. True | `b.bload_into(name, f)` |
 | `b.bsave(name)`, `os.bsave(b, name)` | writes block `b` as a binary file whose aux type is its address, replacing any file of that name; true | `b.bsave(name, f)` |
-| `b.addr()`, `b.length()` (or `os.addr(b)`, `os.length(b)`) | block `b`'s address, and its length in bytes | |
+| `b.addr()`, `b.length()` (or `os.addr(b)`, `os.length(b)`) | block `b`'s address, and its length in bytes (an open file's buffer isn't a block to these, nor to `os.bsave` and `os.bload_into`: a type error) | |
 | `os.delete(name)` | removes the file; true | `os.delete(name, f)` |
 | `os.cat()` | a list of the names of the files (and subdirectories) in the prefix's directory | `os.cat(f)` |
-| `os.read(slot)` | a line read from the card in that slot (1–7, but not 3), as IN# reads one: what comes is shown on the screen, and the line is given without its Return | |
-| `os.write(slot, x)` | prints `x` to the card in that slot (1–7, but not 3), as PR# would and as `con.write` prints it; add `"\n"` (a Return) for a new line. True | |
+| `os.gets(slot)` | a line read from slot 0, the keyboard (as `con.input` reads one), or from the card in slot 1–7 (as IN# reads one): what comes is shown on the screen, and the line is given without its Return | |
+| `os.read(slot, n)` | the next `n` characters (up to 255) from slot 0, the keyboard (as `con.get` reads keys: not shown, and Ctrl-C stops the program), or from the card in slot 1–7 | |
+| `os.write(slot, x)` | prints `x` to slot 0, the screen (as `con.write` does), or to the card in slot 1–7 (as PR# would, and as `con.write` prints it); add `"\n"` (a Return) for a new line. True | |
 | `os.prefix()`, `os.prefix(name)` | the prefix, as `"/EDEN/"` (`""` if none is set); or sets it (true) | `os.prefix(name, f)` (getting it has none) |
 | `os.error()` | the last `os` function's ProDOS error, or 0 if it worked (70 is "file not found"); 224 or 225 for a memory block's failure | |
 | `os.quit()` | leaves the language, for ProDOS's launcher | |
+| `os.open(name)` | an open file, `h`, that must be there (below) | `os.open(name, f)` |
+| `os.creat(name)` | an open file, `h`, made (a text file) if it isn't there and emptied if it is | `os.creat(name, f)` |
+| `h.read(n)`, `os.read(h, n)` | the next `n` bytes of the file as a string, or as many as are left (`""` at the end); `h.read()` the rest | `h.read(n, f)` |
+| `h.gets()` | the next line, up to a Return, without it; null at the end. A line longer than 255 characters comes in pieces of 255, so a piece of exactly 255 means the line goes on (a line of exactly 255 is that piece, then `""`) | `h.gets(f)` |
+| `h.write(x)`, `os.write(h, x)` | writes `x`, a string or a memory block's bytes, where the file is at, over what is there or at the end; true | `h.write(x, f)` |
+| `h.lseek(off, whence)` | moves to `off` bytes from the file's start (`whence` 0), from where it is (1) or from its end (2), and gives where that is: `h.lseek(0, 1)` is where it is, `h.lseek(0, 2)` its length. Before the start or past the end is `?position out of range error` | `h.lseek(off, whence, f)` |
+| `h.close()` | closes the file; true (again, too, once it is closed) | `h.close(f)` |
 
-A slot is only used for that call: `os.read(2)` and `os.write(1, x)` start the card's
-firmware afresh each time, and the keyboard and screen are back as soon as they
-return. What else happens is the card's firmware's, as under PR# and IN#: a Super
-Serial Card in slot 2 echoes what it sends on the screen, and while `os.read(2)` waits
-it takes keys typed at the keyboard as well as from the line. Slot 3 is the //e's 80-column firmware, which would take the screen from the
-editor, so it is a bad quantity error, as are 0 and 8 up. Neither has a fallback.
+Slots and open files take the same calls: `os.gets`, `os.read` and `os.write` work
+on either, with slot 0 the keyboard and screen (Unix's 0 and 1 in one). A
+card's slot is only used for that call: `os.gets(2)` and `os.write(1, x)` start the
+card's firmware afresh each time, and the keyboard and screen are back as soon as
+they return. What else happens is the card's firmware's, as under PR# and IN#: a
+Super Serial Card in slot 2 echoes what it sends on the screen, and while
+`os.gets(2)` waits it takes keys typed at the keyboard as well as from the line.
+Slot 3 is the //e's 80-column firmware, which would take the screen from the editor,
+so it is a bad quantity error, as is 8 up. None has a fallback. Whole files by name are `os.readfile` and
+`os.writefile`, as in Unix, where `read` and `write` take a descriptor; a name given to
+`os.read` or `os.write` is a type error.
+
+**Open files.** The other functions open their file, use it and close it again in one
+call. `os.open` and `os.creat` give a file that stays open for as many reads and
+writes as you like, from where the last one left off, until `h.close()`. It prints as
+`<file 1>` (ProDOS's number for it), and as `<file closed>` once it is closed; using a
+closed one is `?file not open error` (67). Each open file has a 1K buffer of its own,
+which ProDOS keeps the file's current block in: a memory block, placed just past the
+heap's values (but above the hi-res pages), which the heap goes round while the file
+is open. To add to the end of a file, move to its end first: `let f = os.open(name)`,
+`f.lseek(0, 2)`, `f.write(x)`, `f.close()`. Writes reach the disk when the buffer is full and at `h.close()`, so close a
+file you have written before you switch the computer off. A file nothing refers to
+any more is closed by the next garbage collection, but close files yourself all the
+same: ProDOS has room for only 8 open files (`?too many files error`), and won't open
+one that is already open (`?file open error`, 80), so `os.open("NOTES")` while an
+earlier `os.open("NOTES")` is still kept fails. There is no read-only mode: a file
+opened with `os.open` can be written too. A place of 64K or more is a float, exact up
+to ProDOS's limit of 16M.
+
+```
+let f = os.creat("LOG")
+f.write("one\n"); f.write("two\n")
+f.close()
+let g = os.open("LOG")
+let s = g.gets()
+while (s != null) {
+  con.print(s); s = g.gets()
+}
+g.close()
+```
 
 `os.bload`'s fallback is always its third argument, as its second can be left out;
 to give one for a file's own address, pass `true` as the second. Machine code loaded
 with `os.bload` runs where it was saved for: `hw.call(code.addr())`. For data
-that can go anywhere, such as a shape table, `os.read` gives the file as a string;
+that can go anywhere, such as a shape table, `os.readfile` gives the file as a string;
 code in a string, which can move, can't be called.
 
 ```
 let g = gr.page(1)
 g.mem.bload_into("MY.PIC")           → a picture on page 1
 g.mem.bsave("COPY.PIC")
-let shapes = os.read("SHAPES")       → a shape table, anywhere
+let shapes = os.readfile("SHAPES")       → a shape table, anywhere
 let code = os.bload("SOUND")         → at the address it was saved from
 ```
 
@@ -562,7 +608,7 @@ Each function but `page`, `scrn` and the shapes gives null.
 | `gr.xplot(g, x, y, x2, y2, …)` | as `gr.hplot`, but each dot inverts the screen's, so drawing the same again removes it. A point where two lines meet is inverted once |
 | `gr.hoval(g, x, y, rx, ry)` | an ellipse centred at (x, y), which must be on the screen, with radii `rx` and `ry`, 0–255 (a circle if they are the same, in dots: hi-res dots are a little taller than wide). Dots off the screen aren't drawn. `g.x` and `g.y` stay as they are |
 | `gr.xoval(g, x, y, rx, ry)` | as `gr.hoval`, but each dot inverts the screen's, once |
-| `gr.draw(g, table, n)`, `gr.draw(g, table, n, x, y)`, `gr.draw(g, table, n, x, y, rot, scale)` | DRAW: shape `n` of a shape table at (x, y), or at `g`'s last point if they are left out (DRAW n, DRAW n AT x,y). The point where the shape ends, after its last move, becomes `g`'s last point, so shapes drawn one after another follow on. The table is Applesoft's (the number of shapes, a byte that isn't used, then each shape's offset from the table's start, 2 bytes, low first; each shape ends with a 0), as a string (`os.read(name)`, or built with `\x` escapes) or a memory block. `n` must be 1 to the number of shapes. `rot` 0–63 turns it (16 is a quarter turn clockwise; 0 if none), `scale` 1–255 (0 is 256); to give them, give x and y too (`g.x`, `g.y` for the last point). Left out, they are `g.rot` and `g.scale` if the context has them, so `g.rot = 16` and `g.scale = 2` last from one draw to the next (ROT= and SCALE=), or else 0 and 1. Gives Applesoft's collision count: the dots that were already that colour |
+| `gr.draw(g, table, n)`, `gr.draw(g, table, n, x, y)`, `gr.draw(g, table, n, x, y, rot, scale)` | DRAW: shape `n` of a shape table at (x, y), or at `g`'s last point if they are left out (DRAW n, DRAW n AT x,y). The point where the shape ends, after its last move, becomes `g`'s last point, so shapes drawn one after another follow on. The table is Applesoft's (the number of shapes, a byte that isn't used, then each shape's offset from the table's start, 2 bytes, low first; each shape ends with a 0), as a string (`os.readfile(name)`, or built with `\x` escapes) or a memory block. `n` must be 1 to the number of shapes. `rot` 0–63 turns it (16 is a quarter turn clockwise; 0 if none), `scale` 1–255 (0 is 256); to give them, give x and y too (`g.x`, `g.y` for the last point). Left out, they are `g.rot` and `g.scale` if the context has them, so `g.rot = 16` and `g.scale = 2` last from one draw to the next (ROT= and SCALE=), or else 0 and 1. Gives Applesoft's collision count: the dots that were already that colour |
 | `gr.xdraw(…)` | XDRAW: the same, but each dot inverts the screen's, so drawing it twice at the same point removes it. Its collision count (Applesoft's) is the dots it turned on |
 | `gr.lores()` | lo-res with four rows of text below, the graphics cleared to black (Applesoft's GR: `gr` itself is the package's name) |
 | `gr.color(c)` | the lo-res colour, 0–15 (COLOR=) |
@@ -577,7 +623,7 @@ g.clear()
 g.show()
 g.hplot(0, 0, 279, 191)              → the same as gr.hplot(g, 0, 0, 279, 191)
 g.hcolor = 1
-let shapes = os.read("SHAPES")
+let shapes = os.readfile("SHAPES")
 g.xdraw(shapes, 3, 50, 50)           → shape 3 of the table at (50, 50)
 g.xdraw(shapes, 3)                   → and again, where that one ended
 con.text()
@@ -598,7 +644,7 @@ there:
 
 | Where | Used | Free | What can go there |
 |---|---|---|---|
-| $D000–$F7FF | 10,064 | 176 | anything |
+| $D000–$F7FF | 10,220 | 20 | anything |
 | The internal $Cxxx ROM | 1,263 | 41 | the collector, and what `MCALL` switches it in for: methods and package functions |
 | The Monitor's and the disassembler's free blocks | 493 | 9 | small pieces at fixed addresses, mostly the editor |
 
@@ -637,7 +683,7 @@ These are the parts that could go, with the ROM they would free and what would b
 | `math.rnd` | 87 | 48 in $D000 | |
 | `math.sqrt` | 58 | $Cxxx | |
 | `to.keys` and `con.clear` | 124 | mostly $Cxxx | no way to list a dict's keys, or to list or forget the globals but a cold start |
-| `to.str` (with output capture, and `plain`) | ~105 | $D000 | |
+| `to.str` (with output capture, of any length, rows broken for `to.val`, and `plain`) | ~236 | $D000 | |
 | `con.at` (and the range check `hw.pdl` shares) | 80 | $D000 | no HTAB, VTAB or POS but `hw.poke` and `hw.peek` of 36 and 37 (`con.at(x, y)` also sets the row's address) |
 | `con.inverse` (with lowercase in `PRCH`, and the resets) | 55 | $D000 | no inverse text |
 | `con.get` | 23 | $D000 | `hw.peek(49152)` and `hw.poke(49168, 0)` |

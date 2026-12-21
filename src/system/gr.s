@@ -454,7 +454,7 @@ GARGERR:        ldx     #ERRARGS
 ; last point.  The table is Applesoft's: the number of shapes, a byte
 ; that isn't used, then each shape's offset from the table's start (2
 ; bytes, low first), shape 1 first; each shape's bytes end with a 0.  It
-; may be a string (as os.read or os.bload(path, null) give) or a block
+; may be a string (as os.readfile or os.bload(path, null) give) or a block
 ; (os.bload).  rot is 0-63 (0 if none, 16 a quarter turn clockwise) and
 ; scale 1-255 (0 is 256): to give them, give x and y too.  Without them
 ; they are g.rot and g.scale, if g has them (as ROT= and SCALE= are kept

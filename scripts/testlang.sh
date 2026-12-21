@@ -1023,8 +1023,7 @@ con
 >con
 con'
 
-# to.str(x, true): a string is itself (so not limited to 255
-# characters); anything else is as without it.
+# to.str(x, true): a string is itself; anything else is as without it.
 check "to.str plain" 'to.str("a\"b", true)
 to.str("a\"b", false)
 to.str([1, "b"], true) + "!"
@@ -1054,6 +1053,37 @@ let s = "abcdefghij"
 320
 >to.str(s, true) == s
 true'
+
+# to.str of any length: counted, then written into a string made that
+# long (in IN up to 255, else on the heap); 65536 or more is too long,
+# found while counting.  A list's row is broken after a , once it is 128
+# characters long (a Return in place of the space).
+check "to.str longer than 255" 'let l = []
+for (let i = 0; i < 100; i += 1) {LBRACE}
+{WAIT}l.push(i) {RBRACE}
+{WAIT6}let t = to.str(l)
+{WAIT6}[t.length(), t.slice(380)]
+let s = "0123456789"
+for (let i = 0; i < 10; i += 1) {LBRACE}
+{WAIT}s += s {RBRACE}
+{WAIT9}to.str([s, s, s, s, s, s, s])
+{WAIT9}{WAIT9}let u = to.str([s, s])
+{WAIT9}{WAIT9}{WAIT9}{WAIT9}[u.length(), u.slice(10239, 10245)]
+' \
+'>let l = []
+>for (let i = 0; i < 100; i += 1) {
++  l.push(i) }
+>let t = to.str(l)
+>[t.length(), t.slice(380)]
+[390, "7, 98, 99]"]
+>let s = "0123456789"
+>for (let i = 0; i < 10; i += 1) {
++  s += s }
+>to.str([s, s, s, s, s, s, s])
+?too long error
+>let u = to.str([s, s])
+>[u.length(), u.slice(10239, 10245)]
+[20488, "789\", "]' 10
 
 # Underflow: a result under 2^-127 (about 5.9e-39) is 0, from reading
 # a number, multiplying or dividing; never an exponent of 0 with a
@@ -1674,12 +1704,12 @@ hw.peek(49178)>127
 true'
 
 check "os without a disk" '[os, con]
-os.read("x")
+os.readfile("x")
 ' \
 '>[os, con]
 [os, con]
->os.read("x")
-read
+>os.readfile("x")
+readfile
 ?unknown name error'
 
 check "gr without a disk" '[gr, os]
@@ -1722,6 +1752,53 @@ check "to.val numbers" '[to.val("12"), to.val("-1.5e2")]
 ' \
 '>[to.val("12"), to.val("-1.5e2")]
 [12, -150]'
+
+# What to.str writes, to.val reads back, long rows broken after a , as
+# they are (the lexer reads rows of up to 255).
+check "to.val of a long to.str" 'let l = []
+{WAIT}for (let i = 0; i < 300; i += 1) {LBRACE}
+{WAIT}l.push(i * 7) {RBRACE}
+{WAIT9}let t = to.str(l)
+{WAIT9}[t.length(), t.indexOf("\{n}")]
+{WAIT}let m = to.val(t)
+{WAIT9}[m.length(), m[299], m[150]]
+{WAIT}let d = {LBRACE}"l": l, "s": "a, b"{RBRACE}
+{WAIT}let e = to.val(to.str(d))
+{WAIT9}[e.l[299], e.s, to.str([1, 2])]
+' \
+'>let l = []
+>for (let i = 0; i < 300; i += 1) {
++  l.push(i * 7) }
+>let t = to.str(l)
+>[t.length(), t.indexOf("\n")]
+[1640, 133]
+>let m = to.val(t)
+>[m.length(), m[299], m[150]]
+[300, 2093, 1050]
+>let d = {"l": l, "s": "a, b"}
+>let e = to.val(to.str(d))
+>[e.l[299], e.s, to.str([1, 2])]
+[2093, "a, b", "[1, 2]"]' 6
+
+# Rows break after a , once 128 long, so that items of up to 125
+# characters read back; here 248 and 123.
+check "to.str rows of long items" 'let s = "0123456789"
+{WAIT}s = s + s + s
+{WAIT}s += s
+{WAIT}s += s
+{WAIT}let t = to.str([s, s, s])
+{WAIT6}[t.length(), t.indexOf("\{n}")]
+{WAIT}to.val(t)[2] == s
+' \
+'>let s = "0123456789"
+>s = s + s + s
+>s += s
+>s += s
+>let t = to.str([s, s, s])
+>[t.length(), t.indexOf("\n")]
+[372, 248]
+>to.val(t)[2] == s
+true' 6
 
 check "to.val" 'con.print(to.str("ab"), to.str(1))
 to.val("[1, 2 + 3]")
@@ -1825,9 +1902,9 @@ check "string indexOf" '"banana".indexOf("nan")
 
 check "os files" 'os.prefix()
 {WAIT6}os.cat().slice(0, 2)
-{WAIT6}os.write("HI", "hello" + to.chr(13))
-{WAIT9}os.read("hi")
-{WAIT6}os.read("nope", null)
+{WAIT6}os.writefile("HI", "hello\{n}")
+{WAIT9}os.readfile("hi")
+{WAIT6}os.readfile("nope", null)
 {WAIT6}os.error()
 os.delete("hi")
 {WAIT9}[os.cat().indexOf("HI"), os.error()]
@@ -1836,11 +1913,11 @@ os.delete("hi")
 "/EDEN/"
 >os.cat().slice(0, 2)
 ["PRODOS", "EDEN.SYSTEM"]
->os.write("HI", "hello" + to.chr(13))
+>os.writefile("HI", "hello\n")
 true
->os.read("hi")
+>os.readfile("hi")
 "hello\n"
->os.read("nope", null)
+>os.readfile("nope", null)
 >os.error()
 70
 >os.delete("hi")
@@ -1853,8 +1930,8 @@ true
 check "os errors and fallbacks" 'os.load("NOPE")
 {WAIT6}os.load("NOPE", 5)
 {WAIT6}os.delete("NOPE", false)
-{WAIT6}os.read("/X/Y")
-{WAIT6}let f = () => os.read("A", "-")
+{WAIT6}os.readfile("/X/Y")
+{WAIT6}let f = () => os.readfile("A", "-")
 f()
 {WAIT6}con.write("ab"); os.cat(1, 2)
 ' \
@@ -1864,9 +1941,9 @@ f()
 5
 >os.delete("NOPE", false)
 false
->os.read("/X/Y")
+>os.readfile("/X/Y")
 ?volume not found error
->let f = () => os.read("A", "-")
+>let f = () => os.readfile("A", "-")
 >f()
 "-"
 >con.write("ab"); os.cat(1, 2)
@@ -1901,6 +1978,28 @@ true
 >[m.length(), m[99]]
 [100, 99000]' 6
 
+# os.save breaks a row after a , once it is 128 long, as to.str does, so
+# that items of up to 125 characters load back (at 200, this list's
+# first row would be 281 long).
+check "os save of long items" 'let s = "0123456789"
+s = s + s + s
+s = s + s + s
+{WAIT}os.save("S", [s, s, s])
+{WAIT9}let m = os.load("S")
+{WAIT6}[m.length(), m[2] == s]
+{WAIT6}os.readfile("S").indexOf("\{n}")
+' \
+'>let s = "0123456789"
+>s = s + s + s
+>s = s + s + s
+>os.save("S", [s, s, s])
+true
+>let m = os.load("S")
+>[m.length(), m[2] == s]
+[3, true]
+>os.readfile("S").indexOf("\n")
+188' 6
+
 # A function with no ", " for 255 characters: os.save breaks its rows
 # after "; " too, as to.val reads at most 255 characters a row.
 checktail "os save of a long function" 'let f = () => {LBRACE}
@@ -1917,9 +2016,9 @@ x += 1; x += 1; x += 1; x += 1
 return x {RBRACE}
 {WAIT}os.save("F", f)
 {WAIT9}let g = os.load("F")
-{WAIT6}[g(), os.read("F").length()]
+{WAIT6}[g(), os.readfile("F").length()]
 ' \
-'>[g(), os.read("F").length()]
+'>[g(), os.readfile("F").length()]
 [36, 357]' 8
 
 # Eden code on the disk (disk/*.eden).
@@ -1992,76 +2091,166 @@ check "math.pow of -65536" 'let m = math
 
 # os.write of a 1- or 2-character string (whose view once pointed into a
 # register that fetching the path then overwrote).
-check "os.write short strings" 'os.write("T1", "ab")
-{WAIT6}os.read("T1")
-{WAIT6}os.write("T2", "x")
-{WAIT6}os.read("T2")
-{WAIT6}os.write("T2", 5)
-{WAIT6}os.read("T2")
+# Whole files are os.readfile and os.writefile; os.read and os.write
+# take a slot or a handle, so a path is a type error.
+check "os.read of a path" 'os.read("T1")
+os.write("T1", "x")
 ' \
-'>os.write("T1", "ab")
-true
->os.read("T1")
-"ab"
->os.write("T2", "x")
-true
->os.read("T2")
-"x"
->os.write("T2", 5)
+'>os.read("T1")
 ?type error
->os.read("T2")
+>os.write("T1", "x")
+?type error' 4
+
+check "os.write short strings" 'os.writefile("T1", "ab")
+{WAIT6}os.readfile("T1")
+{WAIT6}os.writefile("T2", "x")
+{WAIT6}os.readfile("T2")
+{WAIT6}os.writefile("T2", 5)
+{WAIT6}os.readfile("T2")
+' \
+'>os.writefile("T1", "ab")
+true
+>os.readfile("T1")
+"ab"
+>os.writefile("T2", "x")
+true
+>os.readfile("T2")
+"x"
+>os.writefile("T2", 5)
+?type error
+>os.readfile("T2")
 "x"' 6
 
-# os.append: short strings and a block's bytes at the end of a file; a
-# file that isn't there (and a fallback); a value that is neither, which
-# leaves the file alone.
-checktail "os.append" 'os.write("T3", "ab")
-{WAIT6}os.append("T3", "c")
-{WAIT6}os.append("T3", "de")
-{WAIT6}os.read("T3")
-{WAIT6}let b = os.bload("T3", 768)
-{WAIT6}os.append("T3", b)
-{WAIT6}os.read("T3")
-{WAIT6}os.append("NONE", "x")
-{WAIT6}os.append("NONE", "x", 0)
-{WAIT6}os.append("T3", 5)
-{WAIT6}os.read("T3")
+# Adding to a file's end with a handle (as os.append did); slot 0, the
+# keyboard and screen: os.write prints, os.gets reads a line (as
+# con.input) and os.read n keys (as con.get, not shown).
+checktail "appending, and slot 0" 'os.writefile("T3", "ab")
+{WAIT6}let a = os.open("T3")
+{WAIT6}a.lseek(0, 2)
+{WAIT6}[a.write("cd"), a.close()]
+{WAIT6}os.readfile("T3")
+{WAIT6}os.write(0, "x: ")
+{WAIT}let s = os.gets(0)
+{WAIT}typed
+{WAIT}let k = os.read(0, 2)
+{WAIT}hI{WAIT}[s, k]
 ' \
-'>os.write("T3", "ab")
+'>os.writefile("T3", "ab")
 true
->os.append("T3", "c")
-true
->os.append("T3", "de")
-true
->os.read("T3")
-"abcde"
->let b = os.bload("T3", 768)
->os.append("T3", b)
-true
->os.read("T3")
-"abcdeabcde"
->os.append("NONE", "x")
-?file not found error
->os.append("NONE", "x", 0)
-0
->os.append("T3", 5)
-?type error
->os.read("T3")
-"abcdeabcde"' 6
+>let a = os.open("T3")
+>a.lseek(0, 2)
+2
+>[a.write("cd"), a.close()]
+[true, true]
+>os.readfile("T3")
+"abcd"
+>os.write(0, "x: ")
+x: true
+>let s = os.gets(0)
+typed
+>let k = os.read(0, 2)
+>[s, k]
+["typed", "hI"]' 6
 
 # os.write of a memory block's bytes, as a text file's contents.
-check "os.write of a block" 'os.write("T4", "xyz")
+check "os.write of a block" 'os.writefile("T4", "xyz")
 {WAIT6}let b = os.bload("T4", 768)
-{WAIT6}os.write("T5", b)
-{WAIT6}os.read("T5")
+{WAIT6}os.writefile("T5", b)
+{WAIT6}os.readfile("T5")
 ' \
-'>os.write("T4", "xyz")
+'>os.writefile("T4", "xyz")
 true
 >let b = os.bload("T4", 768)
->os.write("T5", b)
+>os.writefile("T5", b)
 true
->os.read("T5")
+>os.readfile("T5")
 "xyz"' 6
+
+# File handles: os.creat makes the file, then writes, the mark (lseek
+# from the start, the mark and the end), lines (null at the end), reads
+# of n bytes and of the rest, closing (twice), and a closed handle, with
+# a fallback and without.
+checktail "file handles" 'let f = os.creat("T6")
+{WAIT6}f.write("hello\rworld\rlast")
+{WAIT6}[f, f.lseek(0, 1), f.lseek(0, 0)]
+{WAIT6}[f.gets(), f.gets(), f.gets()]
+{WAIT6}f.gets()
+{WAIT6}[f.lseek(-4, 2), f.read(2)]
+{WAIT6}[f.read(), f.read()]
+{WAIT6}f.lseek(1, 2)
+{WAIT6}[f.close(), f, f.close()]
+{WAIT6}[f.read(1, 0), os.error()]
+{WAIT6}f.gets()
+' \
+'>let f = os.creat("T6")
+>f.write("hello\rworld\rlast")
+true
+>[f, f.lseek(0, 1), f.lseek(0, 0)]
+[<file 1>, 16, 0]
+>[f.gets(), f.gets(), f.gets()]
+["hello", "world", "last"]
+>f.gets()
+>[f.lseek(-4, 2), f.read(2)]
+[12, "la"]
+>[f.read(), f.read()]
+["st", ""]
+>f.lseek(1, 2)
+?position out of range error
+>[f.close(), f, f.close()]
+[true, <file closed>, true]
+>[f.read(1, 0), os.error()]
+[0, 67]
+>f.gets()
+?file not open error' 6
+
+# os.open of a file that isn't there, and of one that is; os.read and
+# os.write take a handle too.  A handle's memory is ProDOS's, so it isn't
+# a block to os.length (or os.addr, os.bsave, os.bload_into).
+checktail "file handles opened" 'os.writefile("T8", "hello")
+{WAIT6}os.open("NONE")
+{WAIT6}let g = os.open("T8")
+{WAIT6}[os.write(g, "J"), os.read(g, 3)]
+{WAIT6}[g.lseek(0, 0), g.read()]
+{WAIT6}g.length()
+' \
+'>os.open("NONE")
+?file not found error
+>let g = os.open("T8")
+>[os.write(g, "J"), os.read(g, 3)]
+[true, "ell"]
+>[g.lseek(0, 0), g.read()]
+[0, "Jello"]
+>g.length()
+?type error' 6
+
+# File handles the program no longer keeps have their files closed by
+# the collector: 12 files opened in turn (ProDOS has room for 8), each
+# collected when the next is made.  A file can't be opened twice (file
+# open, 80).  Places past 64K are floats.
+checktail "file handles closed by the collector" 'os.writefile("T7", "ab")
+{WAIT6}let s = ""
+{WAIT}for (let i = 0; i < 12; i += 1) {LBRACE}
+{WAIT}s += os.open("T7").read(1)
+{WAIT}{RBRACE}
+{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}s
+{WAIT}let h = os.open("T7")
+{WAIT6}[os.open("T7", 0), os.error()]
+{WAIT6}h.lseek(70000, 1)
+{WAIT6}[h.lseek(-1, 2), h.read()]
+' \
+'>let s = ""
+>for (let i = 0; i < 12; i += 1) {
++  s += os.open("T7").read(1)
++}
+>s
+"aaaaaaaaaaaa"
+>let h = os.open("T7")
+>[os.open("T7", 0), os.error()]
+[0, 80]
+>h.lseek(70000, 1)
+?position out of range error
+>[h.lseek(-1, 2), h.read()]
+[1, "b"]' 6
 
 # math's functions from the disk, and the ROM's still there.
 check "math from the disk" 'let m = math
@@ -2188,7 +2377,7 @@ os.bload_into(g.mem, "pic")
 {WAIT9}hw.peek(16384)
 os.bload("pic")
 {WAIT9}os.bload("pic", 8192)
-{WAIT9}os.read("pic").length()
+{WAIT9}os.readfile("pic").length()
 ' \
 '>let g=gr.page(2)
 >gr.clear(g)
@@ -2208,10 +2397,10 @@ true
 ?memory in use error
 >os.bload("pic", 8192)
 <8192 bytes at 8192>
->os.read("pic").length()
+>os.readfile("pic").length()
 8192' 6
 
-check "memory blocks in page 3" 'os.write("T", "abc")
+check "memory blocks in page 3" 'os.writefile("T", "abc")
 {WAIT9}let c = os.bload("T", 768)
 {WAIT9}hw.peek(770)
 c.bsave("T")
@@ -2223,7 +2412,7 @@ os.bload("T")
 os.bload("qsort")
 {WAIT9}os.bload("T", null)
 ' \
-'>os.write("T", "abc")
+'>os.writefile("T", "abc")
 true
 >let c = os.bload("T", 768)
 >hw.peek(770)
@@ -2337,7 +2526,8 @@ gr.draw(g,d,1,5)
 
 # g.rot and g.scale are used when draw isn't given rot and scale (as
 # ROT= and SCALE= are kept); given, the arguments win.  os.read and
-# os.write take a slot, 1 to 7 but 3, in place of a path.
+# os.write take a slot, 0 to 7 but 3, in place of a path, and os.read
+# of a slot at most 255 characters.
 check "draw's rot and scale, and slots" 'let g=gr.page(1)
 {WAIT6}let d="\x02\x00\x06\x00\x08\x00"
 d+="\x12\x00\x09\x00"
@@ -2348,7 +2538,7 @@ gr.draw(g,d,1,50,50,0,1);[g.x,g.y]
 g.scale=300
 gr.draw(g,d,1,50,50)
 os.write(3,"x")
-os.read(0)
+os.read(0,300)
 os.write(8,"x")
 ' \
 '>let g=gr.page(1)
@@ -2366,7 +2556,7 @@ os.write(8,"x")
 ?bad quantity error
 >os.write(3,"x")
 ?bad quantity error
->os.read(0)
+>os.read(0,300)
 ?bad quantity error
 >os.write(8,"x")
 ?bad quantity error' 6
@@ -2412,7 +2602,7 @@ let h = gr.page(2)
 >for (let i = 0; i < 400; i += 1) {
 +  j = [i, i, i, i, i] }
 >[k[49], p(243), k.length()]
-[[199, "t199"], 152, 50]
+[[199, "t199"], 75, 50]
 >g = null; t = null
 >let h = gr.page(2)
 >[p(133), p(134), p(243), k[0]]
@@ -2446,7 +2636,7 @@ check "memory blocks step over blocks" 'let g = gr.page(1)
 {WAIT9}g = null
 let t = os.bload("pic", 16384)
 {WAIT9}let k = []
-for (let i = 0; i < 600; i += 1) {LBRACE}
+for (let i = 0; i < 560; i += 1) {LBRACE}
 k.push([i, "s" + to.str(i)]) {RBRACE}
 {WAIT9}{WAIT9}{WAIT9}gr.page(1)
 {WAIT9}k = k.slice(200)
@@ -2454,7 +2644,7 @@ let f = (x) => x[0]
 g = gr.page(1)
 {WAIT9}{WAIT9}let s = 0
 for (let x in k) {LBRACE} s += f(x) {RBRACE}
-{WAIT9}{WAIT9}[s, k[399][1], hw.peek(134)]
+{WAIT9}{WAIT9}[s, k[359][1], hw.peek(134)]
 ' \
 '>let g = gr.page(1)
 >os.bsave(g.mem, "PIC")
@@ -2462,7 +2652,7 @@ true
 >g = null
 >let t = os.bload("pic", 16384)
 >let k = []
->for (let i = 0; i < 600; i += 1) {
+>for (let i = 0; i < 560; i += 1) {
 +  k.push([i, "s" + to.str(i)]) }
 >gr.page(1)
 ?memory in use error
@@ -2471,10 +2661,10 @@ true
 >g = gr.page(1)
 >let s = 0
 >for (let x in k) { s += f(x) }
->[s, k[399][1], hw.peek(134)]
-[159800, "s599", 96]' 6
+>[s, k[359][1], hw.peek(134)]
+[136620, "s559", 96]' 6
 
-check "memory blocks share no page" 'os.write("T", "abc")
+check "memory blocks share no page" 'os.writefile("T", "abc")
 {WAIT9}let h=gr.page(1)
 {WAIT6}os.bload("T", 8300)
 {WAIT9}h = null
@@ -2482,7 +2672,7 @@ let d = os.bload("T", 8300)
 {WAIT9}gr.page(1)
 {WAIT6}[d, gr.page(2).mem]
 ' \
-'>os.write("T", "abc")
+'>os.writefile("T", "abc")
 true
 >let h=gr.page(1)
 >os.bload("T", 8300)

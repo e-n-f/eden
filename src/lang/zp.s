@@ -56,6 +56,7 @@ SETALT  = $C00F                         ; the alternate character set:
                                         ; inverse lowercase, not flashing
 GETLN   = $FD6A                         ; read a line into IN (X: length)
 GETLN1  = $FD6F                         ; GETLN without the prompt
+RDKEY   = $FD0C                         ; wait for a key, with the cursor
 COUT    = $FDED                         ; print A (high bit set), via CSW
 CROUT   = $FD8E                         ; print a Return
 PRBYTE  = $FDDA                         ; print A as two hex digits
@@ -69,6 +70,8 @@ MOVE    = $FE2C                         ; copy A1 through A2 to A4 (Y = 0):
                                         ; A2 is the LAST byte, inclusive
 A1L     = $3C                           ; MOVE's source, its end, and its
 A2L     = $3E                           ; destination (2 bytes each); the
+CAPP    = $42                           ; (to.str: where the next character
+                                        ; goes, while it prints; defs.s)
 A4L     = $42                           ; collector uses them too
 
 ; ---------------------------------------------------------------------------

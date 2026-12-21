@@ -54,7 +54,6 @@ BAS2L   = $2A                           ; (a second row pointer, the
 BAS2H   = $2B                           ; Monitor's, for scrolling)
 BASCALC = $FBC1                         ; BASL for row A
 VTAB    = $FC22                         ; BASL for row CV
-RDKEY   = $FD0C                         ; wait for a key, with the cursor
 SCROLL  = $FC70                         ; scroll the screen up a row
 CLREOP  = $FC42                         ; clear to the end of the screen
 BELL    = $FF3A
