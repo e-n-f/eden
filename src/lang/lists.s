@@ -194,19 +194,6 @@ NORMIDX:        jsr     IDXOF
 @bad:           ldx     #ERRRANGE
                 jmp     ERROR
 
-; The same, but brought into 0..LEN, as slice() does.  (CLAMPR1: the
-; index is R1.)  Never an error but a type error.
-CLAMPR1:        ldx     #R1
-CLAMP:          jsr     IDXOF
-                bcs     @pos
-                stz     IDX             ; still negative: 0
-                stz     IDX + 1
-                rts
-@pos:           lda     LEN             ; LEN >= IDX: it is in range
-                cmp     IDX
-                lda     LEN + 1
-                sbc     IDX + 1
-                bcs     LIRTS
 ; IDX = LEN.
 LENIDX:         lda     LEN
                 sta     IDX
@@ -534,8 +521,8 @@ METHTAB:        .byte   6, "length", 0, 0
                 .word   LPUSH, 0
                 .byte   3, "pop", 0, 0
                 .word   LPOP, 0
-                .byte   5, "slice", 0, 2
-                .word   LSLICE, SSLICE
+                .byte   4, "join", 0, 0
+                .word   LJOIN, 0
                 .byte   7, "indexOf", 1, 1
                 .word   LINDEXOF, SIDXHK ; (EDEN.SYSTEM's)
                 .byte   0                ; the end
@@ -661,70 +648,40 @@ GROW:           jsr     TIMES3V         ; (IDX = LEN) bytes to copy
 @mem:           jmp     MEMERR
 
 
-; slice(start, end): IDX = start and CNT, as in JavaScript.  Both are
-; optional, and negative ones count from the end.  Each is brought into
-; 0..LEN (CLAMP), and CNT is end - start, or 0 if end is before start.
-; (The end is found first, and kept on the 6502 stack, so that the start
-; is left in IDX.)
-SLICEARGS:      jsr     LENIDX          ; end: LEN if not given
-                lda     #1
-                cmp     NARGS
-                bcs     @end            ; (NARGS 0 or 1)
-                jsr     GETARG
-                jsr     CLAMPR1
-@end:           lda     IDX + 1         ; (high byte under low)
-                pha
-                lda     IDX
-                pha
-                stz     IDX             ; start: 0 if not given
-                stz     IDX + 1
-                lda     NARGS
-                beq     @start
-                jsr     GETARG0
-                jsr     CLAMPR1
-@start:         pla                     ; count = end - start, or 0
-                sec
-                sbc     IDX
-                sta     CNT
-                pla
-                sbc     IDX + 1
-                sta     CNT + 1
-                bcs     @ok
-                stz     CNT
-                stz     CNT + 1
-@ok:            rts
 
-        .pushseg
-        .segment "LANGC8"               ; (for room: these two are only
-                                        ; called through MCALL, which
-                                        ; switches in the $Cxxx ROM)
-; a.slice(start, end): a new list.  The values are copied through the
-; view SA, which the collector moves if NEWLIST collects.
-LSLICE:         jsr     SLICEARGS
-                jsr     ELEMAT          ; copy from here
-                lda     PTR2
-                sta     SA
-                lda     PTR2 + 1
-                sta     SA + 1
-                lda     CNT
+; a.join(): the list's strings, one after another, as one string: ""
+; + a[0] + a[1] + ..., so each must be a string ("" for none).  The
+; string so far is kept on the value stack, above the list (both roots,
+; as + may collect); the position is on the 6502 stack (low on top).
+LJOIN:          lda     #TG_STR0        ; ""
+                sta     R0
+                jsr     PUSH
+                ldx     #0              ; position 0
+                phx
+                phx
+@loop:          ldy     #5              ; the list, under the string
+                jsr     PEEKY
+                jsr     LISTINFO
+                pla                     ; IDX = the position
                 sta     IDX
-                lda     CNT + 1
+                pla
                 sta     IDX + 1
-                jsr     TIMES3V         ; this many bytes
-                jsr     NEWLIST
-                jmp     COPYV0
-
-        .segment "LANGCF"
-; s.slice(start, end): the view moved on to start and cut to CNT
-; characters, made into a string.
-SSLICE:         jsr     SLICEARGS
-                jsr     SAIDX
-                lda     CNT
-                sta     SAL
-                lda     CNT + 1
-                sta     SAL + 1
-                jmp     MKSTR
-        .popseg
+                jsr     IDXGE
+                bcs     @done
+                lda     IDX             ; the next position, kept
+                adc     #1              ; (C clear)
+                tax
+                lda     IDX + 1
+                adc     #0
+                pha
+                phx
+                jsr     GETELEM         ; R1 = a[IDX]
+                jsr     R0TOR1
+                jsr     POP             ; R0 = the string so far + it
+                jsr     OPADD
+                jsr     PUSH
+                bra     @loop
+@done:          jmp     POP             ; R0 = the string
 
 ; a.indexOf(x): the index of the first element equal to x, or -1.
 ; (Equal as for ==.)
