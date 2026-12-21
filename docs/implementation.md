@@ -453,9 +453,12 @@ where the primary one flashes, so there is no FLASH. `NORMAL` puts
 its rows back from the screen with the top bit cleared, and an error
 message in inverse is garbled.
 
-`to.str` points the Monitor's output hook (`CSW`) at a routine that
-stores into `IN`, and prints the value the usual way, so its result is
-at most 255 characters. `to.val` parses its string as an entry is
+`to.str` points the Monitor's output hook (`CSW`) at a routine of its
+own and prints the value the usual way, twice: first only counting the
+characters, then, with a string made that long (in `IN` for 255 or
+fewer, else on the heap), storing them in it. Printing allocates
+nothing, so nothing moves between the passes; the second stops at the
+count whatever happens, so it can't write past the string. `to.val` parses its string as an entry is
 parsed, to code after the running line's, then runs it there; the
 caller's place in the code is saved on the 6502 stack. Names in it are
 globals, whatever function calls it.

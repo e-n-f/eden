@@ -271,7 +271,7 @@ PKGEND:
 ; to
 
 ; to.str(x, plain): x as the prompt would print it (so a string is
-; quoted, with its escapes), as a string of at most 255 characters; with
+; quoted, with its escapes), as a string (of any length); with
 ; plain true, a string x is itself instead (what con.print shows), and
 ; anything else as without it.
 ;
@@ -293,42 +293,107 @@ TSTRP:          lda     NARGS           ; one argument: as the prompt
                 rts                     ; prints it
 
 ; to.str(x), and to.str(x, plain) but for a plain string.
-; R0 = the first argument.  It is printed with PRVAL, with the output
-; (CSW, which COUT jumps through) sent to CAPT, which collects it in IN;
-; SAVCSW keeps the real CSW meanwhile (and is nonzero while capturing, so
-; that ERROR can put it back with OUTRST).  Then the text in IN is made a
-; string.
-TSTR:           jsr     ARG0R0
-                lda     CSW             ; print into IN
-                sta     SAVCSW
-                lda     CSW + 1
-                sta     SAVCSW + 1
-                lda     #<CAPT
-                sta     CSW
-                lda     #>CAPT
-                sta     CSW + 1
-                stz     CAPN            ; (nothing captured yet)
-                jsr     PRVAL
-                jsr     OUTRST
-                lda     CAPN            ; R0 = the CAPN characters in IN
-                jmp     INSTR
-
-; Output while to.str captures it (from COUT): keeps X and Y.
-; (And A.)  The character A, without its top bit, goes in IN at CAPN,
-; and CAPN goes up; a 256th character is a "string too long" error.
-CAPT:           phx
-                ldx     CAPN
-                inx
-                beq     @long           ; (already 255)
-                stx     CAPN
+; The first argument is printed twice with PRVAL, with the output (CSW,
+; which COUT jumps through) sent here; SAVCSW keeps the real CSW
+; meanwhile (and is nonzero while capturing, so that ERROR can put it
+; back with OUTRST).  The first time CAPCNT only counts the characters,
+; CAPN; then the string is made, that long (in IN for 255 or fewer, else
+; a new heap string, CAPS), and the second time CAPT puts them in it, at
+; CAPP.  Printing allocates nothing, so nothing moves between the passes,
+; and the second gives what the first counted (CAPT counts CAPN down, and
+; stops at 0, whatever happens).  65536 or more is "string too long".
+TSTR:           stz     CAPN            ; (none counted yet)
+                stz     CAPN + 1
+                lda     #<CAPCNT        ; count them
+                ldx     #>CAPCNT
+                jsr     @print
+                lda     CAPN + 1        ; 256 or more: a heap string
+                bne     @heap
+                stz     CAPP            ; (<IN is 0)
+                lda     #>IN
+                sta     CAPP + 1
+                lda     CAPN            ; R0 = them, in IN
                 pha
-                and     #$7F
-                sta     IN - 1,x        ; (at the old CAPN)
+                jsr     @fill
                 pla
+                jmp     INSTR
+@heap:          sta     CNT + 1         ; a string of CAPN characters
+                lda     CAPN
+                sta     CNT
+                jsr     NEWSTR          ; (may move the argument)
+                ldx     #3
+@ptrs:          lda     PTR1,x          ; CAPS = the object, CAPP = where
+                sta     CAPS,x          ; its characters go
+                dex
+                bpl     @ptrs
+                jsr     @fill
+                lda     CAPS            ; R0 = it, with its header's tag
+                sta     PTR1
+                lda     CAPS + 1
+                sta     PTR1 + 1
+                lda     (PTR1)
+                jmp     SETR0
+@fill:          lda     #<CAPT          ; put them in
+                ldx     #>CAPT
+; Print argument 0 with CSW = A (low), X.
+@print:         ldy     CSW
+                sty     SAVCSW
+                ldy     CSW + 1
+                sty     SAVCSW + 1
+                sta     CSW
+                stx     CSW + 1
+                jsr     ARG0R0
+                jsr     PRVAL
+                jmp     OUTRST
+; Output while to.str counts it (from COUT): CAPN goes up.  Keeps A, X
+; and Y.
+CAPCNT:         inc     CAPN
+                bne     @rts
+                inc     CAPN + 1
+                beq     LONGERR2        ; (65536)
+@rts:           rts
+
+LONGERR2:       jmp     LONGERR
+                .assert PTR2 = PTR1 + 2 && CAPP = CAPS + 2, error, "PTR1, CAPS"
+
+        .pushseg
+        .segment "LANG"                 ; (for room)
+; Output while to.str captures it (from COUT): keeps A, X and Y.  The
+; character A, without its top bit, goes at CAPP, which goes up, while
+; CAPN counts down from what was counted.  PTR1 points there meanwhile,
+; and is put back: the printer may be using it.
+CAPT:           phx
+                pha
+                lda     CAPN            ; (no more than was counted)
+                ora     CAPN + 1
+                beq     @done
+                lda     CAPN
+                bne     @1
+                dec     CAPN + 1
+@1:             dec     CAPN
+                lda     PTR1 + 1
+                pha
+                lda     PTR1
+                pha
+                lda     CAPP
+                sta     PTR1
+                lda     CAPP + 1
+                sta     PTR1 + 1
+                tsx
+                lda     $0103,x         ; (the character)
+                and     #$7F
+                sta     (PTR1)
+                inc     CAPP
+                bne     @2
+                inc     CAPP + 1
+@2:             pla
+                sta     PTR1
+                pla
+                sta     PTR1 + 1
+@done:          pla
                 plx
                 rts
-@long:
-LONGERR2:       jmp     LONGERR
+        .popseg
 
 ; NORMAL: text back to normal (con.inverse(false)), at each prompt (LOOP)
 ; and for each error message, which would be garbled otherwise; then

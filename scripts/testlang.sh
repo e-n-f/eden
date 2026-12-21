@@ -1023,8 +1023,7 @@ con
 >con
 con'
 
-# to.str(x, true): a string is itself (so not limited to 255
-# characters); anything else is as without it.
+# to.str(x, true): a string is itself; anything else is as without it.
 check "to.str plain" 'to.str("a\"b", true)
 to.str("a\"b", false)
 to.str([1, "b"], true) + "!"
@@ -1054,6 +1053,36 @@ let s = "abcdefghij"
 320
 >to.str(s, true) == s
 true'
+
+# to.str of any length: counted, then written into a string made that
+# long (in IN up to 255, else on the heap); 65536 or more is too long,
+# found while counting.
+check "to.str longer than 255" 'let l = []
+for (let i = 0; i < 100; i += 1) {LBRACE}
+{WAIT}l.push(i) {RBRACE}
+{WAIT6}let t = to.str(l)
+{WAIT6}[t.length(), t.slice(380)]
+{WAIT}let s = "0123456789"
+for (let i = 0; i < 10; i += 1) {LBRACE}
+{WAIT}s += s {RBRACE}
+{WAIT9}to.str([s, s, s, s, s, s, s])
+{WAIT9}{WAIT9}let u = to.str([s, s])
+{WAIT9}{WAIT9}{WAIT9}{WAIT9}[u.length(), u.slice(10239, 10245)]
+' \
+'>let l = []
+>for (let i = 0; i < 100; i += 1) {
++  l.push(i) }
+>let t = to.str(l)
+>[t.length(), t.slice(380)]
+[390, "7, 98, 99]"]
+>let s = "0123456789"
+>for (let i = 0; i < 10; i += 1) {
++  s += s }
+>to.str([s, s, s, s, s, s, s])
+?too long error
+>let u = to.str([s, s])
+>[u.length(), u.slice(10239, 10245)]
+[20488, "789\", "]' 10
 
 # Underflow: a result under 2^-127 (about 5.9e-39) is 0, from reading
 # a number, multiplying or dividing; never an exponent of 0 with a

@@ -409,8 +409,7 @@ building text, such as a `join` written in Eden, where a string should
 go in as it is and anything else as it prints.
 
 **An argument, not a new name.** A second argument, `true`, gives the
-plain form: a string is itself (so it isn't limited to 255 characters,
-as captured output is), and anything else is unchanged. A new name
+plain form: a string is itself, and anything else is unchanged. A new name
 would cost its table entry in both tables (the ROM's and EDEN.SYSTEM's)
 as well as the code. The argument must be a boolean, as conditions
 must, so a mistaken `to.str(x, 1)` is a type error, not a guess.
@@ -458,3 +457,20 @@ $A300, and Extended Eden's heap is 30.5K. Dropping the fixed buffer,
 and giving the one-shot functions a block of their own each time, would
 win 1K back, but every `os.read` would then collect garbage first, and
 could fail for want of 1K when memory is nearly full.
+
+## `to.str` of any length
+
+*Done.* `to.str` captured its output in `IN`, so it stopped at 255
+characters. Growing a heap string as the characters come isn't safe:
+making room may collect, and move the very values being printed. So it
+prints twice: once only counting, then into a string made that long
+before the second pass starts. The printer allocates nothing, so the
+second pass prints what the first counted. A result of 64K or more is
+"too long", found by the count, before anything is allocated. It cost
+120 bytes of ROM, leaving 31 in $D000–$F7FF.
+
+**`to.val` still reads rows of at most 255 characters**, as the lexer
+does, so a long `to.str` doesn't read back. Breaking long rows after a
+`, ` as `os.save` does would need its string and escape tracking in the
+row reader, about 40 bytes the ROM doesn't have; it belongs with
+reading from files and slots through one reader.
