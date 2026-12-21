@@ -2157,6 +2157,10 @@ PLACE:          lda     GV              ; at the start of a pass?
                 jsr     NEXTUSED
                 stx     BNEXT
                 stz     BPEND
+                stz     HFLAG           ; (SHIFT may have left it set, if
+                                        ; it failed at a handle: then the
+                                        ; first object would be taken
+                                        ; for one, in pass 1 only)
                 lda     #<(HEAPLO - 1)  ; NEXTH: the first handle, from
                 sta     HA              ; HEAPLO
                 lda     #>(HEAPLO - 1)
