@@ -95,7 +95,8 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 inc     LDEP
                 cpx     #3
                 beq     @dict
-                bcc     @paren
+                bcc     @plain          ; ( [, and a function's ( (PROP
+                                        ; has T_FUNC as "(" too)
 ; A block's "{", and a new row, or "{ }" if it is empty.
                 ldx     T3              ; a space after an operand
                 beq     @b1
@@ -107,10 +108,6 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 beq     @empty
 @brk:           jsr     LBRK            ; (T3 = 0 after it)
                 bra     @nosp
-@paren:         dex                     ; ( [, and a function's (, as (
-                bpl     @plain          ; (X 0: a function's)
-                lda     #T_LP
-                bra     @plain
 @dict:          asl     T2              ; push a 0 for a dict's {
 @plain:         jsr     PROP            ; ( [ { . and unary operators
                 bra     @nosp
@@ -126,31 +123,30 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 inc     a
                 dex
                 bpl     @n
-; Operators, punctuation and keywords.
-                cmp     #T_COMMA
-                beq     @comma
-                cmp     #T_SEMI
-                beq     @semi
-                cmp     #T_QUEST
-                beq     @quest
-                cmp     #T_COLON
-                beq     @colon
-                cmp     #T_ASSIGN
-                beq     @spaced
+; Operators, punctuation and keywords, by token value, from the top:
+; each CMP picks out one token (BEQ) and the range above it (BCS), down
+; to the operators (below T_QUEST).  (Between those tokens, the only
+; ones left here are T_DOT, T_ASSIGN and T_COLON.)
+        .assert T_DOT = T_COMMA + 1 && T_ASSIGN = T_SEMI + 1, error
+        .assert T_COLON = T_QUEST + 1 && N_LAST < T_QUEST, error
                 cmp     #T_ARROW
                 beq     @spaced         ; " => "
-                cmp     #T_OPEQ + N_ADD
                 bcs     @opeq           ; += to ^= ($50 up)
                 cmp     #T_LET
-                bcs     @kw             ; keywords
-                cmp     #N_SUB
-                bne     @notsub
-                ldx     T3
-                beq     @plain          ; unary minus
-@notsub:        cmp     #N_ADD
-                bcc     @plain          ; ! ~
-                cmp     #N_LAST + 1
+                bcs     @kw             ; keywords ($3E to T_RETURN)
+                cmp     #T_COMMA
+                beq     @comma
                 bcs     @plain          ; .
+                cmp     #T_SEMI
+                beq     @semi
+                bcs     @spaced         ; =
+                cmp     #T_QUEST
+                beq     @quest
+                bcs     @colon
+; An operator is unary (! ~ -) where no operand comes before it, and
+; binary (spaced) after one: the code was parsed, so T3 tells them apart.
+                ldx     T3
+                beq     @plain
 ; " op ": binary operators, = and =>, and ? and the : after it.
 @spaced:        jsr     PROPSP
                 bra     @sp1

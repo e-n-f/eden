@@ -475,6 +475,7 @@ LEXOPS:          .byte   "<=", N_LE, "<", 0, N_LT
                 .byte   ")", 0, T_RP, ";", 0, T_SEMI, "[", 0, T_LB
                 .byte   "]", 0, T_RB, ",", 0, T_COMMA, ".", 0, T_DOT
                 .byte   "{", 0, T_LBRACE, "}", 0, T_RBRACE
+                .byte   "(", 0, T_FUNC  ; (for PROP only: after "(")
                 .byte   0
 
 
