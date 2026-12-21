@@ -1978,6 +1978,28 @@ true
 >[m.length(), m[99]]
 [100, 99000]' 6
 
+# os.save breaks a row after a , once it is 128 long, as to.str does, so
+# that items of up to 125 characters load back (at 200, this list's
+# first row would be 281 long).
+check "os save of long items" 'let s = "0123456789"
+s = s + s + s
+s = s + s + s
+{WAIT}os.save("S", [s, s, s])
+{WAIT9}let m = os.load("S")
+{WAIT6}[m.length(), m[2] == s]
+{WAIT6}os.readfile("S").indexOf("\{n}")
+' \
+'>let s = "0123456789"
+>s = s + s + s
+>s = s + s + s
+>os.save("S", [s, s, s])
+true
+>let m = os.load("S")
+>[m.length(), m[2] == s]
+[3, true]
+>os.readfile("S").indexOf("\n")
+188' 6
+
 # A function with no ", " for 255 characters: os.save breaks its rows
 # after "; " too, as to.val reads at most 255 characters a row.
 checktail "os save of a long function" 'let f = () => {LBRACE}

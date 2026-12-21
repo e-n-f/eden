@@ -488,8 +488,9 @@ reader needs no tracking of strings and escapes: a `, ` inside a
 string isn't printed by `COMMA`. So a row is at most 127, a space, one
 item and a `,`: it reads back as long as no single item is longer than
 125 characters, which a long string or a function can be. 128 rather
-than 200 (as `os.save` uses) makes that limit useful, and testing one
-bit is shorter than comparing. Short results are unchanged, and the
+than 200 (as `os.save` used) makes that limit useful, and testing one
+bit is shorter than comparing; `os.save` now breaks at 128 too, which
+made its routine 7 bytes shorter. Short results are unchanged, and the
 prompt's own printing never breaks (`CAPCOL` stays 0 outside
 `to.str`). In all, `to.str` of any length with the breaking cost about
 130 bytes of ROM, leaving 20 in $D000–$F7FF.

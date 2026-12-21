@@ -654,7 +654,7 @@ starts afresh each time and the editor always has the keyboard and the
 40-column screen. `os.save` points `CSW` at its own routine, as `to.str` does, and
 writes 256 bytes at a time; it tracks strings and escapes so
 that it breaks a row only after a `, `, `; ` or `{ ` in code, none of
-which can end a statement. `os.load` reads the file, puts the string in
+which can end a statement, once the row is 128 long, as `to.str` does. `os.load` reads the file, puts the string in
 place of its argument and goes on into `to.val`.
 
 **Open files.** `os.open` and `os.creat` give a handle: a memory block

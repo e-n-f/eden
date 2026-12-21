@@ -377,8 +377,9 @@ structure (a list in two places becomes two lists), cycles (`too complex`), and 
 digits past the sixth. `to.val` reads rows of at most 255 characters, so `to.str`
 breaks a list's or a dict's row after a `,` once the row is 128 characters long (a
 Return in place of the space); what it writes reads back unless one item, such as a
-string, is longer than 125 characters. `os.save` breaks its own rows (after a `, `,
-`; ` or `{ ` once 200 long), and `os.load` reads them.
+string, is longer than 125 characters. `os.save` breaks rows at 128 too, and inside
+functions as well (after a `, `, `; ` or `{ `), and `os.load` reads them back on the
+same terms.
 
 ## Errors
 
@@ -477,7 +478,7 @@ of the wrong type (type error).
 |---|---|---|
 | `os.readfile(name)` | the file's contents, as a string (less than 64K), whatever the file's type | `os.readfile(name, f)` |
 | `os.writefile(name, x)` | writes `x`, a string or a memory block's bytes, as the file's contents (a new file is a text file; `b.bsave` writes a binary one, with the block's address); true | `os.writefile(name, x, f)` |
-| `os.save(name, x)` | writes `x` as `to.str` would, with no limit on length, a row broken after a `, `, `; ` or `{ ` once it is 200 characters long, and a Return at the end; true | `os.save(name, x, f)` |
+| `os.save(name, x)` | writes `x` as `to.str` would, with no limit on length, a row broken after a `, `, `; ` or `{ ` once it is 128 characters long (as `to.str` breaks a list's rows), and a Return at the end; true | `os.save(name, x, f)` |
 | `os.load(name)` | `to.val` of the file: what `os.save` wrote | `os.load(name, f)` |
 | `os.bload(name)` | a memory block holding the file, at the address it was saved from (a binary file's aux type, as `os.bsave` and BSAVE write it); a file that isn't binary has no such address: a wrong file type error | `os.bload(name, true, f)` |
 | `os.bload(name, a)` | the same, at address `a`, for a file of any type | `os.bload(name, a, f)` |

@@ -707,7 +707,7 @@ OWFILE:         jsr     OBASE2
 
 ; os.save(path, x): the file is x as to.str would write it (to.val, or
 ; os.load, reads it back), with a row broken after a ", ", "; " or "{ "
-; (outside strings) once it is 200 characters long, and a
+; (outside strings) once it is 128 characters long, and a
 ; Return at the end.  None of those can end a statement, so a Return
 ; after one adds no ; when it is read back.
 ; os.save(path, x, f): the same, or f if ProDOS fails.  Gives true.
@@ -2502,9 +2502,10 @@ CLOSE1:         lda     ONEREF
 ; It follows what it prints, to know where a row may be broken: STATE is
 ; 0 in code, 1 in a string, 2 just after a \ in a string (the next
 ; character is escaped, so a " there doesn't end the string).  OCOL
-; counts the row's characters (up to 255), and PREV is the last character.  In code, a
-; space after a ",", ";" or "{" becomes a Return once the row is 200
-; characters long: none of those can end a statement, so the parser
+; counts the row's characters, and PREV is the last character.  In
+; code, a space after a ",", ";" or "{" becomes a Return once the row is
+; 128 characters long (as to.str breaks a list's rows), so that a row
+; is at most 127, a space, one item and a , long: none of those can end a statement, so the parser
 ; reads the rows back as one (and to.val can't read a row of 256
 ; characters or more, which a function's code could easily make).
 SAVOUT:         pha
@@ -2515,10 +2516,8 @@ SAVOUT:         pha
                 bne     @notcr
                 stz     OCOL            ; a Return: a new row
                 bra     @put
-@notcr:         inc     OCOL
-                bne     @1
-                dec     OCOL             ; (stays at 255)
-@1:             ldx     STATE           ; 0, 1 or 2: @code, @str or
+@notcr:         inc     OCOL            ; (past 255 it wraps, but such a
+                ldx     STATE           ; row can't be read back anyway)           ; 0, 1 or 2: @code, @str or
                 beq     @code           ; @esc
                 dex
                 beq     @str
@@ -2545,10 +2544,8 @@ SAVOUT:         pha
                 beq     @long
                 cpx     #'{'
                 bne     @put
-@long:
-                ldx     OCOL
-                cpx     #200
-                bcc     @put            ; (not long yet: the space)
+@long:          bit     OCOL            ; 128 or more?
+                bpl     @put            ; (not long yet: the space)
                 lda     #$0D            ; the Return in place of the
                 stz     OCOL            ; space, and a new row
 @put:           sta     PREV
