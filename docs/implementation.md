@@ -91,10 +91,10 @@ From the linker's map (`build/eden.map`):
 
 | Where | Used | Free |
 |---|---|---|
-| $D000–$F7FF (with the entry points at $E000) | 10,230 | 10 |
+| $D000–$F7FF (with the entry points at $E000) | 10,236 | 4 |
 | The internal $Cxxx ROM: the collector, most of `math`, `length`, `pop`, and some package handlers | 1,263 | 41 |
 | The Monitor's and the disassembler's free blocks: the editor and more | 493 | 9 |
-| **All** | **11,986** | **60** |
+| **All** | **11,992** | **54** |
 
 The floating point is about 2,400 bytes of it. `docs/reference.md`
 ("What each feature costs") estimates what each feature costs, and
@@ -152,7 +152,11 @@ and leaves its result in `R0`.
 
 The heap is a bump allocator (`ALLOCH`, `value.s`). A new object is
 zeroed, so that a block of values not yet filled holds integers the
-collector can scan. A new object goes at `HEAPNX` if it fits below the
+collector can scan; but not a float or a string (types below
+`TG_LIST`), which holds no values and which every caller fills before
+anything else runs, so a long string isn't written twice. (EDEN.SYSTEM's
+file handles are allocated as strings for the same reason, as their
+1K buffers need no zeroing; `HMAKE` writes the handle's own bytes.) A new object goes at `HEAPNX` if it fits below the
 value stack (keeping 256 bytes for it) and below page `HEAPLIM` (the
 next memory block, with EDEN.SYSTEM; otherwise $FF). If it doesn't fit
 below the block, `HOLEHK` (EDEN.SYSTEM's) steps the heap over it and

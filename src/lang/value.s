@@ -165,6 +165,8 @@ RESERVE         = $100                  ; kept free for the value stack
 
 ; Allocate an object of type A and size T0 (low), T1 (high), with its
 ; header and the rest zero (so its values are integers); it is at PTR1.
+; A float or a string (types below TG_LIST) isn't zeroed: it holds no
+; values, and every caller fills it before anything else can run.
 ; Returns the type in A.  Keeps T0-T3 and PTR2 (which mustn't point into
 ; anything that can move: see gc.s).  Uses X and Y.
 ; It tries at HEAPNX (past memory blocks it doesn't fit below: @try); if
@@ -179,8 +181,13 @@ ALLOCH:         pha                     ; save the type
                 jsr     COLLECT
                 jsr     @try
                 bcs     MEMERR
-; Zero the new object, whole pages first and then the T0 bytes left.
+; Zero the new object, whole pages first and then the T0 bytes left
+; (but for a float or a string).
 @fits:          jsr     @here
+                pla                     ; (the type, kept)
+                pha
+                cmp     #TG_LIST
+                bcc     @zeroed
                 lda     #0
                 tay
                 ldx     T1              ; whole pages

@@ -589,7 +589,8 @@ and nests as deep as anything else.
 
 **Room.** The ROM had 82 bytes free in $D000–$F7FF. The statement, the
 keyword, the hook's default and its three calls took 72 of them (with
-`hw.call` moved into $D000's last bytes for room), leaving 10. Pushing
+`hw.call` moved into $D000's last bytes for room), leaving 10 (4 once
+allocation stopped clearing strings and floats). Pushing
 and dropping the value is the hook's too, to save the ROM 9 bytes: the
 value at `VSP` when the block ends is its own. The hook added 3 bytes
 to page 3. EDEN.SYSTEM's part, with closing pages and switching the screen back

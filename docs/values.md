@@ -255,7 +255,8 @@ The heap is one region of main memory, from $1F00 up, with the value
 stack growing down from the top of memory ($C000, or $9E00 under
 EDEN.SYSTEM) towards it.
 
-Allocation is a bump pointer, `HEAPNX`. A new object is zeroed.
+Allocation is a bump pointer, `HEAPNX`. A new object is zeroed, but
+for a float or a string, which its maker fills at once.
 Allocating keeps 256 bytes free for the value stack.
 
 ### Memory blocks
