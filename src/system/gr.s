@@ -727,7 +727,7 @@ EB4     = 24                            ; b, as 32 bits
 EA4     = 28                            ; a, as 32 bits: then u
 EONE    = 32                            ; 1 and 2, for ESTEPS's counts
 ETWO    = 33
-EV      = DBUF
+EV      = MSTK
 EY      = EV + 34                       ; y
 EVZERO  = 35                            ; (GELL2 zeroes EV up to here)
 ECXL    = EV + 35                       ; the centre
@@ -741,7 +741,7 @@ EMODE   = EV + 42                       ; EOPM's: bit 7 subtract, bit 6
 ELCNT   = EV + 43                       ; keep
 EREP    = EV + 44                       ; ELLIPSE's count and step
 EIDX    = EV + 45
-                .assert EV + 46 <= FBUF, error, "EV"
+                .assert EV + 46 <= MSTKEND, error, "EV"
 
 ; gr.hoval(g, x, y, rx, ry): an ellipse on g's page in g.hcolor,
 ; centred at (x, y), with radii rx and ry, 0-255; gr.xoval inverts its
@@ -1171,7 +1171,8 @@ GLINE:          pha
 ; both, from an error term; each point of the walk is plotted in the four
 ; quarters (EDOT4), but once only where u or y is 0, so that
 ; gr.xoval inverts each dot once.  The error term and its steps are
-; 32 bits (EV, in DBUF, os.cat's buffer: free while gr draws):
+; 32 bits (EV, in MSTK, the collector's mark stack: free while gr
+; draws, as drawing allocates nothing):
 ;   ERR  the error term, at first (1 - 2a) b^2 + a^2
 ;   SX   (1 - 2a) b^2 at first, and DSX = 2 b^2 more for each move of u
 ;   SY   a^2 at first, and DSY = 2 a^2 more for each move of y

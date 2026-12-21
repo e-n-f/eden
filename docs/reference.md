@@ -399,9 +399,10 @@ of memory). When a new value doesn't fit, a garbage collector tidies the heap, w
 pause of about 2 seconds:
 
 - **Eden:** about 40K: $1F00 up to the value stack, which grows down from $C000.
-- **Extended Eden:** 29.75K: $1F00 up to the value stack, which grows down from $9600,
-  less any memory blocks (below), and 1K for each open file. EDEN.SYSTEM takes
-  $9600–$BEFF (its code, a file buffer and a directory block) and ProDOS $BF00 up.
+- **Extended Eden:** 31.25K: $1F00 up to the value stack, which grows down from $9C00,
+  less any memory blocks (below), and about 1.25K for each open file (a file an `os`
+  function opens and closes in one call too, while it runs). EDEN.SYSTEM takes
+  $9C00–$BEFF and ProDOS $BF00 up.
 
 **Memory blocks** (Extended Eden). A memory block is memory at a fixed address that a
 value stands for: a hi-res page from `gr.page`, or a file loaded by `os.bload`. It
@@ -514,7 +515,8 @@ so it is a bad quantity error, as is 8 up. None has a fallback. Whole files by n
 `os.read` or `os.write` is a type error.
 
 **Open files.** The other functions open their file, use it and close it again in one
-call. `os.open` and `os.creat` give a file that stays open for as many reads and
+call (with a buffer in the heap while they run, as below, so they need about 1.25K
+free). `os.open` and `os.creat` give a file that stays open for as many reads and
 writes as you like, from where the last one left off, until `h.close()`. It prints as
 `<file 1>` (ProDOS's number for it), and as `<file closed>` once it is closed; using a
 closed one is `?file not open error` (67). Each open file has a 1K buffer of its own,

@@ -493,10 +493,23 @@ already, or that too many are.
 messages for files not open, too many files and positions out of range,
 and the collector's and `SHIFT`'s parts, of which moving buffers is
 about 700), so its code starts at $9C00 instead of $A300, and Extended
-Eden's heap is 29.75K. Dropping the fixed buffer,
-and giving the one-shot functions a block of their own each time, would
-win 1K back, but every `os.readfile` would then collect garbage first, and
-could fail for want of 1K when memory is nearly full.
+Eden's heap was 29.75K.
+
+**The one-shot functions' buffers are in the heap too.** `os.readfile`,
+`os.bload` and the others that open a file and close it in one call had
+a fixed 1K buffer below EDEN.SYSTEM's code, and `os.cat` and `os.save`
+a fixed 512 bytes. Now a one-shot file is opened as a handle is, with
+its buffer in the heap, and the collector keeps that handle while it is
+the call's file, though nothing refers to it; the heap moving in the
+middle of the call is then nothing new. `os.cat` reads the directory an
+entry at a time into `IN`, and `os.save` collects its output there, so
+neither needs a buffer, and the ellipses' 46 bytes went to the
+collector's mark stack, which is free while `gr` draws. The heap is
+31.25K, 1.5K more. A one-shot call needs about 1.25K free while it runs,
+and can fail for want of it when memory is nearly full, but that is
+memory the fixed buffers always took: a program never has less room
+than before. EDEN.SYSTEM fitted at $9C00 only by moving 85 bytes of its
+variables to free memory at $1110–$117F, outside the heap.
 
 ## `to.str` of any length
 
