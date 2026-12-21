@@ -2063,6 +2063,92 @@ true
 >os.read("T5")
 "xyz"' 6
 
+# File handles: os.creat makes the file, then writes, the mark (lseek
+# from the start, the mark and the end), lines (null at the end), reads
+# of n bytes and of the rest, closing (twice), and a closed handle, with
+# a fallback and without.
+checktail "file handles" 'let f = os.creat("T6")
+{WAIT6}f.write("hello\rworld\rlast")
+{WAIT6}[f, f.lseek(0, 1), f.lseek(0, 0)]
+{WAIT6}[f.gets(), f.gets(), f.gets()]
+{WAIT6}f.gets()
+{WAIT6}[f.lseek(-4, 2), f.read(2)]
+{WAIT6}[f.read(), f.read()]
+{WAIT6}f.lseek(1, 2)
+{WAIT6}[f.close(), f, f.close()]
+{WAIT6}[f.read(1, 0), os.error()]
+{WAIT6}f.gets()
+' \
+'>let f = os.creat("T6")
+>f.write("hello\rworld\rlast")
+true
+>[f, f.lseek(0, 1), f.lseek(0, 0)]
+[<file 1>, 16, 0]
+>[f.gets(), f.gets(), f.gets()]
+["hello", "world", "last"]
+>f.gets()
+>[f.lseek(-4, 2), f.read(2)]
+[12, "la"]
+>[f.read(), f.read()]
+["st", ""]
+>f.lseek(1, 2)
+?position out of range error
+>[f.close(), f, f.close()]
+[true, <file closed>, true]
+>[f.read(1, 0), os.error()]
+[0, 67]
+>f.gets()
+?file not open error' 6
+
+# os.open of a file that isn't there, and of one that is; os.read and
+# os.write take a handle too.  A handle's memory is ProDOS's, so it isn't
+# a block to os.length (or os.addr, os.bsave, os.bload_into).
+checktail "file handles opened" 'os.write("T8", "hello")
+{WAIT6}os.open("NONE")
+{WAIT6}let g = os.open("T8")
+{WAIT6}[os.write(g, "J"), os.read(g, 3)]
+{WAIT6}[g.lseek(0, 0), g.read()]
+{WAIT6}g.length()
+' \
+'>os.open("NONE")
+?file not found error
+>let g = os.open("T8")
+>[os.write(g, "J"), os.read(g, 3)]
+[true, "ell"]
+>[g.lseek(0, 0), g.read()]
+[0, "Jello"]
+>g.length()
+?type error' 6
+
+# File handles the program no longer keeps have their files closed by
+# the collector: 12 files opened in turn (ProDOS has room for 8), each
+# collected when the next is made.  A file can't be opened twice (file
+# open, 80).  Places past 64K are floats.
+checktail "file handles closed by the collector" 'os.write("T7", "ab")
+{WAIT6}let s = ""
+{WAIT}for (let i = 0; i < 12; i += 1) {LBRACE}
+{WAIT}s += os.open("T7").read(1)
+{WAIT}{RBRACE}
+{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}s
+{WAIT}let h = os.open("T7")
+{WAIT6}[os.open("T7", 0), os.error()]
+{WAIT6}h.lseek(70000, 1)
+{WAIT6}[h.lseek(-1, 2), h.read()]
+' \
+'>let s = ""
+>for (let i = 0; i < 12; i += 1) {
++  s += os.open("T7").read(1)
++}
+>s
+"aaaaaaaaaaaa"
+>let h = os.open("T7")
+>[os.open("T7", 0), os.error()]
+[0, 80]
+>h.lseek(70000, 1)
+?position out of range error
+>[h.lseek(-1, 2), h.read()]
+[1, "b"]' 6
+
 # math's functions from the disk, and the ROM's still there.
 check "math from the disk" 'let m = math
 [m.pi(),m.sin(1),m.cos(1),m.tan(1)]
@@ -2412,7 +2498,7 @@ let h = gr.page(2)
 >for (let i = 0; i < 400; i += 1) {
 +  j = [i, i, i, i, i] }
 >[k[49], p(243), k.length()]
-[[199, "t199"], 152, 50]
+[[199, "t199"], 75, 50]
 >g = null; t = null
 >let h = gr.page(2)
 >[p(133), p(134), p(243), k[0]]
@@ -2446,7 +2532,7 @@ check "memory blocks step over blocks" 'let g = gr.page(1)
 {WAIT9}g = null
 let t = os.bload("pic", 16384)
 {WAIT9}let k = []
-for (let i = 0; i < 600; i += 1) {LBRACE}
+for (let i = 0; i < 560; i += 1) {LBRACE}
 k.push([i, "s" + to.str(i)]) {RBRACE}
 {WAIT9}{WAIT9}{WAIT9}gr.page(1)
 {WAIT9}k = k.slice(200)
@@ -2454,7 +2540,7 @@ let f = (x) => x[0]
 g = gr.page(1)
 {WAIT9}{WAIT9}let s = 0
 for (let x in k) {LBRACE} s += f(x) {RBRACE}
-{WAIT9}{WAIT9}[s, k[399][1], hw.peek(134)]
+{WAIT9}{WAIT9}[s, k[359][1], hw.peek(134)]
 ' \
 '>let g = gr.page(1)
 >os.bsave(g.mem, "PIC")
@@ -2462,7 +2548,7 @@ true
 >g = null
 >let t = os.bload("pic", 16384)
 >let k = []
->for (let i = 0; i < 600; i += 1) {
+>for (let i = 0; i < 560; i += 1) {
 +  k.push([i, "s" + to.str(i)]) }
 >gr.page(1)
 ?memory in use error
@@ -2471,8 +2557,8 @@ true
 >g = gr.page(1)
 >let s = 0
 >for (let x in k) { s += f(x) }
->[s, k[399][1], hw.peek(134)]
-[159800, "s599", 96]' 6
+>[s, k[359][1], hw.peek(134)]
+[136620, "s559", 96]' 6
 
 check "memory blocks share no page" 'os.write("T", "abc")
 {WAIT9}let h=gr.page(1)

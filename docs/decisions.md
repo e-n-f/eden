@@ -417,3 +417,40 @@ quoted, as `con.print` shows it: `con.print([1, "b"])` prints
 `[1, "b"]`, and so does `to.str([1, "b"], true)`. Plain text for a
 whole list would need a second printer; a `join` can loop over the
 elements instead.
+
+## Open files as memory blocks
+
+*Done.* `os`'s functions each open a file, use it and close it in one
+call, with ProDOS's buffer at a fixed 1K. Reading a file a line at a
+time, or writing a log as a program runs, needs a file that stays open:
+`os.open` and `os.creat` give one, with `read`, `gets`, `write`,
+`lseek` and `close`, named as in Unix (`creat` included). ProDOS has no
+read-only open, and it isn't faked.
+
+**Each file's buffer is a memory block.** ProDOS needs 1K of its own
+for each open file, page-aligned, which it keeps using until the file
+is closed. Moving it with the heap would mean telling ProDOS each time
+(`SET_BUF`), from inside the collector. A block never moves, the heap
+already goes round blocks, and a block's methods are already `os`'s
+functions with the block first, so a handle is a block, told from the
+others by one more byte in its object: the reference number. The
+buffer goes just past the heap's values (after the collection that
+making a block does), so nothing has to move out of its way, but not
+below $6000, so that `gr.page` can still have the hi-res pages.
+
+**The collector closes what is dropped.** A handle nothing refers to
+would leave its file open, with ProDOS still writing into memory the
+heap has taken back. So the collector's hook, which already walks the
+live blocks, closes the file of any handle it no longer finds. Errors
+and Ctrl-C don't close handles, so a file stays open while a program is
+fixed and run again; closing is still the program's job, as ProDOS has
+room for only 8 files, won't open one twice, and writes the last
+block only at the close.
+
+**Space.** About 1,000 bytes of EDEN.SYSTEM (the handlers, the
+messages for files not open, too many files and positions out of range,
+and the collector's part), so its code starts at $9F00 instead of
+$A300, and Extended Eden's heap is 30.5K. Dropping the fixed buffer,
+and giving the one-shot functions a block of their own each time, would
+win 1K back, but every `os.read` would then collect garbage first, and
+could fail for want of 1K when memory is nearly full.

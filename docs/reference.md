@@ -394,9 +394,9 @@ of memory). When a new value doesn't fit, a garbage collector tidies the heap, w
 pause of about 2 seconds:
 
 - **Eden:** about 40K: $1F00 up to the value stack, which grows down from $C000.
-- **Extended Eden:** 31.5K: $1F00 up to the value stack, which grows down from $9D00,
-  less any memory blocks (below). EDEN.SYSTEM takes $9D00–$BEFF (its code, a file
-  buffer and a directory block) and ProDOS $BF00 up.
+- **Extended Eden:** 30.5K: $1F00 up to the value stack, which grows down from $9900,
+  less any memory blocks (below), and 1K for each open file. EDEN.SYSTEM takes
+  $9900–$BEFF (its code, a file buffer and a directory block) and ProDOS $BF00 up.
 
 **Memory blocks** (Extended Eden). A memory block is memory at a fixed address that a
 value stands for: a hi-res page from `gr.page`, or a file loaded by `os.bload`. It
@@ -480,7 +480,7 @@ of the wrong type (type error).
 | `os.bload(name, a)` | the same, at address `a`, for a file of any type | `os.bload(name, a, f)` |
 | `b.bload_into(name)`, `os.bload_into(b, name)` | reads the file into block `b`, from its start; a file longer than the block is a file too big error. True | `b.bload_into(name, f)` |
 | `b.bsave(name)`, `os.bsave(b, name)` | writes block `b` as a binary file whose aux type is its address, replacing any file of that name; true | `b.bsave(name, f)` |
-| `b.addr()`, `b.length()` (or `os.addr(b)`, `os.length(b)`) | block `b`'s address, and its length in bytes | |
+| `b.addr()`, `b.length()` (or `os.addr(b)`, `os.length(b)`) | block `b`'s address, and its length in bytes (an open file's buffer isn't a block to these, nor to `os.bsave` and `os.bload_into`: a type error) | |
 | `os.delete(name)` | removes the file; true | `os.delete(name, f)` |
 | `os.cat()` | a list of the names of the files (and subdirectories) in the prefix's directory | `os.cat(f)` |
 | `os.read(slot)` | a line read from the card in that slot (1–7, but not 3), as IN# reads one: what comes is shown on the screen, and the line is given without its Return | |
@@ -488,6 +488,13 @@ of the wrong type (type error).
 | `os.prefix()`, `os.prefix(name)` | the prefix, as `"/EDEN/"` (`""` if none is set); or sets it (true) | `os.prefix(name, f)` (getting it has none) |
 | `os.error()` | the last `os` function's ProDOS error, or 0 if it worked (70 is "file not found"); 224 or 225 for a memory block's failure | |
 | `os.quit()` | leaves the language, for ProDOS's launcher | |
+| `os.open(name)` | an open file, `h`, that must be there (below) | `os.open(name, f)` |
+| `os.creat(name)` | an open file, `h`, made (a text file) if it isn't there and emptied if it is | `os.creat(name, f)` |
+| `h.read(n)`, `os.read(h, n)` | the next `n` bytes of the file as a string, or as many as are left (`""` at the end); `h.read()` the rest | `h.read(n, f)` |
+| `h.gets()` | the next line, up to a Return, without it; null at the end. A line longer than 255 characters comes in pieces of 255 | `h.gets(f)` |
+| `h.write(x)`, `os.write(h, x)` | writes `x`, a string or a memory block's bytes, where the file is at, over what is there or at the end; true | `h.write(x, f)` |
+| `h.lseek(off, whence)` | moves to `off` bytes from the file's start (`whence` 0), from where it is (1) or from its end (2), and gives where that is: `h.lseek(0, 1)` is where it is, `h.lseek(0, 2)` its length. Before the start or past the end is `?position out of range error` | `h.lseek(off, whence, f)` |
+| `h.close()` | closes the file; true (again, too, once it is closed) | `h.close(f)` |
 
 A slot is only used for that call: `os.read(2)` and `os.write(1, x)` start the card's
 firmware afresh each time, and the keyboard and screen are back as soon as they
@@ -495,6 +502,34 @@ return. What else happens is the card's firmware's, as under PR# and IN#: a Supe
 Serial Card in slot 2 echoes what it sends on the screen, and while `os.read(2)` waits
 it takes keys typed at the keyboard as well as from the line. Slot 3 is the //e's 80-column firmware, which would take the screen from the
 editor, so it is a bad quantity error, as are 0 and 8 up. Neither has a fallback.
+
+**Open files.** The other functions open their file, use it and close it again in one
+call. `os.open` and `os.creat` give a file that stays open for as many reads and
+writes as you like, from where the last one left off, until `h.close()`. It prints as
+`<file 1>` (ProDOS's number for it), and as `<file closed>` once it is closed; using a
+closed one is `?file not open error` (67). Each open file has a 1K buffer of its own,
+which ProDOS keeps the file's current block in: a memory block, placed just past the
+heap's values (but above the hi-res pages), which the heap goes round while the file
+is open. Writes reach the disk when the buffer is full and at `h.close()`, so close a
+file you have written before you switch the computer off. A file nothing refers to
+any more is closed by the next garbage collection, but close files yourself all the
+same: ProDOS has room for only 8 open files (`?too many files error`), and won't open
+one that is already open (`?file open error`, 80), so `os.open("NOTES")` while an
+earlier `os.open("NOTES")` is still kept fails. There is no read-only mode: a file
+opened with `os.open` can be written too. A place of 64K or more is a float, exact up
+to ProDOS's limit of 16M.
+
+```
+let f = os.creat("LOG")
+f.write("one\n"); f.write("two\n")
+f.close()
+let g = os.open("LOG")
+let s = g.gets()
+while (s != null) {
+  con.print(s); s = g.gets()
+}
+g.close()
+```
 
 `os.bload`'s fallback is always its third argument, as its second can be left out;
 to give one for a file's own address, pass `true` as the second. Machine code loaded

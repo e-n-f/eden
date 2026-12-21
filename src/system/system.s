@@ -11,7 +11,8 @@
 ;
 ; Memory, from the top of the heap:
 ;   DBUF  RUN - $600   a directory block (os.cat) or os.save's output
-;   FBUF  RUN - $400   ProDOS's buffer for the open file (1K)
+;   FBUF  RUN - $400   ProDOS's buffer for the file an os function
+;                      opens and closes in one call (1K)
 ;   RUN   up to $BEFF  the resident code (RUN is the lowest page it fits
 ;                      below ProDOS's global page)
 ; Below DBUF, the heap grows up from $1F00 (over this loader, which runs
@@ -35,12 +36,13 @@
 ; the ROM's ERROR (or, for a ProDOS failure, FAIL below) and never
 ; returns.
 ;
-; Each os function that uses a file closes any file left open (by an
+; Each os function that uses a file closes any file it left open (by an
 ; error that stopped an earlier call) first, and opens, uses and closes its
-; file within the call.  A ProDOS failure is an error ("?file not found
-; error"), unless the call was given one more argument than it needs, its
-; fallback: then the function gives the fallback in place of the error
-; (FAIL).  Either way os.error() then gives the ProDOS error number (it is
+; file within the call, but for os.open and os.creat, which give a handle
+; on a file that stays open ("File handles", below).  A ProDOS failure is
+; an error ("?file not found error"), unless the call was given one more
+; argument than it needs, its fallback: then the function gives the
+; fallback in place of the error (FAIL).  Either way os.error() then gives the ProDOS error number (it is
 ; 0 after a success).  Errors that are not ProDOS's (an argument of the
 ; wrong type, a file too long for a string, a syntax error in what
 ; os.load reads) are the language's own errors even with a fallback, and
@@ -57,7 +59,7 @@ EP      = $C7                           ; os.cat: an entry in DBUF
 MP      = $88                           ; a memory block, or the heap walk
 HP      = $8A                           ; the heap's hooks' pointer
 
-RUN     = $A300
+RUN     = $9F00
 DBUF    = RUN - $600
 FBUF    = RUN - $400
                 .assert <DBUF = 0 && <IN = 0, error, "DBUF, IN"
@@ -77,11 +79,16 @@ M_CLOSE    = $CC
 M_SETEOF   = $D0
 M_GETEOF   = $D1
 M_SETMARK  = $CE
+M_GETMARK  = $CF
+M_NEWLINE  = $C9
 
 E_DUP      = $47                        ; duplicate filename
 E_BADPATH  = $40                        ; invalid pathname
 E_NOFILE   = $46                        ; file not found
 E_TYPE     = $4B                        ; wrong file type
+E_NOTOPEN  = $43                        ; invalid reference number
+E_EOF      = $4C                        ; end of file
+E_RANGE    = $4D                        ; position out of range
 ; Two errors that are this file's, not ProDOS's, reported the same way
 ; (FAIL: with a fallback, the fallback; os.error() gives them):
 E_INUSE    = $E0                        ; a block's memory isn't free
@@ -182,7 +189,7 @@ PKGLEN          = * - PKGINIT
 RESSRC:
 
 ; ---------------------------------------------------------------------------
-; The resident part.  Assembled to run at RUN ($A300), up to RUNEND.
+; The resident part.  Assembled to run at RUN ($9F00), up to RUNEND.
 
         .org    RUN
 
@@ -196,7 +203,7 @@ RESSRC:
 ; function needs; os.error and os.quit can't fail and have none.
 ; (os.bload's second argument may be left out too, but the fallback is
 ; always the third.)
-OSTAB:          .byte   4, "read", 1, 2
+OSTAB:          .byte   4, "read", 1, 3
                 .word   OREAD
                 .byte   5, "write", 2, 3
                 .word   OWRITE
@@ -226,6 +233,16 @@ OSTAB:          .byte   4, "read", 1, 2
                 .word   OERROR
                 .byte   4, "quit", 0, 0
                 .word   OQUIT
+                .byte   4, "open", 1, 2
+                .word   OOPEN
+                .byte   5, "creat", 1, 2
+                .word   OCREAT
+                .byte   4, "gets", 1, 2
+                .word   OGETS
+                .byte   5, "lseek", 3, 4
+                .word   OLSEEK
+                .byte   5, "close", 1, 2
+                .word   OCLOSE
                 .byte   0               ; (the end of the table)
 
 ; ---------------------------------------------------------------------------
@@ -254,6 +271,10 @@ OSMSGS:         .byte   $27
                 .byte   $2F, "no ", W_DISK | $80 ; no disk
                 .byte   $40
                 DCI     "bad path name"
+                .byte   $42, "too many ", W_FILE ; too many files
+                DCI     "s"
+                .byte   E_NOTOPEN, W_FILE        ; file not open
+                DCI     " not open"
                 .byte   $44, "path", W_NOTF | $80 ; path not found
                 .byte   $45, "volume", W_NOTF | $80 ; volume not found
                 .byte   $46, W_FILE, W_NOTF | $80 ; file not found
@@ -267,6 +288,8 @@ OSMSGS:         .byte   $27
                                                 ; not a ProDOS file
                 .byte   $4B, "wrong ", W_FILE   ; wrong file type
                 DCI     " type"
+                .byte   E_RANGE
+                DCI     "position out of range"
                 .byte   $4E, W_FILE             ; file locked
                 DCI     " locked"
                 .byte   $50, W_FILE             ; file open
@@ -333,7 +356,7 @@ FAILMSG:        jsr     OUTRST          ; as ERROR does
                 bpl     @text           ; (bit 7: its last)
                 rts
 
-; Success: true.  os.error() becomes 0, and any file is closed.
+; Success: true.  os.error() becomes 0, and the call's own file is closed.
 ; (OKFAIL: OTRUE if C is clear, FAIL with ProDOS error A if it is set.)
 OKFAIL:         bcs     FAIL
 OTRUE:          jsr     OKEND
@@ -344,11 +367,12 @@ OTRUE:          jsr     OKEND
 ; is one; otherwise an error, with a message for the error (OSMSGS).
 ; In: A = the ProDOS error; OBASE = the argument the fallback would be
 ; (the handler sets it: the number of arguments the function needs).
-; The error is kept for os.error() either way, and any file is closed.
+; The error is kept for os.error() either way, and the call's own file
+; (not a handle's) is closed.
 ; (FAIL is after the message's code and before the handlers, for their
 ; branches: FAILB and FAILC, further on, are JMPs to it, for theirs.)
 FAIL:           sta     OSERR
-                jsr     CLOSEALL
+                jsr     CLOSE1
                 lda     OBASE
                 cmp     NARGS           ; OBASE >= NARGS: the call has no
                 bcs     FAILMSG         ; fallback
@@ -402,7 +426,11 @@ SLOTARG:        lda     #0
 ; from one): KSW, the Monitor's input hook, points at $Cn00 while GETLN
 ; reads the line (shown on the screen as it comes), then goes back, so
 ; the card's firmware starts afresh each time.  Without the Return.
-OREAD:          jsr     SLOTARG
+; os.read(h, ...) is h.read(...), below.
+OREAD:          jsr     HTEST           ; a file handle?
+                bcs     @path
+                jmp     HREAD
+@path:          jsr     SLOTARG
                 bcs     @file
                 ldx     KSW             ; (keep the keyboard's hook)
                 phx
@@ -420,10 +448,15 @@ OREAD:          jsr     SLOTARG
                 txa                     ; (the length, for INSTR)
                 jmp     INSTR
 ; os.read(path), and os.load's file (OREADF: always a path).
-@file:
+@file:          lda     NARGS           ; (3 arguments are a handle's)
+                cmp     #3
+                bcc     OREADF
+                ldx     #ERRARGS
+                jmp     ERROR
+FAILR:          jmp     FAIL            ; (for branches)
 OREADF:         jsr     OBASE1          ; (where the fallback would be)
                 jsr     READF           ; R0 = the contents
-                bcs     FAIL
+                bcs     FAILR
                 stz     OSERR
 ORTS:           rts
 
@@ -516,7 +549,8 @@ FAILB:          jmp     FAIL            ; (for branches)
 ; file longer than the block is "file too big"; a shorter one leaves the
 ; rest of the block as it was.  Gives true.
 ; os.bload_into(b, path, f): the same, or f if it fails.
-; b that isn't a block is a type error, even with a fallback.
+; b that isn't a block (or is a file handle) is a type error, even with a
+; fallback.
 OBINTO:         jsr     BLKPATH         ; RS, RL = b, and the path
                 bcs     FAILB
                 jsr     OPENEOF
@@ -539,7 +573,8 @@ OBINTO:         jsr     BLKPATH         ; RS, RL = b, and the path
 ; os.bload reads it back to the same place).  A file that is there is
 ; replaced.  Gives true.
 ; os.bsave(b, path, f): the same, or f if ProDOS fails.
-; b that isn't a block is a type error, even with a fallback.
+; b that isn't a block (or is a file handle) is a type error, even with a
+; fallback.
 OBSAVE:         jsr     BLKPATH         ; RS, RL = b, and the path
                 bcs     FAILB
                 MLICALL M_DESTROY, PATHP ; (the old file, if there is one)
@@ -561,7 +596,7 @@ WRBLK:          jsr     RWBLK           ; RWBUF, RWCNT = the block
 @ok:            jmp     OKFAIL
 
 ; os.addr(b): block b's address.  os.length(b): its length in bytes.
-; b that isn't a block is a type error.
+; b that isn't a block, or is a file handle, is a type error.
 OADDR:          ldy     #0              ; (RS)
                 .byte   $2C             ; (skip the LDY: a BIT of $02A0)
 OLENGTH:        ldy     #2              ; (RL)
@@ -598,7 +633,10 @@ RWBLK:          ldx     #3
 ; print it, and as con.write prints any value).  Gives true.
 ; x that is neither a string nor a block is a type error, even with a
 ; fallback (checked first, so that the file is left alone).
-OWRITE:         jsr     SLOTARG
+OWRITE:         jsr     HTEST           ; a file handle?
+                bcs     @path
+                jmp     HWRITE
+@path:          jsr     SLOTARG
                 bcs     @file
                 ldx     CSW             ; print into the slot: CSW at
                 stx     SAVCSW          ; $Cn00, so that the card's
@@ -622,6 +660,7 @@ OWRITE:         jsr     SLOTARG
 ; isn't).  Gives true.
 ; os.append(path, x, f): the same, or f if ProDOS fails.
 ; x that is neither is a type error, even with a fallback.
+; os.write(h, ...) is h.write(...), below.
 OAPPEND:        jsr     OBASE2
                 jsr     ARG1BYTES       ; RS, RL = x's bytes
                 jsr     GETPATH
@@ -716,7 +755,8 @@ OERROR:         lda     OSERR
 
 ; os.quit(): leave the language, back to ProDOS.
 ; (QUIT doesn't come back: ProDOS runs its launcher.)
-OQUIT:          jsr     CLOSEALL
+OQUIT:          stz     CLOSEP + 1      ; every file, handles' too
+                MLICALL M_CLOSE, CLOSEP
                 MLICALL M_QUIT, QUITP
 
 ; os.cat(): a list of the names of the files in the prefix's directory.
@@ -735,7 +775,7 @@ OQUIT:          jsr     CLOSEALL
 ; fails at the end of the directory ends the list; any other failed read
 ; does too, without an error.
 OCAT:           stz     OBASE
-                jsr     CLOSEALL
+                jsr     CLOSE1
                 MLICALL M_GETPFX, PATHP ; PATH = the prefix: open it
                 bcs     FAILC
                 jsr     OPENF
@@ -800,6 +840,359 @@ OCAT:           stz     OBASE
 @end:           stz     EPB
                 jsr     OKEND
                 jmp     POP             ; R0 = the list, off the stack
+
+; ---------------------------------------------------------------------------
+; File handles: a file held open for many reads and writes.
+;
+; os.open(path) opens a file that is there, and os.creat(path) one that is
+; made (as a text file) or emptied; each gives a handle, h.  A handle is a
+; memory block (above) of 1K, which is ProDOS's buffer for the file: a
+; block never moves, so ProDOS never has to be told of a new place.  Its
+; object is 8 bytes, a block's 7 and the file's reference number (0 once
+; it is closed), so it is told from another block by its size:
+;
+;   +0 D2, size (8)   +3 start (2)   +5 length (1024)   +7 reference
+;
+; Its methods are os's functions, as any block's are (MEMCLS, lists.s):
+; h.read(n) is os.read(h, n), h.gets() os.gets(h), and so on.  Each
+; takes a fallback, one more argument, as the other os functions do.
+; The one-shot functions close only their own file (ONEREF), so a
+; handle stays open through them, and through errors.  FILES marks the
+; reference numbers that handles have; a handle that is no longer kept
+; has its file closed by the collector's hook (MEMHOOK), before its
+; memory can be had for anything else.  The block is placed at the first
+; 4 free pages from $6000 up, above the hi-res pages (FINDBUF).
+
+; os.open(path): a handle on the file, which must be there.
+; os.open(path, f): the same, or f if ProDOS fails.
+OOPEN:          jsr     OBASE1
+                jsr     GETPATH
+                bcs     FAILH
+                jsr     HMAKE           ; R0 = the handle
+                bcs     FAILH
+                stz     OSERR
+                rts
+
+; os.creat(path): a handle on the file, made (a text file) if it isn't
+; there and emptied if it is.
+; os.creat(path, f): the same, or f if ProDOS fails.
+OCREAT:         jsr     OBASE1
+                jsr     GETPATH
+                bcs     FAILH
+                MLICALL M_CREATE, CREATEP
+                bcc     @open
+                cmp     #E_DUP          ; (it is there: use it)
+                bne     FAILH
+@open:          jsr     HMAKE           ; R0 = the handle
+                bcs     FAILH
+                stz     EOF             ; its length = 0
+                stz     EOF + 1
+                stz     EOF + 2
+                MLICALL M_SETEOF, EOFP
+                bcs     FAILH
+                stz     OSERR
+                rts
+
+; h.read(): the rest of the file, as a string ("" at its end).
+; h.read(n): the next n bytes, or as many as are left.
+; h.read(n, f): the same, or f if ProDOS fails.
+; More than 65535 bytes (the rest of a file that long) is "string too
+; long", even with a fallback.  The string is read as os.read reads a
+; file (READN); n is at most what is left, from GET_EOF less GET_MARK.
+HREAD:          jsr     OBASE2
+                jsr     HREF
+                bcs     FAILH
+                jsr     HLEFT           ; EOF = the bytes left
+                bcs     FAILH
+                lda     NARGS
+                cmp     #2
+                bcc     @all
+                lda     #1              ; n, if it is less
+                jsr     ARGINT          ; (R1 + 1, + 2: n)
+                lda     EOF + 2
+                bne     @n              ; (64K or more left)
+                lda     R1 + 1
+                cmp     EOF
+                lda     R1 + 2
+                sbc     EOF + 1
+                bcs     @all
+@n:             lda     R1 + 1
+                ldx     R1 + 2
+                bra     @read
+@all:           lda     EOF + 2         ; (64K or more: too long)
+                beq     @1
+                jmp     LONGERR
+@1:             lda     EOF
+                ldx     EOF + 1
+@read:          jsr     READN           ; R0 = the string
+                bcs     FAILH
+                stz     OSERR
+                rts
+
+FAILH:          jmp     FAIL            ; (for branches)
+
+; h.gets(): the next line, to a Return, without the Return; null at the
+; end of the file.  A line of more than 255 characters comes in pieces of
+; 255.
+; h.gets(f): the same, or f if ProDOS fails.
+; ProDOS reads to the Return itself in newline mode (NEWLINE), which is
+; on only for this read, into IN.
+OGETS:          jsr     OBASE1
+                jsr     HREF
+                bcs     FAILH
+                lda     #$7F            ; newline mode: to a Return
+                sta     NLMASK          ; (either high bit)
+                MLICALL M_NEWLINE, NLP
+                bcs     FAILH
+                stz     RWBUF           ; up to 255 bytes into IN
+                lda     #>IN            ; (<IN is 0)
+                sta     RWBUF + 1
+                lda     #255
+                sta     RWCNT
+                stz     RWCNT + 1
+                jsr     READBUF
+                php                     ; newline mode off again
+                pha
+                stz     NLMASK
+                MLICALL M_NEWLINE, NLP
+                pla
+                plp
+                bcc     @line
+                cmp     #E_EOF          ; at the end: null
+                bne     FAILH
+                stz     OSERR
+                lda     #C_NULL
+                jmp     ECONST
+@line:          stz     OSERR
+                ldx     RWDONE          ; the bytes read (255 at most)
+                beq     @str
+                lda     IN - 1,x        ; without the Return
+                and     #$7F
+                cmp     #$0D
+                bne     @str
+                dex
+@str:           txa
+                jmp     INSTR
+
+; h.write(x): x, a string or a memory block's bytes, written to the file
+; where it is, at the mark.  Gives true.
+; h.write(x, f): the same, or f if ProDOS fails.
+; x that is neither is a type error, even with a fallback.
+HWRITE:         jsr     OBASE2
+                jsr     HREF            ; (RWREF)
+                bcs     FAILH
+                jsr     ARG1BYTES       ; RS, RL = x's bytes
+                jmp     WRBLK
+
+; h.lseek(off, whence): move the file's mark, the place the next read or
+; write is at, to off bytes from the start (whence 0), from where it is
+; (1) or from the end (2), and give where that is.  So h.lseek(0, 1) is
+; where it is, and h.lseek(0, 2) the file's length.  Before the start
+; or past the end is "position out of range".
+; h.lseek(off, whence, f): the same, or f if ProDOS fails.
+; off may be any whole number; a place of 65536 or more is given as a
+; float (exact: ProDOS's files are under 16M).
+OLSEEK:         lda     #3
+                sta     OBASE
+                jsr     HREF
+                bcs     FAILH
+                lda     #2              ; whence, 0 to 2
+                ldx     #3
+                jsr     ARGLT
+                stz     EOF             ; 0: from 0
+                stz     EOF + 1
+                stz     EOF + 2
+                tax
+                beq     @off
+                dex
+                beq     @mark
+                MLICALL M_GETEOF, EOFP  ; 2: from the end
+                bra     @got
+@mark:          MLICALL M_GETMARK, EOFP ; 1: from the mark
+@got:           bcs     FAILH2
+@off:           lda     #1              ; off, as a 24-bit integer
+                jsr     ARGR0           ; (M1: its top byte, then the
+                ldx     #R0             ; middle and the low)
+                jsr     VAL2FAC
+                jsr     TOINT
+                bcs     @range
+                beq     @add
+                jmp     FCERR           ; (a fraction)
+@add:           clc                     ; EOF += off
+                lda     EOF
+                adc     M1 + 2
+                sta     EOF
+                lda     EOF + 1
+                adc     M1 + 1
+                sta     EOF + 1
+                lda     EOF + 2
+                adc     M1
+                sta     EOF + 2
+                lda     M1              ; off's sign: negative and no
+                bpl     @pos            ; carry is before 0; positive
+                bcs     @set            ; and a carry is past 16M
+                bra     @range
+@pos:           bcs     @range
+@set:           MLICALL M_SETMARK, EOFP ; (past the end: ProDOS's
+                bcs     FAILH2          ; "position out of range")
+                stz     OSERR
+                lda     EOF + 2         ; R0 = where it is (IV: its top
+                sta     IV              ; byte, then the low and the
+                lda     EOF             ; middle, as INT2FAC wants)
+                sta     IV + 1
+                lda     EOF + 1
+                sta     IV + 2
+                ldx     #IV
+                jsr     INT2FAC
+                jmp     FAC2VAL
+@range:         lda     #E_RANGE
+FAILH2:         jmp     FAIL
+
+; h.close(): close the file.  Gives true; again, after it is closed, too.
+; h.close(f): the same, or f if ProDOS fails (as it may, writing out what
+; it hadn't yet).  The handle is closed either way.
+OCLOSE:         jsr     OBASE1
+                jsr     HTEST
+                bcc     @handle
+                jmp     TYPERR
+@handle:        tax                     ; (closed already: true)
+                beq     @ok
+                lda     #0              ; closed (before ProDOS is called)
+                sta     (MP),y          ; (Y from HTEST)
+                stz     FILES,x
+                stx     GCLOSEP + 1
+                MLICALL M_CLOSE, GCLOSEP
+                bcs     FAILH2
+@ok:            jmp     OTRUE
+
+; C clear if argument 0 is a file handle, with A its reference number (0
+; if it is closed), Y its offset, and MP the object; C set if it isn't.
+HTEST:          lda     #0
+                jsr     ARGR0
+                jsr     MEMR0           ; (C set: not a block)
+                bcs     @rts
+                ldy     #1              ; a block, 8 bytes?
+                lda     (MP),y
+                cmp     #8
+                bne     @no
+                ldy     #HDRLEN + 4
+                lda     (MP),y
+                clc
+                rts
+@no:            sec
+@rts:           rts
+
+; Argument 0, a file handle that is open: its reference number into the
+; MLI calls' parameters, C clear.  C set, with A = E_NOTOPEN, if it is
+; closed; a type error if it isn't a handle.
+HREF:           jsr     HTEST
+                bcc     @handle
+                jmp     TYPERR
+@handle:        tax
+                beq     @closed
+                stx     RWREF
+                stx     EOFREF
+                stx     NLREF
+                clc
+                rts
+@closed:        lda     #E_NOTOPEN
+                sec
+                rts
+
+; EOF = the bytes left in the handle's file, its length less the mark.
+; C set, with ProDOS error A, if it can't.
+HLEFT:          MLICALL M_GETMARK, EOFP
+                bcs     @rts
+                ldx     #2
+@mark:          lda     EOF,x
+                sta     MARK,x
+                dex
+                bpl     @mark
+                MLICALL M_GETEOF, EOFP
+                bcs     @rts
+                ldx     #0
+                ldy     #3
+                sec
+@sub:           lda     EOF,x
+                sbc     MARK,x
+                sta     EOF,x
+                inx
+                dey
+                bne     @sub
+                clc
+@rts:           rts
+
+; Make a handle on PATH: R0 = it, open, with C clear; or C set, with
+; ProDOS error A.  The block is made first (with reference number 0), so
+; that the file is never open without one.  MP is the object.
+HMAKE:          stz     RS              ; 1K, placed by MKBLOCK (FINDBUF)
+                stz     RS + 1
+                stz     RL
+                lda     #>$400
+                sta     RL + 1
+                lda     #8
+                jsr     MKBLKA          ; R0 = the block
+                bcs     @rts
+                lda     RS + 1          ; ProDOS's buffer: the block
+                sta     OPENP + 4
+                MLICALL M_OPEN, OPENP
+                ldx     #>FBUF          ; (FBUF again, for the others)
+                stx     OPENP + 4
+                bcs     @rts
+                jsr     MEMR0           ; MP = the object
+                lda     OPENREF
+                sta     RWREF
+                sta     EOFREF
+                ldy     #HDRLEN + 4
+                sta     (MP),y
+                tax
+                lda     #1
+                sta     FILES,x
+                clc
+@rts:           rts
+
+; For MKBLOCK, after a collection: RS = the first of RL's pages (whole
+; pages) that no block has, after the heap's objects (with 3 bytes to
+; spare, so that nothing is in the way) and below the value stack, and
+; RSP, REP its pages; C clear.  From $6000 up if the heap ends below
+; that, so as to leave the hi-res pages free; if there is no room there,
+; from the heap's end.  C set if there is none.
+FINDBUF:        lda     HEAPNX          ; FSTART = the page after the heap's
+                clc                     ; end + 2
+                adc     #2
+                lda     HEAPNX + 1
+                adc     #1
+                sta     FSTART
+                cmp     #$60
+                bcs     @scan
+                lda     #$60
+                jsr     @scan           ; (from $6000)
+                bcc     @rts
+                lda     FSTART
+@scan:          tax
+@try:           txa                     ; its pages, X up: below the value
+                clc                     ; stack?
+                adc     RL + 1
+                bcs     @none
+                cmp     VSP + 1
+                bcs     @none
+                ldy     RL + 1
+                phx
+@page:          lda     USED,x
+                bne     @used
+                inx
+                dey
+                bne     @page
+                plx
+                stz     RS
+                stx     RS + 1
+                ldx     #0
+                jmp     PAGES           ; (C clear)
+@used:          pla                     ; (in use: on past page X)
+                inx
+                bra     @try
+@none:          sec
+@rts:           rts
 
 ; ---------------------------------------------------------------------------
 ; to.val.
@@ -978,7 +1371,11 @@ TVAL:           jsr     STRARG0
 MKFAIL:         lda     #E_INUSE        ; (for branches)
                 sec
                 rts
-MKBLOCK:        ldx     #0
+MKBLOCK:        lda     #7              ; (MKBLKA: an object of A bytes,
+MKBLKA:         sta     BSIZE           ; 8 for a file handle)
+                lda     RS + 1          ; (RS 0: a place found after the
+                beq     @make           ; collection, FINDBUF)
+                ldx     #0
                 jsr     PAGES           ; RSP, REP: its pages
                 bcs     MKFAIL          ; (past $FFFF)
                 lda     RSP
@@ -998,7 +1395,7 @@ MKBLOCK:        ldx     #0
                 lda     REP             ; (a page below the value stack:
                 cmp     VSP + 1         ; RESERVE)
                 bcs     MKFAIL
-@make:          lda     #7              ; the object: start and length 0
+@make:          lda     BSIZE           ; the object: start and length 0
                 sta     T0              ; until it has its memory (a block
                 stz     T1              ; of no pages)
                 lda     #TG_MEM
@@ -1011,8 +1408,11 @@ MKBLOCK:        ldx     #0
                 lda     FREED           ; a block given up: again, so that
                 beq     @kept           ; the heap no longer steps over it
                 jsr     COLLECT
-@kept:
-                ldx     RSP
+@kept:          lda     RS + 1
+                bne     @placed
+                jsr     FINDBUF         ; RS, RSP, REP
+                bcs     @fail
+@placed:        ldx     RSP
 @used:          cpx     REP             ; the pages: no block's
                 bcs     @objs
                 lda     USED,x
@@ -1025,7 +1425,7 @@ MKBLOCK:        ldx     #0
                 jsr     INWAY
                 bcc     @take
                 jsr     SHIFT
-                bcs     MKFAIL
+@fail:          bcs     MKFAIL2
 @take:          lda     #1              ; the pages are the block's
                 jsr     MARKRS
                 sta     MANY
@@ -1044,6 +1444,9 @@ MKBLOCK:        ldx     #0
                 bne     @fill
                 jsr     R2TOR0          ; R0 = it
                 clc
+                rts
+MKFAIL2:        lda     #E_INUSE        ; (for branches)
+                sec
                 rts
 
 ; USED = A for each of the new block's pages, RSP up to REP.  Keeps A.
@@ -1662,6 +2065,13 @@ MEMHOOK:        lda     #1              ; (PLACE: the next pass is 1)
                 inx
                 cpx     #NPAGES
                 bne     @clear
+                ldx     #8              ; handles' files: $80 too
+@files:         lda     FILES,x
+                beq     @f1
+                lda     #$80
+                sta     FILES,x
+@f1:            dex
+                bne     @files
                 jsr     MPFIRST         ; walk the heap, from HEAPLO
 @loop:          bcs     @freed          ; (at the end)
                 lda     (MP)
@@ -1678,6 +2088,16 @@ MEMHOOK:        lda     #1              ; (PLACE: the next pass is 1)
 @p1:            inx
                 cpx     #NPAGES
                 bne     @page
+                ldx     #8              ; files still $80: their handles
+@close:         lda     FILES,x         ; are gone, so close them
+                bpl     @c2
+                stz     FILES,x
+                stx     GCLOSEP + 1
+                phx
+                MLICALL M_CLOSE, GCLOSEP
+                plx
+@c2:            dex
+                bne     @close
                                         ; (and on into SETLIM)
 ; HEAPLIM = the page before the first block above HEAPNX ($FF if none),
 ; and VSFLR = the page after the highest block in the heap's memory (0
@@ -1700,8 +2120,19 @@ SETLIM:         ldx     HEAPNX + 1
                 stx     VSFLR
                 rts
 
-; Mark the pages of the block object at MP as used, and MANY.
-MARKMP:         ldx     #6              ; (MEMHOOK's RS, RL)
+; Mark the pages of the block object at MP as used, and MANY; and a
+; handle's file as open still (FILES).
+MARKMP:         ldy     #1              ; a handle, open?
+                lda     (MP),y
+                cmp     #8
+                bne     @pages
+                ldy     #HDRLEN + 4
+                lda     (MP),y
+                tax
+                lda     #1
+                sta     FILES,x         ; (FILES + 0, for a closed one,
+                                        ; is never read)
+@pages:         ldx     #6              ; (MEMHOOK's RS, RL)
                 jsr     MEMCP
                 ldx     #6
                 jsr     PAGES
@@ -1742,10 +2173,14 @@ MEMR0:          lda     R0
                 rts
 
 ; Argument A, a block: R0 = it, and RS, RL its start and length.  A type
-; error if it isn't one.
+; error if it isn't one, or is a file handle (whose memory is ProDOS's).
 MEMARG:         jsr     ARGR0
                 jsr     MEMR0
                 bcs     @type
+                ldy     #1
+                lda     (MP),y
+                cmp     #8
+                beq     @type
                 rts
 @type:          jmp     TYPERR
 
@@ -1801,6 +2236,24 @@ PRMEM:          jsr     MEMR0
                 jmp     PRFN
 @mem:           lda     #'<'
                 jsr     PRCH
+                ldy     #1              ; a file handle: <file n>, or
+                lda     (MP),y          ; <file closed>
+                cmp     #8
+                bne     @block
+                lda     #<FILEMSG
+                ldy     #>FILEMSG
+                jsr     STROUT
+                ldy     #HDRLEN + 4
+                lda     (MP),y
+                bne     @ref
+                lda     #<CLOSEDMSG
+                ldy     #>CLOSEDMSG
+                jsr     STROUT
+                bra     @end
+@ref:           ldx     #0
+                jsr     PRNUM
+                bra     @end
+@block:
                 lda     RL
                 ldx     RL + 1
                 jsr     PRNUM
@@ -1810,9 +2263,11 @@ PRMEM:          jsr     MEMR0
                 lda     RS
                 ldx     RS + 1
                 jsr     PRNUM
-                lda     #'>'
+@end:           lda     #'>'
                 jmp     PRCH
 BYTESAT:        .byte   " bytes at ", 0
+FILEMSG:        .byte   "file ", 0
+CLOSEDMSG:      .byte   "closed", 0
 
 ; Print A (low), X (high), 0-65535, in decimal.
 PRNUM:          stz     IV              ; IV = it as an integer value (tag
@@ -1838,12 +2293,23 @@ READF:          jsr     GETPATH
                 jsr     OPENEOF         ; EOF = the file's length
                 bcs     @rts
                 bne     @long           ; (64K or more)
-                lda     EOF             ; read all of it: RWCNT and CNT
-                sta     RWCNT           ; = the length
+                lda     EOF             ; read all of it
+                ldx     EOF + 1
+                jsr     READN
+                bcs     @rts
+                jsr     CLOSE1
+                clc
+@rts:           rts
+@long:          jsr     CLOSE1
+                jmp     LONGERR
+
+; Read A (low), X bytes of the open file (RWREF) into R0, a new string,
+; C clear; or C set, with ProDOS error A, if it can't.
+READN:          sta     RWCNT           ; RWCNT and CNT = the length
                 sta     CNT
-                lda     EOF + 1
-                sta     RWCNT + 1
-                sta     CNT + 1
+                stx     RWCNT + 1
+                stx     CNT + 1
+                txa
                 bne     @heap           ; (256 or more)
                 lda     CNT             ; 255 or fewer: into IN, then a
                 beq     @in             ; string (nothing to read)
@@ -1851,10 +2317,11 @@ READF:          jsr     GETPATH
                 lda     #>IN
                 sta     RWBUF + 1
                 jsr     READBUF
-                bcs     @rts
+                bcs     @rts2
 @in:            lda     CNT
                 jsr     INSTR           ; R0 = the string
-                bra     @done
+                clc
+@rts2:          rts
 @heap:          jsr     NEWSTR          ; more: straight into a new string
                                         ; (PTR1: the object, PTR2: where
                                         ; its CNT characters go)
@@ -1864,15 +2331,9 @@ READF:          jsr     GETPATH
                 sta     RWBUF
                 lda     PTR2 + 1
                 sta     RWBUF + 1
-                jsr     READBUF
-                bcs     @rts
-@done:          jsr     CLOSEALL
-                clc
-@rts:           rts
-@long:          jsr     CLOSEALL
-                jmp     LONGERR
+                jmp     READBUF
 
-; Close every file, then argument 0, a string, as a ProDOS pathname in
+; Close the one-shot file, if one is open, then argument 0, a string, as a ProDOS pathname in
 ; PATH (in capitals).  C set, with ProDOS error A, if it is too long.
 ; (GETPATHA: argument A.)
 ; A path that isn't a string is a type error.  PATH is a length, then
@@ -1882,7 +2343,7 @@ READF:          jsr     GETPATH
 ; Leaves R0 and SA the path, and R1 too (GETARG).
 GETPATH:        lda     #0
 GETPATHA:       pha
-                jsr     CLOSEALL
+                jsr     CLOSE1
                 pla
                 jsr     ARGR0           ; R0, SA = the argument
                 jsr     R0STR
@@ -1976,6 +2437,7 @@ OPENF:          MLICALL M_OPEN, OPENP
                 lda     OPENREF
                 sta     RWREF
                 sta     EOFREF
+                sta     ONEREF          ; (for CLOSE1)
 @rts:           rts
 
 ; Read RWCNT bytes of the open file to RWBUF.  C set, with ProDOS error
@@ -1988,13 +2450,16 @@ READBUF:        MLICALL M_READ, RWP
 WRITEBUF:       MLICALL M_WRITE, RWP
                 rts
 
-; Close every open file (OKEND: and os.error() is 0, as after a
-; success).
-; (Reference number 0: all of them.  With none open this does nothing,
-; and it can't fail in a way that matters.)
+; Close the one-shot file, if one is open (OKEND: and os.error() is 0,
+; as after a success).  Handles' files stay open.  (It can't fail in a
+; way that matters.)
 OKEND:          stz     OSERR
-CLOSEALL:       MLICALL M_CLOSE, CLOSEP
-                rts
+CLOSE1:         lda     ONEREF
+                beq     @rts
+                sta     CLOSEP + 1
+                stz     ONEREF
+                MLICALL M_CLOSE, CLOSEP
+@rts:           rts
 
 ; os.save's output routine (CSW): A, into DBUF, and the file when that is
 ; full.  Keeps A, X and Y.
@@ -2101,6 +2566,12 @@ RSP:            .byte   0
 REP:            .byte   0
                 .res    6
 MANY:           .byte   0               ; there may be blocks (MEMHOOK)
+BSIZE:          .byte   0               ; MKBLOCK: the object's size
+ONEREF:         .byte   0               ; the one-shot file (0: none)
+FILES:          .res    9               ; FILES + r nonzero: a handle has
+                                        ; reference number r (1 to 8)
+MARK:           .res    3               ; HLEFT: the file's mark
+FSTART:         .byte   0               ; FINDBUF: the heap's end's page
 FREED:          .byte   0               ; MEMHOOK: a block was given up
 GPASS:          .byte   1               ; PLACE: 0 in the collector's pass
                                         ; 1, 1 in pass 2
@@ -2124,8 +2595,14 @@ RWP:            .byte   4               ; READ and WRITE
 RWREF:          .byte   0               ; the file,
 RWBUF:          .word   0               ; where the data is,
 RWCNT:          .word   0               ; how many bytes,
-                .word   0               ; and how many were moved
-CLOSEP:         .byte   1, 0            ; (0: all files)
+RWDONE:         .word   0               ; and how many were moved
+CLOSEP:         .byte   1, 0            ; CLOSE: the one-shot file (0:
+                                        ; all files, for os.quit)
+GCLOSEP:        .byte   1, 0            ; CLOSE: a handle's file
+NLP:            .byte   3               ; NEWLINE: the file,
+NLREF:          .byte   0
+NLMASK:         .byte   0               ; the mask (0: off),
+                .byte   $0D             ; and the character
 EOFP:           .byte   2               ; GET_EOF, SET_EOF and SET_MARK
 EOFREF:         .byte   0               ; the file,
 EOF:            .byte   0, 0, 0         ; and its length (3 bytes)
