@@ -442,8 +442,7 @@ GPAIRS:         lda     NARGS
 GPAIR1:         lsr     a               ; (C: the count's low bit)
                 bcc     GARGERR
                 rts
-GARGERR:        ldx     #ERRARGS
-                jmp     ERROR
+GARGERR:        jmp     ARGSERR
 
 ; gr.draw(g, table, n, x, y, rot, scale): shape n of the shape table at
 ; (x, y) on g's page in g.hcolor, as DRAW n AT x,y does; gr.draw(g,

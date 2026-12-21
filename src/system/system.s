@@ -56,7 +56,7 @@ MLI     = $BF00                         ; ProDOS's entry point
 MP      = $88                           ; a memory block, or the heap walk
 HP      = $8A                           ; the heap's hooks' pointer
 
-RUN     = $9C00
+RUN     = $9E00
                 .assert <IN = 0, error, "IN"
 RUNEND  = $BF00                         ; (ProDOS's global page)
 
@@ -196,7 +196,7 @@ PKGLEN          = * - PKGINIT
 RESSRC:
 
 ; ---------------------------------------------------------------------------
-; The resident part.  Assembled to run at RUN ($9F00), up to RUNEND.
+; The resident part.  Assembled to run at RUN, up to RUNEND.
 
         .org    RUN
 
@@ -664,9 +664,9 @@ OSAVE:          jsr     OBASE2
                 dex                     ; (STATE), after no character
                 bpl     @zero           ; (PREV)
                 .assert OCOL = WPOS + 1 && STATE = WPOS + 2 && PREV = WPOS + 3, error, "WPOS"
-                lda     #>SAVOUT        ; print into the file
-                ldx     #<SAVOUT
-                jsr     TAKECSW
+                lda     #<SAVOUT        ; print into the file
+                ldx     #>SAVOUT
+                jsr     SETCSW
                 jsr     PRVAL           ; x, through SAVOUT
                 lda     #$8D            ; and a Return
                 jsr     SAVOUT
@@ -994,9 +994,9 @@ OWRITE:         jsr     SLOTARG         ; a slot?
                 bcs     HWRITE          ; (a type error if not a handle)
                 cmp     #$C0            ; slot 0: to the screen, as
                 beq     @print          ; con.write prints (CSW as it is)
-                ldx     #0              ; print into the slot: CSW at
-                jsr     TAKECSW         ; $Cn00, so that the card's
-                                        ; firmware starts afresh, as PR#
+                tax                     ; print into the slot: CSW at
+                lda     #0              ; $Cn00, so that the card's
+                jsr     SETCSW          ; firmware starts afresh, as PR#
                                         ; does
 @print:         lda     #1
                 jsr     ARGR0           ; R0 = s
@@ -2607,9 +2607,7 @@ GETPATH:        lda     #0
 GETPATHA:       pha
                 jsr     CLOSE1
                 pla
-                jsr     ARGR0           ; R0, SA = the argument
-                jsr     R0STR
-                bcs     PTYPE           ; (not a string)
+                jsr     STRARG          ; R0, SA = the argument (a string)
                 lda     SAL + 1
                 bne     @bad            ; (256 or more)
                 lda     SAL
@@ -2715,16 +2713,6 @@ YSTR:           sta     SA
                 sty     SAL
                 stz     SAL + 1
                 jmp     MKSTR
-
-; Output to A (high), X (low): CSW = it, with what it was in SAVCSW, as
-; to.str keeps it, so that OUTRST (or ERROR's) puts it back.
-TAKECSW:        ldy     CSW
-                sty     SAVCSW
-                ldy     CSW + 1
-                sty     SAVCSW + 1
-                stx     CSW
-                sta     CSW + 1
-                rts
 
 ; RWBUF = IN (INBUF), and RWCNT = X (low), Y (SETRW): for READBUF or
 ; WRITEBUF.
@@ -2880,23 +2868,20 @@ PNEW    = LOWV + 54                     ; flags)
 OWP     = LOWV + 57                     ; BUFMOVE: the old buffer's page
 ENDPG   = LOWV + 59                     ; and the page after the new one
 BMSET   = LOWV + 60                     ; BITMAP4: set or clear
-                                        ; (LOWV + 61 to 66 are free)
 CXSAVE  = LOWV + 62                     ; CXOFF: RDCXROM
-DROPF   = LOWV + 63                     ; SHIFT: drop the next object
 SLOTN   = LOWV + 67                     ; SLOTARG: $Cn for slot n
 KSAVE   = LOWV + 68                     ; SETKSW: the input hook it had
 FREED   = LOWV + 70                     ; MEMHOOK: a block was given up
 GPASS:          .byte   1               ; PLACE: 0 in the collector's pass
                                         ; 1, 1 in pass 2
 BNEXT   = LOWV + 71                     ; PLACE: the next block's page
-HS      = LOWV + 72                     ; PLACE: the object's size
 SPC     = LOWV + 74                     ; SHIFT: where the next object
 SPP     = LOWV + 76                     ; goes, where this one goes, its
 SPS     = LOWV + 78                     ; size, the page of its end + 2,
 SPE     = LOWV + 80
-SHO     = LOWV + 81                     ; how far it moves (or its run),
-GAPEND  = LOWV + 83                     ; and the end of the gaps' table
-LOWLEN  = 85
+SHO     = LOWV + 81                     ; and how far it moves
+LOWLEN  = 83                            ; (LOWV + 24, 56, 58, 61, 63 to 66,
+                                        ; 72 and 73 are free)
                 .assert LOWV + LOWLEN <= DSLOT, error, "LOWV"
 NPAGES          = >RUN                  ; (no block is at RUN or above)
 USED:           .res    NPAGES          ; nonzero: page X is a block's
