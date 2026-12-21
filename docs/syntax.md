@@ -246,8 +246,10 @@ marker, keeping the order and the positions; moving the last entry was
 smaller and faster.)
 
 There is no `range()`, but `for (let i in n)` counts from 0 up to
-`n - 1`, and `for (x in b, c)` starts at position `b`: of a count, a
-list, a string or a dict. Neither allocates anything, and the count is
+`n - 1`, and `for (let i in b, n)` from `b`. The same `b` before a
+list, string or dict, `for (x in b, c)`, skips its first `b` values,
+characters or keys: `b` is where the loop's position starts, and for a
+count the position is the value. Neither allocates anything, and the count is
 about five times faster than `for (let i = 0; i < n; i += 1)` for an
 empty body. With a list literal they take the place of `slice`:
 `[for (let x in 1, l) x]` is all of `l` but its first element.
