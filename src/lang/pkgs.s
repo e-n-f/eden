@@ -37,8 +37,6 @@ CONTAB:         .byte   5, "print", 0, 255
                 .word   CWRITE
                 .byte   5, "input", 0, 0
                 .word   CINPUT
-                .byte   5, "clear", 0, 0
-                .word   CCLEAR
                 .byte   2, "at", 0, 2
                 .word   CAT
                 .byte   4, "home", 0, 0
@@ -49,6 +47,10 @@ CONTAB:         .byte   5, "print", 0, 255
                 .word   CINV
                 .byte   4, "text", 0, 0
                 .word   CTEXT
+                .byte   0
+; os without EDEN.SYSTEM: os.new() only (EDEN.SYSTEM's OSTAB has it too).
+OSTABR:         .byte   3, "new", 0, 0
+                .word   CCLEAR
                 .byte   0
 HWTAB:          .byte   4, "peek", 1, 1
                 .word   HPEEK
@@ -124,8 +126,10 @@ RNDNEXT:        lda     RNDS
 ; ---------------------------------------------------------------------------
 ; con
 
-; con.clear(): forget every global variable, and go back to the prompt
-; at once (the rest of the entry isn't run).  The global dict is a new,
+; os.new(): forget every global variable, and go back to the prompt
+; at once (the rest of the entry isn't run), as BASIC's NEW forgets the
+; program: here the globals hold it.  (os's, but here, among con's, as
+; it works without EDEN.SYSTEM too.)  The global dict is a new,
 ; empty one, as at a cold start; nothing else reaches the old one's
 ; values, so the next collection frees them.  It must be a new dict, not
 ; the old one emptied: the code of functions (and of the entry) keeps
@@ -245,18 +249,19 @@ PRSA:           jsr     GETCH0          ; each character, until none are
         .segment "LANG2"
 
 ; The packages' tables, copied to PKGRAM by COLD, with the value stack's
-; top (VSTOPH) and the hooks (defs.s).  gr and os are empty here: the
-; .system file has them.
+; top (VSTOPH) and the hooks (defs.s).  gr is empty here, and os has
+; only os.new (OSTABR): the .system file has the rest.
 ; One word for each package, gr ($0A, C_GR) to con ($0F, C_CON), as
 ; DOMCALL indexes them: (constant - C_GR) * 2.  NOTAB (lex.s) is an empty
-; table, so gr.f and os.f are unknown methods without EDEN.SYSTEM.  Then
+; table, so gr.f is an unknown method without EDEN.SYSTEM, as is any
+; os.f but os.new.  Then
 ; VSTOPH's starting value, $C0 (the value stack ends at $C000), and the
 ; hooks' (defs.s): COLLECT ends in an RTS, PRVAL prints anything else as
 ; a function, s.indexOf is an unknown method, and with no memory blocks
 ; there is nothing for the heap to step over: HOLEHK and PLACEHK are
 ; code in page 3 that does nothing (an object that doesn't fit below
 ; HEAPLIM, $FF, doesn't fit at all).
-PKGTABS:        .word   NOTAB, NOTAB, MATHTAB, TOTAB, HWTAB, CONTAB ; C_GR …
+PKGTABS:        .word   NOTAB, OSTABR, MATHTAB, TOTAB, HWTAB, CONTAB ; C_GR …
                 .byte   >VSTOP
                 .word   ISRTS, PRFN
                 jmp     NOMETH          ; (SIDXHK)

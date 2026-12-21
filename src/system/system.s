@@ -207,7 +207,8 @@ RESSRC:
 ; name, fewest and most arguments, handler.
 ; Each function that can fail takes one more argument, the fallback, to
 ; give in place of an error (FAIL).  So the most is one more than the
-; function needs; os.error and os.quit can't fail and have none.
+; function needs; os.error, os.quit and os.new can't fail and have
+; none.
 ; (os.bload's second argument may be left out too, but the fallback is
 ; always the third.)
 OSTAB:          .byte   4, "read", 1, 3
@@ -238,6 +239,8 @@ OSTAB:          .byte   4, "read", 1, 3
                 .word   OERROR
                 .byte   4, "quit", 0, 0
                 .word   OQUIT
+                .byte   3, "new", 0, 0      ; (the ROM's, as without this
+                .word   CCLEAR              ; file: OSTABR, pkgs.s)
                 .byte   4, "open", 1, 2
                 .word   OOPEN
                 .byte   5, "creat", 1, 2
