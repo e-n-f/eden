@@ -207,8 +207,6 @@ OSTAB:          .byte   4, "read", 1, 3
                 .word   OREAD
                 .byte   5, "write", 2, 3
                 .word   OWRITE
-                .byte   6, "append", 2, 3
-                .word   OAPPEND
                 .byte   4, "save", 2, 3
                 .word   OSAVE
                 .byte   4, "load", 1, 2
@@ -400,11 +398,12 @@ BLKPATH:        jsr     OBASE2
                 lda     #1
                 jmp     GETPATHA
 
-; SLOTARG: for os.read and os.write, whose argument 0 may be a slot, 1 to
-; 7, in place of a path.  C clear and A = $Cn for slot n; C set if
-; argument 0 isn't an integer.  Slot 0, 3 (the //e's 80-column
-; firmware, which would take the screen from the editor) or more than 7
-; is an illegal quantity error.
+; SLOTARG: for os.read, os.gets and os.write, whose argument 0 may be a
+; slot, 0 to 7, in place of a path or a handle.  C clear and A = $Cn for
+; slot n ($C0 for slot 0, the keyboard and screen); C set if argument 0
+; isn't an integer.  Slot 3 (the //e's 80-column firmware, which would
+; take the screen from the editor) or more than 7 is an illegal quantity
+; error.
 SLOTARG:        lda     #0
                 jsr     GETARG          ; R1 = argument 0
                 lda     R1
@@ -412,41 +411,91 @@ SLOTARG:        lda     #0
                 bcs     @rts            ; a path
                 ldx     #8
                 jsr     ARGLT0          ; A = n, 0 to 7
-                beq     @fc
                 cmp     #3
                 beq     @fc
                 ora     #$C0            ; $Cn
+                sta     SLOTN
                 clc
 @rts:           rts
 @fc:            jmp     FCERR
 
+; Input from slot SLOTN ($Cn): KSW, the Monitor's input hook, points at
+; $Cn00 (as IN# points it) until RESKSW puts it back, so that the card's
+; firmware starts afresh each time; for slot 0 ($C0) it is left alone,
+; on the keyboard.  (No error can come while a slot has KSW: Ctrl-C is
+; only looked for on the keyboard.)  Keeps A and X.
+SETKSW:         ldy     KSW
+                sty     KSAVE
+                ldy     KSW + 1
+                sty     KSAVE + 1
+                ldy     SLOTN
+                cpy     #$C0
+                beq     @rts
+                stz     KSW
+                sty     KSW + 1
+@rts:           rts
+RESKSW:         ldy     KSAVE
+                sty     KSW
+                ldy     KSAVE + 1
+                sty     KSW + 1
+                rts
+
+; os.gets(slot): a line read from slot 0 (the keyboard, as con.input reads
+; one) or from the card in slot 1 to 7 (as IN# reads one), shown on the
+; screen as it comes, without the Return.
+SGETS:          jsr     SETKSW
+                jsr     GETLN1          ; IN, X long
+                jsr     RESKSW
+                stz     OSERR
+                jsr     STRIP           ; as con.input does
+                txa                     ; (the length, for INSTR)
+                jmp     INSTR
+
+; os.read(slot, n): the next n characters (up to 255) from slot 0 (keys,
+; as con.get reads them, not shown, Ctrl-C stopping the program) or from
+; the card in slot 1 to 7 (through its firmware, as IN# reads), with
+; their top bits clear.
+SREAD:          lda     NARGS           ; (n must be given)
+                cmp     #2
+                bcs     @n
+                ldx     #ERRARGS
+                jmp     ERROR
+@n:             lda     #1              ; n, 0 to 255
+                ldx     #0
+                jsr     ARGLT
+                sta     CNT
+                jsr     SETKSW
+                ldx     #0
+@char:          cpx     CNT
+                beq     @done
+                phx
+                jsr     RDKEY           ; (with the cursor shown)
+                plx
+                ldy     SLOTN           ; the keyboard's Ctrl-C (bit 7
+                cpy     #$C0            ; set) stops the program
+                bne     @put
+                cmp     #$83
+                bne     @put
+                jmp     BRKERR
+@put:           and     #$7F
+                sta     IN,x
+                inx
+                bra     @char
+@done:          jsr     RESKSW
+                stz     OSERR
+                txa
+                jmp     INSTR
+
 ; os.read(path): the file's contents as a string.
 ; os.read(path, f): the same, or f if ProDOS fails.
-; os.read(slot): a line read from the card in slot 1 to 7 (as IN# reads
-; from one): KSW, the Monitor's input hook, points at $Cn00 while GETLN
-; reads the line (shown on the screen as it comes), then goes back, so
-; the card's firmware starts afresh each time.  Without the Return.
-; os.read(h, ...) is h.read(...), below.
+; os.read(slot, n) is SREAD, above; os.read(h, ...) is h.read(...),
+; below.
 OREAD:          jsr     HTEST           ; a file handle?
                 bcs     @path
                 jmp     HREAD
 @path:          jsr     SLOTARG
                 bcs     @file
-                ldx     KSW             ; (keep the keyboard's hook)
-                phx
-                ldx     KSW + 1
-                phx
-                stz     KSW
-                sta     KSW + 1
-                jsr     GETLN1          ; (no error can come while the
-                ply                     ; slot has KSW)
-                sty     KSW + 1
-                ply
-                sty     KSW
-                stz     OSERR
-                jsr     STRIP           ; as con.input does
-                txa                     ; (the length, for INSTR)
-                jmp     INSTR
+                jmp     SREAD
 ; os.read(path), and os.load's file (OREADF: always a path).
 @file:          lda     NARGS           ; (3 arguments are a handle's)
                 cmp     #3
@@ -629,48 +678,37 @@ RWBLK:          ldx     #3
 ; os.write(path, x): the file is x, a string or a memory block's bytes
 ; (a text file, if it is new).
 ; os.write(path, x, f): the same, or f if ProDOS fails.  Gives true.
-; os.write(slot, x): x printed to the card in slot 1 to 7 (as PR# would
-; print it, and as con.write prints any value).  Gives true.
-; x that is neither a string nor a block is a type error, even with a
-; fallback (checked first, so that the file is left alone).
+; os.write(slot, x): x printed to the screen (slot 0, as con.write
+; prints it) or to the card in slot 1 to 7 (as PR# would print it, and
+; as con.write prints any value).  Gives true.
+; os.write(h, ...) is h.write(...), below.
+; For a path, x that is neither a string nor a block is a type error,
+; even with a fallback (checked first, so that the file is left alone).
 OWRITE:         jsr     HTEST           ; a file handle?
                 bcs     @path
                 jmp     HWRITE
 @path:          jsr     SLOTARG
                 bcs     @file
+                cmp     #$C0            ; slot 0: to the screen, as
+                beq     @print          ; con.write prints (CSW as it is)
                 ldx     CSW             ; print into the slot: CSW at
                 stx     SAVCSW          ; $Cn00, so that the card's
                 ldx     CSW + 1         ; firmware starts afresh, as PR#
                 stx     SAVCSW + 1      ; does (ERROR puts CSW back, as
                 stz     CSW             ; for to.str)
                 sta     CSW + 1
-                lda     #1
+                jsr     @print
+                jsr     OUTRST          ; CSW back
+                jmp     OTRUE
+@print:         lda     #1
                 jsr     ARGR0           ; R0 = s
                 jsr     PRRAW           ; (as con.write prints it)
-                jsr     OUTRST          ; CSW back
                 jmp     OTRUE
 @file:          jsr     OBASE2
                 jsr     ARG1BYTES       ; RS, RL = s's bytes
                 jsr     CREATEF         ; open the file, emptied
                 bcs     FAILC
                 jmp     WRBLK           ; write s
-
-; os.append(path, x): x, a string or a memory block's bytes, added to the
-; end of the file, which must be there (a "file not found" error if it
-; isn't).  Gives true.
-; os.append(path, x, f): the same, or f if ProDOS fails.
-; x that is neither is a type error, even with a fallback.
-; os.write(h, ...) is h.write(...), below.
-OAPPEND:        jsr     OBASE2
-                jsr     ARG1BYTES       ; RS, RL = x's bytes
-                jsr     GETPATH
-                bcs     FAILC
-                jsr     OPENEOF         ; EOF = its length
-                bcs     FAILC
-                MLICALL M_SETMARK, EOFP ; (the same list: the place to
-                bcs     FAILC           ; write, at the end)
-                jmp     WRBLK
-
 
 ; os.save(path, x): the file is x as to.str would write it (to.val, or
 ; os.load, reads it back), with a row broken after a ", ", "; " or "{ "
@@ -937,7 +975,10 @@ FAILH:          jmp     FAIL            ; (for branches)
 ; h.gets(f): the same, or f if ProDOS fails.
 ; ProDOS reads to the Return itself in newline mode (NEWLINE), which is
 ; on only for this read, into IN.
-OGETS:          jsr     OBASE1
+OGETS:          jsr     SLOTARG         ; a slot?
+                bcs     @file
+                jmp     SGETS
+@file:          jsr     OBASE1
                 jsr     HREF
                 bcs     FAILH
                 lda     #$7F            ; newline mode: to a Return
@@ -2374,7 +2415,7 @@ GETPATHA:       pha
                 sec
                 rts
 
-; RS, RL = argument 1's bytes, for os.write and os.append: a memory
+; RS, RL = argument 1's bytes, for os.write: a memory
 ; block's, or a string's (ARG1STR), a view of it.  A type error if it is
 ; neither.
 ARG1BYTES:      lda     #1
@@ -2571,6 +2612,8 @@ ONEREF:         .byte   0               ; the one-shot file (0: none)
 FILES:          .res    9               ; FILES + r nonzero: a handle has
                                         ; reference number r (1 to 8)
 MARK:           .res    3               ; HLEFT: the file's mark
+SLOTN:          .byte   0               ; SLOTARG: $Cn for slot n
+KSAVE:          .word   0               ; SETKSW: the input hook it had
 FSTART:         .byte   0               ; FINDBUF: the heap's end's page
 FREED:          .byte   0               ; MEMHOOK: a block was given up
 GPASS:          .byte   1               ; PLACE: 0 in the collector's pass

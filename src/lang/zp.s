@@ -56,6 +56,7 @@ SETALT  = $C00F                         ; the alternate character set:
                                         ; inverse lowercase, not flashing
 GETLN   = $FD6A                         ; read a line into IN (X: length)
 GETLN1  = $FD6F                         ; GETLN without the prompt
+RDKEY   = $FD0C                         ; wait for a key, with the cursor
 COUT    = $FDED                         ; print A (high bit set), via CSW
 CROUT   = $FD8E                         ; print a Return
 PRBYTE  = $FDDA                         ; print A as two hex digits

@@ -363,9 +363,12 @@ the editor reads the screen as its buffer.
 
 **Slots for one call.** PR#n and IN#n point the output and input hooks
 at a card until told otherwise. Eden's editor needs the keyboard and the
-40-column screen, so `os.write(slot, x)` and `os.read(slot)` point a
+40-column screen, so `os.write(slot, x)` and `os.gets(slot)` point a
 hook at the card only for the call. Slot 3, the 80-column firmware, is
-refused.
+refused. Slot 0 is the keyboard and screen, so that a program can read
+and write through `os` whether it talks to a person, a card or a file;
+`con.input`, `con.get` and `con.write` stay in the ROM for Eden without
+the disk.
 
 **ROT= and SCALE= as fields.** A graphics context is a dict, so `g.rot`
 and `g.scale` are its state, as `g.hcolor` is; `gr.draw`'s own `rot` and
@@ -425,7 +428,8 @@ call, with ProDOS's buffer at a fixed 1K. Reading a file a line at a
 time, or writing a log as a program runs, needs a file that stays open:
 `os.open` and `os.creat` give one, with `read`, `gets`, `write`,
 `lseek` and `close`, named as in Unix (`creat` included). ProDOS has no
-read-only open, and it isn't faked.
+read-only open, and it isn't faked. `os.append` went: opening the
+file, `lseek(0, 2)` and `write` do the same.
 
 **Each file's buffer is a memory block.** ProDOS needs 1K of its own
 for each open file, page-aligned, which it keeps using until the file

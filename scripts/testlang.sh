@@ -2012,42 +2012,36 @@ true
 >os.read("T2")
 "x"' 6
 
-# os.append: short strings and a block's bytes at the end of a file; a
-# file that isn't there (and a fallback); a value that is neither, which
-# leaves the file alone.
-checktail "os.append" 'os.write("T3", "ab")
-{WAIT6}os.append("T3", "c")
-{WAIT6}os.append("T3", "de")
+# Adding to a file's end with a handle (as os.append did); slot 0, the
+# keyboard and screen: os.write prints, os.gets reads a line (as
+# con.input) and os.read n keys (as con.get, not shown).
+checktail "appending, and slot 0" 'os.write("T3", "ab")
+{WAIT6}let a = os.open("T3")
+{WAIT6}a.lseek(0, 2)
+{WAIT6}[a.write("cd"), a.close()]
 {WAIT6}os.read("T3")
-{WAIT6}let b = os.bload("T3", 768)
-{WAIT6}os.append("T3", b)
-{WAIT6}os.read("T3")
-{WAIT6}os.append("NONE", "x")
-{WAIT6}os.append("NONE", "x", 0)
-{WAIT6}os.append("T3", 5)
-{WAIT6}os.read("T3")
+{WAIT6}os.write(0, "x: ")
+{WAIT}let s = os.gets(0)
+{WAIT}typed
+{WAIT}let k = os.read(0, 2)
+{WAIT}hI{WAIT}[s, k]
 ' \
 '>os.write("T3", "ab")
 true
->os.append("T3", "c")
-true
->os.append("T3", "de")
-true
+>let a = os.open("T3")
+>a.lseek(0, 2)
+2
+>[a.write("cd"), a.close()]
+[true, true]
 >os.read("T3")
-"abcde"
->let b = os.bload("T3", 768)
->os.append("T3", b)
-true
->os.read("T3")
-"abcdeabcde"
->os.append("NONE", "x")
-?file not found error
->os.append("NONE", "x", 0)
-0
->os.append("T3", 5)
-?type error
->os.read("T3")
-"abcdeabcde"' 6
+"abcd"
+>os.write(0, "x: ")
+x: true
+>let s = os.gets(0)
+typed
+>let k = os.read(0, 2)
+>[s, k]
+["typed", "hI"]' 6
 
 # os.write of a memory block's bytes, as a text file's contents.
 check "os.write of a block" 'os.write("T4", "xyz")
@@ -2423,7 +2417,8 @@ gr.draw(g,d,1,5)
 
 # g.rot and g.scale are used when draw isn't given rot and scale (as
 # ROT= and SCALE= are kept); given, the arguments win.  os.read and
-# os.write take a slot, 1 to 7 but 3, in place of a path.
+# os.write take a slot, 0 to 7 but 3, in place of a path, and os.read
+# of a slot at most 255 characters.
 check "draw's rot and scale, and slots" 'let g=gr.page(1)
 {WAIT6}let d="\x02\x00\x06\x00\x08\x00"
 d+="\x12\x00\x09\x00"
@@ -2434,7 +2429,7 @@ gr.draw(g,d,1,50,50,0,1);[g.x,g.y]
 g.scale=300
 gr.draw(g,d,1,50,50)
 os.write(3,"x")
-os.read(0)
+os.read(0,300)
 os.write(8,"x")
 ' \
 '>let g=gr.page(1)
@@ -2452,7 +2447,7 @@ os.write(8,"x")
 ?bad quantity error
 >os.write(3,"x")
 ?bad quantity error
->os.read(0)
+>os.read(0,300)
 ?bad quantity error
 >os.write(8,"x")
 ?bad quantity error' 6

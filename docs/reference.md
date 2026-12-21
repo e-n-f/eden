@@ -473,7 +473,6 @@ of the wrong type (type error).
 |---|---|---|
 | `os.read(name)` | the file's contents, as a string (less than 64K), whatever the file's type | `os.read(name, f)` |
 | `os.write(name, x)` | writes `x`, a string or a memory block's bytes, as the file's contents (a new file is a text file; `b.bsave` writes a binary one, with the block's address); true | `os.write(name, x, f)` |
-| `os.append(name, x)` | adds `x`, a string or a memory block's bytes, to the end of the file, which must be there (a file not found error if it isn't); true | `os.append(name, x, f)` |
 | `os.save(name, x)` | writes `x` as `to.str` would, with no limit on length, a row broken after a `, `, `; ` or `{ ` once it is 200 characters long, and a Return at the end; true | `os.save(name, x, f)` |
 | `os.load(name)` | `to.val` of the file: what `os.save` wrote | `os.load(name, f)` |
 | `os.bload(name)` | a memory block holding the file, at the address it was saved from (a binary file's aux type, as `os.bsave` and BSAVE write it); a file that isn't binary has no such address: a wrong file type error | `os.bload(name, true, f)` |
@@ -483,8 +482,9 @@ of the wrong type (type error).
 | `b.addr()`, `b.length()` (or `os.addr(b)`, `os.length(b)`) | block `b`'s address, and its length in bytes (an open file's buffer isn't a block to these, nor to `os.bsave` and `os.bload_into`: a type error) | |
 | `os.delete(name)` | removes the file; true | `os.delete(name, f)` |
 | `os.cat()` | a list of the names of the files (and subdirectories) in the prefix's directory | `os.cat(f)` |
-| `os.read(slot)` | a line read from the card in that slot (1–7, but not 3), as IN# reads one: what comes is shown on the screen, and the line is given without its Return | |
-| `os.write(slot, x)` | prints `x` to the card in that slot (1–7, but not 3), as PR# would and as `con.write` prints it; add `"\n"` (a Return) for a new line. True | |
+| `os.gets(slot)` | a line read from slot 0, the keyboard (as `con.input` reads one), or from the card in slot 1–7 (as IN# reads one): what comes is shown on the screen, and the line is given without its Return | |
+| `os.read(slot, n)` | the next `n` characters (up to 255) from slot 0, the keyboard (as `con.get` reads keys: not shown, and Ctrl-C stops the program), or from the card in slot 1–7 | |
+| `os.write(slot, x)` | prints `x` to slot 0, the screen (as `con.write` does), or to the card in slot 1–7 (as PR# would, and as `con.write` prints it); add `"\n"` (a Return) for a new line. True | |
 | `os.prefix()`, `os.prefix(name)` | the prefix, as `"/EDEN/"` (`""` if none is set); or sets it (true) | `os.prefix(name, f)` (getting it has none) |
 | `os.error()` | the last `os` function's ProDOS error, or 0 if it worked (70 is "file not found"); 224 or 225 for a memory block's failure | |
 | `os.quit()` | leaves the language, for ProDOS's launcher | |
@@ -496,12 +496,15 @@ of the wrong type (type error).
 | `h.lseek(off, whence)` | moves to `off` bytes from the file's start (`whence` 0), from where it is (1) or from its end (2), and gives where that is: `h.lseek(0, 1)` is where it is, `h.lseek(0, 2)` its length. Before the start or past the end is `?position out of range error` | `h.lseek(off, whence, f)` |
 | `h.close()` | closes the file; true (again, too, once it is closed) | `h.close(f)` |
 
-A slot is only used for that call: `os.read(2)` and `os.write(1, x)` start the card's
-firmware afresh each time, and the keyboard and screen are back as soon as they
-return. What else happens is the card's firmware's, as under PR# and IN#: a Super
-Serial Card in slot 2 echoes what it sends on the screen, and while `os.read(2)` waits
-it takes keys typed at the keyboard as well as from the line. Slot 3 is the //e's 80-column firmware, which would take the screen from the
-editor, so it is a bad quantity error, as are 0 and 8 up. Neither has a fallback.
+Slots, open files and names take the same calls: `os.gets`, `os.read` and `os.write`
+work on any of them, with slot 0 the keyboard and screen (Unix's 0 and 1 in one). A
+card's slot is only used for that call: `os.gets(2)` and `os.write(1, x)` start the
+card's firmware afresh each time, and the keyboard and screen are back as soon as
+they return. What else happens is the card's firmware's, as under PR# and IN#: a
+Super Serial Card in slot 2 echoes what it sends on the screen, and while
+`os.gets(2)` waits it takes keys typed at the keyboard as well as from the line.
+Slot 3 is the //e's 80-column firmware, which would take the screen from the editor,
+so it is a bad quantity error, as is 8 up. None has a fallback.
 
 **Open files.** The other functions open their file, use it and close it again in one
 call. `os.open` and `os.creat` give a file that stays open for as many reads and
@@ -510,7 +513,8 @@ writes as you like, from where the last one left off, until `h.close()`. It prin
 closed one is `?file not open error` (67). Each open file has a 1K buffer of its own,
 which ProDOS keeps the file's current block in: a memory block, placed just past the
 heap's values (but above the hi-res pages), which the heap goes round while the file
-is open. Writes reach the disk when the buffer is full and at `h.close()`, so close a
+is open. To add to the end of a file, move to its end first: `let f = os.open(name)`,
+`f.lseek(0, 2)`, `f.write(x)`, `f.close()`. Writes reach the disk when the buffer is full and at `h.close()`, so close a
 file you have written before you switch the computer off. A file nothing refers to
 any more is closed by the next garbage collection, but close files yourself all the
 same: ProDOS has room for only 8 open files (`?too many files error`), and won't open
