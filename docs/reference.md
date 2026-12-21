@@ -19,7 +19,7 @@ A program that uses only the first works in both. In plain Eden, a function of `
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
 what to cut. The ROM language is about 11,800 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 81 bytes are free, in pieces (31 of them in
+ROM and the Monitor's free blocks; about 70 bytes are free, in pieces (20 of them in
 $D000–$F7FF). EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
@@ -350,7 +350,7 @@ package doesn't have (`math.foo()`); either prints the name first, as for a vari
 | `hw.call(address)` | runs the machine code there (`JSR`); gives null |
 | `hw.pdl(n)` | paddle `n` (0–3), 0–255 (PDL). Read two paddles straight after each other and the second may be off: the timers need a moment to run down |
 | `hw.sleep(n)` | waits about `n` seconds, to a hundredth: `hw.sleep(0.5)` is half a second. `n` is 0 to 655.35; a negative `n` is a bad quantity error. Ctrl-C stops it, as it stops the program anywhere. Gives null. Extended Eden only |
-| `to.str(x)` | `x` as the prompt would print it, so a string is quoted; functions are printed as their code. Of any length (up to 65,535 characters) |
+| `to.str(x)` | `x` as the prompt would print it, so a string is quoted; functions are printed as their code. Of any length (up to 65,535 characters); a list's or dict's row is broken after a `,` once it is 128 long, so that `to.val` can read it back (see below) |
 | `to.str(x, plain)` | with `plain` true, a string `x` is itself, as `con.print` shows it, of any length: `"a" + to.str("b", true)` is `"ab"`. Anything else is as `to.str(x)` writes it, so a string in a list is still quoted. With `plain` false, as `to.str(x)`; neither is a type error |
 | `to.val(s)` | the value of the expression written in `s`, as `to.str` writes it: `to.val(to.str(x))` is a copy of `x`. `s` may have several rows, each ending with a Return (`to.chr(13)`); names in it are globals. A statement, or anything after the expression, is a syntax error. A function's copy has lost what it captured (see below). Extended Eden only |
 | `to.keys(d)` | a list of the dict `d`'s keys, in the order they were added (until a key is removed: the last key takes its place). Anything but a dict is a type error |
@@ -374,8 +374,11 @@ editor can't read inverse capitals back if you move up into them.
 numbers, constants and functions. What the text can't hold: a function's captured
 variables (a copy of `mk(2)` from `let mk = (n) => (x) => x + n` has no `n`), shared
 structure (a list in two places becomes two lists), cycles (`too complex`), and float
-digits past the sixth. A row is at most 255 characters, so `to.val` can't read back
-a `to.str` longer than that (`os.save` breaks its rows, which `os.load` reads).
+digits past the sixth. `to.val` reads rows of at most 255 characters, so `to.str`
+breaks a list's or a dict's row after a `,` once the row is 128 characters long (a
+Return in place of the space); what it writes reads back unless one item, such as a
+string, is longer than 125 characters. `os.save` breaks its own rows (after a `, `,
+`; ` or `{ ` once 200 long), and `os.load` reads them.
 
 ## Errors
 
@@ -638,7 +641,7 @@ there:
 
 | Where | Used | Free | What can go there |
 |---|---|---|---|
-| $D000–$F7FF | 10,209 | 31 | anything |
+| $D000–$F7FF | 10,220 | 20 | anything |
 | The internal $Cxxx ROM | 1,263 | 41 | the collector, and what `MCALL` switches it in for: methods and package functions |
 | The Monitor's and the disassembler's free blocks | 493 | 9 | small pieces at fixed addresses, mostly the editor |
 
@@ -677,7 +680,7 @@ These are the parts that could go, with the ROM they would free and what would b
 | `math.rnd` | 87 | 48 in $D000 | |
 | `math.sqrt` | 58 | $Cxxx | |
 | `to.keys` and `con.clear` | 124 | mostly $Cxxx | no way to list a dict's keys, or to list or forget the globals but a cold start |
-| `to.str` (with output capture, of any length, and `plain`) | ~225 | $D000 | |
+| `to.str` (with output capture, of any length, rows broken for `to.val`, and `plain`) | ~236 | $D000 | |
 | `con.at` (and the range check `hw.pdl` shares) | 80 | $D000 | no HTAB, VTAB or POS but `hw.poke` and `hw.peek` of 36 and 37 (`con.at(x, y)` also sets the row's address) |
 | `con.inverse` (with lowercase in `PRCH`, and the resets) | 55 | $D000 | no inverse text |
 | `con.get` | 23 | $D000 | `hw.peek(49152)` and `hw.poke(49168, 0)` |

@@ -458,7 +458,11 @@ own and prints the value the usual way, twice: first only counting the
 characters, then, with a string made that long (in `IN` for 255 or
 fewer, else on the heap), storing them in it. Printing allocates
 nothing, so nothing moves between the passes; the second stops at the
-count whatever happens, so it can't write past the string. `to.val` parses its string as an entry is
+count whatever happens, so it can't write past the string. In both
+passes the hook keeps `CAPCOL`, the row's length so far, and `COMMA`
+(the `, ` between a list's or a dict's items) prints `,` and a Return
+once it is 128 or more, so that `to.val` can read the rows back;
+`OUTRST` sets it back to 0, so other printing never breaks. `to.val` parses its string as an entry is
 parsed, to code after the running line's, then runs it there; the
 caller's place in the code is saved on the 6502 stack. Names in it are
 globals, whatever function calls it.

@@ -1056,13 +1056,14 @@ true'
 
 # to.str of any length: counted, then written into a string made that
 # long (in IN up to 255, else on the heap); 65536 or more is too long,
-# found while counting.
+# found while counting.  A list's row is broken after a , once it is 128
+# characters long (a Return in place of the space).
 check "to.str longer than 255" 'let l = []
 for (let i = 0; i < 100; i += 1) {LBRACE}
 {WAIT}l.push(i) {RBRACE}
 {WAIT6}let t = to.str(l)
 {WAIT6}[t.length(), t.slice(380)]
-{WAIT}let s = "0123456789"
+let s = "0123456789"
 for (let i = 0; i < 10; i += 1) {LBRACE}
 {WAIT}s += s {RBRACE}
 {WAIT9}to.str([s, s, s, s, s, s, s])
@@ -1751,6 +1752,53 @@ check "to.val numbers" '[to.val("12"), to.val("-1.5e2")]
 ' \
 '>[to.val("12"), to.val("-1.5e2")]
 [12, -150]'
+
+# What to.str writes, to.val reads back, long rows broken after a , as
+# they are (the lexer reads rows of up to 255).
+check "to.val of a long to.str" 'let l = []
+{WAIT}for (let i = 0; i < 300; i += 1) {LBRACE}
+{WAIT}l.push(i * 7) {RBRACE}
+{WAIT9}let t = to.str(l)
+{WAIT9}[t.length(), t.indexOf("\{n}")]
+{WAIT}let m = to.val(t)
+{WAIT9}[m.length(), m[299], m[150]]
+{WAIT}let d = {LBRACE}"l": l, "s": "a, b"{RBRACE}
+{WAIT}let e = to.val(to.str(d))
+{WAIT9}[e.l[299], e.s, to.str([1, 2])]
+' \
+'>let l = []
+>for (let i = 0; i < 300; i += 1) {
++  l.push(i * 7) }
+>let t = to.str(l)
+>[t.length(), t.indexOf("\n")]
+[1640, 133]
+>let m = to.val(t)
+>[m.length(), m[299], m[150]]
+[300, 2093, 1050]
+>let d = {"l": l, "s": "a, b"}
+>let e = to.val(to.str(d))
+>[e.l[299], e.s, to.str([1, 2])]
+[2093, "a, b", "[1, 2]"]' 6
+
+# Rows break after a , once 128 long, so that items of up to 125
+# characters read back; here 248 and 123.
+check "to.str rows of long items" 'let s = "0123456789"
+{WAIT}s = s + s + s
+{WAIT}s += s
+{WAIT}s += s
+{WAIT}let t = to.str([s, s, s])
+{WAIT6}[t.length(), t.indexOf("\{n}")]
+{WAIT}to.val(t)[2] == s
+' \
+'>let s = "0123456789"
+>s = s + s + s
+>s += s
+>s += s
+>let t = to.str([s, s, s])
+>[t.length(), t.indexOf("\n")]
+[372, 248]
+>to.val(t)[2] == s
+true' 6
 
 check "to.val" 'con.print(to.str("ab"), to.str(1))
 to.val("[1, 2 + 3]")

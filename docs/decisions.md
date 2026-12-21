@@ -466,11 +466,22 @@ making room may collect, and move the very values being printed. So it
 prints twice: once only counting, then into a string made that long
 before the second pass starts. The printer allocates nothing, so the
 second pass prints what the first counted. A result of 64K or more is
-"too long", found by the count, before anything is allocated. It cost
-120 bytes of ROM, leaving 31 in $D000–$F7FF.
+"too long", found by the count, before anything is allocated. The
+second pass stores through `A4L` ($42), which nothing that prints uses,
+so there is no pointer to save and restore.
 
-**`to.val` still reads rows of at most 255 characters**, as the lexer
-does, so a long `to.str` doesn't read back. Breaking long rows after a
-`, ` as `os.save` does would need its string and escape tracking in the
-row reader, about 40 bytes the ROM doesn't have; it belongs with
-reading from files and slots through one reader.
+**Rows broken so that `to.val` reads them back.** `to.val` reads rows
+of at most 255 characters, as the lexer does. While `to.str` prints,
+its hook keeps the row's length so far (`CAPCOL`), and `COMMA`, the
+`, ` between a list's or a dict's items, prints `,` and a Return in
+place of the space once the row is 128 long. A Return after a `,`
+doesn't end anything, and doing it in the printer rather than in the
+reader needs no tracking of strings and escapes: a `, ` inside a
+string isn't printed by `COMMA`. So a row is at most 127, a space, one
+item and a `,`: it reads back as long as no single item is longer than
+125 characters, which a long string or a function can be. 128 rather
+than 200 (as `os.save` uses) makes that limit useful, and testing one
+bit is shorter than comparing. Short results are unchanged, and the
+prompt's own printing never breaks (`CAPCOL` stays 0 outside
+`to.str`). In all, `to.str` of any length with the breaking cost about
+130 bytes of ROM, leaving 20 in $D000–$F7FF.

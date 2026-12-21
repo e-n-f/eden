@@ -321,9 +321,11 @@ TSTR:           stz     CAPN            ; (none counted yet)
                 lda     CAPN
                 sta     CNT
                 jsr     NEWSTR          ; (may move the argument)
-                ldx     #3
+                ldx     #1
 @ptrs:          lda     PTR1,x          ; CAPS = the object, CAPP = where
                 sta     CAPS,x          ; its characters go
+                lda     PTR2,x
+                sta     CAPP,x
                 dex
                 bpl     @ptrs
                 jsr     @fill
@@ -347,51 +349,50 @@ TSTR:           stz     CAPN            ; (none counted yet)
                 jmp     OUTRST
 ; Output while to.str counts it (from COUT): CAPN goes up.  Keeps A, X
 ; and Y.
-CAPCNT:         inc     CAPN
+CAPCNT:         jsr     CAPROW
+                inc     CAPN
                 bne     @rts
                 inc     CAPN + 1
                 beq     LONGERR2        ; (65536)
 @rts:           rts
 
 LONGERR2:       jmp     LONGERR
-                .assert PTR2 = PTR1 + 2 && CAPP = CAPS + 2, error, "PTR1, CAPS"
 
         .pushseg
         .segment "LANG"                 ; (for room)
 ; Output while to.str captures it (from COUT): keeps A, X and Y.  The
 ; character A, without its top bit, goes at CAPP, which goes up, while
-; CAPN counts down from what was counted.  PTR1 points there meanwhile,
-; and is put back: the printer may be using it.
-CAPT:           phx
+; CAPN counts down from what was counted (and it stops at 0).
+CAPT:           jsr     CAPROW
                 pha
-                lda     CAPN            ; (no more than was counted)
+                lda     CAPN
                 ora     CAPN + 1
                 beq     @done
                 lda     CAPN
                 bne     @1
                 dec     CAPN + 1
 @1:             dec     CAPN
-                lda     PTR1 + 1
-                pha
-                lda     PTR1
-                pha
-                lda     CAPP
-                sta     PTR1
-                lda     CAPP + 1
-                sta     PTR1 + 1
-                tsx
-                lda     $0103,x         ; (the character)
-                and     #$7F
-                sta     (PTR1)
-                inc     CAPP
-                bne     @2
-                inc     CAPP + 1
-@2:             pla
-                sta     PTR1
                 pla
-                sta     PTR1 + 1
+                pha
+                and     #$7F
+                sta     (CAPP)
+                inc     CAPP
+                bne     @done
+                inc     CAPP + 1
 @done:          pla
-                plx
+                rts
+
+; Both passes: CAPCOL = the row's length so far, for COMMA (0 after a
+; Return; past 255 it wraps, but such a row can't be read back anyway).
+; Keeps A, X and Y.
+CAPROW:         pha
+                and     #$7F
+                cmp     #$0D
+                bne     @more
+                stz     CAPCOL
+                bra     @rts
+@more:          inc     CAPCOL
+@rts:           pla
                 rts
         .popseg
 
@@ -402,8 +403,10 @@ NORMAL:         lda     #$FF
                 sta     INVFLG
 ; Put output back where it was, if to.str was capturing it (and an error
 ; may have stopped it).  SAVCSW's high byte is 0 when nothing is captured
-; (no output routine is in page 0).  Keeps X and Y.
-OUTRST:         lda     SAVCSW + 1
+; (no output routine is in page 0).  CAPCOL goes back to 0.  Keeps X
+; and Y.
+OUTRST:         stz     CAPCOL          ; (no row is being captured)
+                lda     SAVCSW + 1
                 beq     @rts
                 sta     CSW + 1
                 lda     SAVCSW
