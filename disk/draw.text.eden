@@ -1,0 +1,13 @@
+() => {
+  let garamond = os.readfile("garamond")
+  let g = gr.page(1)
+  g.clear()
+  g.show()
+  g.x = 20
+  g.y = 20
+  for (let c in "Hello world") {
+    g.xdraw(garamond, to.code(c) - 31)
+    g.xdraw(garamond, 99)
+  }
+  hw.sleep(2)
+}
