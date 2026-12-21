@@ -223,10 +223,19 @@ string gives a one-character string.
 | `for (init; cond; step) { … }` | every part optional; `cond` must be boolean |
 | `for (x in c) { … }` | over a list's values, a string's characters or a dict's keys; `let x` also allowed |
 | `for (x in n) { … }` | counts: `x` is 0, 1, … up to `n - 1` (`n` a whole number) |
-| `for (x in b, c) { … }` | starts at position `b`: from `b` up to `n - 1` if `c` is a number `n`, else `c`'s values, characters or keys from position `b` on. A `b` at or past the end, or negative, runs nothing; `b` must be whole |
+| `for (x in b, n) { … }` | counts from `b`: `x` is `b`, `b + 1`, … up to `n - 1` |
+| `for (x in b, c) { … }` | as `for (x in c)`, but from position `b` to the end: it skips the first `b` values, characters or keys |
 | `break`, `continue` | in a loop |
 | `return expr` | in a function; `return` alone returns null |
 | `{ … }` | a block |
+
+The two forms with `b` are one rule: `for (x in c)` keeps a position, from 0 up to
+`c`'s length, and `b` is where it starts instead of 0. For a count, the position is
+the value, so that is a range; for a list, a string or a dict, it skips the start.
+There is no form that stops before the end: count over the positions you want
+instead (`for (i in b, e)` with `l[i]` or `s[i]`). A `b` at or past the end runs
+nothing, and so does a negative one (it doesn't count from the end); a `b` that isn't
+a whole number is a type error.
 
 Bodies of `if`, `else` and `for` must be blocks in braces, or another `if` (so
 `else if` works, as does `for (x in l) if (x > 0) { … }`); in a list or dict literal
