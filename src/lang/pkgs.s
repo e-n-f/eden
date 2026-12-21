@@ -332,12 +332,7 @@ TSTR:           stz     CNT             ; (none counted yet)
 @fill:          lda     #<CAPT          ; put them in
                 ldx     #>CAPT
 ; Print argument 0 with CSW = A (low), X.
-@print:         ldy     CSW
-                sty     SAVCSW
-                ldy     CSW + 1
-                sty     SAVCSW + 1
-                sta     CSW
-                stx     CSW + 1
+@print:         jsr     SETCSW
                 jsr     ARG0R0
                 jsr     PRVAL
                 jmp     OUTRST
@@ -381,6 +376,17 @@ CAPROW:         inc     CAPCOL
                 stz     CAPCOL
 @rts:           rts
         .popseg
+
+; Send output to A (low), X: CSW = A, X, with SAVCSW keeping where it
+; went, for OUTRST to put back (and ERROR, if one stops it).  (For
+; to.str, and EDEN.SYSTEM's os.save and os.write.)  Uses Y.
+SETCSW:         ldy     CSW
+                sty     SAVCSW
+                ldy     CSW + 1
+                sty     SAVCSW + 1
+                sta     CSW
+                stx     CSW + 1
+                rts
 
 ; NORMAL: text back to normal (con.inverse(false)), at each prompt (LOOP)
 ; and for each error message, which would be garbled otherwise; then
@@ -542,9 +548,10 @@ CINV:           jsr     ARG0R0
 
 FCERR1:         jmp     FCERR
 
-; The first argument, which must be a string, in R0, and its view SA.
-; (SAL its length; a type error if it isn't a string.)
-STRARG0:        jsr     ARG0R0
+; The first argument (STRARG: argument A), which must be a string, in R0,
+; and its view SA.  (SAL its length; a type error if it isn't a string.)
+STRARG0:        lda     #0
+STRARG:         jsr     ARGR0
                 jsr     R0STR
                 bcs     TYPERR1
                 rts
