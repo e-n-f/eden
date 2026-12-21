@@ -438,30 +438,56 @@ than left as a third meaning of the same name. `os.open(name).read()`
 isn't the same: the file stays open until the handle is collected, so
 opening it again before then is "file open".
 
-**Each file's buffer is a memory block.** ProDOS needs 1K of its own
+**A handle is a block object.** A block's methods are already `os`'s
+functions with the block first, so a handle is a block object, told
+from the others by one more byte: the reference number. It has no
+memory of its own (start and length 0).
+
+**Each file's buffer moves with the heap.** ProDOS needs 1K of its own
 for each open file, page-aligned, which it keeps using until the file
-is closed. Moving it with the heap would mean telling ProDOS each time
-(`SET_BUF`), from inside the collector. A block never moves, the heap
-already goes round blocks, and a block's methods are already `os`'s
-functions with the block first, so a handle is a block, told from the
-others by one more byte in its object: the reference number. The
-buffer goes just past the heap's values (after the collection that
-making a block does), so nothing has to move out of its way, but not
-below $6000, so that `gr.page` can still have the hi-res pages.
+is closed. At first it was a memory block, which never moves, placed
+past the heap's values and above the hi-res pages; but a block is
+fixed memory the heap must go round. Now the buffer is in the heap,
+in a dead object (a block of bytes) after the handle, at the first
+page that leaves room for the dead object's header: the handle and its
+buffer take up to 1,290 bytes, about 1.25K. ProDOS is told where it
+goes (`SET_BUF`) whenever it moves:
+
+- The collector slides objects down. Its hook sees the handle before it
+  moves, puts the buffer after the handle's new place, and once it is
+  past the old buffer (everything before has moved, nothing after has)
+  makes ProDOS copy it there; the ROM moves only the 8-byte handle. A
+  test in MAME showed that `SET_BUF` copies from the first byte up, so
+  a buffer may move down onto part of itself; but ProDOS refuses a new
+  buffer over pages its memory bitmap ($BF58) has as used, as the old
+  buffer's are, so they are freed first, and the new ones marked after
+  (ProDOS frees the old after marking the new).
+- Making a block moves objects up out of its way (`SHIFT`), and an
+  upward copy from the first byte would overwrite what it hasn't copied
+  yet. So a handle that moves at all goes $500 up at least, clear of its
+  old buffer, as a run of its own, and ProDOS copies its buffer as soon
+  as that run is copied.
+
+The internal $Cxxx ROM is switched out around those calls, as the
+collector runs with it in and ProDOS may call a card's firmware.
 
 **The collector closes what is dropped.** A handle nothing refers to
 would leave its file open, with ProDOS still writing into memory the
-heap has taken back. So the collector's hook, which already walks the
-live blocks, closes the file of any handle it no longer finds. Errors
-and Ctrl-C don't close handles, so a file stays open while a program is
-fixed and run again; closing is still the program's job, as ProDOS has
-room for only 8 files, won't open one twice, and writes the last
-block only at the close.
+heap has taken back. So the collector's hook closes the file of any
+handle it finds dead in its first pass, before anything moves, while
+the buffer is as ProDOS left it. Errors and Ctrl-C don't close handles,
+so a file stays open while a program is fixed and run again; closing
+is still the program's job, as ProDOS has room for only 8 files, won't
+open one twice, and writes the last block only at the close. But a
+dropped handle holds its file only until a collection, so `os.open`
+and `os.creat` collect and try again when ProDOS says the file is open
+already, or that too many are.
 
-**Space.** About 1,000 bytes of EDEN.SYSTEM (the handlers, the
+**Space.** About 1,700 bytes of EDEN.SYSTEM (the handlers, the
 messages for files not open, too many files and positions out of range,
-and the collector's part), so its code starts at $9F00 instead of
-$A300, and Extended Eden's heap is 30.5K. Dropping the fixed buffer,
+and the collector's and `SHIFT`'s parts, of which moving buffers is
+about 700), so its code starts at $9C00 instead of $A300, and Extended
+Eden's heap is 29.75K. Dropping the fixed buffer,
 and giving the one-shot functions a block of their own each time, would
 win 1K back, but every `os.readfile` would then collect garbage first, and
 could fail for want of 1K when memory is nearly full.

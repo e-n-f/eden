@@ -126,9 +126,9 @@ not. `src/lang/zp.s` has every address, with comments.
 | $1000–$117F | The parser's tables: where each local's name is in the code (`SCOPES`) and where each nested function's names start (`FBASE`) |
 | $1180–$11FF | The collector's variables |
 | $1200–$1EFF | The collector's mark stack: 1,664 object addresses |
-| $1F00–$BFFF | The heap, growing up from $1F00 (`HEAPLO`), and the value stack, growing down from `VSTOPH` × 256: $C000, or $9900 with EDEN.SYSTEM, whose memory is $9900–$BEFF. With EDEN.SYSTEM, memory blocks (a page `gr` draws on, a file `os.bload` loaded, or an open file's buffer) may be anywhere from $2000 up, and the heap goes round them |
+| $1F00–$BFFF | The heap, growing up from $1F00 (`HEAPLO`), and the value stack, growing down from `VSTOPH` × 256: $C000, or $9600 with EDEN.SYSTEM, whose memory is $9600–$BEFF. With EDEN.SYSTEM, memory blocks (a page `gr` draws on, or a file `os.bload` loaded) may be anywhere from $2000 up, and the heap goes round them |
 
-So the heap is about 40K in Eden and 30.5K in Extended Eden, less
+So the heap is about 40K in Eden and 29.75K in Extended Eden, less
 8K for each hi-res page `gr` has and 1K for each open file. Aux
 memory (another 46K or so) would need the bank switched around the
 roughly 130 places that read or write heap objects, which there has
@@ -557,13 +557,13 @@ turns ld65's label file into equates), and `tools/prodos.py` makes a
 and the Eden code in `disk/`. ProDOS loads EDEN.SYSTEM at $2000 and runs
 it. It checks that the ROM's $E000 jumps to the `COLD` it was built with
 (otherwise it says so and quits), copies its resident part to
-$9F00–$BEFF, puts its own package tables in `PKGRAM` with `VSTOPH` $99
+$9C00–$BEFF, puts its own package tables in `PKGRAM` with `VSTOPH` $96
 (the value stack starts below its memory) and its hooks (below), and
 starts the language at `COLDOS`, which makes the heap, empty, over the
-loader. Its memory, from $9900: a block for `os.cat`'s directory or
-`os.save`'s output ($9900–$9AFF), ProDOS's buffer for the file an `os`
-function opens and closes in one call ($9B00–$9EFF), and its code
-($9F00–$BEFF;
+loader. Its memory, from $9600: a block for `os.cat`'s directory or
+`os.save`'s output ($9600–$97FF), ProDOS's buffer for the file an `os`
+function opens and closes in one call ($9800–$9BFF), and its code
+($9C00–$BEFF;
 `RUN`, the lowest page it fits below, sets the rest). These pages
 aren't marked in ProDOS's memory map, since ProDOS refuses buffers in
 marked pages.
@@ -657,24 +657,35 @@ that it breaks a row only after a `, `, `; ` or `{ ` in code, none of
 which can end a statement, once the row is 128 long, as `to.str` does. `os.load` reads the file, puts the string in
 place of its argument and goes on into `to.val`.
 
-**Open files.** `os.open` and `os.creat` give a handle: a memory block
-of 1K that is ProDOS's buffer for the file, so it never moves and
-ProDOS never has to be told of a new place (`SET_BUF`). Its object is
-8 bytes, a block's 7 and the file's reference number (0 once it is
-closed), which is how it is told from other blocks. `MKBLOCK` places
-it itself, after its collection (`FINDBUF`): at the first 1K past the
-heap's objects, so that none has to move, but from $6000 up if the heap
-ends below that, leaving the hi-res pages free. Its methods are `os`'s
+**Open files.** `os.open` and `os.creat` give a handle: a block object
+of 8 bytes, a block's 7 (start and length 0) and the file's reference
+number (0 once it is closed), which is how it is told from other
+blocks. After it in the heap is a dead object (a block of bytes) with
+ProDOS's 1K buffer for the file in it, at the first page at least 11
+bytes past the handle (`BUFPG`: the handle and the dead object's
+header). `HADDR` has each open handle's address, by reference number.
+The collector's hook `PLACE` keeps the buffer after its handle: it
+notes each handle as the collector comes to it (`NEXTH`, the next in
+the heap, from `HADDR`), lets the ROM move the 8 bytes, and once the
+collector is past the old buffer moves `GF` past the new one, makes the
+space a dead object and, with ProDOS's bitmap freed under the old
+buffer, has ProDOS copy it (`PENDGO`, `BUFMOVE`: `SET_BUF`, which
+copies from the first byte up, so the new buffer, never above the old,
+may overlap it). If the heap ends with a handle and its buffer,
+`MEMHOOK` finishes the move. In its first pass `PLACE` closes the file
+of a handle that isn't live. `SHIFT` moves a handle that is in a new
+block's way (or whose buffer is: `INWAY`) $500 up at least, as a run of
+its own, drops the old dead object, leaves a gap to the new buffer's
+end, and has ProDOS copy the buffer as soon as the run is copied
+(`SHHAND`). `os.open` and `os.creat` collect and try again once if
+ProDOS says the file is open already or too many are. Its methods are `os`'s
 functions, as any block's are; `os.read` and `os.write` with a handle
 first read and write at the file's mark, `h.read(n)` asks for no more
 than is left (`GET_EOF` less `GET_MARK`), so the string is the right
 size before it is read, and `h.gets()` reads into `IN` with ProDOS's
 newline mode (`NEWLINE`) on for that read. `h.lseek` takes a 24-bit
 offset from the FAC (`TOINT`), and gives a place of 64K or more as a
-float. `FILES` marks the reference numbers handles have; `MEMHOOK`
-marks those whose handles are still live as it walks the heap, and
-closes the others, so a handle nothing refers to has its file closed
-before its memory can go to anything else. The other functions close
+float. The other functions close
 only their own file, so handles stay open through them and through
 errors; `os.quit` closes everything.
 
