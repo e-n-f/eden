@@ -495,7 +495,7 @@ of the wrong type (type error).
 | `os.open(name)` | an open file, `h`, that must be there (below) | `os.open(name, f)` |
 | `os.creat(name)` | an open file, `h`, made (a text file) if it isn't there and emptied if it is | `os.creat(name, f)` |
 | `h.read(n)`, `os.read(h, n)` | the next `n` bytes of the file as a string, or as many as are left (`""` at the end); `h.read()` the rest | `h.read(n, f)` |
-| `h.gets()` | the next line, up to a Return, without it; null at the end. A line longer than 255 characters comes in pieces of 255 | `h.gets(f)` |
+| `h.gets()` | the next line, up to a Return, without it; null at the end. A line longer than 255 characters comes in pieces of 255, so a piece of exactly 255 means the line goes on (a line of exactly 255 is that piece, then `""`) | `h.gets(f)` |
 | `h.write(x)`, `os.write(h, x)` | writes `x`, a string or a memory block's bytes, where the file is at, over what is there or at the end; true | `h.write(x, f)` |
 | `h.lseek(off, whence)` | moves to `off` bytes from the file's start (`whence` 0), from where it is (1) or from its end (2), and gives where that is: `h.lseek(0, 1)` is where it is, `h.lseek(0, 2)` its length. Before the start or past the end is `?position out of range error` | `h.lseek(off, whence, f)` |
 | `h.close()` | closes the file; true (again, too, once it is closed) | `h.close(f)` |

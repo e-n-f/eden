@@ -459,6 +459,11 @@ SGETS:          jsr     SETKSW
 ; as con.get reads them, not shown, Ctrl-C stopping the program) or from
 ; the card in slot 1 to 7 (through its firmware, as IN# reads), with
 ; their top bits clear.
+; os.read(slot, n) is SREAD; os.read(h, ...) is h.read(...), below.  A
+; path is a type error: that is os.readfile.
+OREAD:          jsr     SLOTARG         ; a slot?
+                bcc     SREAD
+                jmp     HREAD           ; (a type error if not a handle)
 SREAD:          lda     NARGS           ; (n must be given)
                 cmp     #2
                 bcs     @n
@@ -490,14 +495,8 @@ SREAD:          lda     NARGS           ; (n must be given)
                 txa
                 jmp     INSTR
 
-; os.read(slot, n) is SREAD, above; os.read(h, ...) is h.read(...),
-; below.  A path is a type error: that is os.readfile.
 ; os.readfile(path) (OREADF): the file's contents as a string.
 ; os.readfile(path, f): the same, or f if ProDOS fails.
-OREAD:          jsr     SLOTARG         ; a slot?
-                bcs     @h
-                jmp     SREAD
-@h:             jmp     HREAD           ; (a type error if not a handle)
 FAILR:          jmp     FAIL            ; (for branches)
 ; os.readfile(path), and os.load's file.
 OREADF:         jsr     OBASE1          ; (where the fallback would be)
