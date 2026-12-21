@@ -356,13 +356,13 @@ check "dict errors" '{LBRACE}"a": 1{RBRACE}\n{^X}[1].x\n{LBRACE}{RBRACE}.f()\n{^
 f
 ?unknown name error'
 
-# to.keys(): the globals' names; con.clear forgets them all, and the
+# to.keys(): the globals' names; os.new forgets them all, and the
 # rest of its entry, and a function that used a global doesn't come back.
 check "globals" 'to.keys()
 let a = 1; let b = "x"
 let f = () => a
 f(); to.keys()
-con.clear(); 5
+os.new(); 5
 a
 to.keys()
 let a = 2; let f = 3
@@ -374,7 +374,7 @@ let a = 2; let f = 3
 >let f = () => a
 >f(); to.keys()
 ["a", "b", "f"]
->con.clear(); 5
+>os.new(); 5
 >a
 a
 ?unknown name error
@@ -2416,6 +2416,16 @@ for (let i = 0; i < 9; i += 1) {LBRACE}
 +  k.push(os.open("F" + to.str(i), 0))}
 >[k[8], os.error(), k[3].read()]
 [0, 66, "x"]' 12
+
+# os.new is the ROM's, in EDEN.SYSTEM's os too; con.clear is gone.
+check "os.new with EDEN.SYSTEM" 'let a = 1\nos.new(); 5\nto.keys()\ncon.clear()\n' \
+'>let a = 1
+>os.new(); 5
+>to.keys()
+[]
+>con.clear()
+clear
+?unknown name error'
 
 # The functions that open a file and close it in one call have its
 # buffer in the heap too, kept while the call runs: os.readfile and
