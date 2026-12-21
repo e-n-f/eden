@@ -4,17 +4,23 @@
   let i = lo
   let j = hi - 1
   for (; i <= j;) {
-    if (a[i] < p) { i += 1 } else {
+    if (a[i] < p) { i += 1 } else
     if (a[j] >= p) { j -= 1 } else {
       let t = a[i]
       a[i] = a[j]
-      a[j] = t } } }
+      a[j] = t
+    }
+  }
   if (i == lo) {
-    for (let k = lo; k < hi; k += 1) {
+    for (let k in lo, hi) {
       if (a[k] == p) {
         a[k] = a[lo]
         a[lo] = p
         i = lo + 1
-        break } } }
+        break
+      }
+    }
+  }
   qsort(a, lo, i)
-  qsort(a, i, hi) }
+  qsort(a, i, hi)
+}
