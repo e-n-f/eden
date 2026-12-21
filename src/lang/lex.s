@@ -226,15 +226,16 @@ STRSKIP:        iny
 ; end it).  The end of the row before the closing quote is a syntax
 ; error: a string can't go on to another row.
 STRING:         jsr     STRSKIP
-                bcs     @end
-                jmp     SYNERR          ; (no closing quote)
-@end:           iny                     ; (past it)
+                bcc     LEXSYN          ; (no closing quote)
+                iny                     ; (past it)
                 lda     #N_STR
 
 ; The end of a token: TOK = A, and LEXP = Y, past it (SETTOK: TOK alone).
 LEXEND:         sty     LEXP
 SETTOK:         sta     TOK
                 rts
+; A syntax error (for STRING and LEX's branches).
+LEXSYN:         jmp     SYNERR
 
 ; ---------------------------------------------------------------------------
 ; The lexer: LEX reads the next token from the row in IN, starting at
@@ -287,7 +288,7 @@ LEX:            ldy     LEXP
 ; match is a syntax error.
 @ops:           ldx     #0
 @search:        lda     LEXOPS,x
-                beq     @syn            ; the end of the table
+                beq     LEXSYN          ; the end of the table
                 cmp     IN,y
                 bne     @nextop
                 lda     LEXOPS + 1,x
@@ -298,7 +299,6 @@ LEX:            ldy     LEXP
                 inx
                 inx
                 bra     @search
-@syn:           jmp     SYNERR
 @two:           iny
 @one:           iny                     ; Y: past the operator
                 lda     LEXOPS + 2,x    ; the token

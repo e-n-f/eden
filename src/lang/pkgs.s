@@ -232,12 +232,14 @@ INSTR:          sta     SAL
 
 ; Print R0, a string as it is or another value as PRVAL does.
 PRRAW:          jsr     R0STR           ; a string: SA, SAL its view
-                bcc     @str
+                bcc     PRSA
                 jmp     PRVAL
-@str:           jsr     GETCH0          ; each character, until none are
+; Print the rest of the view SA, as it is (also the lister's, for a
+; name).
+PRSA:           jsr     GETCH0          ; each character, until none are
                 bcs     @rts            ; left
                 jsr     PRCH
-                bra     @str
+                bra     PRSA
 @rts:           rts
 
         .segment "LANG2"
@@ -297,44 +299,36 @@ TSTRP:          lda     NARGS           ; one argument: as the prompt
 ; which COUT jumps through) sent here; SAVCSW keeps the real CSW
 ; meanwhile (and is nonzero while capturing, so that ERROR can put it
 ; back with OUTRST).  The first time CAPCNT only counts the characters,
-; CAPN; then the string is made, that long (in IN for 255 or fewer, else
-; a new heap string, CAPS), and the second time CAPT puts them in it, at
-; CAPP.  Printing allocates nothing, so nothing moves between the passes,
-; and the second gives what the first counted (CAPT counts CAPN down, and
-; stops at 0, whatever happens).  65536 or more is "string too long".
-TSTR:           stz     CAPN            ; (none counted yet)
-                stz     CAPN + 1
+; in CNT (which printing doesn't use); then the string is made, that long
+; (in IN for 255 or fewer, else a new heap string, kept in R2, which
+; printing doesn't use either), and the second time CAPT puts them in it,
+; at CAPP.  Printing allocates nothing, so nothing moves between the
+; passes, and the second gives what the first counted (CAPT counts CNT
+; down, and stops at 0, whatever happens).  65536 or more is "string too
+; long".
+TSTR:           stz     CNT             ; (none counted yet)
+                stz     CNT + 1
                 lda     #<CAPCNT        ; count them
                 ldx     #>CAPCNT
                 jsr     @print
-                lda     CAPN + 1        ; 256 or more: a heap string
+                lda     CNT + 1         ; 256 or more: a heap string
                 bne     @heap
                 stz     CAPP            ; (<IN is 0)
                 lda     #>IN
                 sta     CAPP + 1
-                lda     CAPN            ; R0 = them, in IN
-                pha
                 jsr     @fill
-                pla
-                jmp     INSTR
-@heap:          sta     CNT + 1         ; a string of CAPN characters
-                lda     CAPN
-                sta     CNT
-                jsr     NEWSTR          ; (may move the argument)
-                ldx     #1
-@ptrs:          lda     PTR1,x          ; CAPS = the object, CAPP = where
-                sta     CAPS,x          ; its characters go
-                lda     PTR2,x
-                sta     CAPP,x
-                dex
-                bpl     @ptrs
+                lda     CAPP            ; R0 = them, in IN (CAPP's low
+                jmp     INSTR           ; byte is how many)
+@heap:          jsr     NEWSTR          ; a string of CNT characters
+                lda     (PTR1)          ; R0 = it, with its header's tag,
+                jsr     SETR0           ; and R2
+                jsr     R0TOR2
+                lda     PTR2            ; CAPP = where they go
+                sta     CAPP
+                lda     PTR2 + 1
+                sta     CAPP + 1
                 jsr     @fill
-                lda     CAPS            ; R0 = it, with its header's tag
-                sta     PTR1
-                lda     CAPS + 1
-                sta     PTR1 + 1
-                lda     (PTR1)
-                jmp     SETR0
+                jmp     R2TOR0
 @fill:          lda     #<CAPT          ; put them in
                 ldx     #>CAPT
 ; Print argument 0 with CSW = A (low), X.
@@ -347,31 +341,27 @@ TSTR:           stz     CAPN            ; (none counted yet)
                 jsr     ARG0R0
                 jsr     PRVAL
                 jmp     OUTRST
-; Output while to.str counts it (from COUT): CAPN goes up.  Keeps A, X
-; and Y.
-CAPCNT:         jsr     CAPROW
-                inc     CAPN
-                bne     @rts
-                inc     CAPN + 1
-                beq     LONGERR2        ; (65536)
-@rts:           rts
-
-LONGERR2:       jmp     LONGERR
 
         .pushseg
         .segment "LANG"                 ; (for room)
+; Output while to.str counts it (from COUT): CNT goes up.  Keeps A, X
+; and Y.
+CAPCNT:         inc     CNT
+                bne     CAPROW
+                inc     CNT + 1
+                bne     CAPROW
+LONGERR2:       jmp     LONGERR         ; (65536)
+
 ; Output while to.str captures it (from COUT): keeps A, X and Y.  The
 ; character A, without its top bit, goes at CAPP, which goes up, while
-; CAPN counts down from what was counted (and it stops at 0).
-CAPT:           jsr     CAPROW
-                pha
-                lda     CAPN
-                ora     CAPN + 1
-                beq     @done
-                lda     CAPN
+; CNT counts down from what was counted (and it stops at 0).
+CAPT:           pha
+                lda     CNT
                 bne     @1
-                dec     CAPN + 1
-@1:             dec     CAPN
+                lda     CNT + 1
+                beq     @done           ; (all there: no more)
+                dec     CNT + 1
+@1:             dec     CNT
                 pla
                 pha
                 and     #$7F
@@ -380,20 +370,16 @@ CAPT:           jsr     CAPROW
                 bne     @done
                 inc     CAPP + 1
 @done:          pla
-                rts
-
 ; Both passes: CAPCOL = the row's length so far, for COMMA (0 after a
 ; Return; past 255 it wraps, but such a row can't be read back anyway).
-; Keeps A, X and Y.
-CAPROW:         pha
-                and     #$7F
-                cmp     #$0D
-                bne     @more
+; Everything printed reaches COUT with its top bit set (PRCH, and the
+; Monitor's CROUT, PRBYTE and PRBL2), so a Return is $8D.  Keeps A, X
+; and Y.
+CAPROW:         inc     CAPCOL
+                cmp     #$8D
+                bne     @rts
                 stz     CAPCOL
-                bra     @rts
-@more:          inc     CAPCOL
-@rts:           pla
-                rts
+@rts:           rts
         .popseg
 
 ; NORMAL: text back to normal (con.inverse(false)), at each prompt (LOOP)
@@ -440,7 +426,7 @@ NEXTLS:         ldy     #0
                 sta     IN,y
                 iny
                 bne     @c
-                jmp     LONGERR
+                bra     LONGERR2
 @end:           cpy     #1              ; (C clear if nothing is left)
 @row:           lda     #0
                 sta     IN,y
@@ -576,16 +562,18 @@ TYPERR1:        jmp     TYPERR
 MCALL:          lda     MH + 1
                 and     #$F0
                 cmp     #$C0
-                bne     @direct
-                lda     RDCXROM
+                bne     MHJMP
+; Call the routine at MH with the internal $Cxxx ROM switched in (and
+; out again after, if it wasn't in before).  (COLLECT, value.s, too.)
+CXCALL:         lda     RDCXROM
                 pha
                 sta     SETCXROM
-                jsr     @direct
+                jsr     MHJMP
                 pla
                 bmi     @in
                 sta     CLRCXROM
 @in:            rts
-@direct:        jmp     (MH)
+MHJMP:          jmp     (MH)
 
 ; ---------------------------------------------------------------------------
 ; hw

@@ -316,10 +316,7 @@ LWORD:          ldx     T3
                 tax
                 jmp     (LLITTAB - 2,x)
 @name:          jsr     ESTRVIEW        ; a name: its text (a length,
-@ch:            jsr     GETCH0          ; then the characters)
-                bcs     LRTS
-                jsr     PRCH
-                bra     @ch
+                jmp     PRSA            ; then the characters)
 
 ; Print keyword token A, from the lexer's table.
 ; KWTAB (lex.s) has entries of the characters, then the token (below
