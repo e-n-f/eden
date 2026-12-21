@@ -596,3 +596,54 @@ value at `VSP` when the block ends is its own. The hook added 3 bytes
 to page 3. EDEN.SYSTEM's part, with closing pages and switching the screen back
 to text, didn't fit below ProDOS, so `PATH` (65 bytes) moved out of the
 resident part to $11A0, past the collector's variables.
+
+Merged after the counting `for` and `join`, which left 23 bytes in
+$D000–$F7FF, `with` needed 55 more than $E007–$F7FF had. Handlers that
+are in the $Cxxx ROM run with it switched in, so `to.str`'s and
+`join`'s entries, `con.print`, `con.write` and `con.input` moved there
+(`con.print` from the Monitor's free blocks, as it calls `con.write`): they only
+print to the screen or to the capture, or read the keyboard, through
+the Monitor's routines at $F800 up, which don't need the slots' ROMs.
+(Not `hw.poke`, which could switch out the ROM it was running from.)
+`hw.peek` moved to $D000's last bytes, leaving 5 there, 16 in the
+$Cxxx ROM and 15 in the Monitor's free blocks.
+
+## Counting and ranges in `for (x in …)`, `join` in place of `slice`
+
+*Done.* `for (let i = 0; i < n; i += 1)` parses and runs three
+expressions and an assignment each pass. `for (let i in n)` reuses
+`for (x in c)`'s loop: the "collection" is the integer `n`, and
+`NEXTEL` gives the position itself until it reaches `n`. A pass with an
+empty body takes about a fifth of the time (1.12 s against 5.44 s for
+1,000), and one with `s += i` a bit over half. `for (x in b, c)` starts
+the position at `b` in place of 0, for any collection: with a count,
+`b` up to `n - 1`; with a list, string or dict, its values, characters
+or keys from position `b` on. A `b` past the end runs nothing; a
+negative one is made a large position, so it runs nothing too, rather
+than counting from the end; a `b` that isn't whole is a type error, as
+an index is.
+
+That makes `slice` a comprehension: `l.slice(b, e)` is
+`[for (let i in b, e) l[i]]` and `l.slice(b)` is
+`[for (let x in b, l) x]`. A string needs its characters put back
+together, which had no way to be done in linear time (`s += c` copies
+the string so far each time), so lists got `join`. `slice` (115 bytes)
+went to pay for both: the range and the count about 40, `join` about
+88. Negative positions, which `slice` took, are gone with it.
+
+**`join` is `to.str`'s capture.** It prints each element where
+`to.str` prints one value, so it is linear, works for any length up to
+64K, and needs no buffer of its own: a string as it is, anything else
+as `to.str` writes it (so `["a", [1]].join()` is `"a[1]"`), as
+`con.print` does. A first `join` that added strings one at a time was
+quadratic: 200 strings of 10 characters took several seconds, against
+0.74 s. The capture had kept 7 bits of each character, which is all
+printing sends; `join` sends a string's characters with the top bit
+flipped and the capture flips it back, so `join` keeps all 8 bits
+(costing 17 bytes; `to.str` itself escapes such characters).
+
+There is no `join(separator)`: a comprehension can add one to each
+element before the `join`. The
+`for` comprehension with a range could have a string form, `'for (…) c'`
+for a string, as `[…]` is for a list; `join` does the same with one
+word and no new syntax.

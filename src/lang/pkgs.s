@@ -207,6 +207,10 @@ GLOBKEY:        lda     #3
 ; con.write(a, b, …): strings as they are, anything else as the prompt
 ; would print it.  Gives null.  (With A the argument's number, 0 up,
 ; kept on the 6502 stack while it is printed.)
+        .pushseg
+        .segment "LANGCX"               ; (for room: a handler there runs
+                                        ; with the $Cxxx ROM switched in;
+                                        ; the screen's COUT1 is at $FDF0)
 CWRITE:         lda     #0
 @loop:          cmp     NARGS
                 beq     @done
@@ -217,14 +221,21 @@ CWRITE:         lda     #0
                 inc     a
                 bra     @loop
 @done:          jmp     ENULL
+        .popseg
 
 ; con.input(): a line typed at the keyboard, as a string.  (It takes no
 ; arguments: a prompt is printed with con.write first.)  GETLN1 reads the
 ; line into IN, with X its length; STRIP ends it with a zero and clears
 ; the characters' top bits.
+        .pushseg
+        .segment "LANGCF"               ; (for room: a handler there runs
+                                        ; with the $Cxxx ROM switched in;
+                                        ; KEYIN is at $FD1B)
 CINPUT:         jsr     GETLN1
                 jsr     STRIP
                 txa                     ; (X: the length)
+                jmp     INSTR
+        .popseg
 ; R0 = a string of the first A characters of IN.  (IN is $0200, a page
 ; start.)  MKSTR copies them to the heap, or inline.
 INSTR:          sta     SAL
@@ -237,14 +248,24 @@ INSTR:          sta     SAL
 ; Print R0, a string as it is or another value as PRVAL does.
 PRRAW:          jsr     R0STR           ; a string: SA, SAL its view
                 bcc     PRSA
-                jmp     PRVAL
+PRVALJ:         jmp     PRVAL
 ; Print the rest of the view SA, as it is (also the lister's, for a
 ; name).
 PRSA:           jsr     GETCH0          ; each character, until none are
-                bcs     @rts            ; left
+                bcs     PRSRTS          ; left
                 jsr     PRCH
                 bra     PRSA
-@rts:           rts
+PRSRTS:         rts
+; For a.join: print R0, a string with all 8 bits of each character (to
+; COUT with the top bit flipped; CAPT flips it back, where PRCH would
+; lose it), another value as PRVAL does.
+PRJOIN:         jsr     R0STR
+                bcs     PRVALJ
+@ch:            jsr     GETCH0
+                bcs     PRSRTS
+                eor     #$80
+                jsr     COUT
+                bra     @ch
 
         .segment "LANG2"
 
@@ -289,18 +310,26 @@ PKGEND:
 ; drops the rest), and must be false or true (BOOLR0: else a type error;
 ; A is 1 or 2, so LSR sets C for false).  Plain, a string x is the result
 ; as it is: R0 (R0STR clears C for a string).
-TSTRP:          lda     NARGS           ; one argument: as the prompt
+        .pushseg
+        .segment "LANGC8"               ; (for room: a handler there runs
+                                        ; with the $Cxxx ROM switched in,
+                                        ; and so does to.str's printing,
+                                        ; which only captures)
+TSTRP:          stz     JOINF           ; (to.str, not a.join)
+                lda     NARGS           ; one argument: as the prompt
                 lsr     a               ; prints it
-                bcs     TSTR
+                bcs     @tstr
                 dec     NARGS
                 jsr     POP             ; R0 = plain
                 jsr     BOOLR0
                 lsr     a
-                bcs     TSTR            ; (false)
+                bcs     @tstr           ; (false)
                 jsr     ARG0R0
                 jsr     R0STR
-                bcs     TSTR            ; not a string: as the prompt
-                rts                     ; prints it
+                bcc     @rts            ; a string: itself
+@tstr:          jmp     TSTR            ; else as the prompt prints it
+@rts:           rts
+        .popseg
 
 ; to.str(x), and to.str(x, plain) but for a plain string.
 ; The first argument is printed twice with PRVAL, with the output (CSW,
@@ -339,11 +368,58 @@ TSTR:           stz     CNT             ; (none counted yet)
                 jmp     R2TOR0
 @fill:          lda     #<CAPT          ; put them in
                 ldx     #>CAPT
-; Print argument 0 with CSW = A (low), X.
+; Print argument 0 with CSW = A (low), X; or for a.join (JOINF's bit 7),
+; each of the list's elements (JALL).
 @print:         jsr     SETCSW
+                bit     JOINF
+                bmi     @all
                 jsr     ARG0R0
                 jsr     PRVAL
-                jmp     OUTRST
+@out:           jmp     OUTRST
+@all:           jsr     JALL
+                bra     @out
+
+; a.join(): the list's elements one after another, as a string: each
+; string as it is, anything else as to.str(x, true) gives it, so
+; ["a", 1].join() is "a1" ("" for none).  It is to.str's capture, two
+; passes and all (TSTR), printing each element (JALL) in place of one
+; value.
+        .pushseg
+        .segment "LANGCF"               ; (for room: a handler there runs
+                                        ; with the $Cxxx ROM switched in,
+                                        ; and so does join's printing,
+                                        ; which only captures)
+LJOIN:          lda     #$80
+                sta     JOINF
+                jmp     TSTR
+        .popseg
+; Print each element of the list on top of the value stack (the object,
+; a.join's), as con.print does.  The position is kept on the 6502 stack
+; (low on top), as printing may use IDX; the list is found afresh each
+; time (TSTR may have collected between its passes).
+JALL:           ldx     #0              ; position 0
+                phx
+                phx
+@loop:          ldy     #2              ; the list
+                jsr     PEEKY
+                jsr     LISTINFO
+                pla                     ; IDX = the position
+                sta     IDX
+                pla
+                sta     IDX + 1
+                jsr     IDXGE
+                bcs     @rts            ; (past the end)
+                lda     IDX             ; the next position, kept
+                adc     #1              ; (C clear)
+                tax
+                lda     IDX + 1
+                adc     #0
+                pha
+                phx
+                jsr     GETELEM
+                jsr     PRJOIN
+                bra     @loop
+@rts:           rts
 
         .pushseg
         .segment "LANG"                 ; (for room)
@@ -356,7 +432,8 @@ CAPCNT:         inc     CNT
 LONGERR2:       jmp     LONGERR         ; (65536)
 
 ; Output while to.str captures it (from COUT): keeps A, X and Y.  The
-; character A, without its top bit, goes at CAPP, which goes up, while
+; character A, with its top bit flipped (cleared, but for PRJOIN's), goes
+; at CAPP, which goes up, while
 ; CNT counts down from what was counted (and it stops at 0).
 CAPT:           pha
                 lda     CNT
@@ -367,7 +444,7 @@ CAPT:           pha
 @1:             dec     CNT
                 pla
                 pha
-                and     #$7F
+                eor     #$80
                 sta     (CAPP)
                 inc     CAPP
                 bne     @done
@@ -596,10 +673,13 @@ MHJMP:          jmp     (MH)
 ; hw.peek(address): the byte there.  (The address is an integer, taken as
 ; 16 bits unsigned, so -1 is $FFFF; it is in R1 + 1, a pointer in zero
 ; page.)
+        .pushseg
+        .segment "LANG"                 ; (for room)
 HPEEK:          jsr     ARGINT0
                 lda     (R1 + 1)
 BYTER0:         ldx     #0              ; R0 = the byte A
                 jmp     SETINT
+        .popseg
 
 ; hw.poke(address, byte).  Gives null.  A byte over 255 (or negative) is
 ; an illegal quantity error.
@@ -803,7 +883,9 @@ ARGINT:         jsr     GETARG
                 ldx     #R1
                 jmp     INTX
 
-        .segment "LANGM3"
+        .segment "LANGC3"               ; (where CWRITE can be called: a
+                                        ; handler there runs with the $Cxxx
+                                        ; ROM switched in)
 
 ; con.print(a, b, …): each value as con.write does, then a return.
 CPRINT:         jsr     CWRITE

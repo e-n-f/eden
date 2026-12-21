@@ -31,9 +31,9 @@ Eden is 65C02 assembly for ca65. The language is one assembly,
 | `expr.s` | Expressions: one routine both checks and evaluates them |
 | `value.s` | The value stack, the heap allocator, type checks, numbers and strings |
 | `ops.s` | The binary operators, and printing values |
-| `lists.s` | Lists, indexing, and methods (`length`, `push`, `pop`, `slice`, `indexOf`) |
+| `lists.s` | Lists, indexing, and methods (`length`, `push`, `pop`, `indexOf`, `join`'s entry) |
 | `dicts.s` | Dicts, variables and assignment |
-| `pkgs.s` | The packages `con`, `hw`, `to` and the ROM's `math` |
+| `pkgs.s` | The packages `con`, `hw`, `to` and the ROM's `math`; `join`, which is `to.str`'s capture |
 | `gc.s` | The garbage collector |
 | `edit.s` | The screen editor at the prompt |
 | `patches.s` | The bytes of the stock firmware that change |
@@ -91,10 +91,10 @@ From the linker's map (`build/eden.map`):
 
 | Where | Used | Free |
 |---|---|---|
-| $D000–$F7FF (with the entry points at $E000) | 10,236 | 4 |
-| The internal $Cxxx ROM: the collector, most of `math`, `length`, `pop`, and some package handlers | 1,263 | 41 |
-| The Monitor's and the disassembler's free blocks: the editor and more | 493 | 9 |
-| **All** | **11,992** | **54** |
+| $D000–$F7FF (with the entry points at $E000) | 10,235 | 5 |
+| The internal $Cxxx ROM: the collector, most of `math`, `length`, `pop`, and some package handlers | 1,288 | 16 |
+| The Monitor's and the disassembler's free blocks: the editor and more | 487 | 15 |
+| **All** | **12,010** | **36** |
 
 The floating point is about 2,400 bytes of it. `docs/reference.md`
 ("What each feature costs") estimates what each feature costs, and
@@ -111,7 +111,7 @@ not. `src/lang/zp.s` has every address, with comments.
 | $02–$14 | The interpreter: the value registers `R0`–`R2`, `SKIPN`, `TOKP`, `IV`; the collector's `GV` |
 | $15–$1F | EDEN.SYSTEM's `gr` |
 | $20–$4F | The Monitor. ProDOS uses $3A–$4F as scratch, so nothing kept between calls may be there. The collector borrows A1–A4 ($3C–$43) and $4C–$4D, and `gr` uses $26–$27 as Applesoft does |
-| $50–$87 | The interpreter (Applesoft's old zero page): `ENV`, `FENV`, the method and loop state, `HEAPLIM` and `VSFLR` ($85, $86: the heap's and the value stack's limits at memory blocks), `LISTV` and `LISTK`; the running code (`CODEBV`, `CODEBLK`, `FRAMEV`) at $60–$62 and $65–$66; the collector's `GTAG` and `GQ` at $67–$69 and `fp.s`'s `INDEX` at $5E. EDEN.SYSTEM's `MP` (a memory block, or its heap walk) and `HP` (its hooks' pointer) at $88–$8B. The editor's `ENA` and `ENB` at $8E–$8F (and the lister's `LDEP` and `LBLK` at $EB–$EC). A few bytes are free ($54, $59–$5B, $63–$64, and $0C–$0D, $BC and $EA elsewhere; EDEN.SYSTEM uses $8C–$8D) |
+| $50–$87 | The interpreter (Applesoft's old zero page): `ENV`, `FENV`, the method and loop state, `HEAPLIM` and `VSFLR` ($85, $86: the heap's and the value stack's limits at memory blocks), `LISTV` and `LISTK`; the running code (`CODEBV`, `CODEBLK`, `FRAMEV`) at $60–$62 and $65–$66; the collector's `GTAG` and `GQ` at $67–$69 and `fp.s`'s `INDEX` at $5E. EDEN.SYSTEM's `MP` (a memory block, or its heap walk) and `HP` (its hooks' pointer) at $88–$8B. The editor's `ENA` and `ENB` at $8E–$8F (and the lister's `LDEP` and `LBLK` at $EB–$EC). `JOINF` at $54 (bit 7 set while `to.str`'s capture is `join`'s). A few bytes are free ($59–$5B, $63–$64, and $0C–$0D, $BC and $EA elsewhere; EDEN.SYSTEM uses $8C–$8D) |
 | $90–$AD | The floating point (`fp.s`); $A0, $A2, $AA and $AB in it are free |
 | $AE–$B0 | Free |
 | $B1–$C6 | The parser's brackets, the editor, the lister and `to.val` |
@@ -286,7 +286,11 @@ the loop bodies the parser is in, so that `break` and `continue`
 outside one are syntax errors.
 
 `for (x in c)` keeps the collection and a position on the value stack,
-and `NEXTEL` gives the next value, character or key each pass. `for` in
+and `NEXTEL` gives the next value, character or key each pass. The
+position (an integer) starts at 0, or at `b` in `for (x in b, c)`
+(`STARTV`: a negative `b` becomes a large position, past any end); a
+collection that is an integer is a count, and `NEXTEL` gives the
+position itself until it reaches it. `for` in
 a list or dict literal (`LFOR`) is the same loop, with `BODY` taking an
 element (or a key and value) instead of a block: `LISTV` says where the
 list or dict being built is on the value stack, and `LISTK` which kind
@@ -493,7 +497,14 @@ count whatever happens, so it can't write past the string. In both
 passes the hook keeps `CAPCOL`, the row's length so far, and `COMMA`
 (the `, ` between a list's or a dict's items) prints `,` and a Return
 once it is 128 or more, so that `to.val` can read the rows back;
-`OUTRST` sets it back to 0, so other printing never breaks. `to.val` parses its string as an entry is
+`OUTRST` sets it back to 0, so other printing never breaks. Characters
+reach the hook with their top bit set, and it flips the bit back.
+`l.join()` is the same capture, printing each element in turn (`JALL`)
+in place of one value: a string goes to `COUT` a character at a time
+with its top bit flipped (`PRJOIN`), so all 8 bits come back, and
+anything else is printed as `to.str` prints it. The position is kept on
+the 6502 stack, and the list found afresh from the value stack each
+time, as `to.str` may collect between its passes. `to.val` parses its string as an entry is
 parsed, to code after the running line's, then runs it there; the
 caller's place in the code is saved on the 6502 stack. Names in it are
 globals, whatever function calls it.

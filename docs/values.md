@@ -108,7 +108,7 @@ inline; anything longer is on the heap:
 The representation is canonical: a result of 0–2 characters is always
 inline, 3–255 always short, and only 256 or more long, so equal strings
 have one representation. Joining two short strings can make a long one,
-and `slice` of a long string can give a short or inline one.
+and `join` or `to.str` can give a string of any of the three kinds.
 
 String routines work on a view of a string: a pointer and a length
 (`SA`/`SAL`, `SB`/`SBL`, made by `VIEW`). For a heap string, they come
@@ -169,12 +169,12 @@ value block:   header | value 0 | value 1 | …     capacity comes from the size
   the values and repoints the list. Only the list's pointer changes, so
   no other references need fixing, and a run of `push`es costs time in
   proportion to their number.
-* `slice` makes a block of exactly the size needed; a list literal
-  starts empty and grows as its elements are added. An empty list has
-  no block.
+* A list literal starts empty and grows as its elements are added, so
+  `[x]` has room for 4; `to.keys` makes a block of exactly the size
+  needed. An empty list has no block.
 * **A block is contiguous**, so it has to fit in the heap, between any
-  memory blocks: about 13,000 values in Eden (and `slice` refuses
-  16,384 or more). `pop` doesn't shrink the block.
+  memory blocks: about 13,000 values in Eden (a block for 16,384
+  or more wouldn't fit in 16 bits). `pop` doesn't shrink the block.
 
 ### Dicts
 

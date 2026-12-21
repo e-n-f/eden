@@ -101,6 +101,7 @@ SAL     = $DA                           ; (SAL = SA + 2, SB = SA + 4)
 SB      = $DC
 SBL     = $DE
 LEN     = $E0                           ; length of a list or string
+JOINF   = $54                           ; to.str: bit 7 set for a.join()
 IDX     = $E2                           ; an index into it
 OBJ     = $E4                           ; the list being worked on
                                         ; (OBJ, SA and SB may point into
