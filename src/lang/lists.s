@@ -649,40 +649,6 @@ GROW:           jsr     TIMES3V         ; (IDX = LEN) bytes to copy
 
 
 
-; a.join(): the list's strings, one after another, as one string: ""
-; + a[0] + a[1] + ..., so each must be a string ("" for none).  The
-; string so far is kept on the value stack, above the list (both roots,
-; as + may collect); the position is on the 6502 stack (low on top).
-LJOIN:          lda     #TG_STR0        ; ""
-                sta     R0
-                jsr     PUSH
-                ldx     #0              ; position 0
-                phx
-                phx
-@loop:          ldy     #5              ; the list, under the string
-                jsr     PEEKY
-                jsr     LISTINFO
-                pla                     ; IDX = the position
-                sta     IDX
-                pla
-                sta     IDX + 1
-                jsr     IDXGE
-                bcs     @done
-                lda     IDX             ; the next position, kept
-                adc     #1              ; (C clear)
-                tax
-                lda     IDX + 1
-                adc     #0
-                pha
-                phx
-                jsr     GETELEM         ; R1 = a[IDX]
-                jsr     R0TOR1
-                jsr     POP             ; R0 = the string so far + it
-                jsr     OPADD
-                jsr     PUSH
-                bra     @loop
-@done:          jmp     POP             ; R0 = the string
-
 ; a.indexOf(x): the index of the first element equal to x, or -1.
 ; (Equal as for ==.)
 LINDEXOF:       jsr     GETARG0         ; R1 = x

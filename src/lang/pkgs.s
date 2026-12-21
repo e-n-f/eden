@@ -286,7 +286,8 @@ PKGEND:
 ; drops the rest), and must be false or true (BOOLR0: else a type error;
 ; A is 1 or 2, so LSR sets C for false).  Plain, a string x is the result
 ; as it is: R0 (R0STR clears C for a string).
-TSTRP:          lda     NARGS           ; one argument: as the prompt
+TSTRP:          stz     JOINF           ; (to.str, not a.join)
+                lda     NARGS           ; one argument: as the prompt
                 lsr     a               ; prints it
                 bcs     TSTR
                 dec     NARGS
@@ -336,11 +337,52 @@ TSTR:           stz     CNT             ; (none counted yet)
                 jmp     R2TOR0
 @fill:          lda     #<CAPT          ; put them in
                 ldx     #>CAPT
-; Print argument 0 with CSW = A (low), X.
+; Print argument 0 with CSW = A (low), X; or for a.join (JOINF's bit 7),
+; each of the list's elements (JALL).
 @print:         jsr     SETCSW
+                bit     JOINF
+                bmi     @all
                 jsr     ARG0R0
                 jsr     PRVAL
-                jmp     OUTRST
+@out:           jmp     OUTRST
+@all:           jsr     JALL
+                bra     @out
+
+; a.join(): the list's elements one after another, as a string: each
+; string as it is, anything else as to.str(x, true) gives it, so
+; ["a", 1].join() is "a1" ("" for none).  It is to.str's capture, two
+; passes and all (TSTR), printing each element (JALL) in place of one
+; value.
+LJOIN:          lda     #$80
+                sta     JOINF
+                bra     TSTR
+; Print each element of the list on top of the value stack (the object,
+; a.join's), as con.print does.  The position is kept on the 6502 stack
+; (low on top), as printing may use IDX; the list is found afresh each
+; time (TSTR may have collected between its passes).
+JALL:           ldx     #0              ; position 0
+                phx
+                phx
+@loop:          ldy     #2              ; the list
+                jsr     PEEKY
+                jsr     LISTINFO
+                pla                     ; IDX = the position
+                sta     IDX
+                pla
+                sta     IDX + 1
+                jsr     IDXGE
+                bcs     @rts            ; (past the end)
+                lda     IDX             ; the next position, kept
+                adc     #1              ; (C clear)
+                tax
+                lda     IDX + 1
+                adc     #0
+                pha
+                phx
+                jsr     GETELEM
+                jsr     PRRAW
+                bra     @loop
+@rts:           rts
 
         .pushseg
         .segment "LANG"                 ; (for room)
