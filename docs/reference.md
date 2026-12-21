@@ -251,8 +251,8 @@ with (let g = gr.page(1)) {
 
 The value can be kept in another variable, but it stays closed: a closed file is
 `?file not open error`, and a context whose page is given back a type error to `gr`.
-Up to 12 `with`s can be open at once (a function that calls itself inside one counts
-once for each call); a 13th is `?too complex error`.
+Each open `with` takes 6 bytes of the value stack, so they can nest as deep as
+anything else (a function that calls itself inside one has one open for each call).
 
 ## Variables
 

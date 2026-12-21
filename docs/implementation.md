@@ -124,7 +124,7 @@ not. `src/lang/zp.s` has every address, with comments.
 | $0400–$07FF | Text page 1: the screen, which is also the editor's text |
 | $0800–$0FFF | `CODEBUF`: the tokens of the entry being parsed and run (the limit on one entry) |
 | $1000–$110F | The parser's tables: where each local's name is in the code (`SCOPES`) and where each nested function's names start (`FBASE`) |
-| $1110–$117F | Free in Eden; EDEN.SYSTEM keeps most of its variables there (`LOWV`, with `with`'s values' addresses), which its loader zeroes |
+| $1110–$117F | Free in Eden; EDEN.SYSTEM keeps most of its variables there (`LOWV`, with `WITHP`, where the newest open `with` is), which its loader zeroes |
 | $1180–$11FF | The collector's variables ($1180–$1196); EDEN.SYSTEM's `PATH` at $11A0–$11E0 |
 | $1200–$1EFF | The collector's mark stack: 1,664 object addresses |
 | $1F00–$BFFF | The heap, growing up from $1F00 (`HEAPLO`), and the value stack, growing down from `VSTOPH` × 256: $C000, or $9E00 with EDEN.SYSTEM, whose memory is $9E00–$BEFF. With EDEN.SYSTEM, memory blocks (a page `gr` draws on, or a file `os.bload` loaded) may be anywhere from $2000 up, and the heap goes round them |
@@ -293,17 +293,19 @@ as a `for`'s header does, then the block. Running (not parsing or
 skipping), it calls the `WITHHK` hook in page 3 at the start and again
 at the end. The ROM's hook is an `RTS`: without EDEN.SYSTEM there is
 nothing to close. EDEN.SYSTEM's (`WITHOP`) pushes the value on the value
-stack, where it is a root, and notes its address (`WITHL`, `WITHH`, up
-to 12, in `LOWV`). At the block's end the newest noted value is the one
-at `VSP`: it is dropped and closed (`CLOSEV`). Any other way out leaves
-the value below `VSP`, and the hook, called with C clear, closes every
-noted value below `VSP`, newest first. `return` resets the value stack
+stack, where it is a root, and an integer above it, the link: where the
+`with` before it has its own (0 for none). `WITHP`, in `LOWV`, is where
+the newest is. So the open `with`s are a chain on the value stack, with
+no limit but its room. At the block's end the newest is the one at
+`VSP`: it is dropped and its value closed (`CLOSEV`). Any other way out
+leaves it below `VSP`, and the hook, called with C clear, follows the
+chain and closes every value below `VSP`, newest first. `return` resets the value stack
 in `CALL`, which calls the hook after each call, and an error, Ctrl-C or
 `os.new()` empties it in `LOOP`, which calls it too. `break` and
 `continue` read through to the block's end, as they do in an `if`. The
-value stack never moves, so an address noted there stays right, and
-nothing is pushed between dropping a value and closing it. With nothing
-noted, the hook costs `CALL` about 25 cycles. Closing doesn't allocate
+value stack never moves, so the links stay right, and nothing is pushed
+between cutting the stack back and following the chain, so it is still
+there below `VSP`. With none open, the hook costs `CALL` about 25 cycles. Closing doesn't allocate
 and can't fail: a file ProDOS won't close stays open (for `h.close()` or
 the collector), and a memory block's pages are unmarked in `USED` and
 its start and length zeroed, so the heap may use them at once

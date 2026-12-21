@@ -2542,23 +2542,38 @@ os.load("WALKING.LINES")()
 >hw.peek(49178) > 127
 true'
 
-# Up to 12 withs may be open at once; an error closes them all.
-check "with's limit" 'let n = (k) => {LBRACE}
+# As many withs may be open as the value stack has room for; an error
+# deep inside them closes them all (the file too), and the next start
+# afresh.
+checktail "with, deep" 'let a = 0
+let n = (k) => {LBRACE}
 with (let f = k) {LBRACE}
 return k > 0 ? n(k - 1) : 0 {RBRACE}{RBRACE}
-n(11)
-n(12)
-n(11)
+{WAIT6}n(30)
+{WAIT9}let e = (k) => {LBRACE}
+with (let f = k) {LBRACE}
+if (k > 0) {LBRACE} return e(k - 1) {RBRACE}
+return 1 + null {RBRACE}{RBRACE}
+with (let f = os.creat("W")) {LBRACE}
+a = f; e(20) {RBRACE}
+{WAIT9}a
+{WAIT6}n(30)
+{WAIT9}
 ' \
-'>let n = (k) => {
-+  with (let f = k) {
-+    return k > 0 ? n(k - 1) : 0 }}
->n(11)
+'>n(30)
 0
->n(12)
-?too complex error
->n(11)
-0'
+>let e = (k) => {
++  with (let f = k) {
++    if (k > 0) { return e(k - 1) }
++    return 1 + null }}
+>with (let f = os.creat("W")) {
++  a = f; e(20) }
+?type error
+>a
+<file closed>
+>n(30)
+0
+>'
 
 # The functions that open a file and close it in one call have its
 # buffer in the heap too, kept while the call runs: os.readfile and

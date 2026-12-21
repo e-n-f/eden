@@ -1099,60 +1099,68 @@ CLOSEH:         sta     GCLOSEP + 1
                 stz     HADDRH,x
 @rts:           rts
 
-; with's hook (WITHHK, defs.s; WITH in stmt.s).  C set: push R2, the
-; value, and note where it is (WITHL and WITHH: the newest last; too
-; complex past WITHMAX), to close once it is no longer on the value
-; stack.  C clear: if the newest is the value at VSP, as at the end of
-; its with's block, drop it; then close those no longer there, newest
-; first (CLOSEV), as the value stack is below them no longer (after a
-; return, CALL; after an error, LOOP).  (No noted value can be at VSP
-; then: there, VSP is a frame, or the empty stack's top.)  C clear
-; keeps R0, doesn't allocate, and can't fail.
-WITHOP:         ldx     WITHN
-                bcc     @close
-                cpx     #WITHMAX
-                bcs     @cpx
-                jsr     R2TOR0
+; with's hook (WITHHK, defs.s; WITH in stmt.s).  The values to close
+; are a chain on the value stack: each is pushed with an integer above
+; it, the link, which is where the one before is (0 for none); WITHP is
+; where the newest is (its link: the value is 3 bytes above).  So as
+; many may be open as the value stack has room for.
+; C set: push R2, the value, and its link, and WITHP = it.
+; C clear: if the newest is at VSP, as at the end of its with's block,
+; drop it (both values); then close those no longer on the value stack,
+; newest first (CLOSEV), as the stack is below them now (after a return,
+; CALL; after an error, LOOP).  (No link can be at VSP then: there, VSP
+; is a frame, or the empty stack's top.)  The chain below VSP is still
+; there, as nothing is pushed between the stack's being cut back and
+; this.  C clear keeps R0, doesn't allocate, and can't fail.
+WITHOP:         bcc     @close
+                jsr     R2TOR0          ; the value
                 jsr     PUSH
-                ldx     WITHN
-                lda     VSP
-                sta     WITHL,x
+                lda     WITHP           ; and its link, an integer
+                ldx     WITHP + 1
+                jsr     SETINT
+                jsr     PUSH
+                lda     VSP             ; the newest
+                sta     WITHP
                 lda     VSP + 1
-                sta     WITHH,x
-                inc     WITHN
+                sta     WITHP + 1
                 rts
-@cpx:           ldx     #ERRCPX
-                jmp     ERROR
-@close:         beq     @rts            ; (none: at once, as after each
-                lda     WITHL - 1,x     ; call)
-                cmp     VSP             ; the newest at VSP: dropped
+@close:         lda     WITHP + 1       ; (none: at once, as after each
+                beq     @rts            ; call; no link is in page 0)
+                cmp     VSP + 1         ; the newest at VSP: dropped
                 bne     @keep
-                lda     WITHH - 1,x
-                cmp     VSP + 1
+                lda     WITHP
+                cmp     VSP
                 bne     @keep
-                lda     #3
+                lda     #6
                 jsr     DROP
 @keep:          ldx     #2
 @save:          lda     R0,x
                 pha
                 dex
                 bpl     @save
-@next:          ldx     WITHN           ; the newest: still on the stack
+@next:          lda     WITHP + 1       ; the newest: still on the stack
                 beq     @done           ; (at or above VSP)?
-                lda     WITHL - 1,x
+                lda     WITHP
                 cmp     VSP
-                lda     WITHH - 1,x
+                lda     WITHP + 1
                 sbc     VSP + 1
                 bcs     @done
-                lda     WITHL - 1,x     ; (no: VSP is past it)
+                lda     WITHP           ; (no: VSP is past it)
                 sta     HP
-                lda     WITHH - 1,x
+                lda     WITHP + 1
                 sta     HP + 1
-                dec     WITHN
-                ldy     #2              ; R0 = it (still there: nothing
-@get:           lda     (HP),y          ; has been pushed since)
-                sta     R0,y
+                ldy     #1              ; the newest is now the one its
+                lda     (HP),y          ; link names
+                sta     WITHP
+                iny
+                lda     (HP),y
+                sta     WITHP + 1
+                ldy     #5              ; R0 = its value, above the link
+                ldx     #2
+@get:           lda     (HP),y
+                sta     R0,x
                 dey
+                dex
                 bpl     @get
                 jsr     CLOSEV
                 bra     @next
@@ -3016,11 +3024,10 @@ SPP     = LOWV + 76                     ; goes, where this one goes, its
 SPS     = LOWV + 78                     ; size, the page of its end + 2,
 SPE     = LOWV + 80
 SHO     = LOWV + 81                     ; and how far it moves
-WITHN   = LOWV + 83                     ; with: how many values to close,
-WITHL   = LOWV + 84                     ; and where each is on the value
-WITHH   = LOWV + 84 + WITHMAX           ; stack (WITHOP)
-WITHMAX = 12
-LOWLEN  = 84 + 2 * WITHMAX              ; (LOWV + 24, 56, 58, 61, 63 to 66,
+WITHP   = LOWV + 83                     ; with: where the newest value to
+                                        ; close is on the value stack (0:
+                                        ; none; WITHOP)
+LOWLEN  = 85                            ; (LOWV + 24, 56, 58, 61, 63 to 66,
                                         ; 72 and 73 are free)
                 .assert LOWV + LOWLEN <= DSLOT, error, "LOWV"
 NPAGES          = >RUN                  ; (no block is at RUN or above)

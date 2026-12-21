@@ -579,6 +579,14 @@ that is now below `VSP`. That is two calls of 4 bytes, in places that
 already reset the stack, rather than code in `RETURN`, the error path
 and each loop. The value stack never moves, so the addresses stay right.
 
+**A chain, not a table.** At first the addresses were in a table of 12
+in EDEN.SYSTEM's variables, and a 13th `with` was "too complex". Rather
+than an arbitrary limit, each value is now pushed with a link above it,
+an integer that is the address of the `with` before, so the open ones
+are a chain through the value stack, and only the newest's address is
+kept elsewhere. A `with` takes 6 bytes of the value stack instead of 3,
+and nests as deep as anything else.
+
 **Room.** The ROM had 82 bytes free in $D000–$F7FF. The statement, the
 keyword, the hook's default and its three calls took 72 of them (with
 `hw.call` moved into $D000's last bytes for room), leaving 10. Pushing
