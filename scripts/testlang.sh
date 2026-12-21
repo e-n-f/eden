@@ -810,7 +810,7 @@ t
 check "statement errors" 'break
 {^X}for (1 in [1]) {LBRACE}{RBRACE}
 {^X}for (let z = 1 in [1]) {LBRACE}{RBRACE}
-{^X}for (x in 5) {LBRACE}{RBRACE}
+{^X}for (let x in null) {LBRACE}{RBRACE}
 if (1) {LBRACE}{RBRACE}
 else {LBRACE}{RBRACE}
 {^X}' \
@@ -823,7 +823,7 @@ else {LBRACE}{RBRACE}
 >for (let z = 1 in [1]) {}
                 ^
 ?syntax error
->for (x in 5) {}
+>for (let x in null) {}
 ?type error
 >if (1) {}
 ?type error
