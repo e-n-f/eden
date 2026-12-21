@@ -441,12 +441,12 @@ The disk also holds Eden code, as text files that `os.load` reads: each is one v
 usually a function. They come from `disk/*.eden` in the source (`disk/qsort.eden` is
 the file `QSORT`). A function that calls itself by a global name needs to be loaded
 into that name. Binary data comes from `disk/*.bin`, as binary files without a load
-address: read one with `os.read`, or load it with `os.bload(name, address)`.
+address: read one with `os.readfile`, or load it with `os.bload(name, address)`.
 
 | File | Load it with | Is |
 |---|---|---|
 | `QSORT` | `let qsort = os.load("QSORT")` | `qsort(a, lo, hi)`: sorts list `a` from `lo` up to but not including `hi` in place, by quicksort; numbers or strings. `qsort(a, 0, a.length())` sorts it all |
-| `GARAMOND` | `let font = os.read("GARAMOND")` | a shape-table font, Garamond, of 100 characters: shape `to.code(c) - 31` is character `c`, from space (shape 1) through all of printable ASCII, each in a cell 7 dots high from the pen down. A character leaves the pen 7 dots below the line, at its right edge; shape 99, which draws nothing, moves it 1 right and 7 up, to where the next character starts (97 and 98 are the same shape). So `g.xdraw(font, to.code(c) - 31)` then `g.xdraw(font, 99)` for each character writes a line, and the next line is 8 dots down. Shape 100 draws nothing and ends where it starts: Applesoft's `XDRAW 100 AT X,Y` put the pen at X,Y, which is `g.x = x; g.y = y` here |
+| `GARAMOND` | `let font = os.readfile("GARAMOND")` | a shape-table font, Garamond, of 100 characters: shape `to.code(c) - 31` is character `c`, from space (shape 1) through all of printable ASCII, each in a cell 7 dots high from the pen down. A character leaves the pen 7 dots below the line, at its right edge; shape 99, which draws nothing, moves it 1 right and 7 up, to where the next character starts (97 and 98 are the same shape). So `g.xdraw(font, to.code(c) - 31)` then `g.xdraw(font, 99)` for each character writes a line, and the next line is 8 dots down. Shape 100 draws nothing and ends where it starts: Applesoft's `XDRAW 100 AT X,Y` put the pen at X,Y, which is `g.x = x; g.y = y` here |
 | `DRAW` | `os.load("DRAW")()` | a demonstration: writes "Hello world" in `GARAMOND` on hi-res page 1, which it clears and shows (`con.text()` for text again) |
 | `WALKING.LINES` | `os.load("WALKING.LINES")()` | a demonstration: 40 lines on hi-res page 1, which it clears and shows, each drawn with `gr.xplot` a step on from the one before and erased 40 lines later, their ends bouncing off the edges, until Ctrl-C (`con.text()` for text again) |
 
@@ -464,19 +464,19 @@ fallback: the function then gives it in place of the error, and `os.error()` say
 let qsort = os.load("QSORT")         → missing: ?file not found error
 let cfg = os.load("CONFIG", null)    → missing: null
 os.delete("TEMP", false)             → delete it if it is there
-if (os.read("NOTES", null) == null && os.error() == 70) { … }
+if (os.readfile("NOTES", null) == null && os.error() == 70) { … }
 ```
 
 The fallback is for ProDOS's failures, and for a memory block's (`?memory in use
 error`, 224 from `os.error()`, and `?file too big error`, 225). These are errors even
 with one: a file that `os.load` can't read as a value (a syntax error in it), a file too
-long for a string (`os.read` of 64K or more: too long), and a name or contents
+long for a string (`os.readfile` of 64K or more: too long), and a name or contents
 of the wrong type (type error).
 
 | Function | Gives | Fallback |
 |---|---|---|
-| `os.read(name)` | the file's contents, as a string (less than 64K), whatever the file's type | `os.read(name, f)` |
-| `os.write(name, x)` | writes `x`, a string or a memory block's bytes, as the file's contents (a new file is a text file; `b.bsave` writes a binary one, with the block's address); true | `os.write(name, x, f)` |
+| `os.readfile(name)` | the file's contents, as a string (less than 64K), whatever the file's type | `os.readfile(name, f)` |
+| `os.writefile(name, x)` | writes `x`, a string or a memory block's bytes, as the file's contents (a new file is a text file; `b.bsave` writes a binary one, with the block's address); true | `os.writefile(name, x, f)` |
 | `os.save(name, x)` | writes `x` as `to.str` would, with no limit on length, a row broken after a `, `, `; ` or `{ ` once it is 200 characters long, and a Return at the end; true | `os.save(name, x, f)` |
 | `os.load(name)` | `to.val` of the file: what `os.save` wrote | `os.load(name, f)` |
 | `os.bload(name)` | a memory block holding the file, at the address it was saved from (a binary file's aux type, as `os.bsave` and BSAVE write it); a file that isn't binary has no such address: a wrong file type error | `os.bload(name, true, f)` |
@@ -500,15 +500,17 @@ of the wrong type (type error).
 | `h.lseek(off, whence)` | moves to `off` bytes from the file's start (`whence` 0), from where it is (1) or from its end (2), and gives where that is: `h.lseek(0, 1)` is where it is, `h.lseek(0, 2)` its length. Before the start or past the end is `?position out of range error` | `h.lseek(off, whence, f)` |
 | `h.close()` | closes the file; true (again, too, once it is closed) | `h.close(f)` |
 
-Slots, open files and names take the same calls: `os.gets`, `os.read` and `os.write`
-work on any of them, with slot 0 the keyboard and screen (Unix's 0 and 1 in one). A
+Slots and open files take the same calls: `os.gets`, `os.read` and `os.write` work
+on either, with slot 0 the keyboard and screen (Unix's 0 and 1 in one). A
 card's slot is only used for that call: `os.gets(2)` and `os.write(1, x)` start the
 card's firmware afresh each time, and the keyboard and screen are back as soon as
 they return. What else happens is the card's firmware's, as under PR# and IN#: a
 Super Serial Card in slot 2 echoes what it sends on the screen, and while
 `os.gets(2)` waits it takes keys typed at the keyboard as well as from the line.
 Slot 3 is the //e's 80-column firmware, which would take the screen from the editor,
-so it is a bad quantity error, as is 8 up. None has a fallback.
+so it is a bad quantity error, as is 8 up. None has a fallback. Whole files by name are `os.readfile` and
+`os.writefile`, as in Unix, where `read` and `write` take a descriptor; a name given to
+`os.read` or `os.write` is a type error.
 
 **Open files.** The other functions open their file, use it and close it again in one
 call. `os.open` and `os.creat` give a file that stays open for as many reads and
@@ -542,14 +544,14 @@ g.close()
 `os.bload`'s fallback is always its third argument, as its second can be left out;
 to give one for a file's own address, pass `true` as the second. Machine code loaded
 with `os.bload` runs where it was saved for: `hw.call(code.addr())`. For data
-that can go anywhere, such as a shape table, `os.read` gives the file as a string;
+that can go anywhere, such as a shape table, `os.readfile` gives the file as a string;
 code in a string, which can move, can't be called.
 
 ```
 let g = gr.page(1)
 g.mem.bload_into("MY.PIC")           → a picture on page 1
 g.mem.bsave("COPY.PIC")
-let shapes = os.read("SHAPES")       → a shape table, anywhere
+let shapes = os.readfile("SHAPES")       → a shape table, anywhere
 let code = os.bload("SOUND")         → at the address it was saved from
 ```
 
@@ -605,7 +607,7 @@ Each function but `page`, `scrn` and the shapes gives null.
 | `gr.xplot(g, x, y, x2, y2, …)` | as `gr.hplot`, but each dot inverts the screen's, so drawing the same again removes it. A point where two lines meet is inverted once |
 | `gr.hoval(g, x, y, rx, ry)` | an ellipse centred at (x, y), which must be on the screen, with radii `rx` and `ry`, 0–255 (a circle if they are the same, in dots: hi-res dots are a little taller than wide). Dots off the screen aren't drawn. `g.x` and `g.y` stay as they are |
 | `gr.xoval(g, x, y, rx, ry)` | as `gr.hoval`, but each dot inverts the screen's, once |
-| `gr.draw(g, table, n)`, `gr.draw(g, table, n, x, y)`, `gr.draw(g, table, n, x, y, rot, scale)` | DRAW: shape `n` of a shape table at (x, y), or at `g`'s last point if they are left out (DRAW n, DRAW n AT x,y). The point where the shape ends, after its last move, becomes `g`'s last point, so shapes drawn one after another follow on. The table is Applesoft's (the number of shapes, a byte that isn't used, then each shape's offset from the table's start, 2 bytes, low first; each shape ends with a 0), as a string (`os.read(name)`, or built with `\x` escapes) or a memory block. `n` must be 1 to the number of shapes. `rot` 0–63 turns it (16 is a quarter turn clockwise; 0 if none), `scale` 1–255 (0 is 256); to give them, give x and y too (`g.x`, `g.y` for the last point). Left out, they are `g.rot` and `g.scale` if the context has them, so `g.rot = 16` and `g.scale = 2` last from one draw to the next (ROT= and SCALE=), or else 0 and 1. Gives Applesoft's collision count: the dots that were already that colour |
+| `gr.draw(g, table, n)`, `gr.draw(g, table, n, x, y)`, `gr.draw(g, table, n, x, y, rot, scale)` | DRAW: shape `n` of a shape table at (x, y), or at `g`'s last point if they are left out (DRAW n, DRAW n AT x,y). The point where the shape ends, after its last move, becomes `g`'s last point, so shapes drawn one after another follow on. The table is Applesoft's (the number of shapes, a byte that isn't used, then each shape's offset from the table's start, 2 bytes, low first; each shape ends with a 0), as a string (`os.readfile(name)`, or built with `\x` escapes) or a memory block. `n` must be 1 to the number of shapes. `rot` 0–63 turns it (16 is a quarter turn clockwise; 0 if none), `scale` 1–255 (0 is 256); to give them, give x and y too (`g.x`, `g.y` for the last point). Left out, they are `g.rot` and `g.scale` if the context has them, so `g.rot = 16` and `g.scale = 2` last from one draw to the next (ROT= and SCALE=), or else 0 and 1. Gives Applesoft's collision count: the dots that were already that colour |
 | `gr.xdraw(…)` | XDRAW: the same, but each dot inverts the screen's, so drawing it twice at the same point removes it. Its collision count (Applesoft's) is the dots it turned on |
 | `gr.lores()` | lo-res with four rows of text below, the graphics cleared to black (Applesoft's GR: `gr` itself is the package's name) |
 | `gr.color(c)` | the lo-res colour, 0–15 (COLOR=) |
@@ -620,7 +622,7 @@ g.clear()
 g.show()
 g.hplot(0, 0, 279, 191)              → the same as gr.hplot(g, 0, 0, 279, 191)
 g.hcolor = 1
-let shapes = os.read("SHAPES")
+let shapes = os.readfile("SHAPES")
 g.xdraw(shapes, 3, 50, 50)           → shape 3 of the table at (50, 50)
 g.xdraw(shapes, 3)                   → and again, where that one ended
 con.text()

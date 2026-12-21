@@ -241,6 +241,10 @@ OSTAB:          .byte   4, "read", 1, 3
                 .word   OLSEEK
                 .byte   5, "close", 1, 2
                 .word   OCLOSE
+                .byte   8, "readfile", 1, 2
+                .word   OREADF
+                .byte   9, "writefile", 2, 3
+                .word   OWFILE
                 .byte   0               ; (the end of the table)
 
 ; ---------------------------------------------------------------------------
@@ -486,23 +490,16 @@ SREAD:          lda     NARGS           ; (n must be given)
                 txa
                 jmp     INSTR
 
-; os.read(path): the file's contents as a string.
-; os.read(path, f): the same, or f if ProDOS fails.
 ; os.read(slot, n) is SREAD, above; os.read(h, ...) is h.read(...),
-; below.
-OREAD:          jsr     HTEST           ; a file handle?
-                bcs     @path
-                jmp     HREAD
-@path:          jsr     SLOTARG
-                bcs     @file
+; below.  A path is a type error: that is os.readfile.
+; os.readfile(path) (OREADF): the file's contents as a string.
+; os.readfile(path, f): the same, or f if ProDOS fails.
+OREAD:          jsr     SLOTARG         ; a slot?
+                bcs     @h
                 jmp     SREAD
-; os.read(path), and os.load's file (OREADF: always a path).
-@file:          lda     NARGS           ; (3 arguments are a handle's)
-                cmp     #3
-                bcc     OREADF
-                ldx     #ERRARGS
-                jmp     ERROR
+@h:             jmp     HREAD           ; (a type error if not a handle)
 FAILR:          jmp     FAIL            ; (for branches)
+; os.readfile(path), and os.load's file.
 OREADF:         jsr     OBASE1          ; (where the fallback would be)
                 jsr     READF           ; R0 = the contents
                 bcs     FAILR
@@ -538,7 +535,7 @@ OLOAD:          jsr     OREADF          ; R0 = the contents (a path, never
 ; write it).  A file that isn't binary (type $06) has no such address:
 ; a "wrong file type" error.
 ; os.bload(path, a): the same, at address a, for a file of any type.
-; os.bload(path, where, f): either, or f if it fails.  (os.read gives a
+; os.bload(path, where, f): either, or f if it fails.  (os.readfile gives a
 ; file of any type as a string, which may go anywhere in the heap.)
 ; The block's memory must be free ($0300-$033F, or the hi-res pages
 ; $2000-$5FFF, not in another block or under the heap's objects), or it
@@ -675,20 +672,17 @@ RWBLK:          ldx     #3
                 rts
                 .assert RL = RS + 2 && RWCNT = RWBUF + 2, error, "RS, RWBUF"
 
-; os.write(path, x): the file is x, a string or a memory block's bytes
-; (a text file, if it is new).
-; os.write(path, x, f): the same, or f if ProDOS fails.  Gives true.
+; os.writefile(path, x) (OWFILE): the file is x, a string or a memory
+; block's bytes (a text file, if it is new).
+; os.writefile(path, x, f): the same, or f if ProDOS fails.  Gives true.
 ; os.write(slot, x): x printed to the screen (slot 0, as con.write
 ; prints it) or to the card in slot 1 to 7 (as PR# would print it, and
 ; as con.write prints any value).  Gives true.
-; os.write(h, ...) is h.write(...), below.
-; For a path, x that is neither a string nor a block is a type error,
+; os.write(h, ...) is h.write(...), below; a path is a type error.
+; For os.writefile, x that is neither a string nor a block is a type error,
 ; even with a fallback (checked first, so that the file is left alone).
-OWRITE:         jsr     HTEST           ; a file handle?
-                bcs     @path
-                jmp     HWRITE
-@path:          jsr     SLOTARG
-                bcs     @file
+OWRITE:         jsr     SLOTARG         ; a slot?
+                bcs     @h
                 cmp     #$C0            ; slot 0: to the screen, as
                 beq     @print          ; con.write prints (CSW as it is)
                 ldx     CSW             ; print into the slot: CSW at
@@ -704,7 +698,9 @@ OWRITE:         jsr     HTEST           ; a file handle?
                 jsr     ARGR0           ; R0 = s
                 jsr     PRRAW           ; (as con.write prints it)
                 jmp     OTRUE
-@file:          jsr     OBASE2
+@h:             jmp     HWRITE          ; (a type error if not a handle)
+; os.writefile(path, s), os.writefile(path, s, f).
+OWFILE:         jsr     OBASE2
                 jsr     ARG1BYTES       ; RS, RL = s's bytes
                 jsr     CREATEF         ; open the file, emptied
                 bcs     FAILC
@@ -935,7 +931,7 @@ OCREAT:         jsr     OBASE1
 ; h.read(n): the next n bytes, or as many as are left.
 ; h.read(n, f): the same, or f if ProDOS fails.
 ; More than 65535 bytes (the rest of a file that long) is "string too
-; long", even with a fallback.  The string is read as os.read reads a
+; long", even with a fallback.  The string is read as os.readfile reads a
 ; file (READN); n is at most what is left, from GET_EOF less GET_MARK.
 HREAD:          jsr     OBASE2
                 jsr     HREF
@@ -2415,7 +2411,7 @@ GETPATHA:       pha
                 sec
                 rts
 
-; RS, RL = argument 1's bytes, for os.write: a memory
+; RS, RL = argument 1's bytes, for os.writefile: a memory
 ; block's, or a string's (ARG1STR), a view of it.  A type error if it is
 ; neither.
 ARG1BYTES:      lda     #1

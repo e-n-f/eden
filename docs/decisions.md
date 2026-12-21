@@ -176,11 +176,11 @@ argument than it needs as its fallback. `os.bload`'s second argument,
 where to load, can be left out (the file's own address), so its
 fallback is always the third, with `true` standing for the file's
 address when a fallback is given. For data that can go anywhere, such
-as a shape table, `os.read` gives any file as a string; it can't be
+as a shape table, `os.readfile` gives any file as a string; it can't be
 called as machine code, since it moves. (`os.bload(name, null)` used to
 give the string too, but a function whose result was a string or a
 block depending on its argument was one too many ways to say it: now
-`os.bload` always gives a block, and `os.read` always a string, and
+`os.bload` always gives a block, and `os.readfile` always a string, and
 each reads a file of any type.)
 
 ## Running code from copies
@@ -430,6 +430,14 @@ time, or writing a log as a program runs, needs a file that stays open:
 read-only open, and it isn't faked. `os.append` went: opening the
 file, `lseek(0, 2)` and `write` do the same.
 
+**Whole files are `os.readfile` and `os.writefile`.** `os.read` and
+`os.write` once took a name and read or wrote the whole file. With
+slots and handles they mean what Unix's `read` and `write` do, on
+something already open, so the whole-file pair was renamed rather
+than left as a third meaning of the same name. `os.open(name).read()`
+isn't the same: the file stays open until the handle is collected, so
+opening it again before then is "file open".
+
 **Each file's buffer is a memory block.** ProDOS needs 1K of its own
 for each open file, page-aligned, which it keeps using until the file
 is closed. Moving it with the heap would mean telling ProDOS each time
@@ -455,7 +463,7 @@ messages for files not open, too many files and positions out of range,
 and the collector's part), so its code starts at $9F00 instead of
 $A300, and Extended Eden's heap is 30.5K. Dropping the fixed buffer,
 and giving the one-shot functions a block of their own each time, would
-win 1K back, but every `os.read` would then collect garbage first, and
+win 1K back, but every `os.readfile` would then collect garbage first, and
 could fail for want of 1K when memory is nearly full.
 
 ## `to.str` of any length

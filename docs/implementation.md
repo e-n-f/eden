@@ -646,7 +646,7 @@ long for one (225, file too big) is reported the same way. `os.bload`
 reads the file's type and aux type (`GET_FILE_INFO`) and length, makes
 the block and reads the file into it; `os.bsave` destroys any old file
 and creates a binary one with the block's address as its aux type.
-`os.write` takes a string or a block (`ARG1BYTES`).
+`os.writefile` takes a string or a block (`ARG1BYTES`).
 `os.write` to a slot points `CSW` at $Cn00, as PR# does, and `os.gets`
 and `os.read` from one point `KSW` at it while `GETLN` reads a line or
 `RDKEY` keys, as IN# does (slot 0 leaves both hooks alone); each puts the hook back before it returns, so the card's firmware
@@ -858,7 +858,7 @@ a dict literal (the test of the right side took the carry `NEXT` left); the coll
 rescan after its mark stack overflows, which walked nothing after the
 first collection (`WALK`); −1.0 not taken as whole (`TOINT`); exponents
 of 128 or more wrapping round, and a third exponent digit dropped
-(`FIN`), and `0e64` and more an overflow (`SCALE`); `os.write` of a 1-
+(`FIN`), and `0e64` and more an overflow (`SCALE`); `os.write` (now `os.writefile`) of a 1-
 or 2-character string writing the path's bytes; and `math.pow(x,
 -65536)` giving 1.
 

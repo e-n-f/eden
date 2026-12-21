@@ -1704,12 +1704,12 @@ hw.peek(49178)>127
 true'
 
 check "os without a disk" '[os, con]
-os.read("x")
+os.readfile("x")
 ' \
 '>[os, con]
 [os, con]
->os.read("x")
-read
+>os.readfile("x")
+readfile
 ?unknown name error'
 
 check "gr without a disk" '[gr, os]
@@ -1902,9 +1902,9 @@ check "string indexOf" '"banana".indexOf("nan")
 
 check "os files" 'os.prefix()
 {WAIT6}os.cat().slice(0, 2)
-{WAIT6}os.write("HI", "hello" + to.chr(13))
-{WAIT9}os.read("hi")
-{WAIT6}os.read("nope", null)
+{WAIT6}os.writefile("HI", "hello\{n}")
+{WAIT9}os.readfile("hi")
+{WAIT6}os.readfile("nope", null)
 {WAIT6}os.error()
 os.delete("hi")
 {WAIT9}[os.cat().indexOf("HI"), os.error()]
@@ -1913,11 +1913,11 @@ os.delete("hi")
 "/EDEN/"
 >os.cat().slice(0, 2)
 ["PRODOS", "EDEN.SYSTEM"]
->os.write("HI", "hello" + to.chr(13))
+>os.writefile("HI", "hello\n")
 true
->os.read("hi")
+>os.readfile("hi")
 "hello\n"
->os.read("nope", null)
+>os.readfile("nope", null)
 >os.error()
 70
 >os.delete("hi")
@@ -1930,8 +1930,8 @@ true
 check "os errors and fallbacks" 'os.load("NOPE")
 {WAIT6}os.load("NOPE", 5)
 {WAIT6}os.delete("NOPE", false)
-{WAIT6}os.read("/X/Y")
-{WAIT6}let f = () => os.read("A", "-")
+{WAIT6}os.readfile("/X/Y")
+{WAIT6}let f = () => os.readfile("A", "-")
 f()
 {WAIT6}con.write("ab"); os.cat(1, 2)
 ' \
@@ -1941,9 +1941,9 @@ f()
 5
 >os.delete("NOPE", false)
 false
->os.read("/X/Y")
+>os.readfile("/X/Y")
 ?volume not found error
->let f = () => os.read("A", "-")
+>let f = () => os.readfile("A", "-")
 >f()
 "-"
 >con.write("ab"); os.cat(1, 2)
@@ -1994,9 +1994,9 @@ x += 1; x += 1; x += 1; x += 1
 return x {RBRACE}
 {WAIT}os.save("F", f)
 {WAIT9}let g = os.load("F")
-{WAIT6}[g(), os.read("F").length()]
+{WAIT6}[g(), os.readfile("F").length()]
 ' \
-'>[g(), os.read("F").length()]
+'>[g(), os.readfile("F").length()]
 [36, 357]' 8
 
 # Eden code on the disk (disk/*.eden).
@@ -2069,48 +2069,58 @@ check "math.pow of -65536" 'let m = math
 
 # os.write of a 1- or 2-character string (whose view once pointed into a
 # register that fetching the path then overwrote).
-check "os.write short strings" 'os.write("T1", "ab")
-{WAIT6}os.read("T1")
-{WAIT6}os.write("T2", "x")
-{WAIT6}os.read("T2")
-{WAIT6}os.write("T2", 5)
-{WAIT6}os.read("T2")
+# Whole files are os.readfile and os.writefile; os.read and os.write
+# take a slot or a handle, so a path is a type error.
+check "os.read of a path" 'os.read("T1")
+os.write("T1", "x")
 ' \
-'>os.write("T1", "ab")
-true
->os.read("T1")
-"ab"
->os.write("T2", "x")
-true
->os.read("T2")
-"x"
->os.write("T2", 5)
+'>os.read("T1")
 ?type error
->os.read("T2")
+>os.write("T1", "x")
+?type error' 4
+
+check "os.write short strings" 'os.writefile("T1", "ab")
+{WAIT6}os.readfile("T1")
+{WAIT6}os.writefile("T2", "x")
+{WAIT6}os.readfile("T2")
+{WAIT6}os.writefile("T2", 5)
+{WAIT6}os.readfile("T2")
+' \
+'>os.writefile("T1", "ab")
+true
+>os.readfile("T1")
+"ab"
+>os.writefile("T2", "x")
+true
+>os.readfile("T2")
+"x"
+>os.writefile("T2", 5)
+?type error
+>os.readfile("T2")
 "x"' 6
 
 # Adding to a file's end with a handle (as os.append did); slot 0, the
 # keyboard and screen: os.write prints, os.gets reads a line (as
 # con.input) and os.read n keys (as con.get, not shown).
-checktail "appending, and slot 0" 'os.write("T3", "ab")
+checktail "appending, and slot 0" 'os.writefile("T3", "ab")
 {WAIT6}let a = os.open("T3")
 {WAIT6}a.lseek(0, 2)
 {WAIT6}[a.write("cd"), a.close()]
-{WAIT6}os.read("T3")
+{WAIT6}os.readfile("T3")
 {WAIT6}os.write(0, "x: ")
 {WAIT}let s = os.gets(0)
 {WAIT}typed
 {WAIT}let k = os.read(0, 2)
 {WAIT}hI{WAIT}[s, k]
 ' \
-'>os.write("T3", "ab")
+'>os.writefile("T3", "ab")
 true
 >let a = os.open("T3")
 >a.lseek(0, 2)
 2
 >[a.write("cd"), a.close()]
 [true, true]
->os.read("T3")
+>os.readfile("T3")
 "abcd"
 >os.write(0, "x: ")
 x: true
@@ -2121,17 +2131,17 @@ typed
 ["typed", "hI"]' 6
 
 # os.write of a memory block's bytes, as a text file's contents.
-check "os.write of a block" 'os.write("T4", "xyz")
+check "os.write of a block" 'os.writefile("T4", "xyz")
 {WAIT6}let b = os.bload("T4", 768)
-{WAIT6}os.write("T5", b)
-{WAIT6}os.read("T5")
+{WAIT6}os.writefile("T5", b)
+{WAIT6}os.readfile("T5")
 ' \
-'>os.write("T4", "xyz")
+'>os.writefile("T4", "xyz")
 true
 >let b = os.bload("T4", 768)
->os.write("T5", b)
+>os.writefile("T5", b)
 true
->os.read("T5")
+>os.readfile("T5")
 "xyz"' 6
 
 # File handles: os.creat makes the file, then writes, the mark (lseek
@@ -2174,7 +2184,7 @@ true
 # os.open of a file that isn't there, and of one that is; os.read and
 # os.write take a handle too.  A handle's memory is ProDOS's, so it isn't
 # a block to os.length (or os.addr, os.bsave, os.bload_into).
-checktail "file handles opened" 'os.write("T8", "hello")
+checktail "file handles opened" 'os.writefile("T8", "hello")
 {WAIT6}os.open("NONE")
 {WAIT6}let g = os.open("T8")
 {WAIT6}[os.write(g, "J"), os.read(g, 3)]
@@ -2195,7 +2205,7 @@ checktail "file handles opened" 'os.write("T8", "hello")
 # the collector: 12 files opened in turn (ProDOS has room for 8), each
 # collected when the next is made.  A file can't be opened twice (file
 # open, 80).  Places past 64K are floats.
-checktail "file handles closed by the collector" 'os.write("T7", "ab")
+checktail "file handles closed by the collector" 'os.writefile("T7", "ab")
 {WAIT6}let s = ""
 {WAIT}for (let i = 0; i < 12; i += 1) {LBRACE}
 {WAIT}s += os.open("T7").read(1)
@@ -2345,7 +2355,7 @@ os.bload_into(g.mem, "pic")
 {WAIT9}hw.peek(16384)
 os.bload("pic")
 {WAIT9}os.bload("pic", 8192)
-{WAIT9}os.read("pic").length()
+{WAIT9}os.readfile("pic").length()
 ' \
 '>let g=gr.page(2)
 >gr.clear(g)
@@ -2365,10 +2375,10 @@ true
 ?memory in use error
 >os.bload("pic", 8192)
 <8192 bytes at 8192>
->os.read("pic").length()
+>os.readfile("pic").length()
 8192' 6
 
-check "memory blocks in page 3" 'os.write("T", "abc")
+check "memory blocks in page 3" 'os.writefile("T", "abc")
 {WAIT9}let c = os.bload("T", 768)
 {WAIT9}hw.peek(770)
 c.bsave("T")
@@ -2380,7 +2390,7 @@ os.bload("T")
 os.bload("qsort")
 {WAIT9}os.bload("T", null)
 ' \
-'>os.write("T", "abc")
+'>os.writefile("T", "abc")
 true
 >let c = os.bload("T", 768)
 >hw.peek(770)
@@ -2632,7 +2642,7 @@ true
 >[s, k[359][1], hw.peek(134)]
 [136620, "s559", 96]' 6
 
-check "memory blocks share no page" 'os.write("T", "abc")
+check "memory blocks share no page" 'os.writefile("T", "abc")
 {WAIT9}let h=gr.page(1)
 {WAIT6}os.bload("T", 8300)
 {WAIT9}h = null
@@ -2640,7 +2650,7 @@ let d = os.bload("T", 8300)
 {WAIT9}gr.page(1)
 {WAIT6}[d, gr.page(2).mem]
 ' \
-'>os.write("T", "abc")
+'>os.writefile("T", "abc")
 true
 >let h=gr.page(1)
 >os.bload("T", 8300)
