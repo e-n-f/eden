@@ -10,13 +10,11 @@
 ; memory map: ProDOS refuses buffers in marked pages.
 ;
 ; Memory, from the top of the heap:
-;   DBUF  RUN - $600   a directory block (os.cat) or os.save's output
-;   FBUF  RUN - $400   ProDOS's buffer for the file an os function
-;                      opens and closes in one call (1K)
 ;   RUN   up to $BEFF  the resident code (RUN is the lowest page it fits
 ;                      below ProDOS's global page)
-; Below DBUF, the heap grows up from $1F00 (over this loader, which runs
-; at $2000) and the value stack down from DBUF (VSTOPH).  A memory block
+; Below RUN, the heap grows up from $1F00 (over this loader, which runs
+; at $2000) and the value stack down from RUN (VSTOPH).  Every file's
+; buffer is in the heap, a one-shot function's too (OPENF).  A memory block
 ; (gr.page's, os.bload's) is fixed memory, which the heap goes round
 ; while the block is kept ("Memory blocks", below).
 ;
@@ -55,14 +53,11 @@
         .include "rom.inc"
 
 MLI     = $BF00                         ; ProDOS's entry point
-EP      = $C7                           ; os.cat: an entry in DBUF
 MP      = $88                           ; a memory block, or the heap walk
 HP      = $8A                           ; the heap's hooks' pointer
 
 RUN     = $9C00
-DBUF    = RUN - $600
-FBUF    = RUN - $400
-                .assert <DBUF = 0 && <IN = 0, error, "DBUF, IN"
+                .assert <IN = 0, error, "IN"
 RUNEND  = $BF00                         ; (ProDOS's global page)
 
 ; MLI call numbers
@@ -128,7 +123,7 @@ E_TOOBIG   = $E1                        ; a file too long for its block
 
 ; Check the ROM, copy the resident part (RESSRC, assembled for RUN) up to
 ; RUN with the Monitor's MOVE, put this file's package tables, VSTOPH
-; and hooks in PKGRAM, and start the language at COLDOS, COLD after the
+; and hooks in PKGRAM, zero the variables at LOWV, and start the language at COLDOS, COLD after the
 ; point where COLD copies the ROM's tables (which makes the heap, empty,
 ; over this loader).
 LOADER:          bit     $C082           ; (the ROM)
@@ -154,6 +149,10 @@ LOADER:          bit     $C082           ; (the ROM)
                 sta     PKGRAM,x
                 dex
                 bpl     @tab
+                ldx     #LOWLEN - 1     ; the variables at LOWV: 0
+@low:           stz     LOWV,x
+                dex
+                bpl     @low
                 jmp     COLDOS
 
 ; Not the ROM this file was assembled against: say so, and quit to
@@ -181,10 +180,10 @@ WRONGMSG:       .byte   $0D, "EDEN.SYSTEM WAS BUILT FOR ANOTHER ROM", $0D, 0
 ; and the hooks: the collector's and printer's, s.indexOf's, and the
 ; heap's, for stepping over memory blocks (STEPBLK and PLACE).
 ; (The order is that of the packages' constants, C_GR to C_CON; hw and
-; con are the ROM's own tables, and to is the ROM's with to.val.  The value stack's top is DBUF's
-; page: everything from DBUF up is this file's or ProDOS's.)
+; con are the ROM's own tables, and to is the ROM's with to.val.  The value stack's top is RUN's
+; page: everything from RUN up is this file's or ProDOS's.)
 PKGINIT:        .word   GRTAB, OSTAB, MATHTAB2, TOTAB2, HWTAB2, CONTAB
-                .byte   >DBUF
+                .byte   >RUN
                 .word   MEMHOOK, PRMEM
                 jmp     SINDEXOF
                 jmp     STEPBLK
@@ -708,10 +707,12 @@ OWRITE:         jsr     SLOTARG         ; a slot?
 @h:             jmp     HWRITE          ; (a type error if not a handle)
 ; os.writefile(path, s), os.writefile(path, s, f).
 OWFILE:         jsr     OBASE2
-                jsr     ARG1BYTES       ; RS, RL = s's bytes
+                jsr     ARG1BYTES       ; (s: a type error first)
                 jsr     CREATEF         ; open the file, emptied
                 bcs     FAILC
-                jmp     WRBLK           ; write s
+                jsr     ARG1BYTES       ; RS, RL = s's bytes (again: the
+                jmp     WRBLK           ; open may have moved s), and
+                                        ; write them
 
 ; os.save(path, x): the file is x as to.str would write it (to.val, or
 ; os.load, reads it back), with a row broken after a ", ", "; " or "{ "
@@ -720,7 +721,8 @@ OWFILE:         jsr     OBASE2
 ; after one adds no ; when it is read back.
 ; os.save(path, x, f): the same, or f if ProDOS fails.  Gives true.
 ; It prints x with the ROM's PRVAL, with CSW (the Monitor's output
-; hook) pointed at SAVOUT, which collects the characters in DBUF and
+; hook) pointed at SAVOUT, which collects the characters in IN (free
+; while it prints: the printer doesn't use it) and
 ; writes each 256 to the file (WFLUSH).  A failed write is kept in OSERR,
 ; which stops further writes, and FAIL reports it at the end.  An error
 ; while printing (such as "too complex") goes to ERROR, whose OUTRST
@@ -732,7 +734,7 @@ OSAVE:          jsr     OBASE2
                 lda     #1
                 jsr     ARGR0           ; R0 = x
                 stz     OSERR           ; (0: no write has failed)
-                ldx     #3              ; DBUF is empty (WPOS), at the
+                ldx     #3              ; IN is empty (WPOS), at the
 @zero:          stz     WPOS,x          ; start of a row (OCOL), in code
                 dex                     ; (STATE), after no character
                 bpl     @zero           ; (PREV)
@@ -749,7 +751,7 @@ OSAVE:          jsr     OBASE2
                 lda     #$8D            ; and a Return
                 jsr     SAVOUT
                 jsr     OUTRST          ; CSW back
-                lda     WPOS            ; what is left in DBUF, to the
+                lda     WPOS            ; what is left in IN, to the
                 beq     @done           ; file
                 jsr     WFLUSH
 @done:          lda     OSERR           ; a write failed?
@@ -803,18 +805,20 @@ OQUIT:          stz     CLOSEP + 1      ; every file, handles' too
 ; os.cat(): a list of the names of the files in the prefix's directory.
 ; os.cat(f): the same, or f if ProDOS fails (so OBASE is 0).
 ; Subdirectories are listed too, as names; deleted entries and the
-; directory's own header are not.  The directory is read as a file, a
-; 512-byte block at a time into DBUF: each block starts with 4 bytes of
-; links to the blocks before and after it, then its entries.  In the
+; directory's own header are not.  The directory is read as a file, of
+; 512-byte blocks: each starts with 4 bytes of links to the blocks
+; before and after it, then its entries, then what is left over.  In the
 ; first block the first entry is the directory's header, which gives the
 ; size of an entry (at $1F in it) and how many fit in a block, the
 ; header included (at $20).  Each entry starts with a byte whose high
 ; nibble is the storage type (0: deleted, $E or $F: a header) and whose
-; low nibble is the name's length; the name follows.  The list is kept
-; on the value stack while it is built, where the collector sees it (and
-; moves it), and PEEK fetches it again for each name.  The read that
-; fails at the end of the directory ends the list; any other failed read
-; does too, without an error.
+; low nibble is the name's length; the name follows.  Each piece is read
+; into IN by itself (the links, an entry, the rest of the block), so no
+; block-sized buffer is needed.  The list is kept on the value stack
+; while it is built, where the collector sees it (and moves it), and
+; PEEK fetches it again for each name.  The read that fails at the end
+; of the directory ends the list; any other failed read does too,
+; without an error.
 OCAT:           stz     OBASE
                 jsr     CLOSE1
                 MLICALL M_GETPFX, PATHP ; PATH = the prefix: open it
@@ -825,42 +829,72 @@ OCAT:           stz     OBASE
                 stz     CNT + 1
                 jsr     NEWLIST         ; R0 = a new, empty list
                 jsr     PUSH            ; (where the collector sees it)
-                stz     RWBUF           ; read 512 bytes into DBUF at a
-                                        ; time (<DBUF is 0)
-                lda     #>DBUF
+                stz     EPB             ; (0: before the first block)
+                stz     RWBUF           ; every read into IN (<IN is 0)
+                lda     #>IN
                 sta     RWBUF + 1
-                stz     RWCNT
-                lda     #>512
-                sta     RWCNT + 1
-@block:         jsr     READBUF
+                bra     @block
+@end:           jsr     OKEND
+                jmp     POP             ; R0 = the list, off the stack
+; Read A bytes (0 to 255) into IN: C set, with ProDOS error A, if it
+; can't.  (@used: BUSED += ELEN.)
+@read:          sta     RWCNT
+                stz     RWCNT + 1
+                tax
+                bne     @rd
+                clc                     ; (none)
+                rts
+@rd:            jmp     READBUF
+@used:          lda     ELEN
+                clc
+                adc     BUSED
+                sta     BUSED
+                bcc     @u1
+                inc     BUSED + 1
+@u1:            rts
+@block:         lda     #4              ; a block: its links
+                sta     BUSED
+                stz     BUSED + 1
+                jsr     @read
                 bcs     @end            ; (the end of the directory)
-                lda     DBUF + 4 + $1F  ; (the header's entry length and
-                ldx     EPB             ; entries per block, from the
-                bne     @entries        ; first block)
-                sta     ELEN            ; (EPB is 0 only before the first
-                lda     DBUF + 4 + $20  ; block: @end clears it for the
-                sta     EPB             ; next call)
-@entries:       lda     EPB             ; EP = the block's first entry,
-                sta     ECNT            ; ECNT entries to look at
-                lda     #<(DBUF + 4)
-                sta     EP
-                lda     #>(DBUF + 4)
-                sta     EP + 1
-@entry:         lda     (EP)            ; in use, and not a header?
+                lda     EPB             ; ECNT entries to look at
+                sta     ECNT
+                bne     @entry
+                lda     #$21            ; the first: the header, to its
+                jsr     @read           ; entry length and entries per
+                bcs     @end            ; block
+                lda     IN + $1F
+                sta     ELEN
+                lda     IN + $20
+                sta     EPB
+                dec     a               ; (the entries after it)
+                sta     ECNT
+                lda     ELEN            ; and the rest of it
+                sec
+                sbc     #$21
+                jsr     @read
+                bcs     @end
+                jsr     @used
+@entry:         lda     ECNT            ; the block's entries
+                beq     @skip
+                dec     ECNT
+                lda     ELEN
+                jsr     @read
+                bcs     @end
+                jsr     @used
+                lda     IN              ; in use, and not a header?
                 and     #$F0            ; (the storage type)
-                beq     @next           ; 0: deleted, or never used
+                beq     @entry          ; 0: deleted, or never used
                 cmp     #$E0
-                bcs     @next           ; $E, $F: a header
-                lda     (EP)
+                bcs     @entry          ; $E, $F: a header
+                lda     IN
                 and     #$0F
                 sta     SAL             ; SA, SAL = a view of the name
                 stz     SAL + 1
-                lda     EP
-                inc     a
+                lda     #<(IN + 1)
                 sta     SA
-                lda     EP + 1          ; (C is clear from the BCS; the
-                adc     #0              ; INC can't wrap, as no entry
-                sta     SA + 1          ; starts at $xxFF)
+                lda     #>(IN + 1)
+                sta     SA + 1
                 jsr     MKSTR           ; the name
                 ldx     #R0
                 ldy     #R2
@@ -869,18 +903,20 @@ OCAT:           stz     OBASE
                 jsr     LISTINFO        ; (OBJ, LEN: it, its length)
                 jsr     R2TOR0
                 jsr     APPEND          ; the name at the list's end
-@next:          lda     EP              ; EP += the entry length
-                clc
-                adc     ELEN
-                sta     EP
-                bcc     @1
-                inc     EP + 1
-@1:             dec     ECNT
-                bne     @entry
-                bra     @block          ; the block is done: the next
-@end:           stz     EPB
-                jsr     OKEND
-                jmp     POP             ; R0 = the list, off the stack
+                bra     @entry
+@skip:          lda     #0              ; the rest of the block: 512 -
+                sec                     ; BUSED bytes
+                sbc     BUSED
+                sta     RWCNT
+                lda     #>512
+                sbc     BUSED + 1
+                sta     RWCNT + 1
+                ora     RWCNT
+                beq     @next
+                jsr     READBUF
+                bcc     @next
+                jmp     @end
+@next:          jmp     @block
 
 ; ---------------------------------------------------------------------------
 ; File handles: a file held open for many reads and writes.
@@ -1213,8 +1249,6 @@ HMAKE:          stz     HTRY
                 jsr     BUFPG
                 sta     OPENP + 4
                 MLICALL M_OPEN, OPENP
-                ldx     #>FBUF          ; (FBUF again, for the others)
-                stx     OPENP + 4
                 bcc     @open
                 cmp     #E_FOPEN        ; open, or too many: collect and
                 beq     @again          ; try again, once
@@ -2369,8 +2403,11 @@ PLACE:          lda     GV              ; at the start of a pass?
                 bpl     @hlive
                 lsr     a
                 bcs     @hlive
-                ldx     PREF            ; no (pass 1): close its file now,
-                stx     GCLOSEP + 1     ; while its buffer is as ProDOS
+                ldx     PREF            ; the one-shot file's: kept until
+                cpx     ONEREF          ; CLOSE1
+                beq     @keep
+                stx     GCLOSEP + 1     ; no (pass 1): close its file now,
+                                        ; while its buffer is as ProDOS
                 lda     GF              ; left it.  (GF is A4L, $42:
                 pha                     ; ProDOS's driver call puts its
                 lda     GF + 1          ; command and unit there, as CLOSE
@@ -2842,12 +2879,14 @@ OPENEOF:        jsr     OPENF
                 lda     EOF + 2
 @rts:           rts
 ; OPENF: its reference number goes in the parameters of READ, WRITE and
-; the EOF calls.  ProDOS keeps the file's buffer at FBUF.
-OPENF:          MLICALL M_OPEN, OPENP
+; the EOF calls.  The file has a handle, as os.open's (HMAKE), with its
+; buffer in the heap after it; nothing keeps the handle, but while it is
+; the one-shot file (ONEREF) the collector keeps it as if it were kept
+; (PLACE), until CLOSE1.  (So the heap may move: a raw pointer into it
+; must be fetched again after OPENF.)
+OPENF:          jsr     HMAKE           ; (R0 = the handle)
                 bcs     @rts
                 lda     OPENREF
-                sta     RWREF
-                sta     EOFREF
                 sta     ONEREF          ; (for CLOSE1)
 @rts:           rts
 
@@ -2862,17 +2901,23 @@ WRITEBUF:       MLICALL M_WRITE, RWP
                 rts
 
 ; Close the one-shot file, if one is open (OKEND: and os.error() is 0,
-; as after a success).  Handles' files stay open.  (It can't fail in a
-; way that matters.)
+; as after a success).  Handles' files stay open.  Its handle is no
+; longer kept: if ProDOS can't close the file (the disk taken out), the
+; handle stays in HADDR, as a dropped one does, for the collector to
+; close (PLACE); otherwise it is forgotten.
 OKEND:          stz     OSERR
-CLOSE1:         lda     ONEREF
+CLOSE1:         ldx     ONEREF
                 beq     @rts
-                sta     CLOSEP + 1
+                stx     CLOSEP + 1
                 stz     ONEREF
                 MLICALL M_CLOSE, CLOSEP
+                bcs     @rts
+                ldx     CLOSEP + 1
+                stz     HADDRL,x
+                stz     HADDRH,x
 @rts:           rts
 
-; os.save's output routine (CSW): A, into DBUF, and the file when that is
+; os.save's output routine (CSW): A, into IN, and the file when that is
 ; full.  Keeps A, X and Y.
 ; It follows what it prints, to know where a row may be broken: STATE is
 ; 0 in code, 1 in a string, 2 just after a \ in a string (the next
@@ -2924,8 +2969,8 @@ SAVOUT:         pha
                 lda     #$0D            ; the Return in place of the
                 stz     OCOL            ; space, and a new row
 @put:           sta     PREV
-                ldx     WPOS            ; the character into DBUF
-                sta     DBUF,x
+                ldx     WPOS            ; the character into IN
+                sta     IN,x
                 inx
                 stx     WPOS
                 bne     @done
@@ -2935,7 +2980,7 @@ SAVOUT:         pha
                 pla
                 rts
 
-; Write the WPOS bytes in DBUF (256 if WPOS is 0) to the file, unless a
+; Write the WPOS bytes in IN (256 if WPOS is 0) to the file, unless a
 ; write has failed already.
 ; WPOS becomes 0.  A failed write's error goes in OSERR, for OSAVE.
 WFLUSH:         lda     WPOS            ; RWCNT = WPOS, or 256 for 0
@@ -2944,8 +2989,8 @@ WFLUSH:         lda     WPOS            ; RWCNT = WPOS, or 256 for 0
                 bne     @1
                 inc     RWCNT + 1
 @1:             stz     WPOS
-                stz     RWBUF           ; (<DBUF is 0)
-                lda     #>DBUF
+                stz     RWBUF           ; (<IN is 0)
+                lda     #>IN
                 sta     RWBUF + 1
                 lda     OSERR
                 bne     @rts            ; (a write has failed: no more)
@@ -2957,65 +3002,71 @@ WFLUSH:         lda     WPOS            ; RWCNT = WPOS, or 256 for 0
 ; ---------------------------------------------------------------------------
 ; Data.
 
-OSERR:          .byte   0               ; the last error (os.error)
-OBASE:          .byte   0               ; the fallback's argument (FAIL)
-WPOS:           .byte   0               ; os.save: bytes in DBUF,
-OCOL:           .byte   0               ; the row's length so far,
-STATE:          .byte   0               ; 0 code, 1 string, 2 escape,
-PREV:           .byte   0               ; and the last character
-ELEN:           .byte   0               ; os.cat: a directory's entry
-EPB:            .byte   0               ; length and entries per block,
-ECNT:           .byte   0               ; and entries left in the block
+; Variables in the free memory at $1110-$117F (below the collector's,
+; outside the heap), which the loader zeroes: they need no room here.
+LOWV    = $1110
+OSERR   = LOWV + 0                      ; the last error (os.error)
+OBASE   = LOWV + 1                      ; the fallback's argument (FAIL)
+WPOS    = LOWV + 2                      ; os.save: bytes in IN,
+OCOL    = LOWV + 3                      ; the row's length so far,
+STATE   = LOWV + 4                      ; 0 code, 1 string, 2 escape,
+PREV    = LOWV + 5                      ; and the last character
+ELEN    = LOWV + 6                      ; os.cat: a directory's entry
+EPB     = LOWV + 7                      ; length and entries per block,
+ECNT    = LOWV + 8                      ; entries left in the block,
+BUSED   = LOWV + 9                      ; and its bytes read so far
 ; A block's start (2 bytes), length (2), first page and the page after its
 ; last: MKBLOCK's at RS, MEMHOOK's at RS + 6 (PAGES).
-RS:             .word   0
-RL:             .word   0
-RSP:            .byte   0
-REP:            .byte   0
-                .res    6
-MANY:           .byte   0               ; there may be blocks (MEMHOOK)
-ONEREF:         .byte   0               ; the one-shot file (0: none)
-HADDRL:         .res    9               ; HADDR + r: the address of the
-HADDRH:         .res    9               ; handle with reference number r
+RS      = LOWV + 11
+RL      = LOWV + 13
+RSP     = LOWV + 15
+REP     = LOWV + 16
+                                        ; (6 more bytes)
+MANY    = LOWV + 23                     ; there may be blocks (MEMHOOK)
+ONEREF  = LOWV + 24                     ; the one-shot file (0: none)
+HADDRL  = LOWV + 25                     ; HADDR + r: the address of the
+HADDRH  = LOWV + 34                     ; handle with reference number r
                                         ; (1 to 8; 0 if none)
-HTRY:           .byte   0               ; HMAKE: collected once already
-HA:             .word   0               ; an address, for FINDH and HLOOK
-NEXTH:          .word   0               ; PLACE: the next handle, its
-NEXTR:          .byte   0               ; reference number,
-HFLAG:          .byte   0               ; this object is one,
-BPEND:          .byte   0               ; one's buffer is to move: once
-BPENDE:         .byte   0               ; past this page, where it was
-POLD:           .word   0               ; and where it went (also SHIFT's
-PNEW:           .word   0               ; flags)
-PREF:           .byte   0               ; BUFMOVE: the file, the old
-OWP:            .byte   0               ; buffer's page, the new one's,
-NWP:            .byte   0
-ENDPG:          .byte   0               ; and the page after it
-BMSET:          .byte   0               ; BITMAP4: set or clear, and the
-BMBIT:          .byte   0               ; bit
-CXSAVE:         .byte   0               ; CXOFF: RDCXROM
-DROPF:          .byte   0               ; SHIFT: drop the next object
-MARK:           .res    3               ; HLEFT: the file's mark
-SLOTN:          .byte   0               ; SLOTARG: $Cn for slot n
-KSAVE:          .word   0               ; SETKSW: the input hook it had
-FREED:          .byte   0               ; MEMHOOK: a block was given up
+HTRY    = LOWV + 43                     ; HMAKE: collected once already
+HA      = LOWV + 44                     ; an address, for FINDH and HLOOK
+NEXTH   = LOWV + 46                     ; PLACE: the next handle, its
+NEXTR   = LOWV + 48                     ; reference number,
+HFLAG   = LOWV + 49                     ; this object is one,
+BPEND   = LOWV + 50                     ; one's buffer is to move: once
+BPENDE  = LOWV + 51                     ; past this page, where it was
+POLD    = LOWV + 52                     ; and where it went (also SHIFT's
+PNEW    = LOWV + 54                     ; flags)
+PREF    = LOWV + 56                     ; BUFMOVE: the file, the old
+OWP     = LOWV + 57                     ; buffer's page, the new one's,
+NWP     = LOWV + 58
+ENDPG   = LOWV + 59                     ; and the page after it
+BMSET   = LOWV + 60                     ; BITMAP4: set or clear, and the
+BMBIT   = LOWV + 61                     ; bit
+CXSAVE  = LOWV + 62                     ; CXOFF: RDCXROM
+DROPF   = LOWV + 63                     ; SHIFT: drop the next object
+MARK    = LOWV + 64                     ; HLEFT: the file's mark
+SLOTN   = LOWV + 67                     ; SLOTARG: $Cn for slot n
+KSAVE   = LOWV + 68                     ; SETKSW: the input hook it had
+FREED   = LOWV + 70                     ; MEMHOOK: a block was given up
 GPASS:          .byte   1               ; PLACE: 0 in the collector's pass
                                         ; 1, 1 in pass 2
-BNEXT:          .byte   0               ; PLACE: the next block's page
-HS:             .word   0               ; PLACE: the object's size
-SPC:            .word   0               ; SHIFT: where the next object
-SPP:            .word   0               ; goes, where this one goes, its
-SPS:            .word   0               ; size, the page of its end + 2,
-SPE:            .byte   0
-SHO:            .word   0               ; how far it moves (or its run),
-GAPEND:         .word   0               ; and the end of the gaps' table
-NPAGES          = >DBUF                 ; (no block is at DBUF or above)
+BNEXT   = LOWV + 71                     ; PLACE: the next block's page
+HS      = LOWV + 72                     ; PLACE: the object's size
+SPC     = LOWV + 74                     ; SHIFT: where the next object
+SPP     = LOWV + 76                     ; goes, where this one goes, its
+SPS     = LOWV + 78                     ; size, the page of its end + 2,
+SPE     = LOWV + 80
+SHO     = LOWV + 81                     ; how far it moves (or its run),
+GAPEND  = LOWV + 83                     ; and the end of the gaps' table
+LOWLEN  = 85
+                .assert LOWV + LOWLEN <= DSLOT, error, "LOWV"
+NPAGES          = >RUN                  ; (no block is at RUN or above)
 USED:           .res    NPAGES          ; nonzero: page X is a block's
 
 ; The MLI calls' parameter lists, each starting with its number of
 ; parameters.
 OPENP:          .byte   3               ; OPEN: the path, the buffer,
-                .word   PATH, FBUF
+                .word   PATH, 0         ; (the buffer: HMAKE's)
 OPENREF:        .byte   0               ; and the reference number it gives
 RWP:            .byte   4               ; READ and WRITE
 RWREF:          .byte   0               ; the file,

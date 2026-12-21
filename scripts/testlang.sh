@@ -2417,6 +2417,58 @@ for (let i = 0; i < 9; i += 1) {LBRACE}
 >[k[8], os.error(), k[3].read()]
 [0, 66, "x"]' 12
 
+# The functions that open a file and close it in one call have its
+# buffer in the heap too, kept while the call runs: os.readfile and
+# os.cat, again and again, collect in the middle of some calls.
+checktail "one-shot files' buffers in the heap" 'let b = "0123456789"
+for (let i = 0; i < 8; i += 1) {LBRACE}
+b = b + b {RBRACE}
+{WAIT6}os.writefile("BIG", b)
+{WAIT6}let ok = true
+let c = 0
+for (let i = 0; i < 20; i += 1) {LBRACE}
+let x = os.readfile("BIG")
+ok = ok && x == b
+c += os.cat().length() {RBRACE}
+{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}[ok, c, b.length()]
+' \
+'>[ok, c, b.length()]
+[true, 140, 2560]' 8
+
+# os.bload at $2000, over the heap's objects: they move up out of its
+# way, the call's own file (its handle and buffer) with them.
+checktail "os.bload moves its own file's buffer" 'let g = gr.page(1)
+{WAIT6}gr.hoval(g, 140, 96, 100, 60)
+{WAIT}let s1 = 0
+for (let i = 0; i < 8192; i += 16) {LBRACE}
+s1 += hw.peek(8192 + i) {RBRACE}
+{WAIT9}os.bsave(g.mem, "P")
+{WAIT9}g = null
+let k = []
+for (let i = 0; i < 300; i += 1) {LBRACE}
+k.push([i, "s" + to.str(i)]) {RBRACE}
+{WAIT9}{WAIT9}hw.peek(243)
+let t = os.bload("p", 8192)
+{WAIT9}{WAIT9}{WAIT9}hw.peek(243)
+let s2 = 0
+for (let i = 0; i < 8192; i += 16) {LBRACE}
+s2 += hw.peek(8192 + i) {RBRACE}
+{WAIT9}[s1 == s2, s1, k[299], hw.peek(134)]
+os.open("P").read(2).length()
+{WAIT6}' \
+'>hw.peek(243)
+124
+>let t = os.bload("p", 8192)
+>hw.peek(243)
+111
+>let s2 = 0
+>for (let i = 0; i < 8192; i += 16) {
++  s2 += hw.peek(8192 + i) }
+>[s1 == s2, s1, k[299], hw.peek(134)]
+[true, 56803, [299, "s299"], 64]
+>os.open("P").read(2).length()
+2' 6
+
 # math's functions from the disk, and the ROM's still there.
 check "math from the disk" 'let m = math
 [m.pi(),m.sin(1),m.cos(1),m.tan(1)]
@@ -2754,12 +2806,12 @@ let h = gr.page(2)
 {WAIT9}[p(133), p(134), p(243), k[0]]
 ' \
 '>[p(133), p(134), p(243)]
-[79, 112, 64]
+[79, 112, 69]
 >let k = []
 >for (let i = 0; i < 200; i += 1) {
 +  k.push([i, "t" + to.str(i)]) }
 >[k[199], p(243)]
-[[199, "t199"], 130]
+[[199, "t199"], 136]
 >gr.page(2)
 ?memory in use error
 >k = k.slice(150)
@@ -2767,7 +2819,7 @@ let h = gr.page(2)
 >for (let i = 0; i < 400; i += 1) {
 +  j = [i, i, i, i, i] }
 >[k[49], p(243), k.length()]
-[[199, "t199"], 114, 50]
+[[199, "t199"], 153, 50]
 >g = null; t = null
 >let h = gr.page(2)
 >[p(133), p(134), p(243), k[0]]

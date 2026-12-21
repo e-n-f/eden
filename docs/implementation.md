@@ -115,7 +115,7 @@ not. `src/lang/zp.s` has every address, with comments.
 | $90–$AD | The floating point (`fp.s`); $A0, $A2, $AA and $AB in it are free |
 | $AE–$B0 | Free |
 | $B1–$C6 | The parser's brackets, the editor, the lister and `to.val` |
-| $C7–$CF | EDEN.SYSTEM: `os.cat`'s entry, `gr`'s point, colour and shape state |
+| $C7–$CF | EDEN.SYSTEM: `gr`'s point, colour and shape state ($C7–$C8 are free) |
 | $D0–$FF | The interpreter: pointers, string views, the value stack pointer, the heap's next free byte, the lexer, scratch; `GOVF` at $FF |
 | $0100–$01FF | The 6502 stack. `FOUT` builds a number's text at its bottom. Nesting stops with `too complex` well before it fills |
 | $0200–$02FF | `IN`: the row being lexed, or a line `con.input` or `os.gets(slot)` reads (or keys `os.read(slot, n)` does), or what `to.str` captures |
@@ -123,13 +123,15 @@ not. `src/lang/zp.s` has every address, with comments.
 | $0350–$0369 | `PKGRAM`: the six packages' tables, then `VSTOPH` and the hooks: `GCHOOK`, `PRHOOK`, `SIDXHK` (a string's `indexOf`), and the heap's for memory blocks, `HOLEHK` and `PLACEHK` (copied from the ROM by `COLD`, or put there by EDEN.SYSTEM) |
 | $0400–$07FF | Text page 1: the screen, which is also the editor's text |
 | $0800–$0FFF | `CODEBUF`: the tokens of the entry being parsed and run (the limit on one entry) |
-| $1000–$117F | The parser's tables: where each local's name is in the code (`SCOPES`) and where each nested function's names start (`FBASE`) |
+| $1000–$110F | The parser's tables: where each local's name is in the code (`SCOPES`) and where each nested function's names start (`FBASE`) |
+| $1110–$117F | Free in Eden; EDEN.SYSTEM keeps most of its variables there (`LOWV`), which its loader zeroes |
 | $1180–$11FF | The collector's variables |
 | $1200–$1EFF | The collector's mark stack: 1,664 object addresses |
-| $1F00–$BFFF | The heap, growing up from $1F00 (`HEAPLO`), and the value stack, growing down from `VSTOPH` × 256: $C000, or $9600 with EDEN.SYSTEM, whose memory is $9600–$BEFF. With EDEN.SYSTEM, memory blocks (a page `gr` draws on, or a file `os.bload` loaded) may be anywhere from $2000 up, and the heap goes round them |
+| $1F00–$BFFF | The heap, growing up from $1F00 (`HEAPLO`), and the value stack, growing down from `VSTOPH` × 256: $C000, or $9C00 with EDEN.SYSTEM, whose memory is $9C00–$BEFF. With EDEN.SYSTEM, memory blocks (a page `gr` draws on, or a file `os.bload` loaded) may be anywhere from $2000 up, and the heap goes round them |
 
-So the heap is about 40K in Eden and 29.75K in Extended Eden, less
-8K for each hi-res page `gr` has and 1K for each open file. Aux
+So the heap is about 40K in Eden and 31.25K in Extended Eden, less
+8K for each hi-res page `gr` has and about 1.25K for each open file
+(a one-shot function's too, while it runs). Aux
 memory (another 46K or so) would need the bank switched around the
 roughly 130 places that read or write heap objects, which there has
 not been room for.
@@ -557,14 +559,15 @@ turns ld65's label file into equates), and `tools/prodos.py` makes a
 and the Eden code in `disk/`. ProDOS loads EDEN.SYSTEM at $2000 and runs
 it. It checks that the ROM's $E000 jumps to the `COLD` it was built with
 (otherwise it says so and quits), copies its resident part to
-$9C00–$BEFF, puts its own package tables in `PKGRAM` with `VSTOPH` $96
+$9C00–$BEFF, puts its own package tables in `PKGRAM` with `VSTOPH` $9C
 (the value stack starts below its memory) and its hooks (below), and
 starts the language at `COLDOS`, which makes the heap, empty, over the
-loader. Its memory, from $9600: a block for `os.cat`'s directory or
-`os.save`'s output ($9600–$97FF), ProDOS's buffer for the file an `os`
-function opens and closes in one call ($9800–$9BFF), and its code
-($9C00–$BEFF;
-`RUN`, the lowest page it fits below, sets the rest). These pages
+loader. Its memory is its code ($9C00–$BEFF; `RUN` is the lowest page
+it fits below) and most of its variables, at $1110–$117F (`LOWV`),
+which the loader zeroes; every file's buffer is in the heap (below).
+`os.cat` reads the directory a piece at a time (a block's links, an
+entry, the rest of the block) into `IN`, and `os.save` collects its
+output there, 256 bytes at a time: the printer doesn't use `IN`. These pages
 aren't marked in ProDOS's memory map, since ProDOS refuses buffers in
 marked pages.
 
@@ -682,7 +685,14 @@ block's way (or whose buffer is: `INWAY`) $500 up at least, as a run of
 its own, drops the old dead object, leaves a gap to the new buffer's
 end, and has ProDOS copy the buffer as soon as the run is copied
 (`SHHAND`). `os.open` and `os.creat` collect and try again once if
-ProDOS says the file is open already or too many are. Its methods are `os`'s
+ProDOS says the file is open already or too many are. The functions
+that open a file, use it and close it in one call (`os.readfile`,
+`os.bload` and the others) open it the same way (`OPENF`, `HMAKE`),
+with nothing keeping the handle; while it is the one-shot file
+(`ONEREF`), `PLACE` keeps it as if it were live, until `CLOSE1` closes
+it (if ProDOS can't, it is left in `HADDR` as a dropped handle is, for
+the collector). So the heap may move while one runs: `os.writefile`
+takes its view of a string after opening the file. Its methods are `os`'s
 functions, as any block's are; `os.read` and `os.write` with a handle
 first read and write at the file's mark, `h.read(n)` asks for no more
 than is left (`GET_EOF` less `GET_MARK`), so the string is the right
@@ -727,7 +737,8 @@ a quarter is walked from (a, 0) to (0, b), moving across, down or both
 at each step from a 32-bit error term, and each point is plotted in the
 four quarters (`EDOT4`), once where two of them are the same dot (on an
 axis), and not where it is off the screen. The terms (`EV`) are kept in
-`os.cat`'s directory buffer, which is free while `gr` draws, and set up
+the collector's mark stack (`MSTK`), which is free while `gr` draws, as
+drawing allocates nothing, and set up
 by repeated adding (`ESTEPS`), since the radii are bytes. Its zero page is $15–$1F and $C9–$CF. Its `HMASK` is not at $30, so lo-res
 `COLOR` survives hi-res drawing. Each hi-res function starts by reading
 its graphics context (`GCTX`): the dict's `"mem"`, which must be a
