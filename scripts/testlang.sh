@@ -1712,6 +1712,30 @@ os.readfile("x")
 readfile
 ?unknown name error'
 
+# with: the value is kept while the block runs, and its name is the
+# block's.  Without EDEN.SYSTEM there is nothing to close.
+check "with" 'with (let x = [1]) {LBRACE}
+x[0] = 2; con.print(x) {RBRACE}
+x
+let f = () => {LBRACE}
+with (let y = 3) {LBRACE} return y {RBRACE}{RBRACE}
+{WAIT6}[f(), f]
+' \
+'>with (let x = [1]) {
++  x[0] = 2; con.print(x) }
+[2]
+>x
+x
+?unknown name error
+>let f = () => {
++  with (let y = 3) { return y }}
+>[f(), f]
+[3, () => {
+  with (let y = 3) {
+    return y
+  }
+}]'
+
 check "gr without a disk" '[gr, os]
 gr.page(1)
 ' \
@@ -2426,6 +2450,99 @@ check "os.new with EDEN.SYSTEM" 'let a = 1\nos.new(); 5\nto.keys()\ncon.clear()\
 >con.clear()
 clear
 ?unknown name error'
+
+# with closes a file at the block's end, or however it is left: return,
+# break, an error.  The name is the block's.
+checktail "with closes files" 'let a = 0
+with (let f = os.creat("W1")) {LBRACE}
+a = f; f.write("hi") {RBRACE}
+{WAIT6}[a, os.readfile("W1")]
+{WAIT6}f
+let r = (n) => {LBRACE}
+with (let f = os.open("W1")) {LBRACE}
+a = f; return f.read(n) {RBRACE}{RBRACE}
+{WAIT6}[r(1), a]
+{WAIT6}for (let i = 0; i < 3; i += 1) {LBRACE}
+with (let f = os.open("W1")) {LBRACE}
+a = f; break {RBRACE}{RBRACE}
+{WAIT6}a
+with (let f = os.open("W1")) {LBRACE}
+a = f; 1 + null {RBRACE}
+{WAIT6}a
+' \
+'>with (let f = os.creat("W1")) {
++  a = f; f.write("hi") }
+>[a, os.readfile("W1")]
+[<file closed>, "hi"]
+>f
+f
+?unknown name error
+>let r = (n) => {
++  with (let f = os.open("W1")) {
++    a = f; return f.read(n) }}
+>[r(1), a]
+["h", <file closed>]
+>for (let i = 0; i < 3; i += 1) {
++  with (let f = os.open("W1")) {
++    a = f; break }}
+>a
+<file closed>
+>with (let f = os.open("W1")) {
++  a = f; 1 + null }
+?type error
+>a
+<file closed>'
+
+# with gives a graphics context's page back at once (its block is then
+# of nothing), and the screen goes back to text if it showed it.
+checktail "with and gr.page" 'let p = 0
+let d = () => {LBRACE}
+with (let g = gr.page(1)) {LBRACE}
+p = g; gr.show(g) {RBRACE}{RBRACE}
+{WAIT6}d(); [p.mem, hw.peek(49178) > 127]
+d
+gr.show(gr.page(2)); hw.peek(49178)
+con.text()
+let q = 24576
+{WAIT6}with (let b = os.bload("DRAW", q)) {LBRACE}
+p = b; con.print(b) {RBRACE}
+{WAIT6}p
+' \
+'[<0 bytes at 0>, true]
+>d
+() => {
+  with (let g = gr.page(1)) {
+    p = g
+    gr.show(g)
+  }
+}
+>gr.show(gr.page(2)); hw.peek(49178)
+13
+>con.text()
+>let q = 24576
+>with (let b = os.bload("DRAW", q)) {
++  p = b; con.print(b) }
+<250 bytes at 24576>
+>p
+<0 bytes at 0>'
+
+# Up to 12 withs may be open at once; an error closes them all.
+check "with's limit" 'let n = (k) => {LBRACE}
+with (let f = k) {LBRACE}
+return k > 0 ? n(k - 1) : 0 {RBRACE}{RBRACE}
+n(11)
+n(12)
+n(11)
+' \
+'>let n = (k) => {
++  with (let f = k) {
++    return k > 0 ? n(k - 1) : 0 }}
+>n(11)
+0
+>n(12)
+?too complex error
+>n(11)
+0'
 
 # The functions that open a file and close it in one call have its
 # buffer in the heap too, kept while the call runs: os.readfile and

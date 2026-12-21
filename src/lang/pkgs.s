@@ -260,7 +260,8 @@ PRSA:           jsr     GETCH0          ; each character, until none are
 ; a function, s.indexOf is an unknown method, and with no memory blocks
 ; there is nothing for the heap to step over: HOLEHK and PLACEHK are
 ; code in page 3 that does nothing (an object that doesn't fit below
-; HEAPLIM, $FF, doesn't fit at all).
+; HEAPLIM, $FF, doesn't fit at all), as is WITHHK (nothing that with
+; could close is made without EDEN.SYSTEM).
 PKGTABS:        .word   NOTAB, OSTABR, MATHTAB, TOTAB, HWTAB, CONTAB ; C_GR …
                 .byte   >VSTOP
                 .word   ISRTS, PRFN
@@ -269,6 +270,8 @@ PKGTABS:        .word   NOTAB, OSTABR, MATHTAB, TOTAB, HWTAB, CONTAB ; C_GR …
                 rts
                 .byte   0
                 rts                     ; (PLACEHK)
+                .byte   0, 0
+                rts                     ; (WITHHK)
                 .byte   0, 0
 PKGEND:
                 .assert C_OS = C_GR + 1 && C_CON = C_GR + 5, error, "PKGTABS order"
@@ -610,6 +613,15 @@ HPOKE:          lda     #1              ; the byte
                 jmp     ENULL
 
         .pushseg
+        .segment "LANG"                 ; (for room)
+; hw.call(address): JSR there.  Gives null.
+; (@go jumps through the address in R1 + 1, so the machine code's RTS
+; comes back after the JSR @go.)
+HCALL:          jsr     ARGINT0
+                jsr     @go
+                jmp     ENULL
+@go:            jmp     (R1 + 1)
+
         .segment "LANGCE"               ; (for room: a handler there runs
                                         ; with the $Cxxx ROM switched in)
 ; hw.pdl(n): paddle n (0 to 3), 0 to 255.  (Reading one right after
@@ -623,13 +635,6 @@ HPDL:           ldx     #4
 
         .popseg
 
-; hw.call(address): JSR there.  Gives null.
-; (@go jumps through the address in R1 + 1, so the machine code's RTS
-; comes back after the JSR @go.)
-HCALL:          jsr     ARGINT0
-                jsr     @go
-                jmp     ENULL
-@go:            jmp     (R1 + 1)
 
 ; ---------------------------------------------------------------------------
 ; math (and to.chr, to.code), in the internal $Cxxx ROM: MCALL, called by

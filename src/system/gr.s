@@ -82,6 +82,9 @@ LOPAGE  = $C054                         ; page 1
 HIPAGE  = $C055                         ; page 2
 LORES   = $C056
 HIRESSW = $C057
+RDTEXT  = $C01A                         ; bit 7: text shown
+RDPAGE2 = $C01C                         ; bit 7: page 2 shown
+RDHIRES = $C01D                         ; bit 7: hi-res
 
 WNDTOP  = $22
 GCOLOR  = $30                           ; the Monitor's lo-res colour

@@ -19,7 +19,7 @@ A program that uses only the first works in both. In plain Eden, a function of `
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
 what to cut. The ROM language is about 11,800 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 133 bytes are free, in pieces (83 of them in
+ROM and the Monitor's free blocks; about 60 bytes are free, in pieces (10 of them in
 $D000–$F7FF). EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
@@ -218,12 +218,41 @@ string gives a one-character string.
 | `for (x in c) { … }` | over a list's values, a string's characters or a dict's keys; `let x` also allowed |
 | `break`, `continue` | in a loop |
 | `return expr` | in a function; `return` alone returns null |
+| `with (let x = expr) { … }` | runs the block with `x`, then closes `x`'s value, however the block is left (below) |
 | `{ … }` | a block |
 
 Bodies of `if`, `else` and `for` must be blocks in braces, or another `if` (so
 `else if` works, as does `for (x in l) if (x > 0) { … }`); in a list or dict literal
 the body may also be an element (see "`for` in a list or dict literal"). Assignment is a statement,
 not an expression: `a = b = 1` is a syntax error, and so is `let a, b`.
+
+**`with`** is for things that should be let go of as soon as they are done with,
+rather than at the next garbage collection: an open file, a hi-res page. Its variable
+is known only in its block, and its value is closed when the block is done, however
+the block is left: at its end, by `break`, `continue` or `return`, or by an error or
+Ctrl-C. Closing is Extended Eden's (Eden alone has nothing to close):
+
+- an open file is closed, as by `h.close()` (if ProDOS can't close it, it stays open,
+  with no error);
+- a memory block gives its memory back to the heap at once, and is then a block of
+  nothing (`<0 bytes at 0>`); a graphics context gives back its page. If that page is
+  on the screen, the screen goes back to text, as `con.text()` does;
+- anything else is left as it is.
+
+```
+with (let f = os.creat("LOG")) {
+  f.write("one\n"); f.write("two\n")
+}
+with (let g = gr.page(1)) {
+  gr.clear(g); gr.show(g)
+  gr.hplot(g, 0, 0, 279, 191); con.get()
+}
+```
+
+The value can be kept in another variable, but it stays closed: a closed file is
+`?file not open error`, and a context whose page is given back a type error to `gr`.
+Up to 12 `with`s can be open at once (a function that calls itself inside one counts
+once for each call); a 13th is `?too complex error`.
 
 ## Variables
 
@@ -412,7 +441,8 @@ its class were `os` (see "Classes"): `b.length()` is `os.length(b)`, `b.bsave(na
 is `os.bsave(b, name)`, `b.bload_into(name)` is `os.bload_into(b, name)`. While the block is kept,
 its memory is its own: the heap goes round it, and no other block can have it. Once
 nothing refers to the block any more, the next garbage collection gives its memory
-back to the heap. A block can be anywhere in the heap's memory from $2000 up to a page
+back to the heap; at the end of a `with` that has it (see "Statements"), it is given
+back at once. A block can be anywhere in the heap's memory from $2000 up to a page
 below the value stack, or in page 3's free bytes, $0300–$033F. In the heap's memory it
 takes whole 256-byte pages: two blocks can't share one.
 
@@ -528,7 +558,7 @@ file you have written before you switch the computer off. If ProDOS can't close 
 was taken out, say), `h.close` fails and the file stays open, to be closed again once
 it can. A file nothing refers to
 any more is closed by the next garbage collection, but close files yourself all the
-same: ProDOS has room for only 8 open files (`?too many files error`), and won't open
+same (or open them with `with`, which closes them at its block's end): ProDOS has room for only 8 open files (`?too many files error`), and won't open
 one that is already open (`?file open error`, 80). `os.open` and `os.creat` collect
 garbage and try once more when ProDOS says either, so a file whose handle was dropped
 can be opened again; but `os.open("NOTES")` while an earlier `os.open("NOTES")` is
@@ -650,7 +680,7 @@ there:
 
 | Where | Used | Free | What can go there |
 |---|---|---|---|
-| $D000–$F7FF | 10,158 | 82 | anything |
+| $D000–$F7FF | 10,230 | 10 | anything |
 | The internal $Cxxx ROM | 1,263 | 41 | the collector, and what `MCALL` switches it in for: methods and package functions |
 | The Monitor's and the disassembler's free blocks | 493 | 9 | small pieces at fixed addresses, mostly the editor |
 
@@ -696,6 +726,7 @@ These are the parts that could go, with the ROM they would free and what would b
 | `hw.pdl` | 21 | $D000 | |
 | `con.home` | 15 | $D000 | `hw.call(64600)` |
 | `con.text` | 18 | $D000 | `hw.peek(49236)` and `hw.call(64313)` |
+| `with` | 72 | $D000 | files and pages are let go of by `h.close()` or the collector |
 | `for` in list and dict literals | 78 | $D000 | `push` in a loop, or setting keys in a loop |
 | Classes (`"class"` in `d.f(x)`) | 74 | $D000 | `gr.hplot(g, …)` only; a dict's functions aren't passed the dict |
 | `hw` | 71 | $D000 | no way to reach the machine without EDEN.SYSTEM |

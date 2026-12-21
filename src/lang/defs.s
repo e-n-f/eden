@@ -185,6 +185,9 @@ T_RETURN = $48                          ; (a keyword too)
 T_ARROW  = $49                          ; =>
 T_FUNC   = $4A                          ; the ( of a function: locals,
                                         ; parameters, length (2 bytes)
+T_WITH   = $4C                          ; (a keyword too; not $4B, which
+                                        ; the lister would take for the
+                                        ; closer of T_FUNC: LOPENS)
 T_OPEQ   = $40                          ; ORed with N_ADD-N_BXOR: += … ^=
                                         ; (tokens $50-$56)
 
@@ -253,7 +256,18 @@ PLACEHK  = PKGRAM + 23                  ; the collector's, for each object
                                         ; file's PLACE, which moves GF past
                                         ; memory blocks the object doesn't
                                         ; fit below
-PKGRAMEND = PKGRAM + 26
+WITHHK   = PKGRAM + 26                  ; with's (WITH, stmt.s): C set,
+                                        ; push R2, the value, to close when
+                                        ; it is no longer on the value
+                                        ; stack; C clear, the value at VSP
+                                        ; if it is one is dropped, and
+                                        ; those no longer there closed
+                                        ; (from WITH, CALL and LOOP).
+                                        ; 3 bytes: an RTS (nothing to
+                                        ; close, and nothing pushed), or
+                                        ; a JMP to the .system file's
+                                        ; WITHOP.  Keeps R0
+PKGRAMEND = PKGRAM + 29
 ; to.str's state, after PKGRAM: the row's length so far (up to 255).
 ; It counts its characters in CNT (zp.s), and where the next goes, CAPP,
 ; is A4L (zp.s): only the collector and MOVE use it, and neither runs

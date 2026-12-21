@@ -177,8 +177,9 @@ MOVELEN         = * - MOVEP
 WRONGMSG:       .byte   $0D, "EDEN.SYSTEM WAS BUILT FOR ANOTHER ROM", $0D, 0
 
 ; For PKGRAM (defs.s): the tables, gr to con, then the value stack's top,
-; and the hooks: the collector's and printer's, s.indexOf's, and the
-; heap's, for stepping over memory blocks (STEPBLK and PLACE).
+; and the hooks: the collector's and printer's, s.indexOf's, the
+; heap's, for stepping over memory blocks (STEPBLK and PLACE), and
+; with's (WITHOP).
 ; (The order is that of the packages' constants, C_GR to C_CON; hw and
 ; con are the ROM's own tables, and to is the ROM's with to.val.  The value stack's top is RUN's
 ; page: everything from RUN up is this file's or ProDOS's.)
@@ -188,6 +189,7 @@ PKGINIT:        .word   GRTAB, OSTAB, MATHTAB2, TOTAB2, HWTAB2, CONTAB
                 jmp     SINDEXOF
                 jmp     STEPBLK
                 jmp     PLACE
+                jmp     WITHOP
 PKGLEN          = * - PKGINIT
                 .assert PKGLEN = PKGRAMEND - PKGRAM, error, "PKGRAM"
 
@@ -1082,15 +1084,138 @@ FAILH3:         jmp     FAIL
 OCLOSE:         jsr     OBASE1
                 jsr     HREF
                 bcs     @ok             ; (closed already: true)
-                sta     GCLOSEP + 1
-                MLICALL M_CLOSE, GCLOSEP
+                jsr     CLOSEH
                 bcs     FAILH3          ; (still open)
+@ok:            jmp     OTRUE
+; Close the file of the handle at MP, reference number A: C set, with
+; ProDOS error A, if it can't (and it stays open).
+CLOSEH:         sta     GCLOSEP + 1
+                MLICALL M_CLOSE, GCLOSEP
+                bcs     @rts
                 ldx     GCLOSEP + 1     ; closed: the handle too (A = 0,
                 ldy     #HDRLEN + 4     ; from the MLI)
                 sta     (MP),y
                 stz     HADDRL,x
                 stz     HADDRH,x
-@ok:            jmp     OTRUE
+@rts:           rts
+
+; with's hook (WITHHK, defs.s; WITH in stmt.s).  C set: push R2, the
+; value, and note where it is (WITHL and WITHH: the newest last; too
+; complex past WITHMAX), to close once it is no longer on the value
+; stack.  C clear: if the newest is the value at VSP, as at the end of
+; its with's block, drop it; then close those no longer there, newest
+; first (CLOSEV), as the value stack is below them no longer (after a
+; return, CALL; after an error, LOOP).  (No noted value can be at VSP
+; then: there, VSP is a frame, or the empty stack's top.)  C clear
+; keeps R0, doesn't allocate, and can't fail.
+WITHOP:         ldx     WITHN
+                bcc     @close
+                cpx     #WITHMAX
+                bcs     @cpx
+                jsr     R2TOR0
+                jsr     PUSH
+                ldx     WITHN
+                lda     VSP
+                sta     WITHL,x
+                lda     VSP + 1
+                sta     WITHH,x
+                inc     WITHN
+                rts
+@cpx:           ldx     #ERRCPX
+                jmp     ERROR
+@close:         beq     @rts            ; (none: at once, as after each
+                lda     WITHL - 1,x     ; call)
+                cmp     VSP             ; the newest at VSP: dropped
+                bne     @keep
+                lda     WITHH - 1,x
+                cmp     VSP + 1
+                bne     @keep
+                lda     #3
+                jsr     DROP
+@keep:          ldx     #2
+@save:          lda     R0,x
+                pha
+                dex
+                bpl     @save
+@next:          ldx     WITHN           ; the newest: still on the stack
+                beq     @done           ; (at or above VSP)?
+                lda     WITHL - 1,x
+                cmp     VSP
+                lda     WITHH - 1,x
+                sbc     VSP + 1
+                bcs     @done
+                lda     WITHL - 1,x     ; (no: VSP is past it)
+                sta     HP
+                lda     WITHH - 1,x
+                sta     HP + 1
+                dec     WITHN
+                ldy     #2              ; R0 = it (still there: nothing
+@get:           lda     (HP),y          ; has been pushed since)
+                sta     R0,y
+                dey
+                bpl     @get
+                jsr     CLOSEV
+                bra     @next
+@done:          ldx     #0
+@load:          pla
+                sta     R0,x
+                inx
+                cpx     #3
+                bne     @load
+@rts:           rts
+
+; Close R0, for with: a file handle's file (if ProDOS can't, it stays
+; open, for h.close() or the collector), or a memory block's memory,
+; which it gives back at once (its start and length become 0, so it is
+; a block of nothing); or a graphics context's block (its "mem").  If
+; that memory was the hi-res page on the screen, the screen goes back to
+; text, as con.text() does.  Anything else is left as it is.
+CLOSEV:         lda     R0
+                cmp     #TG_DICT        ; a dict: its "mem"
+                bne     @mem
+                lda     #<(NMEM - HDRLEN)
+                sta     R1 + 1
+                lda     #NPAGE
+                sta     R1 + 2
+                lda     #TG_NAME
+                sta     R1
+                jsr     GETC            ; (null if it has none)
+@mem:           jsr     MEMR0           ; RS, RL: its start and length
+                bcs     @rts            ; (not a block)
+                bne     @block
+                ldy     #HDRLEN + 4     ; a handle: open?
+                lda     (MP),y
+                beq     @rts
+                jmp     CLOSEH
+@block:         ldx     #0              ; its pages, RSP to REP
+                jsr     PAGES
+                bcs     @rts
+                lda     #0              ; no longer a block's
+                jsr     MARKRS
+                ldy     #HDRLEN + 3     ; nor is the object's memory
+@zero:          sta     (MP),y
+                dey
+                cpy     #HDRLEN
+                bcs     @zero
+                jsr     SETLIM          ; (HEAPLIM and VSFLR with it)
+                bit     RDTEXT          ; hi-res shown?
+                bmi     @rts
+                bit     RDHIRES
+                bpl     @rts
+                lda     RDPAGE2         ; the page shown: $20 or $40
+                asl     a
+                lda     #$20
+                bcc     @pg
+                asl     a
+@pg:            cmp     REP             ; in the block's pages?
+                bcs     @rts            ; (at or past the end)
+                adc     #$20            ; (and the page's end past the
+                cmp     RSP             ; start)
+                beq     @rts
+                bcc     @rts
+                bit     LOWSCR          ; text, as con.text() does
+                jmp     SETTXT
+@rts:           rts
 
 ; Argument 0, a file handle that is open: its reference number in A, and
 ; into the MLI calls' parameters (SETREF: A's), C clear, with MP the
@@ -2838,6 +2963,10 @@ WFLUSH:         ldy     #0              ; WPOS bytes, or 256 for 0
 ; Variables in the free memory at $1110-$117F (below the collector's,
 ; outside the heap), which the loader zeroes: they need no room here.
 LOWV    = $1110
+PATH    = $11A0                         ; a path: a length, then the
+                                        ; characters (65 bytes, past the
+                                        ; collector's variables)
+                .assert PATH >= GT + 2 && PATH + 65 <= MSTK, error, "PATH"
 OSERR   = LOWV + 0                      ; the last error (os.error)
 OBASE   = LOWV + 1                      ; the fallback's argument (FAIL)
 WPOS    = LOWV + 2                      ; os.save: bytes in IN,
@@ -2887,7 +3016,11 @@ SPP     = LOWV + 76                     ; goes, where this one goes, its
 SPS     = LOWV + 78                     ; size, the page of its end + 2,
 SPE     = LOWV + 80
 SHO     = LOWV + 81                     ; and how far it moves
-LOWLEN  = 83                            ; (LOWV + 24, 56, 58, 61, 63 to 66,
+WITHN   = LOWV + 83                     ; with: how many values to close,
+WITHL   = LOWV + 84                     ; and where each is on the value
+WITHH   = LOWV + 84 + WITHMAX           ; stack (WITHOP)
+WITHMAX = 12
+LOWLEN  = 84 + 2 * WITHMAX              ; (LOWV + 24, 56, 58, 61, 63 to 66,
                                         ; 72 and 73 are free)
                 .assert LOWV + LOWLEN <= DSLOT, error, "LOWV"
 NPAGES          = >RUN                  ; (no block is at RUN or above)
@@ -2947,7 +3080,6 @@ QUITP:          .byte   4, 0            ; QUIT: the standard quit,
                 .word   0               ; with nothing else
                 .byte   0
                 .word   0
-PATH:           .res    65              ; a length, then the characters
 
         .include "gr.s"
 
