@@ -104,7 +104,8 @@ P2HDR:          sta     PTR2 + 1        ; (and past the header)
 
 ; R0 = element IDX of the list at OBJ.
 GETELEM:        jsr     ELEMAT
-; R0 = the value at PTR2.
+; R0 = the value at PTR2, copied from the top down, so A = its tag (DMCALL
+; uses that).
 ; HOT: 4% of the time in dict fields, and 1% or more in every benchmark
 ; profiled.  Measure before making it slower (docs/implementation.md,
 ; "Speed").
@@ -270,9 +271,8 @@ DMCALL:         stz     COL             ; no class yet
                 sta     R1 + 1
                 lda     #>(CLASSN - HDRLEN)
                 sta     R1 + 2
-                jsr     GETC
-                lda     R0
-                cmp     #TG_DICT
+                jsr     GETC            ; (for a dict, GETC leaves R0's
+                cmp     #TG_DICT        ; tag in A: GETP2's or ENULL's)
                 bne     @other
                 dec     COL             ; a dict: look in it
                 bra     @look
