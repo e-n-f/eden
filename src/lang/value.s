@@ -326,6 +326,25 @@ INTCHK:         lda     R0              ; (not ISINT: this is on every
                 jsr     INT2FAC         ; (any 24-bit integer is exact)
                 bra     FAC2VAL
 
+; A (low), Y = where the payload of the object that the register at X
+; points to starts, after its header.  (X may be any zero-page address
+; whose next two bytes are the pointer: GROW passes PTR1 - 1.)  Keeps X.
+PAYLD:          ldy     2,x
+                lda     1,x
+                clc
+                adc     #HDRLEN
+                bcc     @1
+                iny
+@1:             rts
+
+; Left operand (R0) in the ARG, right operand (R1) in the FAC.
+; (The FAC is the only register a number can be loaded into, so the left
+; one is loaded there and swapped into the ARG: loading the right one
+; then leaves the ARG alone.)
+LEFTRIGHT:      ldx     #R0
+                jsr     VAL2FAC
+                jsr     WSWAP
+                ldx     #R1             ; (falling into VAL2FAC)
 ; Load the number in the register at X (R0 or R1) into the FAC.  A type
 ; error if it isn't a number.
 VAL2FAC:        lda     0,x
@@ -338,17 +357,17 @@ VAL2FAC:        lda     0,x
                 jmp     MOVFM           ; (A low, Y high)
 @int:           jmp     INT2FAC
 
-; A (low), Y = where the payload of the object that the register at X
-; points to starts, after its header.  (X may be any zero-page address
-; whose next two bytes are the pointer: GROW passes PTR1 - 1.)  Keeps X.
-PAYLD:          ldy     2,x
-                lda     1,x
-                clc
-                adc     #HDRLEN
-                bcc     @1
-                iny
-@1:             rts
+; The routines of fp.s, each FAC = ARG op FAC, indexed by X in FLOATOP.
+FOPTAB:         .word   WFADD, WFSUB, WFMUL, DIVIDE
+FOPJMP:         jmp     (FOPTAB,x)
 
+; Do a floating-point operation on R0 and R1: X is 0 (+), 2 (-), 4 (*)
+; or 6 (/).  The result goes in R0 (FAC2VAL, which it falls into).  (Both
+; must be numbers: VAL2FAC gives a type error otherwise.)
+FLOATOP:        phx
+                jsr     LEFTRIGHT
+                plx
+                jsr     FOPJMP
 ; Make the FAC a value in R0: an integer if it is a whole number in the
 ; integer range, otherwise a new float on the heap (which may collect:
 ; the FAC is not touched by the collector).
@@ -395,28 +414,6 @@ MOVR:           lda     0,x
                 lda     2,x
                 sta     a:2,y
                 rts
-
-; Do a floating-point operation on R0 and R1: X is 0 (+), 2 (-), 4 (*)
-; or 6 (/).  The result goes in R0.  (Both must be numbers: VAL2FAC
-; gives a type error otherwise.)
-FLOATOP:        phx
-                jsr     LEFTRIGHT
-                plx
-                jsr     @call
-                bra     FAC2VAL
-@call:          jmp     (FOPTAB,x)
-; The routines of fp.s, each FAC = ARG op FAC, indexed by X above.
-FOPTAB:         .word   WFADD, WFSUB, WFMUL, DIVIDE
-
-; Left operand (R0) in the ARG, right operand (R1) in the FAC.
-; (The FAC is the only register a number can be loaded into, so the left
-; one is loaded there and swapped into the ARG: loading the right one
-; then leaves the ARG alone.)
-LEFTRIGHT:      ldx     #R0
-                jsr     VAL2FAC
-                jsr     WSWAP
-                ldx     #R1
-                jmp     VAL2FAC
 
 ; ---------------------------------------------------------------------------
 ; Strings.  A view of a string is a pointer and a 16-bit length: SA and
