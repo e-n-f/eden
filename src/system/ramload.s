@@ -65,6 +65,22 @@ RAMGO:          lda     RAMDEV
                 sta     FWT + $100,x
                 inx
                 bne     @main
+.ifdef AUXHEAP
+                sta     RAMWRTON        ; and the same to aux memory (the
+@aux:           lda     RAMMAINIMG,x    ; language's world: ramio.s)
+                sta     FWT,x
+                lda     RAMMAINIMG + $100,x
+                sta     FWT + $100,x
+                inx
+                bne     @aux
+                sta     RAMWRTOFF
+                lda     #<RESETV        ; Reset: main's page 3, which is
+                sta     SOFTEV          ; what the Monitor reads after it
+                lda     #>RESETV        ; (COLD's goes to aux's)
+                sta     SOFTEV + 1
+                eor     #$A5
+                sta     PWREDUP
+.endif
                 tsx                     ; ProDOS's stack, for MLIX
                 stx     MAINSP
 ; The language, into the aux language card: the ROM read, the card's
@@ -101,7 +117,13 @@ RAMGO:          lda     RAMDEV
                 lda     #>SCREEN
                 sta     CSW + 1
                 sta     LCBANK1         ; the card's RAM, read only
+.ifdef AUXHEAP
+                jmp     AUXGO           ; (ramio.s: aux memory on, and the
+                                        ; language with its own packages
+                                        ; only, for now)
+.else
                 jmp     COLDOS
+.endif
 
 ; Copy Y pages from A (low), X to @dst's page, which starts at $D000
 ; and goes on from where the last copy ended.  (Self-modifying, so as to

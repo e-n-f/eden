@@ -173,9 +173,30 @@ ROMCALL:        sta     ROMIN
 
 ; Reset (SOFTEV): the //e switches ALTZP off and the language card to the
 ; ROM; switch them back, and go to the prompt.
+.ifdef AUXHEAP
+; With AUXHEAP the language runs with RAMRD and RAMWRT on: its data, the
+; heap and the value stack are aux memory, all but the text screen
+; (80STORE).  This code is in both main and aux memory (the loader puts
+; it in both), so it runs whichever is read.
+RESETV:         sta     ALTZPON
+                sta     LCBANK1
+AUXON:          sta     RAMRDON         ; (from here, the aux copy)
+                sta     RAMWRTON
+                bit     LOWSCR          ; (PAGE2 off: main's text page)
+                sta     STOR80ON
+                jmp     WARM
+
+; The loader's last step: the language's world on, and a cold start.
+AUXGO:          sta     RAMRDON
+                sta     RAMWRTON
+                bit     LOWSCR
+                sta     STOR80ON
+                jmp     COLD
+.else
 RESETV:         sta     ALTZPON
                 sta     LCBANK1
                 jmp     WARM
+.endif
 
 AUXSP:          .byte   0
 MAINSP:         .byte   0               ; (the loader sets it)

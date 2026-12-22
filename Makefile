@@ -16,7 +16,7 @@ ROM   := $(BUILD)/eden.rom
 CD    := $(BUILD)/mame/apple2ee/342-0304-a.e10
 EF    := $(BUILD)/mame/apple2ee/342-0303-a.e8
 
-.PHONY: all rom disk ram runram testram clean run run-nodisk rundisk test
+.PHONY: all rom disk ram runram testram ramaux clean run run-nodisk rundisk test
 
 all: rom disk
 
@@ -123,6 +123,37 @@ ram: $(RAMB)/eden.po
 testram: ram
 	EDEN_TESTROMS=roms/stock EDEN_TESTDISK=$(RAMB)/eden.po EDEN_TESTBOOT=14 \
 	    EDEN_TESTRAM=1 scripts/testlang.sh
+
+# The RAM build with its heap in aux memory (make ramaux; AUXHEAP), in
+# progress: for now the language alone, without EDEN.SYSTEM's packages.
+# (ram.cfg, src/lang/ramio.s, src/system/ramload.s).  The same sources,
+# assembled with RAMBUILD and AUXHEAP, into build/ramaux.
+RAMX := $(BUILD)/ramaux
+
+$(RAMX)/eden.o: src/lang/*.s src/include/*.inc
+	@mkdir -p $(RAMX)
+	$(CA65) $(CAFLAGS) -D RAMBUILD -D AUXHEAP -I src/include -I src/lang -l $(RAMX)/eden.lst -o $@ src/lang/lang.s
+
+$(RAMX)/part.lce: $(RAMX)/eden.o ram.cfg
+	rm -f $(RAMX)/part.*
+	$(LD65) -C ram.cfg -o $(RAMX)/part -m $(RAMX)/eden.map -Ln $(RAMX)/eden.lbl $(RAMX)/eden.o
+
+$(RAMX)/rom.inc: $(RAMX)/part.lce tools/romsyms.py src/lang/zp.s src/lang/defs.s
+	$(PYTHON) tools/romsyms.py $(RAMX)/eden.lbl $@ src/lang/zp.s src/lang/defs.s
+
+$(RAMX)/system.o: src/system/*.s src/lang/zp.s src/lang/defs.s $(RAMX)/rom.inc $(RAMX)/part.lce
+	$(CA65) $(CAFLAGS) -D RAMBUILD -D AUXHEAP -I src/include -I src/lang -I $(RAMX) --bin-include-dir $(RAMX) -l $(RAMX)/system.lst -o $@ src/system/system.s
+
+$(RAMX)/eden.system: $(RAMX)/system.o system.cfg
+	$(LD65) -C system.cfg -o $@ $<
+
+$(RAMX)/eden.po: $(RAMX)/eden.system tools/prodos.py $(DISKTXT) $(DISKBIN) $(PRODOS)
+	$(PYTHON) tools/prodos.py new $@ EDEN --boot $(PRODOS) --copy PRODOS --add EDEN.SYSTEM=$(RAMX)/eden.system,FF,2000 \
+	    $(foreach f,$(DISKTXT),--add $(shell echo $(notdir $(f)) | tr a-z A-Z)=$(f),04) \
+	    $(foreach f,$(DISKBIN),--add $(shell echo $(basename $(notdir $(f))) | tr a-z A-Z)=$(f),06,0000)
+
+ramaux: $(RAMX)/eden.po
+
 
 # The RAM build's disk on a stock Enhanced //e (MAME with only the stock
 # ROMs).

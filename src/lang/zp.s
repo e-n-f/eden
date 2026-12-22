@@ -95,6 +95,15 @@ LCBANK1 = $C088                         ; read the card's RAM, bank 1
 RDLCRAM = $C012                         ; bit 7 set: the card's RAM is read
 ALTZPOFF = $C008                        ; main zero page, stack and
 ALTZPON = $C009                         ; language card; or aux's
+RAMRDOFF = $C002                        ; $0200-$BFFF read from main
+RAMRDON = $C003                         ; or from aux memory;
+RAMWRTOFF = $C004                       ; written to main
+RAMWRTON = $C005                        ; or to aux
+STOR80OFF = $C000                       ; 80STORE: PAGE2 switches the
+STOR80ON = $C001                        ; display page; or with PAGE2 off
+                                        ; (LOWSCR), $0400-$07FF is main
+                                        ; memory whatever RAMRD and RAMWRT
+                                        ; say
 
 LOWSCR  = $C054                         ; text or graphics page 1
 SETALT  = $C00F                         ; the alternate character set:
@@ -317,5 +326,10 @@ GVEC    = GS + 2                        ; what to do with each value
 WVEC    = GVEC + 2                      ; and each object in the heap;
 GT      = WVEC + 2                      ; and scratch (2 bytes)
 HEAPLO  = $1F00                         ; the heap, upwards from here
+.ifdef AUXHEAP
+VSTOP   = FWT                           ; value stack, downwards from here
+                                        ; (AUXHEAP: below ramio.s's code)
+.else
 VSTOP   = $C000                         ; value stack, downwards from here
+.endif
                                         ; (VSTOPH: under the .system file)
