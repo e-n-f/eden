@@ -245,12 +245,14 @@ OPGE:           lda     #6
 ; quotes with escapes, constants and packages as their keywords, lists
 ; and dicts with their items, and functions as their code (PRFN, funcs.s).
 ; Printing allocates nothing.  The prompt, con.print, to.str (which
-; captures the output) and Ctrl-E all come here.
+; captures the output) and Ctrl-E all come here.  Ctrl-C stops it (a
+; break error), at each value and each character of a string.
 PRVAL:          tsx                     ; lists in lists
                 cpx     #$50            ; (it recurses for each level:
                 bcs     @room           ; too complex when under $50 of
                 jmp     CPXERR          ; the 6502 stack is left)
-@room:          lda     R0
+@room:          jsr     CHKBRK          ; (Ctrl-C: stop)
+                lda     R0
                 jsr     ISNUM
                 bcs     @notnum
                 ldx     #R0
@@ -341,7 +343,8 @@ PRLIST:         jsr     LISTINFO
 ; in vain, and PRCH keeps it: so after the \ and the letter, the x of
 ; \xHH, it says the two hex digits are to follow.)
 PRQSTR:         jsr     @quote
-@loop:          jsr     GETCH0
+@loop:          jsr     CHKBRK          ; (Ctrl-C: stop)
+                jsr     GETCH0
                 bcs     @end
                 ldx     #ESCEND - ESCTAB - 2 ; the last pair
 @esc:           cmp     ESCTAB + 1,x    ; what it stands for

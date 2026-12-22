@@ -239,8 +239,9 @@ PRRAW:          jsr     R0STR           ; a string: SA, SAL its view
                 bcc     PRSA
 PRVALJ:         jmp     PRVAL
 ; Print the rest of the view SA, as it is (also the lister's, for a
-; name).
-PRSA:           jsr     GETCH0          ; each character, until none are
+; name).  Ctrl-C stops it (a break error), as it does PRVAL.
+PRSA:           jsr     CHKBRK
+                jsr     GETCH0          ; each character, until none are
                 bcs     PRSRTS          ; left
                 jsr     PRCH
                 bra     PRSA
@@ -250,7 +251,8 @@ PRSRTS:         rts
 ; lose it), another value as PRVAL does.
 PRJOIN:         jsr     R0STR
                 bcs     PRVALJ
-@ch:            jsr     GETCH0
+@ch:            jsr     CHKBRK
+                jsr     GETCH0
                 bcs     PRSRTS
                 eor     #$80
                 jsr     COUT

@@ -2749,6 +2749,25 @@ true
 >os.bload("T", null)
 ?type error' 6
 
+# Ctrl-C stops printing: a list, item by item (ten copies of a 200-item
+# list), and a long string, character by character.
+checktail "Ctrl-C while printing a list" 'let a = []
+for (let i in 200) {LBRACE} a.push(i) {RBRACE}
+{WAIT6}[for (let i in 10) a]
+{WAIT}{WAIT}{^C}{WAIT}a.length()
+' \
+'?break error
+>a.length()
+200'
+checktail "Ctrl-C while printing a string" 'let s = "ab"
+for (let i in 12) {LBRACE} s += s {RBRACE}
+{WAIT}{WAIT}s
+{WAIT}{WAIT}{^C}{WAIT}s.length()
+' \
+'?break error
+>s.length()
+8192'
+
 # hw.sleep: a fraction, 0, Ctrl-C stopping a long one, and errors.
 # (Its timing, 10 seconds in 9.983, is checked by hand.)
 check "hw.sleep" 'hw.sleep(0.05)

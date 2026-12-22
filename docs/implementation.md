@@ -421,8 +421,11 @@ keyboard is looked at on each pass of a loop (`RUNBODY`) and in each
 call (`CALL`). With no key waiting the check is 19 cycles, against
 thousands for a pass or a call: the empty counting loop in "Speed" is
 0.4% slower for it, and `fib(15)` 0.2%. A key other than Ctrl-C is left
-waiting for the editor or `con.input`. A long built-in, such as `join` of a big
-list, isn't stopped until it ends. 29 bytes.
+waiting for the editor or `con.input`. Printing checks too, at each
+value (`PRVAL`) and each character of a string (`PRQSTR`, `PRSA`, and
+`join`'s), so a long print stops, whether to the screen, `to.str` or
+`os.save`. Otherwise a long built-in, such as `join` of a big list,
+isn't stopped until it ends. 29 bytes, and 12 for printing.
 
 ### Methods and packages
 
