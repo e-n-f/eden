@@ -240,7 +240,7 @@ DOINDEX:        lda     R0
                 cmp     #TG_LIST
                 bne     @str
                 jsr     LIDXR1
-                jmp     GETELEM
+                bra     GETELEM
 @str:           jsr     R0STR
                 bcs     NOTSTR
                 jsr     NORMR1
@@ -631,10 +631,11 @@ ROOM:           ldy     #L_BLK
 
 ; Give the list at OBJ a block twice the size (or room for 4), with the
 ; LEN values from the old one.  (IDX = LEN, from APPEND.)
-; The new size is 2 * size - 3, the header and twice the values.  The
-; old values are copied through the view SA, which the collector moves
-; if ALLOCH collects.  A block of 64K or more is out of memory; in
-; practice ALLOCH runs out first, as a block must fit in one region.
+; The new size is 2 * size - 3, the header and twice the values, worked
+; out as 2 * (size - 2) + 1.  The old values are copied through the view
+; SA, which the collector moves if ALLOCH collects.  A block of 64K or
+; more is out of memory; in practice ALLOCH runs out first, as a block
+; must fit in one region.
 GROW:           jsr     TIMES3          ; SAL = the bytes to copy (IDX =
                 sta     SAL + 1         ; LEN; A = PTR2's high byte)
                 lda     PTR2
@@ -647,20 +648,19 @@ GROW:           jsr     TIMES3          ; SAL = the bytes to copy (IDX =
                 cmp     #TG_BLK
                 bne     @alloc
                 jsr     BLKSA           ; copy from its values
-                ldy     #1              ; size * 2 - 3
+                ldy     #1              ; size - 2
                 lda     (PTR1),y
-                asl     a
+                sec
+                sbc     #2
                 sta     T0
                 iny
                 lda     (PTR1),y
-                rol     a
+                sbc     #0
                 sta     T1
+                sec                     ; * 2 + 1
+                rol     T0
+                rol     T1
                 bcs     @mem
-                lda     T0
-                sbc     #2              ; (C clear)
-                sta     T0
-                bcs     @alloc
-                dec     T1
 @alloc:         jsr     NEWBLK
                 jmp     COPYV0          ; SAL bytes from SA to PTR2
 @mem:           jmp     MEMERR
