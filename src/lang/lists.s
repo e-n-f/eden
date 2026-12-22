@@ -492,12 +492,11 @@ GETARG:         eor     #$FF            ; NARGS - 1 - A
                 asl     a               ; times 3
                 adc     T0
                 tay
-                ldx     #0
-@copy:          lda     (VSP),y
-                sta     R1,x
+                ldx     #<-3            ; (R1 + 3 + X wraps round zero
+@copy:          lda     (VSP),y         ; page to R1, R1 + 1, R1 + 2, and
+                sta     R1 + 3,x        ; X reaching 0 ends the loop)
                 iny
                 inx
-                cpx     #3
                 bne     @copy
                 rts
 
