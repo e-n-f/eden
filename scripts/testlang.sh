@@ -2571,7 +2571,8 @@ clear
 
 # The functions that open a file and close it in one call have its
 # buffer in the heap too, kept while the call runs: os.readfile and
-# os.cat, again and again, collect in the middle of some calls.
+# os.cat, again and again, collect in the middle of some calls.  (c is
+# 20 times the number of files, whatever is on the disk.)
 checktail "one-shot files' buffers in the heap" 'let b = "0123456789"
 for (let i = 0; i < 8; i += 1) {LBRACE}
 b = b + b {RBRACE}
@@ -2582,10 +2583,10 @@ for (let i = 0; i < 20; i += 1) {LBRACE}
 let x = os.readfile("BIG")
 ok = ok && x == b
 c += os.cat().length() {RBRACE}
-{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}[ok, c, b.length()]
+{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}[ok, c / os.cat().length()]
 ' \
-'>[ok, c, b.length()]
-[true, 140, 2560]' 8
+'>[ok, c / os.cat().length()]
+[true, 20]' 8
 
 # os.bload at $2000, over the heap's objects: they move up out of its
 # way, the call's own file (its handle and buffer) with them.  (The page
