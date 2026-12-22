@@ -1,5 +1,5 @@
 ; Statements and blocks: let, if/else, the two kinds of for, break,
-; continue, return (whose work is in funcs.s) and { } blocks.
+; continue, return (which goes back to CALL, funcs.s) and { } blocks.
 ;
 ; Like expressions (expr.s), statements are read from the tokens with
 ; NEXT, and one routine both checks and runs each kind
@@ -102,6 +102,68 @@ STMTS:          pha
                 tsx
                 cmp     $0103,x
                 rts
+
+; let and return, for STMT (below): they come before it, and SYN
+; between, so that all of STMT's branches reach.
+;
+; LET: let name = value, or (in a for's header) let name in ...  The
+; name is declared (DECLARE: a local if in a function or block) and
+; pushed on the value stack as a TG_NAME value, for DOLET (dicts.s).
+; For "let name in", it is pushed twice: DOLET sets it to null now and
+; takes one, and FORIN (which STMTOK, set here, lets FOR choose) uses
+; the other.
+LET:            jsr     NEXT
+                cmp     #T_NAME
+                bne     SYN
+                jsr     DECLARE         ; (parse time: a slot if local)
+                jsr     NAMER0          ; R0 = the name, as a TG_NAME
+                jsr     PUSHNX          ; push it; past the name
+                jsr     NAMEOFS         ; (as an offset: dicts.s)
+                lda     TOK
+                cmp     #T_IN
+                bne     @init
+                jsr     PUSHNAME        ; the name again, for FORIN
+                inc     STMTOK          ; (tells FOR this was "name in")
+                jsr     ENULL           ; (null until the loop sets it)
+                bra     @dolet
+@init:          lda     #T_ASSIGN       ; "let name" alone is an error
+                jsr     EXPECT
+                jsr     EXPR1           ; R0 = the value
+@dolet:         inc     QUIET           ; (a let prints nothing)
+                jsr     DOLET
+                clc
+                rts
+
+; RETST: return, from STMT: while parsing, only allowed in a function.
+; At run time the check was already made, so it just goes on into
+; RETURN, which either leaves the function or, when skipping, returns
+; from STMT.
+RETST:          lda     PARSING         ; (at run time, not checked again)
+                beq     RETURN
+                lda     FDEPTH          ; only in a function
+                beq     SYN
+; RETURN: return, or return value (from STMT, at the return): R0 = the
+; value (null if there is none: the statement ends with ;, } or the
+; block's end), and go back to CALL (funcs.s).  When skipping (or
+; parsing), it returns from STMT instead, with C clear.  At run time the
+; 6502 stack is simply reset to where RUNFN's return address is,
+; whatever loops and blocks were in progress; CALL puts back the value
+; stack.
+RETURN:         jsr     ENULL           ; (NEXT keeps R0)
+                jsr     NEXT
+                cmp     #T_SEMI
+                beq     @go
+                cmp     #T_RBRACE       ; (while parsing)
+                beq     @go
+                cmp     #T_ENDBLK       ; (at run time)
+                beq     @go
+                jsr     EXPR1
+@go:            clc                     ; (a statement: C clear)
+                jsr     IFRUN
+                ldx     #$FD            ; RUNFN's return address
+                txs
+                rts
+
 SYN:            jmp     SYNERR
 
 ; STMT: one statement, starting at the current token.  Returns C set if
@@ -125,13 +187,13 @@ STMT:           jsr     STKCHK          ; leave room on the 6502 stack
                 cmp     #T_FOR
                 beq     @for
                 cmp     #T_LET
-                beq     @let
+                beq     LET
                 cmp     #T_BREAK
                 beq     @brk
                 cmp     #T_CONTINUE
                 beq     @brk
                 cmp     #T_RETURN
-                beq     @ret
+                beq     RETST
                 lda     #1              ; an expression or assignment:
                 sta     STMTOK          ; STMTOK tells POSTFIX that what
                 jsr     EXPR            ; starts it may be assigned to
@@ -146,14 +208,6 @@ STMT:           jsr     STKCHK          ; leave room on the 6502 stack
                                         ; print, and no ';' needed
                 sec
                 rts
-; return: while parsing, only allowed in a function.  At run time the
-; check was already made, so it just goes to RETURN (funcs.s), which
-; either leaves the function or, when skipping, returns from STMT.
-@ret:           lda     PARSING         ; (at run time, not checked again)
-                beq     @return
-                lda     FDEPTH          ; only in a function
-                beq     SYN
-@return:        jmp     RETURN
 ; break or continue (A is the token): only allowed in a loop body.
 ; Unless skipping, LOOPF = the token, and SKIPN is raised so that the
 ; rest of the loop's body is only read through (RUNBODY clears it).
@@ -167,34 +221,6 @@ STMT:           jsr     STKCHK          ; leave room on the 6502 stack
                 sta     LOOPF
                 inc     SKIPN           ; skip the rest of the body
                 rts
-; let name = value, or (in a for's header) let name in ...  The name is
-; declared (DECLARE: a local if in a function or block) and pushed on
-; the value stack as a TG_NAME value, for DOLET (dicts.s).  For
-; "let name in", it is pushed twice: DOLET sets it to null now and
-; takes one, and FORIN (which STMTOK, set here, lets FOR choose) uses
-; the other.
-@let:           jsr     NEXT
-                cmp     #T_NAME
-                bne     SYN
-                jsr     DECLARE         ; (parse time: a slot if local)
-                jsr     NAMER0          ; R0 = the name, as a TG_NAME
-                jsr     PUSHNX          ; push it; past the name
-                jsr     NAMEOFS         ; (as an offset: dicts.s)
-                lda     TOK
-                cmp     #T_IN
-                bne     @init
-                jsr     PUSHNAME        ; the name again, for FORIN
-                inc     STMTOK          ; (tells FOR this was "name in")
-                jsr     ENULL           ; (null until the loop sets it)
-                bra     @dolet
-@init:          lda     #T_ASSIGN       ; "let name" alone is an error
-                jsr     EXPECT
-                jsr     EXPR1           ; R0 = the value
-@dolet:         inc     QUIET           ; (a let prints nothing)
-                jsr     DOLET
-                clc
-                rts
-
 ; FIXBLK: if the current token is a '{', it starts a block: make it
 ; T_BLOCK.  FIXTOK, the general form: if the current token is X, make it
 ; A, in the code too if parsing.  The token must have no operands, so

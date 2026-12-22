@@ -1,6 +1,6 @@
 ; Functions: (a, b) => expression, or (a, b) => { statements }: making
 ; them while a line is parsed, making closures and calling them while it
-; runs, return, and finding local and global variables.
+; runs (return is in stmt.s), and finding local and global variables.
 ;
 ; A function's code is the tokens of the line it was typed in: a line
 ; that makes a function (HASFN) is copied to the heap, as a TG_BYTES
@@ -575,8 +575,9 @@ SAVEEND:
                 .assert FR_FRAMEV = 7 && FR_FENV = 9, error, "SAVETAB"
 
 ; RUNFN: run the function whose T_FUNC token is at CODEP, with the 6502
-; stack empty, so return can go back to CALL from anywhere in it (RETURN
-; sets S to $FD, just under this routine's return address into CALL).
+; stack empty, so return can go back to CALL from anywhere in it (RETURN,
+; stmt.s, sets S to $FD, just under this routine's return address into
+; CALL).
 ; The parameters are already in the environment, so their tokens are
 ; just read past, up to the =>.  R0 = the body's value.
 RUNFN:          jsr     NEXT            ; T_FUNC
@@ -585,27 +586,6 @@ RUNFN:          jsr     NEXT            ; T_FUNC
                 bne     @par
                 jsr     NEXT
                 jmp     FBODY
-
-; RETURN: return, or return value (from STMT, at the return): R0 = the
-; value (null if there is none: the statement ends with ;, } or the
-; block's end), and go back to CALL.  When skipping (or parsing), it
-; returns from STMT instead, with C clear.  At run time the 6502 stack
-; is simply reset to where RUNFN's return address is, whatever loops
-; and blocks were in progress; CALL puts back the value stack.
-RETURN:         jsr     ENULL           ; (NEXT keeps R0)
-                jsr     NEXT
-                cmp     #T_SEMI
-                beq     @go
-                cmp     #T_RBRACE       ; (while parsing)
-                beq     @go
-                cmp     #T_ENDBLK       ; (at run time)
-                beq     @go
-                jsr     EXPR1
-@go:            clc                     ; (a statement: C clear)
-                jsr     IFRUN
-                ldx     #$FD            ; RUNFN's return address
-                txs
-                rts
 
 ; LOCAL: if where the variable named R1 is is known (a local, or a global
 ; found before), C clear, with PTR2 pointing at its value.  R1 is a
