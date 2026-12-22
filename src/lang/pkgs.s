@@ -348,13 +348,12 @@ TSTR:           stz     CNT             ; (none counted yet)
                 lda     CAPP            ; R0 = them, in IN (CAPP's low
                 jmp     INSTR           ; byte is how many)
 @heap:          jsr     NEWSTR          ; a string of CNT characters
+                sta     CAPP            ; CAPP = where they go (PTR2: A
+                lda     PTR2 + 1        ; is its low byte, from ADDP2)
+                sta     CAPP + 1
                 lda     (PTR1)          ; R0 = it, with its header's tag,
                 jsr     SETR0           ; and R2
                 jsr     R0TOR2
-                lda     PTR2            ; CAPP = where they go
-                sta     CAPP
-                lda     PTR2 + 1
-                sta     CAPP + 1
                 jsr     @fill
                 jmp     R2TOR0
 @fill:          lda     #<CAPT          ; put them in
