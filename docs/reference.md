@@ -471,10 +471,10 @@ address: read one with `os.readfile`, or load it with `os.bload(name, address)`.
 
 | File | Load it with | Is |
 |---|---|---|
-| `QSORT` | `let qsort = os.load("QSORT")`, or any name; or once, `os.run("QSORT", a, lo, hi)` | `qsort(a, lo, hi)`: sorts list `a` from `lo` up to but not including `hi` in place, by quicksort; numbers or strings. `qsort(a, 0, a.length())` sorts it all |
+| `QSORT` | `let qsort = os.load("QSORT")`, or any name | `qsort(a, lo, hi)`: sorts list `a` from `lo` up to but not including `hi` in place, by quicksort; numbers or strings. `qsort(a, 0, a.length())` sorts it all |
 | `GARAMOND` | `let font = os.readfile("GARAMOND")` | a shape-table font, Garamond, of 100 characters: shape `to.code(c) - 31` is character `c`, from space (shape 1) through all of printable ASCII, each in a cell 7 dots high from the pen down. A character leaves the pen 7 dots below the line, at its right edge; shape 99, which draws nothing, moves it 1 right and 7 up, to where the next character starts (97 and 98 are the same shape). So `g.xdraw(font, to.code(c) - 31)` then `g.xdraw(font, 99)` for each character writes a line, and the next line is 8 dots down. Shape 100 draws nothing and ends where it starts: Applesoft's `XDRAW 100 AT X,Y` put the pen at X,Y, which is `g.x = x; g.y = y` here |
-| `DRAW.TEXT` | `os.run("DRAW.TEXT")` | a demonstration: writes "Hello world" in `GARAMOND` on hi-res page 1, which it clears and shows, and waits 2 seconds (`con.text()` for text again) |
-| `WALKING.LINES` | `os.run("WALKING.LINES")` | a demonstration: 40 lines on hi-res page 1, which it clears and shows, each drawn with `gr.xplot` a step on from the one before and erased 40 lines later, their ends bouncing off the edges, until Ctrl-C (`con.text()` for text again) |
+| `DRAW.TEXT` | `os.load("DRAW.TEXT")()` | a demonstration: writes "Hello world" in `GARAMOND` on hi-res page 1, which it clears and shows, and waits 2 seconds (`con.text()` for text again) |
+| `WALKING.LINES` | `os.load("WALKING.LINES")()` | a demonstration: 40 lines on hi-res page 1, which it clears and shows, each drawn with `gr.xplot` a step on from the one before and erased 40 lines later, their ends bouncing off the edges, until Ctrl-C (`con.text()` for text again) |
 
 ### os
 
@@ -505,7 +505,6 @@ of the wrong type (type error).
 | `os.writefile(name, x)` | writes `x`, a string or a memory block's bytes, as the file's contents (a new file is a text file; `b.bsave` writes a binary one, with the block's address); true | `os.writefile(name, x, f)` |
 | `os.save(name, x)` | writes `x` as `to.str` would, with no limit on length, a row broken after a `, `, `; ` or `{ ` once it is 128 characters long (as `to.str` breaks a list's rows), and a Return at the end; true | `os.save(name, x, f)` |
 | `os.load(name)` | `to.val` of the file: what `os.save` wrote | `os.load(name, f)` |
-| `os.run(name, a, b, …)` | calls the function in the file (as `os.load` reads it) with the arguments after the name, and gives what it returns: `os.load(name)(a, b, …)` in one call, without keeping the function. `os.run("QSORT", l, 0, l.length())` sorts `l`; `os.run("DRAW.TEXT")` draws. Up to 39 arguments. There is no fallback, since every argument after the name is the function's: a file that can't be read is an error | |
 | `os.bload(name)` | a memory block holding the file, at the address it was saved from (a binary file's aux type, as `os.bsave` and BSAVE write it); a file that isn't binary has no such address: a wrong file type error | `os.bload(name, true, f)` |
 | `os.bload(name, a)` | the same, at address `a`, for a file of any type | `os.bload(name, a, f)` |
 | `b.bload_into(name)`, `os.bload_into(b, name)` | reads the file into block `b`, from its start; a file longer than the block is a file too big error. True | `b.bload_into(name, f)` |

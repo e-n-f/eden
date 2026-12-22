@@ -219,8 +219,6 @@ OSTAB:          .byte   4, "read", 1, 3
                 .word   OSAVE
                 .byte   4, "load", 1, 2
                 .word   OLOAD
-                .byte   3, "run", 1, 40 ; (the path, and arguments)
-                .word   ORUN
                 .byte   5, "bload", 1, 3
                 .word   OBLOAD
                 .byte   10, "bload_into", 2, 3
@@ -479,7 +477,7 @@ OLOAD:          jsr     OREADF          ; R0 = the contents (a path, never
                                         ; a slot)
                 lda     OSERR           ; (failed: R0 is the fallback)
                 bne     ORTS
-OVAL:           jsr     NARGY           ; R0 in place of the path, for TVAL
+                jsr     NARGY           ; in place of the path, for TVAL
                 sbc     #2              ; (argument 0 is NARGS - 1 values
                 tay                     ; from the top, as GETARG finds
                                         ; it: Y = 3 (NARGS - 1) + 2, its
@@ -492,48 +490,6 @@ OVAL:           jsr     NARGY           ; R0 in place of the path, for TVAL
                 dex
                 bpl     @arg
                 jmp     TVAL            ; to.val: R0 = the value
-
-; os.run(path, a, b, ...): the file's value, which must be a function (as
-; os.load reads it), called with the arguments after the path:
-; os.load(path)(a, b, ...) in one call.  There is no fallback, as every
-; argument after the path is the function's.  The handler is reached
-; from DOMCALL (lists.s) by MCALL's JMP (MH), as os's handlers are in
-; RAM, so the 6502 stack holds only DOMCALL's return address: it is
-; dropped, and the call goes on as DMCALL's d.f(args) does, with the
-; function in place of os under the arguments and the path taken out
-; from between them, into CALL (funcs.s), which returns to DOMCALL's
-; caller with the function's value.
-ORUN:           lda     #$FF            ; (no fallback: FAIL gives the
-                sta     OBASE           ; error)
-                jsr     READF           ; R0 = the contents
-                jsr     OKR0            ; (or the error)
-                jsr     OVAL            ; R0 = their value (to.val)
-                jsr     NARGY           ; take out the path: the bytes of
-                tya                     ; the arguments after it, 3 N - 4
-                sec                     ; down from the top (none for
-                sbc     #6              ; N = 1), each go 3 up
-                tay
-                bmi     @drop
-@move:          lda     (VSP),y
-                iny
-                iny
-                iny
-                sta     (VSP),y
-                dey
-                dey
-                dey
-                dey
-                bpl     @move
-@drop:          lda     #3
-                jsr     DROP
-                dec     NARGS           ; the function in os's place
-                jsr     NARGY
-                jsr     PUTR0Y
-                pla                     ; (DOMCALL's return address)
-                pla
-                lda     NARGS           ; CALL counts the function too
-                inc     a
-                jmp     CALL
 
 ; os.bload(path): a block (below) of the file's contents, at the address
 ; it was saved from (a binary file's aux type, as os.bsave and BSAVE

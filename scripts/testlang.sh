@@ -2153,37 +2153,15 @@ qsort(w, 0, 3); w
 >qsort(w, 0, 3); w
 ["apple", "fig", "pear"]' 8
 
-# QSORT calls itself as me, so it works under any name.  os.run(name,
-# args) is os.load(name)(args): QSORT on a list, a function given one
-# argument and one given none; with no fallback, a missing file is an
-# error.
-check "QSORT under another name, and os.run" 'let sort = os.load("QSORT")
+# QSORT calls itself as me, so it works under any name.
+check "QSORT under another name" 'let sort = os.load("QSORT")
 {WAIT9}let a = [5, 3, 9, 1, 7]
 sort(a, 0, 5); a
-{WAIT6}let b = [8, 6, 4, 2]
-os.run("QSORT", b, 0, 4); b
-{WAIT9}let u = "(k) => k < 1 ? 3 : me(k-1)"
-os.writefile("R", u)
-{WAIT9}os.writefile("Z", "() => 42")
-{WAIT9}[os.run("R", 4), os.run("Z")]
-{WAIT9}os.run("NO")
 ' \
 '>let sort = os.load("QSORT")
 >let a = [5, 3, 9, 1, 7]
 >sort(a, 0, 5); a
-[1, 3, 5, 7, 9]
->let b = [8, 6, 4, 2]
->os.run("QSORT", b, 0, 4); b
-[2, 4, 6, 8]
->let u = "(k) => k < 1 ? 3 : me(k-1)"
->os.writefile("R", u)
-true
->os.writefile("Z", "() => 42")
-true
->[os.run("R", 4), os.run("Z")]
-[3, 42]
->os.run("NO")
-?file not found error' 8
+[1, 3, 5, 7, 9]' 8
 
 # After a disk call, sorts that fill the heap: ProDOS's zero page once
 # held the hi-res heap region's next free byte, and the second sort or so

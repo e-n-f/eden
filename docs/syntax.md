@@ -107,8 +107,7 @@ There is no `this`.
   and editing go by the variable.
 * `me` is the function running, so a function can call itself, or pass
   itself on, without knowing what it is called: one loaded from a file
-  into some other name (`os.load`), or called with none (`os.run`),
-  still works. (HyperTalk's
+  into some other name (`os.load`) still works. (HyperTalk's
   `me` was the object whose script ran; here, a function is the
   object.) It is a local of every function rather than a keyword: that
   costs no lexer, evaluator or lister code, which the ROM had no room
