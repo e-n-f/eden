@@ -272,67 +272,6 @@ PRVAL:          tsx                     ; lists in lists
                 jmp     (PRHOOK)        ; a function (PRFN), or EDEN.SYSTEM's
                                         ; memory block (PRMEM)
 
-; Print the list or dict in R0: [a, b, …] or {k: v, …}.
-; A dict's entries block is a list of values too, key then value, so the
-; same loop prints both: in a dict an odd IDX is a value, printed after
-; ": ", and an even one a key, printed after ", ".  The opening bracket
-; stays on the 6502 stack, to tell which it is and to print the closing
-; one.  Each item is printed by PRVAL, recursively, so IDX and OBJ are
-; saved on the 6502 stack around it, and the length is read from the
-; object each time, as LEN is not saved.
-                .assert TG_DICT = TG_LIST | $10 && (TG_LIST & $10) = 0 && '{' - '[' = $20, error, "PRLIST"
-PRLIST:         jsr     LISTINFO
-                lda     R0              ; '[' for a list, '{' for a dict
-                and     #TG_LIST ^ TG_DICT
-                asl     a
-                ora     #'['
-                pha                     ; ('[' + 2 is ']', '{' + 2 is '}')
-                jsr     PRCH
-                stz     IDX
-                stz     IDX + 1
-@item:          lda     IDX             ; IDX < length?
-                ldy     #L_LEN + 1
-                cmp     (OBJ),y
-                lda     IDX + 1
-                iny
-                sbc     (OBJ),y
-                bcs     @end
-                lda     IDX             ; the first item: no separator
-                ora     IDX + 1
-                beq     @first
-                pla                     ; a list or a dict?
-                pha
-                cmp     #'{'
-                bne     @comma
-                lda     IDX             ; a dict: key: value, …
-                lsr     a
-                bcc     @comma          ; (even: a key)
-                lda     #':'
-                jsr     PRCHSP
-                bra     @first
-@comma:         jsr     COMMA
-@first:         jsr     GETELEM         ; R0 = item IDX
-                .assert OBJ = IDX + 2, error, "PRLIST saves IDX and OBJ as 4 bytes"
-                ldx     #3              ; the item may be a list too:
-@save:          lda     IDX,x           ; save IDX and OBJ
-                pha
-                dex
-                bpl     @save
-                jsr     PRVAL
-                ldx     #$FC            ; X = -4 up to -1
-@rest:          pla
-                sta     IDX + 4,x       ; (wraps in zero page)
-                inx
-                bne     @rest
-                inc     IDX
-                bne     @item
-                inc     IDX + 1
-                bra     @item
-@end:           pla
-                inc     a
-                inc     a
-                jmp     PRCH
-
 ; Print the SAL characters at SA in quotes, with escapes.
 ; A character in ESCTAB (pkgs.s: pairs of the letter after '\' and the
 ; character it stands for) prints as its escape, searching the table from
@@ -371,4 +310,83 @@ PRQSTR:         jsr     @quote
                 bra     @loop
 @end:
 @quote:         lda     #'"'
+                jmp     PRCH
+
+; Print the list or dict in R0: [a, b, …] or {k: v, …}.
+; A dict's entries block is a list of values too, key then value, so the
+; same loop prints both: in a dict an odd IDX is a value, printed after
+; ": ", and an even one a key, printed after ", ".  The opening bracket
+; stays on the 6502 stack, to tell which it is and to print the closing
+; one.  Each item is printed by PRVAL, recursively, so IDX and OBJ are
+; saved on the 6502 stack around it, and the length is read from the
+; object each time, as LEN is not saved.
+                .assert TG_DICT = TG_LIST | $10 && (TG_LIST & $10) = 0 && '{' - '[' = $20, error, "PRLIST"
+PRLIST:         jsr     LISTINFO
+                inc     LDEP            ; (a function in it is indented
+                                        ; inside it: LISTFROM)
+                lda     LROWS           ; the rows begun so far, for the
+                pha                     ; closing }
+                lda     R0              ; '[' for a list, '{' for a dict
+                and     #TG_LIST ^ TG_DICT
+                asl     a
+                ora     #'['
+                pha                     ; ('[' + 2 is ']', '{' + 2 is '}')
+                jsr     PRCH
+                stz     IDX
+                stz     IDX + 1
+@item:          lda     IDX             ; IDX < length?
+                ldy     #L_LEN + 1
+                cmp     (OBJ),y
+                lda     IDX + 1
+                iny
+                sbc     (OBJ),y
+                bcs     @end
+                pla                     ; a list or a dict?
+                pha
+                cmp     #'{'
+                bne     @list
+                lda     IDX             ; a dict: key: value, …
+                lsr     a
+                bcs     @colon          ; (odd: a value)
+                ora     IDX + 1         ; the first key starts a row, so
+                bne     @comma          ; a dict with any entries takes
+                jsr     LBREAK          ; rows of its own (and its }
+                bra     @first          ; one: @end)
+@colon:         lda     #':'
+                jsr     PRCHSP
+                bra     @first
+@list:          lda     IDX             ; the first item: no separator
+                ora     IDX + 1
+                beq     @first
+@comma:         jsr     COMMA
+@first:         jsr     GETELEM         ; R0 = item IDX
+                .assert OBJ = IDX + 2, error, "PRLIST saves IDX and OBJ as 4 bytes"
+                ldx     #3              ; the item may be a list too:
+@save:          lda     IDX,x           ; save IDX and OBJ
+                pha
+                dex
+                bpl     @save
+                jsr     PRVAL
+                ldx     #$FC            ; X = -4 up to -1
+@rest:          pla
+                sta     IDX + 4,x       ; (wraps in zero page)
+                inx
+                bne     @rest
+                inc     IDX
+                bne     @item
+                inc     IDX + 1
+                bra     @item
+; A list or dict that took more than one row (a function in it did, as
+; LROWS shows) ends with its ] or } on a row of its own, as a block does
+; (inside one the end of a row reads back as a space: SEMIQ, lex.s).
+@end:           dec     LDEP
+                pla                     ; the bracket
+                ply                     ; and the rows before it
+                cpy     LROWS
+                beq     @close          ; one row: ] or } there
+                pha
+                jsr     LBREAK
+                pla
+@close:         inc     a
+                inc     a
                 jmp     PRCH

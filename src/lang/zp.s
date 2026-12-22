@@ -116,8 +116,13 @@ HEAPNX  = $F2                           ; next free byte of the heap
                                         ; (from HEAPLO up)
 LEXP    = $F4                           ; lexer position in IN (1 byte)
 TOK     = $F5                           ; current token (1 byte)
-TOKX    = $F6                           ; hex digit count, string length
-                                        ; (unused now: hex literals went)
+LHF     = $F6                           ; the lister: $80 after an if or
+                                        ; a for, for its ( (was TOKX)
+LROWS   = $59                           ; the lister: rows it has begun
+                                        ; (LBREAK), for a dict's } (PRLIST)
+LHB     = $6F                           ; the lister: a bit for each
+                                        ; bracket open, 1 for an if's or
+                                        ; a for's ( (listing.s)
 TOKS    = $F7                           ; where the token started in IN
                                         ; (ERROR puts its ^ under it)
 T0      = $F8                           ; scratch bytes (T0 and T1 are

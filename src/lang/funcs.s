@@ -176,6 +176,14 @@ FUNCDEF:        ldx     #T_LP
 @cpx:
 CPXERR2:        jmp     CPXERR
 
+; NLOCAL: A = how many locals the function being parsed (FDEPTH deep)
+; has so far: NNAMES - FBASE,FDEPTH.
+NLOCAL:         ldx     FDEPTH
+                lda     NNAMES
+                sec
+                sbc     FBASE,x
+                rts
+
 ; FBODY: a function's body, after =>: a block (R0 = null, which is what
 ; falling off its end returns) or an expression (R0 = its value).  Used
 ; both while parsing (FUNCDEF) and when the function runs (RUNFN).
@@ -296,13 +304,6 @@ SLOTOF:         sta     T0
                 adc     #E_SLOTS
                 rts
 
-; NLOCAL: A = how many locals the function being parsed (FDEPTH deep)
-; has so far: NNAMES - FBASE,FDEPTH.
-NLOCAL:         ldx     FDEPTH
-                lda     NNAMES
-                sec
-                sbc     FBASE,x
-                rts
 
 ; ---------------------------------------------------------------------------
 ; Running.

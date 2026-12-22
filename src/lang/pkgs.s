@@ -247,14 +247,20 @@ PRSA:           jsr     GETCH0          ; each character, until none are
 PRSRTS:         rts
 ; For a.join: print R0, a string with all 8 bits of each character (to
 ; COUT with the top bit flipped; CAPT flips it back, where PRCH would
-; lose it), another value as PRVAL does.
+; lose it), another value as PRVAL does.  (In the $Cxxx ROM, for room:
+; only JALL, within join's handler, comes here.)
+        .pushseg
+        .segment "LANGCF"
 PRJOIN:         jsr     R0STR
-                bcs     PRVALJ
+                bcc     @ch
+                jmp     PRVAL
 @ch:            jsr     GETCH0
-                bcs     PRSRTS
+                bcs     @rts
                 eor     #$80
                 jsr     COUT
                 bra     @ch
+@rts:           rts
+        .popseg
 
         .segment "LANG2"
 
@@ -296,19 +302,28 @@ PKGEND:
 ; drops the rest), and must be false or true (BOOLR0: else a type error;
 ; A is 1 or 2, so LSR sets C for false).  Plain, a string x is the result
 ; as it is: R0 (R0STR clears C for a string).
+; TSTRP and LJOIN are in free bytes of the internal $Cxxx ROM, for room:
+; MCALL switches it in for them, as handlers there, and TSTR then runs
+; with it in.  That is safe as TSTR's output only goes to its capture
+; (CAPCNT and CAPT), never to a card's ROM, which the internal one hides;
+; an error, such as Ctrl-C, switches it out again (ERROR).
+        .pushseg
+        .segment "LANGC8"
 TSTRP:          stz     JOINF           ; (to.str, not a.join)
                 lda     NARGS           ; one argument: as the prompt
                 lsr     a               ; prints it
-                bcs     TSTR
+                bcs     @tstr
                 dec     NARGS
                 jsr     POP             ; R0 = plain
                 jsr     BOOLR0
                 lsr     a
-                bcs     TSTR            ; (false)
+                bcs     @tstr           ; (false)
                 jsr     ARG0R0
                 jsr     R0STR
-                bcs     TSTR            ; not a string: as the prompt
+                bcs     @tstr           ; not a string: as the prompt
                 rts                     ; prints it
+@tstr:          jmp     TSTR
+        .popseg
 
 ; to.str(x), and to.str(x, plain) but for a plain string.
 ; The first argument is printed twice with PRVAL, with the output (CSW,
@@ -354,7 +369,7 @@ TSTR:           stz     CNT             ; (none counted yet)
                 bmi     @all
                 jsr     ARG0R0
                 jsr     PRVAL
-@out:           jmp     OUTRST
+@out:           bra     OUTRST
 @all:           jsr     JALL
                 bra     @out
 
@@ -363,9 +378,12 @@ TSTR:           stz     CNT             ; (none counted yet)
 ; ["a", 1].join() is "a1" ("" for none).  It is to.str's capture, two
 ; passes and all (TSTR), printing each element (JALL) in place of one
 ; value.
-LJOIN:          lda     #$80
+        .pushseg
+        .segment "LANGCX"
+LJOIN:          lda     #$80            ; (in the $Cxxx ROM: see TSTRP)
                 sta     JOINF
-                bra     TSTR
+                jmp     TSTR
+        .popseg
 ; Print each element of the list on top of the value stack (the object,
 ; a.join's), as con.print does.  The position is kept on the 6502 stack
 ; (low on top), as printing may use IDX; the list is found afresh each
@@ -549,7 +567,7 @@ CAT:            lda     NARGS
                 rts
 
         .pushseg
-        .segment "LANGCF"               ; (for room: a handler there runs
+        .segment "LANGC3"               ; (for room: a handler there runs
                                         ; with the $Cxxx ROM switched in)
 ; con.home(): clear the screen, with the cursor at the top left.  Gives
 ; null.
