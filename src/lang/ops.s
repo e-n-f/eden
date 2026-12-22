@@ -20,9 +20,9 @@ OPADD:          jsr     BOTHINT
                 bcs     ADDSTR
 ; R0 = R0 + R1, both integers: a 24-bit add, low byte, high byte, then
 ; the tag (the top byte).  It can't overflow 24 bits, as both are in
-; -65536..65535.
+; -65536..65535.  (ADDC: R0 + R1 + C, for OPSUB.)
 ADDINT:         clc
-                lda     R0 + 1
+ADDC:           lda     R0 + 1
                 adc     R1 + 1
                 sta     R0 + 1
                 lda     R0 + 2
@@ -39,13 +39,19 @@ ADDSTR:         jsr     VIEW2           ; two strings?
                 bcs     NUMOP
                 jmp     CONCAT
 
-; a - b: integers as a + -b, anything else in floating point.
+; a - b: integers as a + ~b + 1 (in 24 bits, as two's complement: R1
+; is complemented in place, all 3 bytes, from X = 2 down), anything else
+; in floating point.
 OPSUB:          jsr     BOTHINT
                 ldx     #2              ; (if not, FLOATOP's -)
                 bcs     NUMOP
-                ldx     #R1             ; a + -b (in 24 bits, -b fits)
-                jsr     NEG24
-                bra     ADDINT
+@not:           lda     R1,x            ; ~b
+                eor     #$FF
+                sta     R1,x
+                dex
+                bpl     @not
+                sec                     ; a + ~b + 1
+                bra     ADDC
 
 ; a * b and a / b: always in floating point (FAC2VAL makes a whole
 ; result an integer again, so 6 / 2 is 3).
@@ -57,20 +63,6 @@ OPDIV:          ldx     #6
 ; both are numbers itself: anything else is a type error there (VAL2FAC).
 NUMOP:          jmp     FLOATOP
 TYPERR3:        jmp     TYPERR
-
-; Negate the 24-bit integer in the register at X: 0 - it, low byte,
-; high byte, then the tag.
-NEG24:          sec
-                lda     #0
-                sbc     1,x
-                sta     1,x
-                lda     #0
-                sbc     2,x
-                sta     2,x
-                lda     #0
-                sbc     0,x
-                sta     0,x
-                rts
 
 ; ---------------------------------------------------------------------------
 ; Bitwise operators: on integers, as the 24-bit two's complement they
