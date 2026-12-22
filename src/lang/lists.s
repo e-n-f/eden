@@ -46,15 +46,9 @@ SETLEN:         ldy     #L_LEN + 1
                 sta     (OBJ),y
                 rts
 
-; SAL and PTR2 = 3 * IDX (TIMES3V), or PTR2 alone (TIMES3): the offset of
-; value IDX in a block (after its header), or (TIMES3V) the bytes of IDX
-; values as a length to copy with COPYV0.  Bits past 16 are lost.
-TIMES3V:        jsr     TIMES3
-                lda     PTR2
-                sta     SAL
-                lda     PTR2 + 1
-                sta     SAL + 1
-                rts
+; PTR2 = 3 * IDX: the offset of value IDX in a block (after its header),
+; or the bytes of IDX values.  Bits past 16 are lost.  A = PTR2's high
+; byte (GROW uses that).
 ; HOT: 3% of the time in making garbage (3% in dict fields).  Measure
 ; before making it slower (docs/implementation.md, "Speed").
 TIMES3:         lda     IDX + 1         ; PTR2 = IDX * 2
@@ -82,7 +76,8 @@ BLKPTR:         ldy     #L_BLK + 1
                 rts
 
 ; PTR2 = the address of element IDX of the list at OBJ: the block, plus
-; the header, plus 3 * IDX.  (No check against the length.)
+; the header, plus 3 * IDX.  (No check against the length.)  A = PTR2's
+; low byte, as ADDP2 leaves it (DDEL, dicts.s, uses that).
 ; HOT: 2% of the time in dict fields (2% in a loop on a global).
 ; Measure before making it slower (docs/implementation.md, "Speed").
 ELEMAT:         jsr     TIMES3
@@ -608,7 +603,10 @@ ROOM:           ldy     #L_BLK
 ; old values are copied through the view SA, which the collector moves
 ; if ALLOCH collects.  A block of 64K or more is out of memory; in
 ; practice ALLOCH runs out first, as a block must fit in one region.
-GROW:           jsr     TIMES3V         ; (IDX = LEN) bytes to copy
+GROW:           jsr     TIMES3          ; SAL = the bytes to copy (IDX =
+                sta     SAL + 1         ; LEN; A = PTR2's high byte)
+                lda     PTR2
+                sta     SAL
                 lda     #HDRLEN + 4 * 3 ; no block yet: room for 4
                 sta     T0
                 stz     T1

@@ -145,9 +145,8 @@ ADDLIST:        jsr     LISTINFO
 ; entry takes its place.  So the order the keys were added in is kept
 ; only until one is removed.  (SA is used as a second pointer here; the
 ; last entry's old place, past the new count, is left as it was.)
-DDEL:           jsr     ELEMAT          ; SA = the key
-                lda     PTR2
-                sta     SA
+DDEL:           jsr     ELEMAT          ; SA = the key (A = PTR2's low
+                sta     SA              ; byte, from ADDP2)
                 lda     PTR2 + 1
                 sta     SA + 1
                 lda     LEN             ; two fewer
