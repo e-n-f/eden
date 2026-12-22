@@ -115,8 +115,8 @@ FR_FENV  = 9                            ; and FENV (a value)
 ; the token's operands.  The numbering matters: literals are a range
 ; (N_INT to N_GR), binary operators are a range in precedence-table
 ; order (N_ADD to N_OR, indexed from N_ADD), and keywords are a range
-; (T_LET to T_CONTINUE).  Tables such as PRECTAB (expr.s), LITTAB
-; (expr.s) and LLITTAB (listing.s) are indexed by these numbers.
+; (T_LET to T_CONTINUE).  Tables such as PRECTAB (expr.s) and LITTAB
+; (expr.s) are indexed by these numbers.
 
 N_INT    = $01                          ; lo hi: decimal integer 0-65535
 N_HEX    = $02                          ; (was $hex literals: unused)

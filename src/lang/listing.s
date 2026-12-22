@@ -326,17 +326,39 @@ LWORD:          ldx     T3
                 jsr     PRSP
                 pla
 @1:             cmp     #T_NAME
-                beq     @name
-                cmp     #N_TRUE
+                bne     @lit
+                jsr     ESTRVIEW        ; a name: its text (a length,
+                jmp     PRSA            ; then the characters)
+@lit:           cmp     #N_TRUE
                 bcs     PRKW            ; keywords, true, false, null,
                                         ; packages
-; N_INT, N_HEX, N_FLOAT, N_STR: through LLITTAB (entry A - 1, as a word
-; index: LLITTAB - 2 + 2A).
-                asl     a
-                tax
-                jmp     (LLITTAB - 2,x)
-@name:          jsr     ESTRVIEW        ; a name: its text (a length,
-                jmp     PRSA            ; then the characters)
+; N_INT, N_HEX, N_FLOAT, N_STR, by value: N_FLOAT, then the string
+; above it, then the integers below it (N_HEX is unused) on into LINT.
+        .assert N_INT < N_FLOAT && N_HEX < N_FLOAT && N_STR = N_FLOAT + 1, error, "LWORD"
+                cmp     #N_FLOAT
+                beq     LFLOAT
+                bcs     LSTR
+
+; An integer literal: its value as a number, printed as FOUT writes it.
+LINT:           jsr     EINT            ; (R0 is free: the lister's
+                                        ; callers are done with it)
+; Print the number in R0 (also PRVAL's, ops.s, for numbers).
+LR0OUT:         ldx     #R0
+                jsr     VAL2FAC
+                bra     LFOUT
+
+; A float literal: the 4 bytes at TOKP into the FAC.
+LFLOAT:         lda     TOKP
+                ldy     TOKP + 1
+                jsr     MOVFM
+; Print the FAC.
+LFOUT:          jsr     FOUT
+                jmp     STROUT
+
+; A string literal: in quotes, with escapes for the characters that need
+; them (PRQSTR, ops.s).
+LSTR:           jsr     ESTRVIEW
+                jmp     PRQSTR
 
 ; Print keyword token A, from the lexer's table.
 ; KWTAB (lex.s) has entries of the characters, then the token (below
@@ -358,36 +380,6 @@ PRKW:           ldx     #$FF
                 jsr     PRCH
                 bra     @char
 LRTS:           rts
-
-; The literals with operands, by token - 1 (see LWORD above).
-        .pushseg
-        .segment "LANG2"                ; (for room)
-LLITTAB:        .word   LINT, LINT, LFLOAT, LSTR ; (N_HEX is unused)
-        .popseg
-
-; An integer literal: its value as a number, printed as FOUT writes it.
-LINT:           jsr     EINT            ; (R0 is free: the lister's
-                                        ; callers are done with it)
-; Print the number in R0 (also PRVAL's, ops.s, for numbers).
-LR0OUT:         ldx     #R0
-                jsr     VAL2FAC
-                bra     LFOUT
-
-; A float literal: the 4 bytes at TOKP into the FAC.
-LFLOAT:         lda     TOKP
-                ldy     TOKP + 1
-                jsr     MOVFM
-; Print the FAC.
-LFOUT:          jsr     FOUT
-                jmp     STROUT
-
-; A string literal: in quotes, with escapes for the characters that need
-; them (PRQSTR, ops.s).
-        .pushseg
-        .segment "LANG2"                ; (for room)
-LSTR:           jsr     ESTRVIEW
-                jmp     PRQSTR
-        .popseg
 
 ; Print ", ", for PRLIST (ops.s); or, while to.str captures a row of
 ; 128 characters or more (CAPCOL, pkgs.s), "," and a Return, so that
