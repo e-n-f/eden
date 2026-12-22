@@ -549,27 +549,6 @@ CAT:            lda     NARGS
                 rts
 
         .pushseg
-        .segment "LANGC3"               ; (for room: a handler there runs
-                                        ; with the $Cxxx ROM switched in)
-; con.home(): clear the screen, with the cursor at the top left.  Gives
-; null.
-CHOME:          jsr     HOME
-                jmp     ENULL
-
-        .popseg
-
-        .pushseg
-        .segment "LANGC8"               ; (for room: a handler there runs
-                                        ; with the $Cxxx ROM switched in)
-; con.text(): text on the whole screen, page 1, with the cursor on the
-; bottom row (Applesoft's TEXT, after gr's graphics).  Gives null.
-CTEXT:          bit     LOWSCR
-                jsr     SETTXT          ; (the window: all 24 rows)
-                jmp     ENULL
-
-        .popseg
-
-        .pushseg
         .segment "LANGCF"               ; (for room: a handler there runs
                                         ; with the $Cxxx ROM switched in)
 ; con.get(): the next key, as a 1-character string, without waiting for
@@ -594,6 +573,18 @@ TCHRJ:          jmp     CHR1
         .pushseg
         .segment "LANGCF"               ; (for room: a handler there runs
                                         ; with the $Cxxx ROM switched in)
+; con.home(): clear the screen, with the cursor at the top left.  Gives
+; null.  (con.home, con.text and con.inverse share con.inverse's JMP
+; ENULL.)
+CHOME:          jsr     HOME
+                bra     CNULL
+
+; con.text(): text on the whole screen, page 1, with the cursor on the
+; bottom row (Applesoft's TEXT, after gr's graphics).  Gives null.
+CTEXT:          bit     LOWSCR
+                jsr     SETTXT          ; (the window: all 24 rows)
+                bra     CNULL
+
 ; con.inverse(b): print what follows in inverse (true) or normal (false)
 ; text.  Gives null.  Inverse switches the //e's alternate character set
 ; on (ALTCHARSET), which has inverse lowercase where the primary set has
@@ -607,7 +598,7 @@ CINV:           jsr     ARG0R0
                 sta     SETALT
                 ldx     #$3F            ; inverse
 @set:           stx     INVFLG
-                jmp     ENULL
+CNULL:          jmp     ENULL
 
         .popseg
 
