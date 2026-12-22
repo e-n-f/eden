@@ -191,38 +191,42 @@ EQUAL:          lda     R0
                 bpl     @same
                 bra     CMPZ            ; (A = 0: the last CMP set C)
 
-; ==, !=, <, >, <= and >=: R0 = true or false.  A bit for each result
-; of EQUAL or COMPARE that makes the operator true (1: less, 2: equal,
-; 4: greater; EQUAL's "not equal" is 1 or $FF, so != takes both bits).
-; Each entry loads its mask and skips the other LDAs (the $2C swallows
-; the next 2-byte LDA #).  The $FF, 0 or 1, plus 1, is X = 0, 1 or 2, and
-; shifting the mask right X + 1 times leaves bit X in C, which makes
-; C_FALSE (1) C_TRUE (2).
+; ==, !=, <, >, <= and >=: R0 = true or false.  X is the operator's
+; offset in OPTAB (APPLY), 14 to 24 in that order, and EQUAL or COMPARE
+; gives $FF, 0 or 1 (less, equal, greater: EQUAL's "not equal" is 1 or
+; $FF, either of which makes != true and == false).  That, plus 1, picks
+; a byte of CMPTAB, with a bit for each operator that it makes true, the
+; operator at X in bit (X - 14) / 2; shifting the byte right that many
+; times and once more leaves that bit in C, which makes C_FALSE (1) or
+; C_TRUE (2).  (A 0 to 5 count, so that DEX and BPL end the loop and
+; leave C alone.)
+                .assert (N_EQ - N_ADD) * 2 = 14 && N_NE = N_EQ + 1 && N_LT = N_EQ + 2 && N_GE = N_EQ + 5, error, "CMPTAB"
                 .assert C_FALSE = 1 && C_TRUE = 2, error, "CMPBIT"
-OPEQ:           lda     #2
-                .byte   $2C             ; (skip the LDA)
-OPNE:           lda     #5
-                pha
+OPEQ:
+OPNE:           phx                     ; (the operator)
                 jsr     EQUAL           ; 0 if equal, else 1 or $FF
                 bra     CMPBIT
-OPLT:           lda     #1
-                .byte   $2C             ; (each skips the next LDA)
-OPGT:           lda     #4
-                .byte   $2C
-OPLE:           lda     #3
-                .byte   $2C
-OPGE:           lda     #6
-                pha
+OPLT:
+OPGT:
+OPLE:
+OPGE:           phx
                 jsr     COMPARE         ; $FF, 0 or 1
-CMPBIT:         tax
-                inx
-                pla
+CMPBIT:         tay                     ; Y = 0, 1 or 2
+                iny
+                pla                     ; X = (the operator - 14) / 2
+                lsr     a               ; (C clear: it is even, so the
+                sbc     #6              ; SBC takes 7)
+                tax
+                lda     CMPTAB,y
 @bit:           lsr     a               ; shift out bit X
                 dex
                 bpl     @bit
                 lda     #0              ; C_FALSE + C
                 adc     #C_FALSE
                 jmp     ECONST
+; Bits 0 to 5: == != < > <= >=, true if R0 is less than R1, equal to it,
+; or greater.
+CMPTAB:         .byte   %010110, %110001, %101010
 
 ; ---------------------------------------------------------------------------
 ; Printing values.
