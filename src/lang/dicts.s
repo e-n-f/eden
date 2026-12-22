@@ -69,7 +69,32 @@ LFIND:          lda     #1
 @no:            clc
                 rts
 @yes:           sec
-DFRTS:          rts
+                rts
+
+; Remove the entry (key IDX) from the dict at OBJ (LEN values): the last
+; entry takes its place.  So the order the keys were added in is kept
+; only until one is removed.  (SA is used as a second pointer here; the
+; last entry's old place, past the new count, is left as it was.)
+; (Here, in reach of DSET's branch.)
+DDEL:           jsr     ELEMAT          ; SA = the key (A = PTR2's low
+                sta     SA              ; byte, from ADDP2)
+                lda     PTR2 + 1
+                sta     SA + 1
+                lda     LEN             ; two fewer
+                sec
+                sbc     #2
+                sta     LEN
+                bcs     @1
+                dec     LEN + 1
+@1:             jsr     SETLEN
+                jsr     LENIDX          ; PTR2 = the last entry
+                jsr     ELEMAT
+                ldy     #5              ; copy its key and value (6
+@copy:          lda     (PTR2),y        ; bytes) over the one removed
+                sta     (SA),y
+                dey
+                bpl     @copy
+                rts
 
 ; Store R0 through reference A (1 or 2).  The name or key is on top of
 ; the value stack, with what it is in under it.
@@ -102,8 +127,8 @@ DSET:           jsr     DFIND
                 eor     #TG_CONST       ; Z set if R2 is null: the tag is
                 ora     R2 + 1          ; (C_NULL = 0) TG_CONST, payload 0
                 bne     @set
-                bcc     DFRTS           ; null, not there: nothing to do
-                jmp     DDEL            ; null, there: remove it
+                bcs     DDEL            ; null, there: remove it
+                rts                     ; null, not there: nothing to do
 @set:           bcs     SETVAL          ; there: set its value
 ; Add key R1 with value R2 at the end of the dict at OBJ.  A name becomes
 ; a string.  (OBJ and LEN must be set, as DFIND leaves them.)  May
@@ -140,32 +165,6 @@ ADDLIST:        jsr     LISTINFO
                 jsr     R2TOR0
                 jmp     APPEND
 
-        .segment "LANG"
-; Remove the entry (key IDX) from the dict at OBJ (LEN values): the last
-; entry takes its place.  So the order the keys were added in is kept
-; only until one is removed.  (SA is used as a second pointer here; the
-; last entry's old place, past the new count, is left as it was.)
-DDEL:           jsr     ELEMAT          ; SA = the key (A = PTR2's low
-                sta     SA              ; byte, from ADDP2)
-                lda     PTR2 + 1
-                sta     SA + 1
-                lda     LEN             ; two fewer
-                sec
-                sbc     #2
-                sta     LEN
-                bcs     @1
-                dec     LEN + 1
-@1:             jsr     SETLEN
-                jsr     LENIDX          ; PTR2 = the last entry
-                jsr     ELEMAT
-                ldy     #5              ; copy its key and value (6
-@copy:          lda     (PTR2),y        ; bytes) over the one removed
-                sta     (SA),y
-                dey
-                bpl     @copy
-                rts
-
-        .segment "LANG2"
 ; let name = value: name on the value stack, the value in R0.  The name
 ; mustn't be declared already, unless by this line, which a loop may run
 ; more than once.
