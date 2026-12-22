@@ -1,6 +1,7 @@
 {
   "about": "XTYPER, by Bert Kersey, (c) 1982 Beagle Bros, from Apple Mechanic; ported to Eden", "ld": [2, 2, 2], "bg": 0, "fonts": [false,
-false, false], "names": ["", "", ""], "ft": 0, "lc": 0, "hc": 3, "cleared": false, "page": false, "cur": "\x03\0\x08\0\x1F\03\0\x06\x06\x06\x06\x06\x06\x06\x05\x05\x05\x05\x04\x04\x04\x04\x04\x04\x04\a\a\a\a\0\x02\x02\x02\x06\x06\x06\x06\x05\x05\x05\x05\x04\x04\x04\x04\a\a\a\a\0\x05\0", "class": {
+false, false], "names": ["", "", ""], "ft": 0, "lc": 0, "hc": 3, "cleared": false, "page": false,
+  "cur": "\x03\0\x08\0\x1F\03\0\x06\x06\x06\x06\x06\x06\x06\x05\x05\x05\x05\x04\x04\x04\x04\x04\x04\x04\a\a\a\a\0\x02\x02\x02\x06\x06\x06\x06\x05\x05\x05\x05\x04\x04\x04\x04\a\a\a\a\0\x05\0", "class": {
     "run": (x) => {
       "xt.run(): the main menu.  Q returns; xt.run() again goes on, fonts and all."
       "ld: the leading (dots between lines) for each font; bg: the colour to erase in."
