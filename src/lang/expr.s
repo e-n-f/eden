@@ -236,10 +236,10 @@ UNARY:          jsr     STKCHK          ; leave room on the 6502 stack
                 jsr     UNARY           ; R0 = the operand
                 pla
                 jsr     IFRUN
-                cmp     #N_NOT
-                beq     NOTR0
-                cmp     #N_BNOT
+                cmp     #N_BNOT         ; (N_NOT is below it, N_SUB
+                bcc     NOTR0           ; above)
                 beq     BNOTR0
+                .assert N_NOT < N_BNOT && N_SUB > N_BNOT, error, "UNARY"
 ; NEGR0: R0 = -R0, as 0 - R0 (OPSUB: integers, floats, or a type error).
 NEGR0:          jsr     R0TOR1          ; 0 - R0
                 stz     R0
