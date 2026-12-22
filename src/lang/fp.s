@@ -416,14 +416,18 @@ MROUND:         jsr     RNDE
 ; ---------------------------------------------------------------------------
 ; The language's entries.
 
-; Load the ARG from the zero page at A (LOADZ), or the FAC (MOVFM) or the
-; zero page at X (LOADF) from A (low), Y.
-; 4 bytes, through INDEX.  Clobbers X and Y.  (The $2C makes LDX #X1 the
-; operand of a BIT of $95A2, a harmless read.)
-                .assert X1 < $C0, error, "BIT of I/O" ; (the $2C)
-LOADZ:          ldy     #0
-                ldx     #X2
-                .byte   $2C             ; (skip the LDX)
+; Load the FAC from FSAVE (RESTF), the ARG from the zero page at A
+; (LOADZ), or the FAC (MOVFM) or the zero page at X (LOADF) from A (low),
+; Y.
+; 4 bytes, through INDEX.  Clobbers X and Y.  (Each $2C makes the next
+; LDX the operand of a BIT of $91A2 or $95A2, a harmless read.)
+                .assert X1 < $C0 && X2 < $C0, error, "BIT of I/O"
+RESTF:          lda     #FSAVE
+                ldx     #X1
+                .byte   $2C             ; (skip the LDX #X2)
+LOADZ:          ldx     #X2
+                ldy     #0
+                .byte   $2C             ; (skip the LDX #X1)
 MOVFM:          ldx     #X1
 ; HOT: 3% of the time in float additions.  Measure before making it
 ; slower (docs/implementation.md, "Speed").
@@ -438,8 +442,10 @@ LOADF:          sta     INDEX
                 bne     @1
                 rts
 
-; Store the FAC in the zero page at X (MOVMFZ), or at X (low), Y.
+; Store the FAC in FSAVE (SAVEF), in the zero page at X (MOVMFZ), or at
+; X (low), Y.
 ; 4 bytes, through INDEX.  Clobbers A and Y.
+SAVEF:          ldx     #FSAVE
 MOVMFZ:         ldy     #0
 ; HOT: 2% of the time in float additions.  Measure before making it
 ; slower (docs/implementation.md, "Speed").
@@ -451,13 +457,6 @@ MOVMF:          stx     INDEX
                 dey
                 bpl     @1
                 rts
-
-; The FAC to and from FSAVE.
-SAVEF:          ldx     #FSAVE
-                bra     MOVMFZ
-RESTF:          lda     #FSAVE
-                ldy     #0
-                bra     MOVFM
 
 ; FAC = FAC * 10^A (A from -63 to 63; beyond, overflow, or zero if A is
 ; negative or the FAC is 0).
