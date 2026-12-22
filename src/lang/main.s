@@ -351,6 +351,14 @@ STKCHK:         tsx
                 bcc     CPXERR          ; under $40 free: too deep
 STKRTS:         rts
 
+; PRVAL's checks (ops.s), for each value it prints: at least $50 free on
+; the 6502 stack at PRVAL (it recurses for each level of lists in lists),
+; or a "too complex" error, and then CHKBRK.
+PRVCHK:         tsx
+                cpx     #$50 - 2        ; (with this call's return address)
+                bcc     CPXERR
+                                        ; (on into CHKBRK)
+
 ; CHKBRK: a Ctrl-C waiting at the keyboard is a "break" error, which
 ; stops the program and goes back to the editor as any error does.
 ;

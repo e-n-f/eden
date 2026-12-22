@@ -232,11 +232,10 @@ CMPBIT:         tax
 ; Printing allocates nothing.  The prompt, con.print, to.str (which
 ; captures the output) and Ctrl-E all come here.  Ctrl-C stops it (a
 ; break error), at each value and each character of a string.
-PRVAL:          tsx                     ; lists in lists
-                cpx     #$50            ; (it recurses for each level:
-                bcs     @room           ; too complex when under $50 of
-                jmp     CPXERR          ; the 6502 stack is left)
-@room:          jsr     CHKBRK          ; (Ctrl-C: stop)
+PRVAL:          jsr     PRVCHK          ; (main.s: too complex when
+                                        ; under $50 of the 6502 stack is
+                                        ; left, as it recurses for lists
+                                        ; in lists; then Ctrl-C: stop)
                 lda     R0
                 jsr     ISNUM
                 bcs     @notnum
