@@ -564,15 +564,15 @@ TOINT:          stz     E
 ; negative).  (2^23 and more are whole already: TOINT leaves them.  -1.0
 ; counts as under 1, so it gives 0, not -1.0: SINCOS, src/system/math.s,
 ; counts on that.  -1.0 is never a value, as FACINT makes it -1.)
+; (ABSWAP makes it positive and swaps it into the ARG, and WSWAP swaps
+; it back, so the ARG is kept.)
 TRUNC:          lda     X1
                 cmp     #$80
                 bcc     ZEROF
                 stz     WSIGN
-                bit     M1
-                bpl     @pos
-                jsr     FCOMPL
-                inc     WSIGN
-@pos:           jsr     TOINT
+                jsr     ABSWAP
+                jsr     WSWAP
+                jsr     TOINT
                 jmp     MDEND
 
 ; C set if the FAC holds a whole number from -65536 to 65535, which is
