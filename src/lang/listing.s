@@ -80,19 +80,20 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 bcc     @closer         ; ) ]
                 beq     @rbrace
                 jsr     LBRK            ; a block's }
-@rb:            lda     #T_RBRACE
+                lda     #T_RBRACE
                 bra     @closer
 @rbrace:        lsr     T2              ; pop the dict's 0
 @closer:        jsr     PROP            ; ) ] }: then as after an operand
                 bra     @operand
 @hdr:           jmp     @comma
+; An empty block's }: " }", popped as a dict's } is, as @close does
+; with X under 3 and T_LBRACE (+ 1 is T_RBRACE), but with no new row.
 @empty:         jsr     RDTOK           ; (its }, here: no new row)
                 sta     LTOK
-                lsr     LBLK
-                lsr     LHB
-                dec     LDEP
                 jsr     PRSP
-                bra     @rb
+                lda     #T_LBRACE
+                ldx     #0
+                bra     @close
 ; An opener: push its bit (C set for a block's {).
 @open:          cpx     #4
                 rol     LBLK
@@ -338,12 +339,11 @@ LWORD:          ldx     T3
 
 ; Print keyword token A, from the lexer's table.
 ; KWTAB (lex.s) has entries of the characters, then the token (below
-; the characters).  The token must be there.  Clobbers T0, X.
-PRKW:           sta     T0
-                ldx     #$FF
+; the characters, so no character matches it).  The token must be
+; there.  Clobbers X.
+PRKW:           ldx     #$FF
 @find:          inx                     ; find the token
-                lda     KWTAB,x
-                cmp     T0
+                cmp     KWTAB,x
                 bne     @find
 @back:          dex                     ; back to its entry's start: past
                 bmi     @char           ; the token before it, or the
