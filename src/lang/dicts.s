@@ -75,6 +75,28 @@ LFIND:          lda     #1
 @yes:           sec
 DFRTS:          rts
 
+; Store R0 through reference A (1 or 2).  The name or key is on top of
+; the value stack, with what it is in under it.
+; A dict's key is set (or removed, for null) by RDSET; a list's element,
+; which must exist, is replaced; anything else is a type error.
+; (Here, before RDSET, DOLET and SETVAR, so that branches reach them,
+; with its type error first.)
+STORET:         jmp     TYPERR
+STORE:          jsr     IFRUN
+                pha
+                jsr     POPREF
+                pla
+                cmp     #1
+                beq     SETVAR
+                jsr     POP             ; R0 = what it is in
+                lda     R0
+                cmp     #TG_DICT
+                beq     RDSET
+                cmp     #TG_LIST        ; (strings can't be changed)
+                bne     STORET
+                jsr     LIDXR1
+                bra     SETELEM
+
 ; Set key R1 to R2 in the dict at OBJ (RDSET: the dict in R0), adding it
 ; if it isn't there.  If R2 is null, remove the key instead (if it is
 ; there).
@@ -99,6 +121,28 @@ DADD:           jsr     R1TOR0
 @key:           jsr     APPEND          ; the key
                 jsr     R2TOR0
                 jmp     APPEND          ; and the value
+
+; Add R0 to the list on top of the value stack (A is T_RB), or set the key
+; on top of the value stack to R0 in the dict under it.
+; (For list and dict literals, PRIMARY in expr.s: A is the literal's
+; closing token.  As for any dict, a null value adds nothing.)
+ADDITEM:        jsr     IFRUN
+                pha
+                jsr     KEYPOP
+                pla
+                ldy     #2              ; (the list or dict is on top)
+; R0 = the list or dict on the value stack whose last byte is Y from the
+; top (PEEKY), and add R2 to it (A is T_RB: a list) or set key R1 to R2
+; in it (a dict).  (BODY, stmt.s, too.)
+ITEMY:          pha
+                jsr     PEEKY
+                pla
+                cmp     #T_RB
+                bne     RDSET
+; Add R2 to the list in R0.
+ADDLIST:        jsr     LISTINFO
+                jsr     R2TOR0
+                jmp     APPEND
 
         .segment "LANG"
 ; Remove the entry (key IDX) from the dict at OBJ (LEN values): the last
@@ -127,6 +171,30 @@ DDEL:           jsr     ELEMAT          ; SA = the key
                 rts
 
         .segment "LANG2"
+; let name = value: name on the value stack, the value in R0.  The name
+; mustn't be declared already, unless by this line, which a loop may run
+; more than once.
+; A local's slot (from the parser) is just set.  Otherwise it is a
+; global: added to the global dict if it isn't there.  If it is, it was
+; added by this line if its entry is at or after LETBASE (the dict's
+; count when the line started, main.s), and is set again; otherwise it
+; is a duplicate name error.  (Here, between DADD and SETVAR, so that
+; branches reach both.)
+DOLET:          jsr     IFRUN
+                jsr     POPREF
+                jsr     LOCAL           ; a local: just set it
+                bcc     SETP2
+                jsr     ENVTOR0         ; a global
+                jsr     RFIND
+                bcc     DADD            ; not there: add it
+                lda     IDX             ; added by this line (in a loop):
+                cmp     LETBASE         ; set it again
+                lda     IDX + 1
+                sbc     LETBASE + 1
+                bcs     SETVAL
+DUPERR:         ldx     #ERRDUP
+                jmp     ERROR
+
 ; Set the variable named R1 to R2.  A local (or a global whose entry
 ; the name already remembers) is set where LOCAL says it is; otherwise
 ; GLOBAL finds it in the global dict, an undeclared name error if it
@@ -157,28 +225,6 @@ UNDEF:          jsr     R1TOR0          ; say which name, on a row of
                 jsr     PRRAW           ; its own before the message
                 ldx     #ERRUNDEF
                 jmp     ERROR
-
-; Add R0 to the list on top of the value stack (A is T_RB), or set the key
-; on top of the value stack to R0 in the dict under it.
-; (For list and dict literals, PRIMARY in expr.s: A is the literal's
-; closing token.  As for any dict, a null value adds nothing.)
-ADDITEM:        jsr     IFRUN
-                pha
-                jsr     KEYPOP
-                pla
-                ldy     #2              ; (the list or dict is on top)
-; R0 = the list or dict on the value stack whose last byte is Y from the
-; top (PEEKY), and add R2 to it (A is T_RB: a list) or set key R1 to R2
-; in it (a dict).  (BODY, stmt.s, too.)
-ITEMY:          pha
-                jsr     PEEKY
-                pla
-                cmp     #T_RB
-                bne     RDSET
-; Add R2 to the list in R0.
-ADDLIST:        jsr     LISTINFO
-                jsr     R2TOR0
-                jmp     APPEND
 
 ; ---------------------------------------------------------------------------
 ; References.  POSTFIX (expr.s) leaves one of these in R0, and A says
@@ -245,28 +291,6 @@ GETNEXT:        inc     IDX             ; the value after the key
                 jmp     GETELEM
 GDONE:          rts
 
-; Store R0 through reference A (1 or 2).  The name or key is on top of
-; the value stack, with what it is in under it.
-; A dict's key is set (or removed, for null) by RDSET; a list's element,
-; which must exist, is replaced; anything else is a type error.
-STORE:          jsr     IFRUN
-                pha
-                jsr     POPREF
-                pla
-                cmp     #1
-                beq     @var
-                jsr     POP             ; R0 = what it is in
-                lda     R0
-                cmp     #TG_DICT
-                bne     @list
-                jmp     RDSET
-@list:          cmp     #TG_LIST        ; (strings can't be changed)
-                bne     @type
-                jsr     LIDXR1
-                jmp     SETELEM
-@var:           jmp     SETVAR
-@type:          jmp     TYPERR
-
 ; R2 = R0, the value; and for a dict (A isn't T_RB), R1 = the key, popped
 ; from the value stack.  (POPREF's NAMEABS leaves the key alone: it is a
 ; value, never a name.)
@@ -313,30 +337,3 @@ NAMEOFS:        lda     SKIPN           ; (nothing was pushed)
                 sbc     CODEBLK + 1
                 sta     (VSP),y
 NAMERTS:        rts
-
-; let name = value: name on the value stack, the value in R0.  The name
-; mustn't be declared already, unless by this line, which a loop may run
-; more than once.
-; A local's slot (from the parser) is just set.  Otherwise it is a
-; global: added to the global dict if it isn't there.  If it is, it was
-; added by this line if its entry is at or after LETBASE (the dict's
-; count when the line started, main.s), and is set again; otherwise it
-; is a duplicate name error.
-DOLET:          jsr     IFRUN
-                jsr     POPREF
-                jsr     LOCAL           ; a local: just set it
-                bcs     @global
-                jmp     SETP2
-@global:        jsr     ENVTOR0
-                jsr     RFIND
-                bcs     @dup
-                jmp     DADD
-@dup:           lda     IDX             ; added by this line (in a loop):
-                cmp     LETBASE         ; set it again
-                lda     IDX + 1
-                sbc     LETBASE + 1
-                bcc     @err
-                jmp     SETVAL
-@err:
-DUPERR:         ldx     #ERRDUP
-                jmp     ERROR
