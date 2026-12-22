@@ -365,15 +365,13 @@ TSTR:           stz     CNT             ; (none counted yet)
 @fill:          lda     #<CAPT          ; put them in
                 ldx     #>CAPT
 ; Print argument 0 with CSW = A (low), X; or for a.join (JOINF's bit 7),
-; each of the list's elements (JALL).
+; each of the list's elements (JALL, which ends with OUTRST too).
 @print:         jsr     SETCSW
                 bit     JOINF
-                bmi     @all
+                bmi     JALL
                 jsr     ARG0R0
                 jsr     PRVAL
-@out:           bra     OUTRST
-@all:           jsr     JALL
-                bra     @out
+                bra     OUTRST
 
 ; a.join(): the list's elements one after another, as a string: each
 ; string as it is, anything else as to.str(x, true) gives it, so
@@ -387,9 +385,10 @@ LJOIN:          lda     #$80            ; (in the $Cxxx ROM: see TSTRP)
                 jmp     TSTR
         .popseg
 ; Print each element of the list on top of the value stack (the object,
-; a.join's), as con.print does.  The position is kept on the 6502 stack
-; (low on top), as printing may use IDX; the list is found afresh each
-; time (TSTR may have collected between its passes).
+; a.join's), as con.print does, then put the output back (OUTRST: TSTR's
+; @print jumps here).  The position is kept on the 6502 stack (low on
+; top), as printing may use IDX; the list is found afresh each time (TSTR
+; may have collected between its passes).
 JALL:           ldx     #0              ; position 0
                 phx
                 phx
@@ -401,7 +400,7 @@ JALL:           ldx     #0              ; position 0
                 pla
                 sta     IDX + 1
                 jsr     IDXGE
-                bcs     @rts            ; (past the end)
+                bcs     OUTRST          ; (past the end)
                 lda     IDX             ; the next position, kept
                 adc     #1              ; (C clear)
                 tax
@@ -412,7 +411,6 @@ JALL:           ldx     #0              ; position 0
                 jsr     GETELEM
                 jsr     PRJOIN
                 bra     @loop
-@rts:           rts
 
         .pushseg
         .segment "LANG"                 ; (for room)
@@ -546,9 +544,8 @@ CAT:            lda     NARGS
                 jsr     ARGLT0          ; x
                 pha
                 lda     NARGS
-                dec     a
+                dec     a               ; (A = 1, for y, if not 0)
                 beq     @x              ; only x
-                lda     #1
                 ldx     #24
                 jsr     ARGLT
                 sta     CV
