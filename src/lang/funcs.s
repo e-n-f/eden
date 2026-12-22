@@ -113,19 +113,15 @@ FUNCDEF:        ldx     #T_LP
                 bcs     @cpx
                 inx
                 stx     FDEPTH
+                stx     HASFN           ; (nonzero: copy the line to the heap)
                 lda     BBASE           ; (the parameters' scope)
                 pha
                 lda     NNAMES          ; its names start at the next one
-                bmi     @cpx            ; (SCOPES is full: 128 names)
                 sta     FBASE,x
                 sta     BBASE
-                tay                     ; the first is me, slot 0: a name
-                lda     #<MENAME        ; in ROM, as a hidden one is in
-                sta     SCOPES,y        ; NOTAB (SCOPEOUT, stmt.s)
-                lda     #>MENAME
-                sta     SCOPES + $80,y
-                inc     NNAMES
-                stx     HASFN           ; (nonzero: copy the line to the heap)
+                lda     #<MENAME        ; the first is me, slot 0: a name
+                ldy     #>MENAME        ; in ROM, as a hidden one is in
+                jsr     ADDNAME         ; NOTAB (SCOPEOUT, stmt.s)
                 jsr     NEXT
 @par:           lda     TOK             ; the parameters
                 cmp     #T_RP
@@ -176,6 +172,15 @@ FUNCDEF:        ldx     #T_LP
 @cpx:
 CPXERR2:        jmp     CPXERR
 
+; ADDNAME: add the name whose T_NAME operands are at A (low), Y (high)
+; to SCOPES, then (NLOCAL) A = how many locals there are with it.  Too
+; complex if SCOPES is full (128 names).
+ADDNAME:        ldx     NNAMES
+                bmi     CPXERR2
+                sta     SCOPES,x
+                tya
+                sta     SCOPES + $80,x
+                inc     NNAMES
 ; NLOCAL: A = how many locals the function being parsed (FDEPTH deep)
 ; has so far: NNAMES - FBASE,FDEPTH.
 NLOCAL:         ldx     FDEPTH
@@ -212,14 +217,9 @@ DECLARE:        lda     PARSING
                 lda     BBASE
                 jsr     FINDIN
                 bcs     @dup
-                ldx     NNAMES
-                bmi     CPXERR2         ; SCOPES is full (128 names)
-                lda     TOKP
-                sta     SCOPES,x
-                lda     TOKP + 1
-                sta     SCOPES + $80,x
-                inc     NNAMES
-                jsr     NLOCAL
+                lda     TOKP            ; add it, and A = the locals
+                ldy     TOKP + 1
+                jsr     ADDNAME
                 dec     a               ; its slot
                 cmp     #MAXLOC
                 bcs     CPXERR2
