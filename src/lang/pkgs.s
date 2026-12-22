@@ -181,7 +181,7 @@ TKEYS:          jsr     ENVTOR0         ; R0 = the global dict, or d
 @key:           lda     LEN             ; one key for each element: LEN
                 bne     @1              ; counts them down
                 lda     LEN + 1
-                beq     @done
+                beq     TKRTS
                 dec     LEN + 1
 @1:             dec     LEN
                 lda     #3              ; key, to element
@@ -190,7 +190,7 @@ TKEYS:          jsr     ENVTOR0         ; R0 = the global dict, or d
                 jsr     COPYV0
                 jsr     SAIDX           ; the next key: past its value
                 bra     @key
-@done:          rts
+TKRTS:          rts                     ; (MSQRT's too)
         .popseg
 
 ; con.write(a, b, …): strings as they are, anything else as the prompt
@@ -710,7 +710,7 @@ MSQRT:          jsr     NUMARG
                 lda     M1              ; (negative)
                 bmi     CXFCERR
                 lda     X1
-                beq     @rts            ; (0)
+                beq     TKRTS           ; (0; TKEYS's RTS, in LANGCX)
                 ldx     #TMPF           ; x
                 jsr     MOVMFZ
                 lda     X1
@@ -733,7 +733,6 @@ MSQRT:          jsr     NUMARG
                 dec     a
                 bne     @loop
                 jmp     FAC2VAL
-@rts:           rts
 
 
 
