@@ -442,6 +442,10 @@ SETCSW:         ldy     CSW
                 sty     SAVCSW
                 ldy     CSW + 1
                 sty     SAVCSW + 1
+.ifdef RAMBUILD
+                jsr     CSWWRAP         ; (what CSW points at for it:
+                                        ; ramio.s)
+.endif
                 sta     CSW
                 stx     CSW + 1
                 rts
@@ -630,7 +634,9 @@ MCALL:          lda     MH + 1
                 bne     MHJMP
 ; Call the routine at MH with the internal $Cxxx ROM switched in (and
 ; out again after, if it wasn't in before).  (COLLECT, value.s, too.)
-CXCALL:         lda     RDCXROM
+CXCALL:
+.ifndef RAMBUILD
+                lda     RDCXROM
                 pha
                 sta     SETCXROM
                 jsr     MHJMP
@@ -638,7 +644,13 @@ CXCALL:         lda     RDCXROM
                 bmi     @in
                 sta     CLRCXROM
 @in:            rts
-MHJMP:          jmp     (MH)
+.endif                                  ; (RAMBUILD: no $Cxxx ROM of
+MHJMP:          jmp     (MH)            ; ours to switch in)
+.ifdef RAMBUILD
+; COUT: print A through CSW, as the Monitor's COUT does.  (The Monitor's
+; is in the ROM, and CSW is reachable from either: ramio.s.)
+COUT:           jmp     (CSW)
+.endif
 
 ; ---------------------------------------------------------------------------
 ; hw

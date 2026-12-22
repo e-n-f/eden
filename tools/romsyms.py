@@ -5,7 +5,8 @@ equates for the .system file (src/system), which calls into the ROM.
 
     tools/romsyms.py LABELS OUT DEFS...
 
-Only addresses in ROM ($C100 up) are kept, and names that a DEFS file
+Only addresses in ROM ($C100 up), or in the RAM build's main memory
+part ($BD00-$BEFF), are kept, and names that a DEFS file
 (src/lang/zp.s, src/lang/defs.s) already defines are left out.
 """
 import re
@@ -24,7 +25,9 @@ for line in open(labels):
     if not m:
         continue
     addr, name = int(m.group(1), 16), m.group(2)
-    if addr < 0xC100 or name.startswith('_') or name.upper() in known:
+    # (the RAM build's main memory part, ramio.s, is at $BD00-$BEFF)
+    if not (addr >= 0xC100 or 0xBD00 <= addr < 0xBF00) \
+            or name.startswith('_') or name.upper() in known:
         continue
     syms.setdefault(name.upper(), addr)
 with open(out, 'w') as f:

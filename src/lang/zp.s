@@ -47,27 +47,67 @@ PWREDUP = $03F4                         ; Reset vector check byte: must be
 IN      = $0200                         ; GETLN's input buffer: the row
                                         ; being lexed, zero-terminated
 
-HOME    = $FC58                         ; clear the screen, cursor top left
-SETTXT  = $FB39                         ; text, the whole screen as the
+; The firmware's routines that the language and EDEN.SYSTEM call.  In
+; the ROM build each is the routine itself.  In the RAM build (RAMBUILD:
+; the language in the aux language card, for a stock ROM) each is a
+; trampoline in main memory, FWT + 10 * its number (ramio.s), that
+; switches the language card to the ROM, calls the routine, and switches
+; back: with the language card's RAM in, $D000-$FFFF is the language.
+; FW_name is always the routine's own address.
+FWT     = $BD00                         ; (RAMBUILD) the trampolines
+.macro  FWENTRY name, addr, num
+        .ident(.concat("FW_", .string(name))) = addr
+.ifdef RAMBUILD
+        name = FWT + 10 * (num)
+.else
+        name = addr
+.endif
+.endmacro
+        FWENTRY HOME,    $FC58,  0      ; clear the screen, cursor top left
+        FWENTRY SETTXT,  $FB39,  1      ; text, the whole screen as the
                                         ; window, the cursor on the bottom
+        FWENTRY PREAD,   $FB1E,  2      ; Y = paddle X (0 to 255)
+        FWENTRY GETLN,   $FD6A,  3      ; read a line into IN (X: length)
+        FWENTRY GETLN1,  $FD6F,  4      ; GETLN without the prompt
+        FWENTRY RDKEY,   $FD0C,  5      ; wait for a key, with the cursor
+        FWENTRY CROUT,   $FD8E,  6      ; print a Return
+        FWENTRY PRBYTE,  $FDDA,  7      ; print A as two hex digits
+        FWENTRY MOVE,    $FE2C,  8      ; copy A1 through A2 to A4 (Y = 0):
+                                        ; A2 is the LAST byte, inclusive
+        FWENTRY BASCALC, $FBC1,  9      ; BASL for row A
+        FWENTRY VTAB,    $FC22, 10      ; BASL for row CV
+        FWENTRY SCROLL,  $FC70, 11      ; scroll the screen up a row
+        FWENTRY CLREOP,  $FC42, 12      ; clear to the end of the screen
+        FWENTRY BELL,    $FF3A, 13
+        FWENTRY PRYX2,   $FD96, 14      ; a Return, then Y X in hex, '-'
+        FWENTRY PRBL2,   $F94A, 15      ; print X spaces
+        FWENTRY PLOT,    $F800, 16      ; lo-res: a block at y = A, x = Y
+        FWENTRY CLRTOP,  $F836, 17      ; lo-res rows 0-39 to black
+        FWENTRY SETCOL,  $F864, 18      ; COLOR = colour A, 0-15
+        FWENTRY SCRN,    $F871, 19      ; A = the colour at y = A, x = Y
+        FWENTRY SETWND,  $FB4B, 20      ; top row A; the cursor to the bottom
+        FWENTRY WAIT,    $FCA8, 21      ; the Monitor's delay
+FWN     = 22                            ; how many
+COUT1   = $FDF0                         ; the screen's output routine
+KEYIN   = $FD1B                         ; the keyboard's input routine
+ROMIN   = $C082                         ; the language card: read the ROM
+LCBANK1 = $C088                         ; read the card's RAM, bank 1
+RDLCRAM = $C012                         ; bit 7 set: the card's RAM is read
+ALTZPOFF = $C008                        ; main zero page, stack and
+ALTZPON = $C009                         ; language card; or aux's
+
 LOWSCR  = $C054                         ; text or graphics page 1
-PREAD   = $FB1E                         ; Y = paddle X (0 to 255)
 SETALT  = $C00F                         ; the alternate character set:
                                         ; inverse lowercase, not flashing
-GETLN   = $FD6A                         ; read a line into IN (X: length)
-GETLN1  = $FD6F                         ; GETLN without the prompt
-RDKEY   = $FD0C                         ; wait for a key, with the cursor
+.ifndef RAMBUILD
 COUT    = $FDED                         ; print A (high bit set), via CSW
-CROUT   = $FD8E                         ; print a Return
-PRBYTE  = $FDDA                         ; print A as two hex digits
+.endif                                  ; (RAMBUILD: pkgs.s, in RAM)
 KBD     = $C000                         ; the last key; bit 7 set: not
                                         ; yet taken
 KBDSTRB = $C010                         ; take it (clears KBD's bit 7)
 CLRCXROM = $C006                        ; slot ROMs at $C100-$CFFF
 SETCXROM = $C007                        ; the internal $Cxxx ROM there
 RDCXROM = $C015                         ; bit 7 set: the internal ROM
-MOVE    = $FE2C                         ; copy A1 through A2 to A4 (Y = 0):
-                                        ; A2 is the LAST byte, inclusive
 A1L     = $3C                           ; MOVE's source, its end, and its
 A2L     = $3E                           ; destination (2 bytes each); the
 CAPP    = $42                           ; (to.str: where the next character

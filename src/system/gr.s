@@ -85,12 +85,8 @@ HIRESSW = $C057
 
 WNDTOP  = $22
 GCOLOR  = $30                           ; the Monitor's lo-res colour
-PLOT    = $F800                         ; the Monitor's lo-res routines
-                                        ; (a block at y = A, x = Y)
-CLRTOP  = $F836                         ; (lo-res rows 0-39 to black)
-SETCOL  = $F864                         ; (COLOR = colour A, 0-15)
-SCRN    = $F871                         ; (A = the colour at y = A, x = Y)
-SETWND  = $FB4B                         ; top row A; the cursor to the bottom
+; (PLOT, CLRTOP, SETCOL, SCRN and SETWND, the Monitor's lo-res routines
+; and its window: zp.s)
 
 ; gr's table, as the ROM's are (pkgs.s): name length, name, fewest and
 ; most arguments, handler.

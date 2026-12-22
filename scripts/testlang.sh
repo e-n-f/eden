@@ -10,8 +10,16 @@
 set -e
 cd "$(dirname "$0")/.."
 
+# EDEN_TESTROMS: the ROM set to run (default build/mame, Eden's ROM; the
+# RAM build, make ram, runs on roms/stock, the stock ROMs).  EDEN_TESTDISK:
+# the disk the disk tests boot (default build/eden.po).
+ROMS=${EDEN_TESTROMS:-build/mame}
+# EDEN_TESTBOOT: seconds to let the disk boot before typing (default 10;
+# the RAM build's EDEN.SYSTEM is bigger and takes longer).
+BOOT=${EDEN_TESTBOOT:-10}
+
 screen() {
-    EDEN_MAMEDIR=build/mame EDEN_WAIT=3 EDEN_AFTER=${2:-2} \
+    EDEN_MAMEDIR=$ROMS EDEN_WAIT=3 EDEN_AFTER=${2:-2} \
     EDEN_TYPE="$1" scripts/mame.sh -sl6 "" -video none -sound none \
         -nothrottle -autoboot_script scripts/screen.lua 2>/dev/null
 }
@@ -19,10 +27,10 @@ screen() {
 fail=0
 
 # The same, booting a copy of the language's ProDOS disk (make disk).
-DISK=build/eden.po
+DISK=${EDEN_TESTDISK:-build/eden.po}
 diskscreen() {
     cp "$DISK" build/test.po
-    EDEN_MAMEDIR=build/mame EDEN_WAIT=10 EDEN_AFTER=${2:-2} \
+    EDEN_MAMEDIR=$ROMS EDEN_WAIT=$BOOT EDEN_AFTER=${2:-2} \
     EDEN_TYPE="$1" scripts/mame.sh -flop1 build/test.po -video none \
         -sound none -nothrottle -autoboot_script scripts/screen.lua 2>/dev/null
 }
@@ -3011,7 +3019,7 @@ if [ -f roms/apple2ee/341-0065-a.bin ]; then
 sscscreen() {
     cp "$DISK" build/test.po
     rm -f build/ssc.out
-    EDEN_MAMEDIR=build/mame EDEN_WAIT=10 EDEN_AFTER=${2:-2} \
+    EDEN_MAMEDIR=$ROMS EDEN_WAIT=$BOOT EDEN_AFTER=${2:-2} \
     EDEN_TYPE="$1" scripts/mame.sh -flop1 build/test.po -sl2 ssc \
         -sl2:ssc:rs232 null_modem -bitb build/ssc.out -video none \
         -sound none -nothrottle -autoboot_script scripts/screen.lua 2>/dev/null
