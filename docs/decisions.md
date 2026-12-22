@@ -119,7 +119,7 @@ The speed and the bytes for each version are in "Speed" in
 
 ## Where Ctrl-C is checked
 
-*Done: on each loop pass and each call.*
+*Done: on each loop pass and each call, and while printing.*
 
 A program that never ends has to loop or recurse, so checking in
 `RUNBODY` and `CALL` catches every such program. That costs 19 cycles a
@@ -131,6 +131,11 @@ Two other places were weighed:
 - **Each token read (`NEXT`).** That is far more often again.
 
 Neither stops a single long built-in, such as `join` of a big list.
+
+Printing is checked too, at each value and each character of a string:
+a value printed by mistake (`[for (let i in 10) a]` where `a[i]` was
+meant, a big list ten times over) can take minutes to scroll past, all
+in one built-in. The check is small beside printing a character.
 
 ## Fixed memory blocks
 
