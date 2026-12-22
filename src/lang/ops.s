@@ -120,8 +120,8 @@ COMPARE:        jsr     BOTHINT
                 sbc     R1
                 bmi     CMPLT
                 ora     T0
-                beq     CMPEQ           ; all zero: equal
                 bne     CMPGT
+                rts                     ; all zero: equal (A = 0)
 @notint:        jsr     BOTHNUM
                 bcs     @strings
                 jsr     LEFTRIGHT       ; floats
@@ -132,17 +132,8 @@ COMPARE:        jsr     BOTHINT
                 bmi     CMPLT
                 bpl     CMPGT
 @strings:       jsr     VIEW2
-                bcc     STRCMP
-                bra     TYPERR3
-
-; SA = the string R0 and SB = the string R1.  C set if either isn't one.
-VIEW2:          jsr     VIEWR0
-                bcs     @rts
-                ldx     #R1
-                ldy     #SB - SA
-                jmp     VIEW
-@rts:           rts
-
+                bcs     TYPERR3
+                                        ; (on into STRCMP)
 ; Compare the strings at SA and SB, giving A as for COMPARE.  Uses up
 ; the views (and T0).  (COMPARE shares its endings: CMPGT, CMPLT and
 ; CMPEQ give A = 1, $FF and A as it is.)
@@ -165,6 +156,13 @@ CMPZ:           lda     #0              ; (EQUAL's too, with C set)
                 bcs     CMPEQ           ; both ended: equal
 CMPLT:          lda     #$FF
 CMPEQ:          rts
+
+; SA = the string R0 and SB = the string R1.  C set if either isn't one.
+VIEW2:          jsr     VIEWR0
+                bcs     CMPEQ           ; (an RTS)
+                ldx     #R1
+                ldy     #SB - SA
+                jmp     VIEW
 
 ; For == and !=: A is 0 if R0 equals R1, else 1 or $FF, as COMPARE
 ; gives (so that the operators share its ending), with Z set from A.
