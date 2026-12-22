@@ -343,11 +343,11 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
 @sub:           pla                     ; the value, on the value stack
                 jsr     FETCH
                 jsr     PUSHV
-                lda     TOK             ; [ or .
-                pha
-                jsr     NEXT
-                pla
-                cmp     #T_DOT
+                ldx     TOK             ; [ or .
+                phx
+                jsr     NEXT            ; (A = TOK, for @dot)
+                plx
+                cpx     #T_DOT
                 beq     @dot
                 jsr     EXPR1           ; a[i]
                 lda     #T_RB
@@ -357,8 +357,7 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
 ; offset: the arguments may collect) is kept on the 6502 stack in case it
 ; is a method call; otherwise the name itself (as a TG_NAME value) is the
 ; key.
-@dot:           lda     TOK             ; a.name, a.name(args)
-                cmp     #T_NAME
+@dot:           cmp     #T_NAME         ; a.name, a.name(args)
                 bne     @syn
                 lda     TOKP            ; the name, in the code
                 ldy     TOKP + 1

@@ -592,9 +592,8 @@ RUNFN:          jsr     NEXT            ; T_FUNC
 ; returns from STMT instead, with C clear.  At run time the 6502 stack
 ; is simply reset to where RUNFN's return address is, whatever loops
 ; and blocks were in progress; CALL puts back the value stack.
-RETURN:         jsr     NEXT
-                jsr     ENULL
-                lda     TOK
+RETURN:         jsr     ENULL           ; (NEXT keeps R0)
+                jsr     NEXT
                 cmp     #T_SEMI
                 beq     @go
                 cmp     #T_RBRACE       ; (while parsing)

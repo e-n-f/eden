@@ -329,7 +329,7 @@ LBLOCK:         inc     LOOPD
 SKIPBODY:       inc     SKIPN
                 jsr     LBLOCK
                 dec     SKIPN
-                rts
+SKIPRTS:        rts
 
 ; IF: if (cond) body, perhaps followed by else and another body (a
 ; block, or another if: else if).  The condition must be a boolean; when
@@ -345,9 +345,8 @@ IF:             jsr     NEXTLP          ; past "if ("
                 pla
                 ldx     TOK
                 cpx     #T_ELSE
-                beq     @else
-                rts
-@else:          pha
+                bne     SKIPRTS         ; no else
+                pha
                 jsr     NEXT
                 pla
                 eor     #C_FALSE ^ C_TRUE ; skip the else if true
@@ -540,9 +539,8 @@ STEP:           lda     TOK
 ; after the loop.
 ; HOT: 2% of the time in a counting loop (2% in a loop on a global).
 ; Measure before making it slower (docs/implementation.md, "Speed").
-FOR:            jsr     NEXTLP          ; past "for ("
+FOR:            jsr     NEXTLP          ; past "for (" (A = TOK)
                 stz     STMTOK          ; set if init is "name" before in
-                lda     TOK
                 cmp     #T_SEMI
                 beq     @semi           ; no init
                 jsr     STMT            ; the init (not a block)
