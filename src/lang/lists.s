@@ -99,8 +99,7 @@ NEWLIST:        lda     #TG_LIST
                 beq     BSRTS           ; (BLKSA's RTS, just before)
                 lda     CNT
                 sta     LEN
-                jsr     SETLEN
-                jsr     LENIDX
+                jsr     SETLENI         ; (and IDX = LEN)
                 jsr     TIMES3          ; the block: 3 * CNT + 3 bytes
                 ldx     #PTR2 - 1       ; (PTR2 + HDRLEN, as for a
                 jsr     PAYLD           ; payload)
@@ -224,6 +223,8 @@ NORMR1:         lda     R1
 @bad:           ldx     #ERRRANGE
                 jmp     ERROR
 
+; Write LEN as the list's length (SETLEN), and then IDX = LEN.
+SETLENI:        jsr     SETLEN
 ; IDX = LEN.
 LENIDX:         lda     LEN
                 sta     IDX
@@ -568,8 +569,7 @@ LPOP:           lda     LEN             ; LEN - 1, if it isn't 0
                 beq     @empty
                 dec     LEN + 1
 @1:             dec     LEN
-                jsr     SETLEN
-                jsr     LENIDX          ; IDX = the new length: the last
+                jsr     SETLENI         ; IDX = the new length: the last
                 jmp     GETELEM
 @empty:         jmp     ENULL
 

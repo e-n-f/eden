@@ -85,9 +85,8 @@ DDEL:           jsr     ELEMAT          ; SA = the key (A = PTR2's low
                 sta     LEN
                 bcs     @1
                 dec     LEN + 1
-@1:             jsr     SETLEN
-                jsr     LENIDX          ; PTR2 = the last entry
-                jsr     ELEMAT
+@1:             jsr     SETLENI         ; IDX = LEN: the last entry
+                jsr     ELEMAT          ; PTR2 = it
                 ldy     #5              ; copy its key and value (6
 @copy:          lda     (PTR2),y        ; bytes) over the one removed
                 sta     (SA),y
