@@ -300,20 +300,15 @@ NULLR0:         lda     R0
 
 ; Call method MNAME of the class R0 with the object (under the NARGS
 ; arguments) as its first argument: R0 goes under the object, and
-; DOMCALL starts again with it as the object.  (DMCALL's class that
-; isn't a dict, and MEMCLS.)
+; DOMCALL starts again with it as the object, at DOMOBJ: NARGS (which
+; INSERT counts the object in), MNAME and MLEN are already the call's.
+; (DMCALL's class that isn't a dict, and MEMCLS.)
 ; A memory block's (EDEN.SYSTEM's) methods are os's functions, with the
 ; block first: b.addr() is os.addr(b), b.bsave(name) os.bsave(b, name).
 MEMCLS:         lda     #C_OS           ; R0 = os
                 jsr     ECONST
 CLSCALL:        jsr     INSERT          ; class.f(d, args), from the top
-                lda     MNAME           ; (MNAME back to the length)
-                bne     @back
-                dec     MNAME + 1
-@back:          dec     MNAME
-                lda     NARGS           ; DOMCALL counts the object too
-                inc     a
-                bra     DOMCALL
+                bra     DOMOBJ
 
 ; obj.name(args): the object and the arguments, A values in all, are on
 ; the value stack, and MNAME points at the name (a length, then the
@@ -344,11 +339,11 @@ DOMCALL:        jsr     IFRUN
                 lda     (MNAME)         ; MLEN = the name's length, and
                 sta     MLEN            ; MNAME = its first character
                 inc     MNAME
-                bne     @nm
+                bne     DOMOBJ
                 inc     MNAME + 1
-@nm:            jsr     PEEKN           ; the object, below the arguments
-                lda     R0              ; which column of METHTAB
-                cmp     #TG_DICT
+DOMOBJ:         jsr     PEEKN           ; the object, below the arguments
+                cmp     #TG_DICT        ; (A = its tag, as PEEKY leaves it):
+                                        ; which column of METHTAB
                 beq     DMCALL
 @notdict:       cmp     #TG_LIST
                 bne     @notlist
@@ -367,14 +362,13 @@ DOMCALL:        jsr     IFRUN
                 beq     MEMCLS          ; were os
                 bra     NOMETH
 @pkgc:          lda     R0 + 1
-                sec
-                sbc     #C_GR
+                cmp     #C_GR
                 bcc     @nometh         ; null, false, true
                 asl     a
                 tay
                 stz     COL
-                lda     PKGRAM,y
-                ldx     PKGRAM + 1,y
+                lda     PKGRAM - 2 * C_GR,y
+                ldx     PKGRAM - 2 * C_GR + 1,y
                 ldy     #5              ; (entries: length + 5 bytes)
                 bra     @find
 @str:           ldx     #2
