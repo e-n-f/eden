@@ -429,8 +429,8 @@ PRCH:           ora     #$80
                 bcc     @out
                 bit     INVFLG
                 bmi     @out            ; (normal: $FF)
-                sec
-                rol     INVFLG          ; $3F to $7F
+                rol     INVFLG          ; $3F to $7F (C is still set
+                                        ; from the CMP)
                 jsr     COUT
                 lsr     INVFLG          ; and back
                 rts
