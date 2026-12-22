@@ -144,7 +144,7 @@ NEWENV:         jsr     NEWDICT
                 jmp     MOVR
 
         .pushseg
-        .segment "LANGCF"               ; (for room: a handler there runs
+        .segment "LANGCX"               ; (for room: a handler there runs
                                         ; with the $Cxxx ROM switched in)
 ; to.keys(d): a list of the dict d's keys, in the order they were added
 ; (until one was removed: DDEL); to.keys(): of the global dict, so the
@@ -154,15 +154,17 @@ NEWENV:         jsr     NEWDICT
 ; so it keeps the first key's place while NEWLIST allocates (the
 ; collector moves it with the block).  Nothing allocates while they are
 ; copied.
-TKEYS:          jsr     TKARG           ; R0 = the global dict, or d
+TKEYS:          jsr     ENVTOR0         ; R0 = the global dict, or d
+                lda     NARGS
+                beq     @dict
+                jsr     ARG0R0
+                lda     R0
+                cmp     #TG_DICT
                 beq     @dict
                 jmp     TYPERR          ; (d isn't a dict)
 @dict:          jsr     LISTINFO        ; LEN = 2 * the number of keys
-                jsr     BLKPTR          ; SA = key 0 (meaningless, but
-                ldx     #PTR1 - 1       ; never read, with no block)
-                jsr     PAYLD
-                sta     SA
-                sty     SA + 1
+                jsr     BLKSA           ; SA = key 0 (meaningless, but
+                                        ; never read, with no block)
                 lda     LEN + 1         ; CNT = LEN / 2
                 lsr     a
                 sta     CNT + 1
@@ -170,38 +172,25 @@ TKEYS:          jsr     TKARG           ; R0 = the global dict, or d
                 ror     a
                 sta     CNT
                 jsr     NEWLIST         ; R0 = the list: LEN = CNT, PTR2
-                jmp     GLOBKEY         ; its first element (none: LEN
+                                        ; its first element (none: LEN
                                         ; is already 0)
-        .segment "LANGC8"               ; (the rest, where there is room)
-; R0 = to.keys's dict: the global dict, or the argument.  Z set if it
-; is a dict.
-TKARG:          jsr     ENVTOR0
-                lda     NARGS
-                beq     @rts            ; (Z set)
-                jsr     ARG0R0
-                lda     R0
-                cmp     #TG_DICT
-@rts:           rts
-        .segment "LANGCX"
 ; (COPYV0 copies each key, moving SA and PTR2 on, and SAIDX skips its
 ; value: IDX = 3.  So it is slow, but to.keys is rare.)
-GLOBKEY:        lda     #3
-                sta     IDX
                 stz     IDX + 1
                 stz     SAL + 1
-@key:           lda     LEN             ; one key for each element
-                ora     LEN + 1
-                beq     @done
+@key:           lda     LEN             ; one key for each element: LEN
+                bne     @1              ; counts them down
+                lda     LEN + 1
+                beq     TKRTS
+                dec     LEN + 1
+@1:             dec     LEN
                 lda     #3              ; key, to element
                 sta     SAL
+                sta     IDX
                 jsr     COPYV0
                 jsr     SAIDX           ; the next key: past its value
-                lda     LEN
-                bne     @2
-                dec     LEN + 1
-@2:             dec     LEN
                 bra     @key
-@done:          rts
+TKRTS:          rts                     ; (MSQRT's too)
         .popseg
 
 ; con.write(a, b, …): strings as they are, anything else as the prompt
@@ -314,17 +303,24 @@ PKGEND:
 TSTRP:          stz     JOINF           ; (to.str, not a.join)
                 lda     NARGS           ; one argument: as the prompt
                 lsr     a               ; prints it
-                bcs     @tstr
+                bcs     TSTRJ
                 dec     NARGS
                 jsr     POP             ; R0 = plain
                 jsr     BOOLR0
                 lsr     a
-                bcs     @tstr           ; (false)
+                bcs     TSTRJ           ; (false)
                 jsr     ARG0R0
                 jsr     R0STR
-                bcs     @tstr           ; not a string: as the prompt
+                bcs     TSTRJ           ; not a string: as the prompt
                 rts                     ; prints it
-@tstr:          jmp     TSTR
+; a.join(): the list's elements one after another, as a string: each
+; string as it is, anything else as to.str(x, true) gives it, so
+; ["a", 1].join() is "a1" ("" for none).  It is to.str's capture, two
+; passes and all (TSTR), printing each element (JALL) in place of one
+; value.  (Here, to share TSTRP's JMP TSTR.)
+LJOIN:          lda     #$80
+                sta     JOINF
+TSTRJ:          jmp     TSTR
         .popseg
 
 ; to.str(x), and to.str(x, plain) but for a plain string.
@@ -353,55 +349,41 @@ TSTR:           stz     CNT             ; (none counted yet)
                 lda     CAPP            ; R0 = them, in IN (CAPP's low
                 jmp     INSTR           ; byte is how many)
 @heap:          jsr     NEWSTR          ; a string of CNT characters
+                sta     CAPP            ; CAPP = where they go (PTR2: A
+                lda     PTR2 + 1        ; is its low byte, from ADDP2)
+                sta     CAPP + 1
                 lda     (PTR1)          ; R0 = it, with its header's tag,
                 jsr     SETR0           ; and R2
                 jsr     R0TOR2
-                lda     PTR2            ; CAPP = where they go
-                sta     CAPP
-                lda     PTR2 + 1
-                sta     CAPP + 1
                 jsr     @fill
                 jmp     R2TOR0
 @fill:          lda     #<CAPT          ; put them in
                 ldx     #>CAPT
 ; Print argument 0 with CSW = A (low), X; or for a.join (JOINF's bit 7),
-; each of the list's elements (JALL).
+; each of the list's elements (JALL, which ends with OUTRST too).
 @print:         jsr     SETCSW
                 bit     JOINF
-                bmi     @all
+                bmi     JALL
                 jsr     ARG0R0
                 jsr     PRVAL
-@out:           bra     OUTRST
-@all:           jsr     JALL
-                bra     @out
+                bra     OUTRST
 
-; a.join(): the list's elements one after another, as a string: each
-; string as it is, anything else as to.str(x, true) gives it, so
-; ["a", 1].join() is "a1" ("" for none).  It is to.str's capture, two
-; passes and all (TSTR), printing each element (JALL) in place of one
-; value.
-        .pushseg
-        .segment "LANGCX"
-LJOIN:          lda     #$80            ; (in the $Cxxx ROM: see TSTRP)
-                sta     JOINF
-                jmp     TSTR
-        .popseg
 ; Print each element of the list on top of the value stack (the object,
-; a.join's), as con.print does.  The position is kept on the 6502 stack
-; (low on top), as printing may use IDX; the list is found afresh each
-; time (TSTR may have collected between its passes).
+; a.join's), as con.print does, then put the output back (OUTRST: TSTR's
+; @print jumps here).  The position is kept on the 6502 stack (low on
+; top), as printing may use IDX; the list is found afresh each time (TSTR
+; may have collected between its passes).
 JALL:           ldx     #0              ; position 0
                 phx
                 phx
-@loop:          ldy     #2              ; the list
-                jsr     PEEKY
+@loop:          jsr     PEEK            ; the list
                 jsr     LISTINFO
                 pla                     ; IDX = the position
                 sta     IDX
                 pla
                 sta     IDX + 1
                 jsr     IDXGE
-                bcs     @rts            ; (past the end)
+                bcs     OUTRST          ; (past the end)
                 lda     IDX             ; the next position, kept
                 adc     #1              ; (C clear)
                 tax
@@ -412,7 +394,6 @@ JALL:           ldx     #0              ; position 0
                 jsr     GETELEM
                 jsr     PRJOIN
                 bra     @loop
-@rts:           rts
 
         .pushseg
         .segment "LANG"                 ; (for room)
@@ -546,16 +527,15 @@ CAT:            lda     NARGS
                 jsr     ARGLT0          ; x
                 pha
                 lda     NARGS
-                dec     a
+                dec     a               ; (A = 1, for y, if not 0)
                 beq     @x              ; only x
-                lda     #1
                 ldx     #24
                 jsr     ARGLT
                 sta     CV
                 jsr     VTAB            ; (BASL for the row)
 @x:             pla
                 sta     CH
-                jmp     ENULL
+                bra     HNULL           ; (HCALL's JMP ENULL)
 @pos:           lda     #2              ; a list of two integers (0 until
                 sta     CNT             ; set: tag 0 and a 0 payload)
                 stz     CNT + 1
@@ -569,28 +549,7 @@ CAT:            lda     NARGS
                 rts
 
         .pushseg
-        .segment "LANGC3"               ; (for room: a handler there runs
-                                        ; with the $Cxxx ROM switched in)
-; con.home(): clear the screen, with the cursor at the top left.  Gives
-; null.
-CHOME:          jsr     HOME
-                jmp     ENULL
-
-        .popseg
-
-        .pushseg
-        .segment "LANGC8"               ; (for room: a handler there runs
-                                        ; with the $Cxxx ROM switched in)
-; con.text(): text on the whole screen, page 1, with the cursor on the
-; bottom row (Applesoft's TEXT, after gr's graphics).  Gives null.
-CTEXT:          bit     LOWSCR
-                jsr     SETTXT          ; (the window: all 24 rows)
-                jmp     ENULL
-
-        .popseg
-
-        .pushseg
-        .segment "LANGCX"               ; (for room: a handler there runs
+        .segment "LANGCF"               ; (for room: a handler there runs
                                         ; with the $Cxxx ROM switched in)
 ; con.get(): the next key, as a 1-character string, without waiting for
 ; a Return or showing it.  Ctrl-C stops the program, as it does while
@@ -600,13 +559,32 @@ CGET:           jsr     RDKEY           ; (with the cursor shown)
                 bne     @key
                 jmp     BRKERR
 @key:           and     #$7F
-                jmp     CHR1
+                bra     TCHRJ           ; (TCHR's JMP CHR1, just after)
+
+; to.chr(code): the 1-character string.  (Here, by con.get, for room.)
+; The code must be 0 to 255 (a negative one is 16 bits unsigned, over
+; 255): otherwise an illegal quantity error.
+TCHR:           ldx     #0              ; (0: up to 255)
+                jsr     ARGLT0
+TCHRJ:          jmp     CHR1
 
         .popseg
 
         .pushseg
         .segment "LANGCF"               ; (for room: a handler there runs
                                         ; with the $Cxxx ROM switched in)
+; con.home(): clear the screen, with the cursor at the top left.  Gives
+; null.  (con.home, con.text and con.inverse share con.inverse's JMP
+; ENULL.)
+CHOME:          jsr     HOME
+                bra     CNULL
+
+; con.text(): text on the whole screen, page 1, with the cursor on the
+; bottom row (Applesoft's TEXT, after gr's graphics).  Gives null.
+CTEXT:          bit     LOWSCR
+                jsr     SETTXT          ; (the window: all 24 rows)
+                bra     CNULL
+
 ; con.inverse(b): print what follows in inverse (true) or normal (false)
 ; text.  Gives null.  Inverse switches the //e's alternate character set
 ; on (ALTCHARSET), which has inverse lowercase where the primary set has
@@ -620,7 +598,7 @@ CINV:           jsr     ARG0R0
                 sta     SETALT
                 ldx     #$3F            ; inverse
 @set:           stx     INVFLG
-                jmp     ENULL
+CNULL:          jmp     ENULL
 
         .popseg
 
@@ -681,7 +659,7 @@ HPOKE:          lda     #1              ; the byte
                 jsr     ARGINT0         ; R1 = the address
                 pla
                 sta     (R1 + 1)
-                jmp     ENULL
+                bra     HNULL           ; (HCALL's JMP ENULL)
 
         .pushseg
         .segment "LANGCE"               ; (for room: a handler there runs
@@ -698,26 +676,19 @@ HPDL:           ldx     #4
         .popseg
 
 ; hw.call(address): JSR there.  Gives null.
-; (@go jumps through the address in R1 + 1, so the machine code's RTS
-; comes back after the JSR @go.)
+; (HCGO jumps through the address in R1 + 1, so the machine code's RTS
+; comes back after the JSR HCGO.)
 HCALL:          jsr     ARGINT0
-                jsr     @go
-                jmp     ENULL
-@go:            jmp     (R1 + 1)
+                jsr     HCGO
+HNULL:          jmp     ENULL
+HCGO:           jmp     (R1 + 1)
 
 ; ---------------------------------------------------------------------------
-; math (and to.chr, to.code), in the internal $Cxxx ROM: MCALL, called by
+; math (and to.code), in the internal $Cxxx ROM: MCALL, called by
 ; DOMCALL, switches it in for handlers in $C000-$CFFF, and ERROR switches
 ; it out.
 
         .segment "LANGCX"
-
-; to.chr(code): the 1-character string.  (Here for room.)
-; The code must be 0 to 255 (a negative one is 16 bits unsigned, over
-; 255): otherwise an illegal quantity error.
-TCHR:           ldx     #0              ; (0: up to 255)
-                jsr     ARGLT0
-                jmp     CHR1
 
 ; to.code(s): the code of the first character of s ("" is an error).
 ; (Here for room.)
@@ -740,7 +711,7 @@ MSQRT:          jsr     NUMARG
                 lda     M1              ; (negative)
                 bmi     CXFCERR
                 lda     X1
-                beq     @rts            ; (0)
+                beq     TKRTS           ; (0; TKEYS's RTS, in LANGCX)
                 ldx     #TMPF           ; x
                 jsr     MOVMFZ
                 lda     X1
@@ -763,7 +734,6 @@ MSQRT:          jsr     NUMARG
                 dec     a
                 bne     @loop
                 jmp     FAC2VAL
-@rts:           rts
 
 
 

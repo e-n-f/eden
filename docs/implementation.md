@@ -63,8 +63,8 @@ Eden takes over:
   mini-assembler, the cassette routines and the self-test are gone:
   $C34A, $C4C8–$C7FF, $C800, $C84A, $C9A8, $CE1F, $CED4 and
   $CF37–$CFFE. They hold the collector, most of `math`, the
-  `length` and `pop` methods, and the `indexOf`, `to.str`, `join` and
-  `con.home` handlers and what only `join` uses (`LINDEXOF`, `TSTRP`,
+  `length` and `pop` methods, and the `to.str`, `join` and
+  `con.home` handlers and what only `join` uses (`TSTRP`,
   `LJOIN`, `CHOME`, `PRJOIN`): their output only ever goes to the capture, never
   to a card's ROM, which this one hides while it is in. This ROM is visible at $C100–$CFFF only
   while it is switched in (`SETCXROM`), so code there runs only with it
