@@ -457,7 +457,8 @@ PRMSG:          ldy     #0
 
 ; The messages, each with the high bit set on its last character: the
 ; errors (in the order of their numbers in defs.s), then MSGERROR and
-; MSGBANNER (defs.s too), and MSGQ and MSGCARET (for ERROR, above).
+; MSGBANNER (defs.s too), and MSGQ and MSGCARET (for ERROR, above) and
+; MSGCR and MSGCRPLUS (for the lister's LBREAK).
 
 ; The same as edasm.inc's DCI: the last character with its high bit set.
 .macro MSG s
@@ -487,5 +488,12 @@ MSGS:           MSG     "syntax"                ; ERRSYN, 0
                 .byte   '?' | $80       ; MSGQ, which starts an error's
                 .byte   "^", $0D, '?' | $80 ; message; MSGCARET, after the
                                         ; spaces up to a syntax error
+                .byte   $0D | $80       ; MSGCR and MSGCRPLUS, which end
+                .byte   $0D, '+' | $80  ; a row of a listing (LBREAK,
+                                        ; listing.s)
 MSGQ            = MSGBANNER + 1
 MSGCARET        = MSGBANNER + 2
+MSGCR           = MSGBANNER + 3
+MSGCRPLUS       = MSGBANNER + 4
+                .assert * - MSGS <= 256, error, "PRMSG indexes MSGS with Y"
+                .assert MSGCR <> $C0, error, "LBREAK's BIT of I/O"

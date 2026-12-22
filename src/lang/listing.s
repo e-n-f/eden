@@ -238,6 +238,7 @@ LISTFROM:       stz     T3              ; nonzero after an operand
 ; spaces for each bracket open (up to 30, as the editor cuts its indents).
 ; What follows starts the row (T3 = 0: no space before it), and is listed
 ; without measuring again (LTOK = T_EOF, which can end a statement).
+; Clobbers A, X and Y.
 LBREAK:         inc     LROWS           ; (one more: PRLIST)
                 stz     T3
                 stz     LTOK
@@ -248,12 +249,11 @@ LBREAK:         inc     LROWS           ; (one more: PRLIST)
                 cmp     #23
                 bcc     @plus
                 jsr     ESTASH
-@plus:          jsr     CROUT
-                lda     #'+'
-                jsr     PRCH
-                bra     @ind
-@cr:            jsr     CROUT
-@ind:           lda     LDEP
+@plus:          ldx     #MSGCRPLUS      ; a Return and the '+'
+                .byte   $2C             ; (skip the LDX: a BIT of RAM)
+@cr:            ldx     #MSGCR          ; or a Return alone (main.s)
+                jsr     PRMSG
+                lda     LDEP
                 asl     a
                 and     #$1E
                 beq     LBRTS
