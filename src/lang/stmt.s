@@ -694,12 +694,10 @@ NEXTEL:         ldy     #2
                 jmp     SETINT          ; (C clear)
 @neg:           cmp     #$FF            ; a negative one: none (C set)
                 beq     @done
-                jsr     R0STR           ; SA, LEN = the string (C set if
-                bcs     @type           ; it isn't one)
-                jsr     IDXGE
+                jsr     STRR0           ; SA, LEN = the string (a type
+                jsr     IDXGE           ; error if it isn't one)
                 bcs     @done
                 jmp     STRCHAR         ; R0 = character IDX (C clear)
-@type:          jmp     TYPERR
 
 ; STARTV: R0, for (name in start, coll)'s start, must be an integer,
 ; taken as 16 bits unsigned (so a negative one is past any end), unless
