@@ -2766,8 +2766,26 @@ READBUF:        MLICALL M_READ, RWP
 
 ; Write RWCNT bytes from RWBUF to the open file.  C set, with ProDOS
 ; error A, if it can't.
-WRITEBUF:       MLICALL M_WRITE, RWP
+WRITEBUF:
+.ifdef RAMBUILD
+                lda     RWBUF + 1       ; a 1- or 2-character string, in
+                bne     @write          ; the value itself (R0), is in
+                ldx     RWBUF           ; aux zero page in the RAM build,
+                lda     0,x             ; where ProDOS can't see it: copy
+                sta     ZPCOPY          ; it to main memory
+                lda     1,x
+                sta     ZPCOPY + 1
+                lda     #<ZPCOPY
+                sta     RWBUF
+                lda     #>ZPCOPY
+                sta     RWBUF + 1
+@write:
+.endif
+                MLICALL M_WRITE, RWP
                 rts
+.ifdef RAMBUILD
+ZPCOPY:         .word   0
+.endif
 
 ; Close the one-shot file, if one is open (OKEND: and os.error() is 0,
 ; as after a success).  Handles' files stay open.  Its handle is no

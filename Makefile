@@ -16,7 +16,7 @@ ROM   := $(BUILD)/eden.rom
 CD    := $(BUILD)/mame/apple2ee/342-0304-a.e10
 EF    := $(BUILD)/mame/apple2ee/342-0303-a.e8
 
-.PHONY: all rom disk ram runram clean run run-nodisk rundisk test
+.PHONY: all rom disk ram runram testram clean run run-nodisk rundisk test
 
 all: rom disk
 
@@ -117,6 +117,12 @@ $(RAMB)/eden.po: $(RAMB)/eden.system tools/prodos.py $(DISKTXT) $(DISKBIN) $(PRO
 	    $(foreach f,$(DISKBIN),--add $(shell echo $(basename $(notdir $(f))) | tr a-z A-Z)=$(f),06,0000)
 
 ram: $(RAMB)/eden.po
+
+# The tests on the RAM build: the language's tests, and the disk's, on
+# the stock Enhanced //e.
+testram: ram
+	EDEN_TESTROMS=roms/stock EDEN_TESTDISK=$(RAMB)/eden.po EDEN_TESTBOOT=14 \
+	    EDEN_TESTRAM=1 scripts/testlang.sh
 
 # The RAM build's disk on a stock Enhanced //e (MAME with only the stock
 # ROMs).

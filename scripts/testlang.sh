@@ -17,8 +17,14 @@ ROMS=${EDEN_TESTROMS:-build/mame}
 # EDEN_TESTBOOT: seconds to let the disk boot before typing (default 10;
 # the RAM build's EDEN.SYSTEM is bigger and takes longer).
 BOOT=${EDEN_TESTBOOT:-10}
+# EDEN_TESTRAM: set when testing the RAM build (make testram), whose heap
+# is 2 pages shorter (a few results that show the heap's layout differ).
+RAMB=${EDEN_TESTRAM:-}
 
 screen() {
+    if [ -n "$RAMB" ]; then             # (the RAM build: only on its disk)
+        diskscreen "$@"; return
+    fi
     EDEN_MAMEDIR=$ROMS EDEN_WAIT=3 EDEN_AFTER=${2:-2} \
     EDEN_TYPE="$1" scripts/mame.sh -sl6 "" -video none -sound none \
         -nothrottle -autoboot_script scripts/screen.lua 2>/dev/null
@@ -2907,8 +2913,8 @@ gr.page(2)
 {WAIT6}let j = 0
 for (let i = 0; i < 400; i += 1) {LBRACE}
 j = [i, i, i, i, i] {RBRACE}
-{WAIT9}{WAIT9}[k[49], p(243), k.length()]
-g = null; t = null
+{WAIT9}{WAIT9}{WAIT9}[k[49], p(243), k.length()]
+{WAIT9}g = null; t = null
 let h = gr.page(2)
 {WAIT9}[p(133), p(134), p(243), k[0]]
 ' \
@@ -2926,7 +2932,7 @@ let h = gr.page(2)
 >for (let i = 0; i < 400; i += 1) {
 +  j = [i, i, i, i, i] }
 >[k[49], p(243), k.length()]
-[[199, "t199"], 152, 50]
+[[199, "t199"], '"${RAMB:+71}${RAMB:-152}"', 50]
 >g = null; t = null
 >let h = gr.page(2)
 >[p(133), p(134), p(243), k[0]]
@@ -3047,7 +3053,9 @@ else
     echo "SKIP: os on a disk ($DISK not built: make disk)"
 fi
 
-if python3 tools/romsum.py --check build/eden.rom; then
+if [ -n "$RAMB" ]; then
+    echo "SKIP: checksums (the RAM build changes no ROM)"
+elif python3 tools/romsum.py --check build/eden.rom; then
     echo "PASS: checksums"
 else
     echo "FAIL: checksums"; fail=1
