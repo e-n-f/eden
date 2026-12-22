@@ -250,10 +250,10 @@ LBREAK:         inc     LROWS           ; (one more: PRLIST)
                 cmp     #23
                 bcc     @plus
                 jsr     ESTASH
-@plus:          ldx     #MSGCRPLUS      ; a Return and the '+'
-                .byte   $2C             ; (skip the LDX: a BIT of RAM)
-@cr:            ldx     #MSGCR          ; or a Return alone (main.s)
-                jsr     PRMSG
+@plus:          ldy     #MSGCRPLUS - MSGS ; a Return and the '+'
+                .byte   $2C             ; (skip the LDY: a BIT of RAM)
+@cr:            ldy     #MSGCR - MSGS   ; or a Return alone (main.s)
+                jsr     PRMSGY
                 lda     LDEP
                 asl     a
                 and     #$1E

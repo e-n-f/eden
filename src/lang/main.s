@@ -325,14 +325,14 @@ ERROR:          cld
                 lda     CH              ; start a new row if the cursor
                 beq     @col0           ; isn't at its start
                 jsr     CROUT
-@col0:          ldx     #MSGQ           ; "?"
+@col0:          ldy     #MSGQ - MSGS    ; "?"
                 bit     PARSING         ; (not for to.val's string)
                 bpl     @msg
                 ldx     TOKS            ; the prompt is column 0
                 inx
                 jsr     PRBL2           ; TOKS + 1 spaces,
-                ldx     #MSGCARET       ; then the ^, a Return and the "?"
-@msg:           jsr     PRMSG
+                ldy     #MSGCARET - MSGS ; then the ^, a Return and the "?"
+@msg:           jsr     PRMSGY
                 plx
                 jsr     PRMSG           ; the message,
                 ldx     #MSGERROR       ; " error" and a Return
@@ -442,26 +442,28 @@ PRCH:           ora     #$80
 ; character whose high bit is set (as DCI makes them), so message X is
 ; found by skipping X such ends.  Y is the index into MSGS (so MSGS must
 ; be under 256 bytes).  Keeps nothing.
+; PRMSGY: print the message at MSGS + Y, with no search (for the messages
+; after MSGBANNER, which have labels: MSGQ and so on).
 PRMSG:          ldy     #0
 @skip:          dex                     ; skipped enough?
-                bmi     @print
+                bmi     PRMSGY
 @find:          lda     MSGS,y          ; skip one message: up to and
                 iny                     ; including the byte with bit 7
                 asl     a               ; set (C = bit 7)
                 bcc     @find
                 bra     @skip
-@print:         lda     MSGS,y
+PRMSGY:         lda     MSGS,y
                 pha                     ; (PRCH sets bit 7: keep the byte
                 jsr     PRCH            ; to see if it was the last)
                 iny
                 pla
-                bpl     @print          ; bit 7 clear: more to come
+                bpl     PRMSGY          ; bit 7 clear: more to come
                 rts
 
 ; The messages, each with the high bit set on its last character: the
 ; errors (in the order of their numbers in defs.s), then MSGERROR and
-; MSGBANNER (defs.s too), and MSGQ and MSGCARET (for ERROR, above) and
-; MSGCR and MSGCRPLUS (for the lister's LBREAK).
+; MSGBANNER (defs.s too); and, printed with PRMSGY, MSGQ and MSGCARET
+; (for ERROR, above) and MSGCR and MSGCRPLUS (for the lister's LBREAK).
 
 ; The same as edasm.inc's DCI: the last character with its high bit set.
 .macro MSG s
@@ -488,15 +490,13 @@ MSGS:           MSG     "syntax"                ; ERRSYN, 0
                 .byte   " error", $0D | $80  ; (and a Return)
                 .byte   $0D, "EDEN", $0D | $80  ; MSGBANNER, on a row of
                                         ; its own
-                .byte   '?' | $80       ; MSGQ, which starts an error's
-                .byte   "^", $0D, '?' | $80 ; message; MSGCARET, after the
-                                        ; spaces up to a syntax error
-                .byte   $0D | $80       ; MSGCR and MSGCRPLUS, which end
-                .byte   $0D, '+' | $80  ; a row of a listing (LBREAK,
-                                        ; listing.s)
-MSGQ            = MSGBANNER + 1
-MSGCARET        = MSGBANNER + 2
-MSGCR           = MSGBANNER + 3
-MSGCRPLUS       = MSGBANNER + 4
+; "?", which starts an error's message; and "^", a Return and "?",
+; after the spaces up to where a syntax error was found.
+MSGQ:           .byte   '?' | $80
+MSGCARET:       .byte   "^", $0D, '?' | $80
+; A Return, or a Return and "+", which end a row of a listing (LBREAK,
+; listing.s).
+MSGCR:          .byte   $0D | $80
+MSGCRPLUS:      .byte   $0D, '+' | $80
                 .assert * - MSGS <= 256, error, "PRMSG indexes MSGS with Y"
-                .assert MSGCR <> $C0, error, "LBREAK's BIT of I/O"
+                .assert MSGCR - MSGS <> $C0, error, "LBREAK's BIT of I/O"
