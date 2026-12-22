@@ -888,7 +888,7 @@ BLKTOKS:        .byte   T_EOF, T_RP, T_ARROW, T_ELSE, T_SEMI, T_LBRACE, T_RBRACE
 
 ; Escapes: the character after '\', and what it stands for.  (PRQSTR
 ; prints the last that fits, so \n for $0D.)
-; Pairs, searched from the last down, by EMITSTR (lex.s) for the
+; Pairs, searched from the last down, by NEXTP (lex.s) for the
 ; character and by PRQSTR (ops.s) for the code.  \xHH is handled apart.
 ESCTAB:         .byte   'r', $0D, 'n', $0D, 't', $09, 'a', $07
                 .byte   'e', $1B, '0', $00, '\', '\', '"', '"'
