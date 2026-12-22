@@ -70,8 +70,8 @@ COLDOS:         cld
                 stz     HEAPNX          ; and heap, with no memory blocks:
                 lda     #>HEAPLO        ; HEAPNX = HEAPLO (a page start),
                 sta     HEAPNX + 1      ; HEAPLIM = $FF and VSFLR = 0
-                lda     #$FF            ; (EDEN.SYSTEM keeps them after)
-                sta     HEAPLIM
+                stx     HEAPLIM         ; (X is still $FF, from the TXS;
+                                        ; EDEN.SYSTEM keeps them after)
                 stz     VSFLR
                 jsr     NEWENV          ; and the global environment
                 ldx     #MSGBANNER      ; the banner: "EDEN" on a row of
@@ -306,7 +306,8 @@ EMPTY:          stz     VSP
 ; output.  Then, on a fresh row, for an entry from the editor (PARSING
 ; bit 7), a ^ under the token where parsing stopped: IN[0] is shown in
 ; column 1, after the '>' or '+' in column 0, so the ^ goes TOKS + 1
-; columns in.  Then "?", the message and " error".
+; columns in, then a Return (MSGCARET has the ^, the Return and the "?").
+; Then "?" (MSGQ, unless MSGCARET printed it), the message and " error".
 ;
 ; (EDEN.SYSTEM's FAIL, system.s, does the same for ProDOS's errors,
 ; ending with MSGERROR and EDERR as this does.)
@@ -321,16 +322,14 @@ ERROR:          cld
                 lda     CH              ; start a new row if the cursor
                 beq     @col0           ; isn't at its start
                 jsr     CROUT
-@col0:          bit     PARSING         ; (not for to.val's string)
+@col0:          ldx     #MSGQ           ; "?"
+                bit     PARSING         ; (not for to.val's string)
                 bpl     @msg
                 ldx     TOKS            ; the prompt is column 0
                 inx
                 jsr     PRBL2           ; TOKS + 1 spaces,
-                lda     #'^'            ; then the ^
-                jsr     PRCH
-                jsr     CROUT
-@msg:           lda     #'?'
-                jsr     PRCH
+                ldx     #MSGCARET       ; then the ^, a Return and the "?"
+@msg:           jsr     PRMSG
                 plx
                 jsr     PRMSG           ; the message,
                 ldx     #MSGERROR       ; " error" and a Return
@@ -458,7 +457,7 @@ PRMSG:          ldy     #0
 
 ; The messages, each with the high bit set on its last character: the
 ; errors (in the order of their numbers in defs.s), then MSGERROR and
-; MSGBANNER (defs.s too).
+; MSGBANNER (defs.s too), and MSGQ and MSGCARET (for ERROR, above).
 
 ; The same as edasm.inc's DCI: the last character with its high bit set.
 .macro MSG s
@@ -485,3 +484,8 @@ MSGS:           MSG     "syntax"                ; ERRSYN, 0
                 .byte   " error", $0D | $80  ; (and a Return)
                 .byte   $0D, "EDEN", $0D | $80  ; MSGBANNER, on a row of
                                         ; its own
+                .byte   '?' | $80       ; MSGQ, which starts an error's
+                .byte   "^", $0D, '?' | $80 ; message; MSGCARET, after the
+                                        ; spaces up to a syntax error
+MSGQ            = MSGBANNER + 1
+MSGCARET        = MSGBANNER + 2
