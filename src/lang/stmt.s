@@ -667,16 +667,15 @@ NEXTEL:         ldy     #2
                 dex
                 bne     @inc
                 lda     R0
+                cmp     #TG_LIST
+                beq     @list
                 cmp     #TG_DICT
-                bne     @notd
+                bne     @str
 ; A dict's entries block holds key, value, key, value...  and its count
 ; (in the place of a list's length) counts values, so the key of entry
 ; IDX is value 2 * IDX of the block, read as a list's would be.
                 asl     IDX             ; a dict: key 2 * IDX
                 rol     IDX + 1
-                bra     @list
-@notd:          cmp     #TG_LIST
-                bne     @str
 @list:          jsr     LISTINFO        ; OBJ, LEN = the list (or dict)
                 jsr     IDXGE
                 bcs     @done           ; past the end
