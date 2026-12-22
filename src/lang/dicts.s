@@ -139,8 +139,7 @@ DADD:           jsr     R1TOR0
                 jsr     VIEWR0          ; the code can go away
                 jsr     MKSTR
 @key:           jsr     APPEND          ; the key
-                jsr     R2TOR0
-                jmp     APPEND          ; and the value
+                bra     APPR2           ; and the value (ADDLIST's tail)
 
 ; Add R0 to the list on top of the value stack (A is T_RB), or set the key
 ; on top of the value stack to R0 in the dict under it.
@@ -159,9 +158,9 @@ ITEMY:          pha
                 pla
                 cmp     #T_RB
                 bne     RDSET
-; Add R2 to the list in R0.
+; Add R2 to the list in R0 (APPR2: to the list at OBJ, LEN long).
 ADDLIST:        jsr     LISTINFO
-                jsr     R2TOR0
+APPR2:          jsr     R2TOR0
                 jmp     APPEND
 
 ; let name = value: name on the value stack, the value in R0.  The name
