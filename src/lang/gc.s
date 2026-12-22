@@ -403,18 +403,17 @@ NOTIN:          clc
 
 ; Mark everything the objects on the mark stack lead to: pop each, and
 ; mark its values (FIELDS, with GVEC = MARKV), which may push more.
+; (GSP is always even, as MSTK is at a page start, so taking 2 from its
+; low byte borrows from the high byte just when the low byte is 0.)
 DRAIN:          lda     GSP             ; (MSTK is at a page start)
                 bne     @pop            ; empty when GSP is back at MSTK
                 lda     GSP + 1
                 cmp     #>MSTK
                 beq     @rts
-@pop:           lda     GSP             ; GSP -= 2
-                sec
-                sbc     #2
-                sta     GSP
-                bcs     @1
-                dec     GSP + 1
-@1:             lda     (GSP)           ; GP = the object popped
+                dec     GSP + 1         ; (the borrow)
+@pop:           dec     GSP             ; GSP -= 2
+                dec     GSP
+                lda     (GSP)           ; GP = the object popped
                 sta     GP
                 ldy     #1
                 lda     (GSP),y
@@ -447,11 +446,9 @@ MARKO:          lda     (GR)            ; the mark bit (bit 0) into C
                 ldy     #1
                 lda     GR + 1
                 sta     (GSP),y
-                lda     GSP
-                clc
-                adc     #2
-                sta     GSP
-                bcc     @rts
+                inc     GSP             ; GSP += 2 (it is even, so only
+                inc     GSP             ; the second can carry)
+                bne     @rts
                 inc     GSP + 1
 @rts:           rts
 @full:          sta     GOVF            ; (nonzero)
