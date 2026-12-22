@@ -72,10 +72,10 @@ EXPR:           pha                     ; the minimum precedence
                 bcc     @done
                 inc     a               ; the right operand binds tighter
                 ldx     TOK             ; (left associative)
-                phx                     ; the operator
-                pha                     ; and the right operand's precedence
                 cpx     #T_QUEST
                 beq     @cond
+                phx                     ; the operator
+                pha                     ; and the right operand's precedence
                 cpx     #N_AND
                 bcs     @short          ; && or ||
                 jsr     PUSHNX          ; the left operand
@@ -90,9 +90,7 @@ EXPR:           pha                     ; the minimum precedence
 ; c ? a : b (right associative: b is a whole expression, so a ?: in it
 ; belongs to it).  c, in R0, must be a boolean.  The side not chosen is
 ; only checked (SKIP1, through @side); when skipping, both are checked.
-@cond:          pla                     ; (the operator and precedence
-                pla                     ; aren't needed)
-                jsr     NEXT            ; past the ?
+@cond:          jsr     NEXT            ; past the ?
                 jsr     TRUTH
                 pha
                 jsr     @side           ; a, checked only if c is false
@@ -119,12 +117,11 @@ EXPR:           pha                     ; the minimum precedence
                 beq     @right
                 pla
                 jsr     SKIPEXPR        ; a is the result
-                pla
-                bra     @loop
+                bra     @op
 @right:         pla
                 jsr     EXPR            ; b is the result
-                pla
                 jsr     TRUTH           ; (a boolean)
+@op:            pla                     ; (the operator)
                 bra     @loop
 ; One side of a ?:: R0 = an expression (EXPR1), but if A is C_FALSE
 ; only check it (SKIP1, which follows).
@@ -488,9 +485,9 @@ PRIMARY:        lda     TOK
                 jmp     DOFUNC
 @nofn:
                 cmp     #T_LB
-                beq     @list
+                beq     @coll
                 cmp     #T_LBRACE
-                beq     @dict
+                beq     @coll
                 cmp     #N_LITEND       ; literals are N_INT to N_GR
                 bcs     @syn
                 cmp     #N_INT
@@ -519,17 +516,16 @@ PRIMARY:        lda     TOK
 @expr:          jsr     NEXT
                 jsr     EXPR1
                 jmp     EXPRP
-@list:          lda     #T_RB
-                bra     @coll
-@dict:          lda     #T_RBRACE
-; [a, b, …] or {k: v, …}: A is the closing token, kept on the 6502 stack
-; ($0101,X after TSX).  An empty list or dict goes on the value stack,
-; and each item is added to it as it comes (ADDITEM); at the end it is
-; popped into R0.  An item may also be a for (LFOR, stmt.s), which adds
+; [a, b, …] or {k: v, …}: A is the opening token, and the closing one
+; (one more) is kept on the 6502 stack ($0101,X after TSX).  An empty
+; list or dict goes on the value stack, and each item is added to it as
+; it comes (ADDITEM); at the end it is popped into R0.  An item may also be a for (LFOR, stmt.s), which adds
 ; an item on each pass.  A dict's key is read at precedence 2, above
 ; ?:, so that the ':' after it isn't taken for part of a ?:.  A trailing
 ; comma is allowed.  When skipping, nothing is made or pushed.
-@coll:          pha
+                .assert T_RB = T_LB + 1 && T_RBRACE = T_LBRACE + 1, error, "@coll"
+@coll:          inc     a               ; the closing token
+                pha
                 jsr     NEXT
                 pla
                 pha
