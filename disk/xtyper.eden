@@ -1,19 +1,7 @@
-{"about": "XTYPER, by Bert Kersey, (c) 1982 Beagle Bros, from Apple Mechanic; ported to Eden",
-  "ld": [2, 2, 2],
-  "bg": 0,
-  "fonts": [false, false, false],
-  "names": ["", "", ""],
-  "ft": 0,
-  "lc": 0,
-  "hc": 3,
-  "cleared": false,
-  "page": false,
-  "cur": "\x03\x00\x08\x00\x1F\x00\x33\x00" +
-    "\x06\x06\x06\x06\x06\x06\x06\x05\x05\x05\x05" +
-    "\x04\x04\x04\x04\x04\x04\x04\x07\x07\x07\x07\x00" +
-    "\x02\x02\x02\x06\x06\x06\x06\x05\x05\x05\x05" +
-    "\x04\x04\x04\x04\x07\x07\x07\x07\x00\x05\x00",
-  "class": {"run": (x) => {
+{
+  "about": "XTYPER, by Bert Kersey, (c) 1982 Beagle Bros, from Apple Mechanic; ported to Eden", "ld": [2, 2, 2], "bg": 0, "fonts": [false,
+false, false], "names": ["", "", ""], "ft": 0, "lc": 0, "hc": 3, "cleared": false, "page": false, "cur": "\x03\0\x08\0\x1F\03\0\x06\x06\x06\x06\x06\x06\x06\x05\x05\x05\x05\x04\x04\x04\x04\x04\x04\x04\a\a\a\a\0\x02\x02\x02\x06\x06\x06\x06\x05\x05\x05\x05\x04\x04\x04\x04\a\a\a\a\0\x05\0", "class": {
+    "run": (x) => {
       "xt.run(): the main menu.  Q returns; xt.run() again goes on, fonts and all."
       "ld: the leading (dots between lines) for each font; bg: the colour to erase in."
       "cur: the cursors, a shape table of three shapes: the box for capitals (5 by 8"
@@ -22,35 +10,30 @@
         x.page = gr.page(1)
       }
       x.menu()
-    },
-    "dashes": (x) => {
+    }, "dashes": (x) => {
       for (let i in 40) {
         con.write("-")
       }
-    },
-    "blank": (x, row) => {
+    }, "blank": (x, row) => {
       "Clear a row of the text screen, and go to its start."
       con.at(0, row)
       for (let i in 39) {
         con.write(" ")
       }
       con.at(0, row)
-    },
-    "alert": (x, row, s) => {
+    }, "alert": (x, row, s) => {
       x.blank(row)
       con.inverse(true)
       con.write(to.chr(7), " ", s, " ")
       con.inverse(false)
       hw.sleep(1.5)
-    },
-    "upper": (x, c) => {
+    }, "upper": (x, c) => {
       let n = to.code(c)
       if (n >= 97 && n <= 122) {
         return to.chr(n - 32)
       }
       return c
-    },
-    "why": (x) => {
+    }, "why": (x) => {
       "What the last os call's failure was."
       let e = os.error()
       if (e == 70) {
@@ -63,13 +46,11 @@
         return "DISK FULL"
       }
       return "ERROR " + to.str(e)
-    },
-    "size": (x) => {
+    }, "size": (x) => {
       "A font's size, 1 small or 2 large, is the byte after its shape count."
       let s = to.code(x.fonts[x.ft][1])
       return s == 0 ? 1 : s
-    },
-    "key": (x) => {
+    }, "key": (x) => {
       "Wait for a key with the cursor flashing at the pen: it is drawn and drawn"
       "again (XDRAW twice), so it is on while the keyboard is read, off between."
       "The key is as Applesoft PEEKs it, 128 up."
@@ -91,15 +72,13 @@
       g.x = px
       g.y = py
       return k
-    },
-    "ask": (x) => {
+    }, "ask": (x) => {
       "Graphics with four rows of text below, for a question."
       gr.mix(true)
       for (let r in 20, 24) {
         x.blank(r)
       }
-    },
-    "pickfont": (x) => {
+    }, "pickfont": (x) => {
       x.ask()
       for (let i in 3) {
         con.at(2, 21 + i)
@@ -119,8 +98,7 @@
         x.alert(20, "ILLEGAL CHOICE")
       }
       gr.mix(false)
-    },
-    "pickcolor": (x) => {
+    }, "pickcolor": (x) => {
       "Not 4 or 7, the second black and white."
       x.ask()
       con.at(0, 21)
@@ -140,8 +118,7 @@
       }
       x.page.hcolor = x.hc
       gr.mix(false)
-    },
-    "wipe": (x, x1, x2, y, ht) => {
+    }, "wipe": (x, x1, x2, y, ht) => {
       "Rows y to y + ht from x1 to x2 in the erase colour, wrapping at the bottom."
       let g = x.page
       g.hcolor = x.bg
@@ -150,8 +127,7 @@
         g.hplot(x1, r, x2, r)
       }
       g.hcolor = x.hc
-    },
-    "grid": (x) => {
+    }, "grid": (x) => {
       "Five lines across and five down, inverted, so drawing it again removes it."
       let g = x.page
       for (let j in 5) {
@@ -162,8 +138,7 @@
         let c = j * 70
         g.xplot(c < 280 ? c : 279, 0, c < 280 ? c : 279, 191)
       }
-    },
-    "empty": (x, px, y, ht) => {
+    }, "empty": (x, px, y, ht) => {
       "Whether column px is black from y to y + ht + 1.  XDRAW's collision count"
       "is the dots it turned on: drawing the one-dot shape there turns it on if it"
       "was off, and drawing it again puts it back."
@@ -176,8 +151,7 @@
         }
       }
       return true
-    },
-    "erase": (x, px, y, ht) => {
+    }, "erase": (x, px, y, ht) => {
       "Ctrl-E: erase the character the cursor touches, from the first empty column"
       "on its left to the first on its right, up to 16 dots each way.  Gives where"
       "the pen goes: where the character was."
@@ -206,8 +180,7 @@
       }
       g.hcolor = x.hc
       return xl > 0 ? xl + 1 : 0
-    },
-    "control": (x, k) => {
+    }, "control": (x, k) => {
       "A control key (k is 128 up).  A character is 5 dots wide for each of the"
       "font's size, and a line 8 high, and the leading."
       let g = x.page
@@ -272,8 +245,7 @@
       }
       g.x = px < 0 ? 0 : px > 279 ? 279 : px
       g.y = py < 0 ? 0 : py > 191 ? 191 : py
-    },
-    "typing": (x) => {
+    }, "typing": (x) => {
       "Type until Ctrl-R.  A font's shape n is character code n + 31, from space;"
       "its shape 99 moves the pen on from where a character ends to where the next"
       "begins.  Ctrl-P, Ctrl-Q and Ctrl-T (144, 145, 148) are [, \\ and _.  Esc"
@@ -306,8 +278,7 @@
           x.control(k)
         }
       }
-    },
-    "loadfont": (x, i) => {
+    }, "loadfont": (x, i) => {
       "Fonts are loaded in order: font 2 or 3 with a lower one empty is that one."
       if (i > 0 && x.fonts[i - 1] == false) {
         return x.loadfont(i - 1)
@@ -328,8 +299,7 @@
       x.fonts[i] = t
       x.names[i] = name
       x.ft = i
-    },
-    "picture": (x, save) => {
+    }, "picture": (x, save) => {
       x.blank(20)
       x.blank(21)
       x.blank(22)
@@ -348,8 +318,7 @@
       } else if (!save) {
         x.cleared = true
       }
-    },
-    "catalog": (x) => {
+    }, "catalog": (x) => {
       con.home()
       let l = os.cat(null)
       if (l == null) {
@@ -364,8 +333,7 @@
       con.at(0, 23)
       con.write("HIT A KEY:")
       con.get()
-    },
-    "prefix": (x) => {
+    }, "prefix": (x) => {
       "In place of the original's drive number."
       x.blank(20)
       con.write("NEW PREFIX:")
@@ -373,15 +341,18 @@
       if (name != "" && os.prefix(name, null) == null) {
         x.alert(21, x.why())
       }
-    },
-    "menu": (x) => {
+    }, "menu": (x) => {
       for (;;) {
         con.text()
         con.home()
-        con.write("XTYPER LETS YOU TYPE CHARACTERS ONTO THE")
-        con.write("HI-RES SCREEN USING SHAPE-FONTS. YOU MAY")
-        con.write("SAVE THE COMPLETED PICTURE TO DISK AFTER")
-        con.write("TYPING <CTRL-R> TO RETURN TO THIS MENU.")
+        con.write(
+          "XTYPER LETS YOU TYPE CHARACTERS ONTO THE")
+        con.write(
+          "HI-RES SCREEN USING SHAPE-FONTS. YOU MAY")
+        con.write(
+          "SAVE THE COMPLETED PICTURE TO DISK AFTER")
+        con.write(
+          "TYPING <CTRL-R> TO RETURN TO THIS MENU.")
         con.at(0, 5)
         con.inverse(true)
         con.print(" TYPE A NUMBER TO LOAD A FONT:")
