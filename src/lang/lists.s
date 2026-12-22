@@ -82,7 +82,48 @@ BLKSA:          jsr     BLKPTR
                 jsr     PAYLD
                 sta     SA
                 sty     SA + 1
-                rts
+BSRTS:          rts
+
+; R0 = a new list of CNT elements, with room for exactly that many (and
+; OBJ points at it, LEN = CNT).  PTR2 points at its first element.  The
+; elements are 0 until the caller fills them in.  CNT = 0 makes a list
+; with no block (and leaves PTR2 alone).  16,384 or more is out of
+; memory, as the block's size wouldn't fit in 16 bits.
+NEWLIST:        lda     #TG_LIST
+                jsr     NEWOBJ          ; length 0, block null
+                lda     CNT + 1         ; LEN = CNT (NEWOBJ made it 0)
+                cmp     #$40            ; 3 * $4000 + 3 is past 64K
+                bcs     @mem
+                sta     LEN + 1
+                ora     CNT
+                beq     BSRTS           ; (BLKSA's RTS, just before)
+                lda     CNT
+                sta     LEN
+                jsr     SETLEN
+                jsr     LENIDX
+                jsr     TIMES3          ; the block: 3 * CNT + 3 bytes
+                ldx     #PTR2 - 1       ; (PTR2 + HDRLEN, as for a
+                jsr     PAYLD           ; payload)
+                sta     T0
+                sty     T1
+                bra     NEWBLK
+@mem:           jmp     MEMERR
+
+; Give the list at OBJ a new block of T0, T1 bytes; PTR2 points at its
+; first value.  (OBJ is moved by a collection, so it is still good after
+; ALLOCH; PTR1 is the new block.)
+NEWBLK:         lda     #TG_BLK
+                jsr     ALLOCH
+                ldy     #L_BLK          ; the list's block value: tag,
+                sta     (OBJ),y         ; then the address
+                iny
+                lda     PTR1
+                sta     (OBJ),y
+                sta     PTR2
+                iny
+                lda     PTR1 + 1
+                sta     (OBJ),y
+                bra     P2HDR           ; PTR2 = PTR1 + HDRLEN
 
 ; PTR2 = the address of element IDX of the list at OBJ: the block, plus
 ; the header, plus 3 * IDX.  (No check against the length.)  A = PTR2's
@@ -102,6 +143,41 @@ P2HDR:          sta     PTR2 + 1        ; (and past the header)
                 lda     #HDRLEN
                 jmp     ADDP2
 
+; Make reference A into a value in R0 (the references: dicts.s).
+; FETCH, GETC and GETVAR are here, from dicts.s, so as to branch to
+; DOINDEX, GETP2 and GETELEM, and fall into GETELEM.
+; HOT: 2% of the time in qsort, and 1% or more in 11 of the 12
+; benchmarks.  Measure before making it slower (docs/implementation.md,
+; "Speed").
+FETCH:          jsr     IFRUN
+                cmp     #1
+                bcc     BSRTS           ; 0: already a value
+                pha
+                jsr     R0TOR1          ; R1 = the name or key
+                pla
+                lsr     a               ; (C set for 1, clear for 2)
+                bcs     GETVAR
+                jsr     POP             ; R0 = what it is in
+; R0 = element R1 of R0, a list, string or dict.  A key that a dict
+; doesn't have gives null.
+GETC:           lda     R0
+                cmp     #TG_DICT
+                beq     @dict
+                cmp     #TG_CONST       ; pkg.name: an unknown name (a
+                bne     DOINDEX         ; package's functions are only
+                lda     R0 + 1          ; called: DOMCALL); a list or
+                cmp     #C_GR           ; string: DOINDEX
+                bcc     DOINDEX
+                jmp     UNDEF
+@dict:          jsr     RFIND
+                bcs     GETNEXT
+                jmp     ENULL
+; R0 = the variable named R1.  An undeclared name error if there is
+; none.
+GETVAR:         jsr     LOCAL
+                bcc     GETP2           ; known: R0 = the value at PTR2
+                jsr     GLOBAL
+GETNEXT:        inc     IDX             ; the value after the key
 ; R0 = element IDX of the list at OBJ.
 GETELEM:        jsr     ELEMAT
 ; R0 = the value at PTR2, copied from the top down, so A = its tag (DMCALL
@@ -115,48 +191,6 @@ GETP2:          ldy     #2
                 dey
                 bpl     @copy
                 rts
-
-; R0 = a new list of CNT elements, with room for exactly that many (and
-; OBJ points at it, LEN = CNT).  PTR2 points at its first element.  The elements
-; are 0 until the caller fills them in.  CNT = 0 makes a list with no
-; block (and leaves PTR2 alone).  16,384 or more is out of memory, as
-; the block's size wouldn't fit in 16 bits.
-NEWLIST:        lda     #TG_LIST
-                jsr     NEWOBJ          ; length 0, block null
-                lda     CNT + 1         ; LEN = CNT (NEWOBJ made it 0)
-                cmp     #$40            ; 3 * $4000 + 3 is past 64K
-                bcs     @mem
-                sta     LEN + 1
-                ora     CNT
-                beq     @done
-                lda     CNT
-                sta     LEN
-                jsr     SETLEN
-                jsr     LENIDX
-                jsr     TIMES3          ; the block: 3 * CNT + 3 bytes
-                ldx     #PTR2 - 1       ; (PTR2 + HDRLEN, as for a
-                jsr     PAYLD           ; payload)
-                sta     T0
-                sty     T1
-                bra     NEWBLK
-@mem:           jmp     MEMERR
-@done:          rts
-
-; Give the list at OBJ a new block of T0, T1 bytes; PTR2 points at its
-; first value.  (OBJ is moved by a collection, so it is still good after
-; ALLOCH; PTR1 is the new block.)
-NEWBLK:         lda     #TG_BLK
-                jsr     ALLOCH
-                ldy     #L_BLK          ; the list's block value: tag,
-                sta     (OBJ),y         ; then the address
-                iny
-                lda     PTR1
-                sta     (OBJ),y
-                sta     PTR2
-                iny
-                lda     PTR1 + 1
-                sta     (OBJ),y
-                bra     P2HDR           ; PTR2 = PTR1 + HDRLEN
 
 ; ---------------------------------------------------------------------------
 ; Indexes.  A negative index counts from the end.
@@ -201,7 +235,7 @@ LIRTS:          rts
 ; Evaluating lists, indexes and method calls.
 
 ; R0[R1]: an element of a list, or a 1-character string.  Anything else
-; is a type error (GETC, dicts.s, handles dicts before coming here).
+; is a type error (GETC, above, handles dicts before coming here).
 DOINDEX:        lda     R0
                 cmp     #TG_LIST
                 bne     @str

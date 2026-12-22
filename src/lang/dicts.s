@@ -214,7 +214,7 @@ LOOKUP:         jsr     ENVTOR0
                 jsr     RFIND
                 bcc     UNDEF
                 rts
-; An unknown name error for R1 (UNKNOWN, lists.s, too).
+; An unknown name error for R1 (UNKNOWN and GETC, lists.s, too).
 UNDEF:          jsr     R1TOR0          ; say which name, on a row of
                 jsr     PRRAW           ; its own before the message
                 ldx     #ERRUNDEF
@@ -224,7 +224,8 @@ UNDEF:          jsr     R1TOR0          ; say which name, on a row of
 ; References.  POSTFIX (expr.s) leaves one of these in R0, and A says
 ; which: 0, a value; 1, the name of a variable; 2, a key or index, with
 ; the dict, list or string it is in on the value stack.
-; FETCH turns a reference into its value; STORE assigns through one.
+; FETCH (lists.s, by GETELEM) turns a reference into its value; STORE
+; assigns through one.
 
 ; R0 = the name at TOKP, as a TG_NAME value.  It points 3 bytes before
 ; the length, so it looks like a short string's header to VIEW.  On the
@@ -247,43 +248,6 @@ NAMER0:         jsr     IFRUN           ; (not when skipping: R0 may
                 sbc     #0
                 sta     R0 + 2
                 rts
-
-; Make reference A into a value in R0.
-; HOT: 2% of the time in qsort, and 1% or more in 11 of the 12
-; benchmarks.  Measure before making it slower (docs/implementation.md,
-; "Speed").
-FETCH:          jsr     IFRUN
-                cmp     #1
-                bcc     GDONE           ; 0: already a value
-                pha
-                jsr     R0TOR1          ; R1 = the name or key
-                pla
-                lsr     a               ; (C set for 1, clear for 2)
-                bcs     GETVAR
-                jsr     POP             ; R0 = what it is in
-; R0 = element R1 of R0, a list, string or dict.  A key that a dict
-; doesn't have gives null.
-GETC:           lda     R0
-                cmp     #TG_DICT
-                beq     @dict
-                cmp     #TG_CONST       ; pkg.name: an unknown name (a
-                bne     @index          ; package's functions are only
-                lda     R0 + 1          ; called: DOMCALL)
-                cmp     #C_GR
-                bcs     UNDEF
-@index:         jmp     DOINDEX         ; a list or string (lists.s)
-@dict:          jsr     RFIND
-                bcs     GETNEXT
-                jmp     ENULL
-; R0 = the variable named R1.  An undeclared name error if there is
-; none.
-GETVAR:         jsr     LOCAL
-                bcs     @global
-                jmp     GETP2           ; known: R0 = the value at PTR2
-@global:        jsr     GLOBAL
-GETNEXT:        inc     IDX             ; the value after the key
-                jmp     GETELEM
-GDONE:          rts
 
 ; R2 = R0, the value; and for a dict (A isn't T_RB), R1 = the key, popped
 ; from the value stack.  (POPREF's NAMEABS leaves the key alone: it is a
