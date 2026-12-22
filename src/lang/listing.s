@@ -191,8 +191,8 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                                         ; space after it, mostly
 ; T2 has a 1 for each ? waiting for its :, and a 0 for each open {, so
 ; a : in a dict is "a: b" and one after ? is "a ? b : c".
-@quest:         sec
-                rol     T2              ; push a 1
+@quest:         rol     T2              ; push a 1 (C is set: the CMP
+                                        ; matched)
                 bra     @spaced
 @colon:         lsr     T2              ; pop: 1, the ? one
                 bcs     @spaced
