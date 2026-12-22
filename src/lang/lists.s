@@ -151,39 +151,32 @@ NEWBLK:         lda     #TG_BLK
 ; ---------------------------------------------------------------------------
 ; Indexes.  A negative index counts from the end.
 
-; The integer in the register at X as an index into something LEN long,
-; in IDX.  C clear if it is negative even after counting from the end.
-; A value that isn't an integer is a type error (a float is never a
-; whole number in the integer range: those are integers).
-IDXOF:          lda     0,x
-                beq     @pos
-                cmp     #$FF
-                bne     NOTSTR
-                lda     1,x             ; negative: IDX = LEN + it, and
-                clc                     ; the carry is set if that is 0
-                adc     LEN             ; or more
-                sta     IDX
-                lda     2,x
-                adc     LEN + 1
-                sta     IDX + 1
-                rts                     ; C set if now 0 or more
-@pos:           lda     1,x
-                sta     IDX
-                lda     2,x
-                sta     IDX + 1
-                sec
-                rts
-
-; The same, but it must be an element: an error if not.  (LIDXR1: R0 is
-; a list, and the index is R1; NORMR1: the index is R1.)
-; The error is "bad index" for anything below 0 or at LEN or above.
+; IDX = the integer R1 as an index of an element of something LEN long
+; (LIDXR1: R0 is a list, and LEN its length).  It must be an element:
+; the error is "bad index" for anything below 0, even after counting
+; from the end, or at LEN or above.  A value that isn't an integer is a
+; type error (a float is never a whole number in the integer range:
+; those are integers).
 LIDXR1:         jsr     LISTINFO
-NORMR1:         ldx     #R1
-NORMIDX:        jsr     IDXOF
-                bcc     @bad
+NORMR1:         lda     R1
+                bne     @neg
+                lda     R1 + 1          ; 0 or more: IDX = it, below LEN
+                sta     IDX
+                lda     R1 + 2
+                sta     IDX + 1
                 jsr     IDXGE
                 bcs     @bad
                 rts
+@neg:           cmp     #$FF
+                bne     NOTSTR
+                lda     R1 + 1          ; negative: IDX = LEN + it, which
+                clc                     ; is below LEN; the carry is set
+                adc     LEN             ; if it is 0 or more
+                sta     IDX
+                lda     R1 + 2
+                adc     LEN + 1
+                sta     IDX + 1
+                bcs     LIRTS
 @bad:           ldx     #ERRRANGE
                 jmp     ERROR
 
