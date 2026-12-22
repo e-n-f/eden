@@ -171,17 +171,18 @@ CMPGT:          lda     #1
                 rts
 STRAEND:        ldx     #SB - SA        ; a ended: equal if b did too,
                 jsr     GETCH           ; else a < b
-                lda     #0
+CMPZ:           lda     #0              ; (EQUAL's too, with C set)
                 bcs     CMPEQ           ; both ended: equal
 CMPLT:          lda     #$FF
 CMPEQ:          rts
 
-; Z set if R0 equals R1 for == and !=.  Numbers and strings compare by
-; value.  Anything else is equal only to itself.  Values of different
-; types are never equal; an integer and a float never are either, since
-; numbers are canonical.
-; (COMPARE and STRCMP set Z from A.)  A string is only ever equal to
-; another string, so if R0 is one and R1 isn't, their tags differ.
+; For == and !=: A is 0 if R0 equals R1, else 1 or $FF, as COMPARE
+; gives (so that the operators share its ending), with Z set from A.
+; Numbers and strings compare by value.  Anything else is equal only to
+; itself.  Values of different types are never equal; an integer and a
+; float never are either, since numbers are canonical.
+; (COMPARE and STRCMP set A, and Z from it.)  A string is only ever equal
+; to another string, so if R0 is one and R1 isn't, their tags differ.
 ; A name (TG_NAME) counts as a string here, as VIEW reads it as one:
 ; that is how DFIND finds a name in the code among a dict's string keys.
 ; Never an error.  Uses SA, SB, T0, PTR2, and the FAC and ARG.
@@ -189,37 +190,32 @@ EQUAL:          lda     R0
                 cmp     #TG_FLOAT
                 bne     @notfloat
                 cmp     R1              ; a float and anything else
-                bne     @done           ; (Z clear)
+                bne     CMPGT           ; (A = 1)
                 bra     COMPARE         ; two floats
 @notfloat:      jsr     VIEW2
                 bcc     STRCMP          ; two strings
                 ldx     #2              ; otherwise all 3 bytes must be
 @same:          lda     R0,x            ; the same: the same integer or
                 cmp     R1,x            ; constant, or the same object
-                bne     @done
+                bne     CMPGT           ; (A = 1)
                 dex
                 bpl     @same
-                inx                     ; (X 0: Z set)
-@done:          rts
+                bra     CMPZ            ; (A = 0: the last CMP set C)
 
-; a == b and a != b: R0 = true or false.
-OPEQ:           jsr     EQUAL
-                beq     TRUE
-; R0 = false (FALSE) or true (TRUE).
-FALSE:          lda     #C_FALSE
-                .byte   $2C             ; (skip the LDA)
-TRUE:           lda     #C_TRUE
-                jmp     ECONST
-
-OPNE:           jsr     EQUAL
-                beq     FALSE
-                bra     TRUE
-
-; <, >, <= and >=: a bit for each result of COMPARE that makes them true
-; (1: less, 2: equal, 4: greater).
+; ==, !=, <, >, <= and >=: R0 = true or false.  A bit for each result
+; of EQUAL or COMPARE that makes the operator true (1: less, 2: equal,
+; 4: greater; EQUAL's "not equal" is 1 or $FF, so != takes both bits).
 ; Each entry loads its mask and skips the other LDAs (the $2C swallows
-; the next 2-byte LDA #).  COMPARE's $FF, 0 or 1, plus 1, is X = 0, 1
-; or 2, and shifting the mask right X + 1 times leaves bit X in C.
+; the next 2-byte LDA #).  The $FF, 0 or 1, plus 1, is X = 0, 1 or 2, and
+; shifting the mask right X + 1 times leaves bit X in C, which makes
+; C_FALSE (1) C_TRUE (2).
+                .assert C_FALSE = 1 && C_TRUE = 2, error, "CMPBIT"
+OPEQ:           lda     #2
+                .byte   $2C             ; (skip the LDA)
+OPNE:           lda     #5
+                pha
+                jsr     EQUAL           ; 0 if equal, else 1 or $FF
+                bra     CMPBIT
 OPLT:           lda     #1
                 .byte   $2C             ; (each skips the next LDA)
 OPGT:           lda     #4
@@ -229,14 +225,15 @@ OPLE:           lda     #3
 OPGE:           lda     #6
                 pha
                 jsr     COMPARE         ; $FF, 0 or 1
-                tax
+CMPBIT:         tax
                 inx
                 pla
 @bit:           lsr     a               ; shift out bit X
                 dex
                 bpl     @bit
-                bcs     TRUE
-                bra     FALSE
+                lda     #0              ; C_FALSE + C
+                adc     #C_FALSE
+                jmp     ECONST
 
 ; ---------------------------------------------------------------------------
 ; Printing values.

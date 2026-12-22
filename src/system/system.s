@@ -374,7 +374,8 @@ FAILMSG:        jsr     OUTRST          ; as ERROR does
 ; (OKFAIL: OTRUE if C is clear, FAIL with ProDOS error A if it is set.)
 OKFAIL:         bcs     FAIL
 OTRUE:          jsr     OKEND
-                jmp     TRUE            ; R0 = true, and return
+                lda     #C_TRUE         ; R0 = true, and return
+                jmp     ECONST
 
 ; Failure, with ProDOS error A: the fallback, argument OBASE, if there
 ; is one; otherwise an error, with a message for the error (OSMSGS).
