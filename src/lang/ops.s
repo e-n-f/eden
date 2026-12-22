@@ -54,10 +54,11 @@ OPSUB:          jsr     BOTHINT
                 bra     ADDC
 
 ; a * b and a / b: always in floating point (FAC2VAL makes a whole
-; result an integer again, so 6 / 2 is 3).
+; result an integer again, so 6 / 2 is 3).  APPLY comes to each with X
+; already FLOATOP's 4 or 6 (its OPTAB offset); OPMUL sets it, for
+; math.floor's call (pkgs.s), but OPDIV has only APPLY's.
 OPMUL:          ldx     #4
-                .byte   $2C             ; (skip the LDX: a BIT of $06A2)
-OPDIV:          ldx     #6
+OPDIV:
 
 ; A floating-point operation (X as for FLOATOP).  FLOATOP checks that
 ; both are numbers itself: anything else is a type error there (VAL2FAC).
