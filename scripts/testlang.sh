@@ -2153,29 +2153,37 @@ qsort(w, 0, 3); w
 >qsort(w, 0, 3); w
 ["apple", "fig", "pear"]' 8
 
-# QSORT calls itself as me, so it works under any name.  os.run runs a
-# file as a function's body: its lets are locals (n here), and what it
-# returns is os.run's value; a missing file gives the fallback.
+# QSORT calls itself as me, so it works under any name.  os.run(name,
+# args) is os.load(name)(args): QSORT on a list, a function given one
+# argument and one given none; with no fallback, a missing file is an
+# error.
 check "QSORT under another name, and os.run" 'let sort = os.load("QSORT")
 {WAIT9}let a = [5, 3, 9, 1, 7]
 sort(a, 0, 5); a
-{WAIT6}let t = "let n = 3" + to.chr(13)
-let u = "return (k) => k < 1 ? n :"
-os.writefile("R", t + u + " me(k-1)")
-{WAIT9}let r = os.run("R")
-{WAIT9}[r(4), os.run("NO", 0)]
+{WAIT6}let b = [8, 6, 4, 2]
+os.run("QSORT", b, 0, 4); b
+{WAIT9}let u = "(k) => k < 1 ? 3 : me(k-1)"
+os.writefile("R", u)
+{WAIT9}os.writefile("Z", "() => 42")
+{WAIT9}[os.run("R", 4), os.run("Z")]
+{WAIT9}os.run("NO")
 ' \
 '>let sort = os.load("QSORT")
 >let a = [5, 3, 9, 1, 7]
 >sort(a, 0, 5); a
 [1, 3, 5, 7, 9]
->let t = "let n = 3" + to.chr(13)
->let u = "return (k) => k < 1 ? n :"
->os.writefile("R", t + u + " me(k-1)")
+>let b = [8, 6, 4, 2]
+>os.run("QSORT", b, 0, 4); b
+[2, 4, 6, 8]
+>let u = "(k) => k < 1 ? 3 : me(k-1)"
+>os.writefile("R", u)
 true
->let r = os.run("R")
->[r(4), os.run("NO", 0)]
-[3, 0]' 8
+>os.writefile("Z", "() => 42")
+true
+>[os.run("R", 4), os.run("Z")]
+[3, 42]
+>os.run("NO")
+?file not found error' 8
 
 # After a disk call, sorts that fill the heap: ProDOS's zero page once
 # held the hi-res heap region's next free byte, and the second sort or so
