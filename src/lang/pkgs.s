@@ -144,7 +144,7 @@ NEWENV:         jsr     NEWDICT
                 jmp     MOVR
 
         .pushseg
-        .segment "LANGCF"               ; (for room: a handler there runs
+        .segment "LANGCX"               ; (for room: a handler there runs
                                         ; with the $Cxxx ROM switched in)
 ; to.keys(d): a list of the dict d's keys, in the order they were added
 ; (until one was removed: DDEL); to.keys(): of the global dict, so the
@@ -154,7 +154,12 @@ NEWENV:         jsr     NEWDICT
 ; so it keeps the first key's place while NEWLIST allocates (the
 ; collector moves it with the block).  Nothing allocates while they are
 ; copied.
-TKEYS:          jsr     TKARG           ; R0 = the global dict, or d
+TKEYS:          jsr     ENVTOR0         ; R0 = the global dict, or d
+                lda     NARGS
+                beq     @dict
+                jsr     ARG0R0
+                lda     R0
+                cmp     #TG_DICT
                 beq     @dict
                 jmp     TYPERR          ; (d isn't a dict)
 @dict:          jsr     LISTINFO        ; LEN = 2 * the number of keys
@@ -167,22 +172,11 @@ TKEYS:          jsr     TKARG           ; R0 = the global dict, or d
                 ror     a
                 sta     CNT
                 jsr     NEWLIST         ; R0 = the list: LEN = CNT, PTR2
-                jmp     GLOBKEY         ; its first element (none: LEN
+                                        ; its first element (none: LEN
                                         ; is already 0)
-        .segment "LANGC8"               ; (the rest, where there is room)
-; R0 = to.keys's dict: the global dict, or the argument.  Z set if it
-; is a dict.
-TKARG:          jsr     ENVTOR0
-                lda     NARGS
-                beq     @rts            ; (Z set)
-                jsr     ARG0R0
-                lda     R0
-                cmp     #TG_DICT
-@rts:           rts
-        .segment "LANGCX"
 ; (COPYV0 copies each key, moving SA and PTR2 on, and SAIDX skips its
 ; value: IDX = 3.  So it is slow, but to.keys is rare.)
-GLOBKEY:        stz     IDX + 1
+                stz     IDX + 1
                 stz     SAL + 1
 @key:           lda     LEN             ; one key for each element: LEN
                 bne     @1              ; counts them down
@@ -576,7 +570,7 @@ CTEXT:          bit     LOWSCR
         .popseg
 
         .pushseg
-        .segment "LANGCX"               ; (for room: a handler there runs
+        .segment "LANGCF"               ; (for room: a handler there runs
                                         ; with the $Cxxx ROM switched in)
 ; con.get(): the next key, as a 1-character string, without waiting for
 ; a Return or showing it.  Ctrl-C stops the program, as it does while
@@ -587,6 +581,13 @@ CGET:           jsr     RDKEY           ; (with the cursor shown)
                 jmp     BRKERR
 @key:           and     #$7F
                 bra     TCHRJ           ; (TCHR's JMP CHR1, just after)
+
+; to.chr(code): the 1-character string.  (Here, by con.get, for room.)
+; The code must be 0 to 255 (a negative one is 16 bits unsigned, over
+; 255): otherwise an illegal quantity error.
+TCHR:           ldx     #0              ; (0: up to 255)
+                jsr     ARGLT0
+TCHRJ:          jmp     CHR1
 
         .popseg
 
@@ -691,18 +692,11 @@ HCALL:          jsr     ARGINT0
 @go:            jmp     (R1 + 1)
 
 ; ---------------------------------------------------------------------------
-; math (and to.chr, to.code), in the internal $Cxxx ROM: MCALL, called by
+; math (and to.code), in the internal $Cxxx ROM: MCALL, called by
 ; DOMCALL, switches it in for handlers in $C000-$CFFF, and ERROR switches
 ; it out.
 
         .segment "LANGCX"
-
-; to.chr(code): the 1-character string.  (Here for room.)
-; The code must be 0 to 255 (a negative one is 16 bits unsigned, over
-; 255): otherwise an illegal quantity error.
-TCHR:           ldx     #0              ; (0: up to 255)
-                jsr     ARGLT0
-TCHRJ:          jmp     CHR1
 
 ; to.code(s): the code of the first character of s ("" is an error).
 ; (Here for room.)
