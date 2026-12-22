@@ -453,23 +453,6 @@ ARGS:           jsr     NEXT
                 pla
                 rts
 
-; EKW: R0 = the constant for a keyword literal token (TOK, N_TRUE to
-; N_GR): true, false, null, and the packages (con, hw, to, math, os, gr).
-; XOR with N_NULL ^ C_NULL maps N_TRUE to C_TRUE, N_FALSE to C_FALSE,
-; N_NULL to C_NULL and the packages to C_CON...C_GR ($0F down to $0A),
-; all TG_CONST values.  ENULL: R0 = null.  ECONST: R0 = the TG_CONST
-; value with payload A.  The ".byte $2C" skips ENULL's LDA (a BIT of
-; $00A9).
-EKW:            lda     TOK             ; true, false, null, packages
-                eor     #N_NULL ^ C_NULL
-                .byte   $2C             ; (skip the LDA)
-ENULL:          lda     #C_NULL
-ECONST:         sta     R0 + 1
-                lda     #TG_CONST
-                sta     R0
-                stz     R0 + 2
-                rts
-
 ; PRIMARY: a literal, a list or dict literal, a function, or a
 ; parenthesized expression; R0 = its value (unless skipping), and the
 ; current token is the one after it.  (A name is handled by POSTFIX.)
@@ -495,14 +478,6 @@ PRIMARY:        lda     TOK
                 bne     @next
                 jsr     @lit
 @next:          jmp     NEXT
-; A literal's value: keywords from EKW; numbers and strings from the
-; token's operands, through LITTAB (indexed by 2 * token; N_INT is 1, so
-; the table starts 2 bytes on).
-@lit:           cmp     #N_TRUE         ; keywords
-                bcs     EKW
-                asl     a
-                tax
-                jmp     (LITTAB - 2,x)
 @syn:           jmp     SYNERR
 ; ( while parsing: a function, if the text after it reads as names and
 ; commas, then ) and => (ISARROW, funcs.s).  At run time a function's (
@@ -557,10 +532,36 @@ PRIMARY:        lda     TOK
                 jsr     EXPECT          ; past the closing token
                 jsr     IFRUN
                 bra     POP             ; R0 = the list or dict
+; A literal's value, for its token A (N_INT to N_GR): keywords from EKW,
+; numbers and strings from the token's operands (TOKP points at them).
+@lit:           cmp     #N_TRUE         ; keywords
+                bcs     EKW
+                cmp     #N_FLOAT
+                bcc     EINT            ; (N_HEX, below N_FLOAT, is unused)
+                beq     EFLOAT          ; (N_STR: into ESTR)
+                .assert N_STR = N_FLOAT + 1 && N_TRUE = N_STR + 1, error, "@lit"
 
-; LITTAB: how to make each literal's value, by token (N_INT to N_STR), at
-; @lit in PRIMARY.  TOKP points at their operands.
-LITTAB:         .word   EINT, EINT, EFLOAT, ESTR ; (N_HEX is unused)
+; ESTR: N_STR's operands are the length and the characters (escapes
+; already decoded): R0 = that string (MKSTR: inline if short, otherwise
+; copied to the heap).
+ESTR:           jsr     ESTRVIEW
+                jmp     MKSTR
+
+; EKW: R0 = the constant for a keyword literal token (A, N_TRUE to
+; N_GR): true, false, null, and the packages (con, hw, to, math, os, gr).
+; XOR with N_NULL ^ C_NULL maps N_TRUE to C_TRUE, N_FALSE to C_FALSE,
+; N_NULL to C_NULL and the packages to C_CON...C_GR ($0F down to $0A),
+; all TG_CONST values.  ENULL: R0 = null.  ECONST: R0 = the TG_CONST
+; value with payload A.  The ".byte $2C" skips ENULL's LDA (a BIT of
+; $00A9).
+EKW:            eor     #N_NULL ^ C_NULL ; true, false, null, packages
+                .byte   $2C             ; (skip the LDA)
+ENULL:          lda     #C_NULL
+ECONST:         sta     R0 + 1
+                lda     #TG_CONST
+                sta     R0
+                stz     R0 + 2
+                rts
 
 ; EINT: N_INT's operands are the integer, low byte then high (0-65535).
 EINT:           ldy     #1
@@ -575,14 +576,6 @@ EFLOAT:         lda     TOKP
                 ldy     TOKP + 1
                 jsr     MOVFM
                 jmp     FAC2VAL
-
-        .segment "LANG"                 ; (for room)
-; ESTR: N_STR's operands are the length and the characters (escapes
-; already decoded): R0 = that string (MKSTR: inline if short, otherwise
-; copied to the heap).
-ESTR:           jsr     ESTRVIEW
-                jmp     MKSTR
-        .segment "LANG2"
 
 ; ESTRVIEW: SA, SAL = the string literal at TOKP, as a view: SA points
 ; at its characters (TOKP + 1), SAL is its length (at TOKP).  The lister
