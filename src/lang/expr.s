@@ -505,14 +505,14 @@ PRIMARY:        lda     TOK
                 pha
                 ldx     SKIPN
                 bne     @item
-                cmp     #T_RB
-                bne     @newd
-                stz     CNT             ; a list with no elements
-                stz     CNT + 1
-                jsr     NEWLIST
-                bra     @push
-@newd:          jsr     NEWDICT
-@push:          jsr     PUSH
+                cmp     #T_RB           ; a list or a dict with no items
+                bne     @newd           ; (NEWOBJ, dicts.s)
+                lda     #TG_LIST
+                .byte   $2C             ; (skip the LDA: a BIT of $B0A9)
+                .assert TG_DICT < $C0, error, "@newd: not the I/O page"
+@newd:          lda     #TG_DICT
+                jsr     NEWOBJ
+                jsr     PUSH
 @item:          tsx
                 lda     $0101,x         ; A = the closing token
                 cmp     TOK             ; (at it: the end)
