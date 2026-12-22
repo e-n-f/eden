@@ -631,9 +631,9 @@ MUL10:          pha
                 jsr     WADD
                 jsr     SHL1
                 pla
-; M1 = M1 + A (ADDM1).
+; M1 = M1 + A (ADDM1), or M1 + A + C (ADDM1C).
 ADDM1:          clc
-                adc     M1 + 2
+ADDM1C:         adc     M1 + 2
                 sta     M1 + 2
                 bcs     INCM1H
                 rts
@@ -703,10 +703,9 @@ FIN:            jsr     ZEROF           ; (FD, DPF and EXN too)
 @full:          lda     EXN             ; no room: round on the first
                 bne     @drop           ; digit dropped
                 dec     EXN
-                cpx     #5
-                bcc     @drop
-                lda     #1              ; (M1 is at most 8388599)
-                jsr     ADDM1
+                cpx     #5              ; (C set: 5 or more, up one)
+                lda     #0              ; (M1 is at most 8388599)
+                jsr     ADDM1C
 @drop:          lda     DPF             ; (after the point: nothing to
                 bne     @dig            ; count)
                 inc     FD              ; before it (up to 127)
