@@ -309,17 +309,24 @@ PKGEND:
 TSTRP:          stz     JOINF           ; (to.str, not a.join)
                 lda     NARGS           ; one argument: as the prompt
                 lsr     a               ; prints it
-                bcs     @tstr
+                bcs     TSTRJ
                 dec     NARGS
                 jsr     POP             ; R0 = plain
                 jsr     BOOLR0
                 lsr     a
-                bcs     @tstr           ; (false)
+                bcs     TSTRJ           ; (false)
                 jsr     ARG0R0
                 jsr     R0STR
-                bcs     @tstr           ; not a string: as the prompt
+                bcs     TSTRJ           ; not a string: as the prompt
                 rts                     ; prints it
-@tstr:          jmp     TSTR
+; a.join(): the list's elements one after another, as a string: each
+; string as it is, anything else as to.str(x, true) gives it, so
+; ["a", 1].join() is "a1" ("" for none).  It is to.str's capture, two
+; passes and all (TSTR), printing each element (JALL) in place of one
+; value.  (Here, to share TSTRP's JMP TSTR.)
+LJOIN:          lda     #$80
+                sta     JOINF
+TSTRJ:          jmp     TSTR
         .popseg
 
 ; to.str(x), and to.str(x, plain) but for a plain string.
@@ -367,17 +374,6 @@ TSTR:           stz     CNT             ; (none counted yet)
                 jsr     PRVAL
                 bra     OUTRST
 
-; a.join(): the list's elements one after another, as a string: each
-; string as it is, anything else as to.str(x, true) gives it, so
-; ["a", 1].join() is "a1" ("" for none).  It is to.str's capture, two
-; passes and all (TSTR), printing each element (JALL) in place of one
-; value.
-        .pushseg
-        .segment "LANGCX"
-LJOIN:          lda     #$80            ; (in the $Cxxx ROM: see TSTRP)
-                sta     JOINF
-                jmp     TSTR
-        .popseg
 ; Print each element of the list on top of the value stack (the object,
 ; a.join's), as con.print does, then put the output back (OUTRST: TSTR's
 ; @print jumps here).  The position is kept on the 6502 stack (low on
