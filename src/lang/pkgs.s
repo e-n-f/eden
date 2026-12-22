@@ -628,9 +628,10 @@ FCERR1:         jmp     FCERR
 
 ; The first argument (STRARG: argument A), which must be a string, in R0,
 ; and its view SA.  (SAL its length; a type error if it isn't a string.)
+; STRR0: the same for R0 itself (NEXTEL, stmt.s).
 STRARG0:        lda     #0
 STRARG:         jsr     ARGR0
-                jsr     R0STR
+STRR0:          jsr     R0STR
                 bcs     TYPERR1
                 rts
 TYPERR1:        jmp     TYPERR

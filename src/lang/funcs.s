@@ -1,6 +1,6 @@
 ; Functions: (a, b) => expression, or (a, b) => { statements }: making
 ; them while a line is parsed, making closures and calling them while it
-; runs, return, and finding local and global variables.
+; runs (return is in stmt.s), and finding local and global variables.
 ;
 ; A function's code is the tokens of the line it was typed in: a line
 ; that makes a function (HASFN) is copied to the heap, as a TG_BYTES
@@ -113,19 +113,15 @@ FUNCDEF:        ldx     #T_LP
                 bcs     @cpx
                 inx
                 stx     FDEPTH
+                stx     HASFN           ; (nonzero: copy the line to the heap)
                 lda     BBASE           ; (the parameters' scope)
                 pha
                 lda     NNAMES          ; its names start at the next one
-                bmi     @cpx            ; (SCOPES is full: 128 names)
                 sta     FBASE,x
                 sta     BBASE
-                tay                     ; the first is me, slot 0: a name
-                lda     #<MENAME        ; in ROM, as a hidden one is in
-                sta     SCOPES,y        ; NOTAB (SCOPEOUT, stmt.s)
-                lda     #>MENAME
-                sta     SCOPES + $80,y
-                inc     NNAMES
-                stx     HASFN           ; (nonzero: copy the line to the heap)
+                lda     #<MENAME        ; the first is me, slot 0: a name
+                ldy     #>MENAME        ; in ROM, as a hidden one is in
+                jsr     ADDNAME         ; NOTAB (SCOPEOUT, stmt.s)
                 jsr     NEXT
 @par:           lda     TOK             ; the parameters
                 cmp     #T_RP
@@ -176,6 +172,15 @@ FUNCDEF:        ldx     #T_LP
 @cpx:
 CPXERR2:        jmp     CPXERR
 
+; ADDNAME: add the name whose T_NAME operands are at A (low), Y (high)
+; to SCOPES, then (NLOCAL) A = how many locals there are with it.  Too
+; complex if SCOPES is full (128 names).
+ADDNAME:        ldx     NNAMES
+                bmi     CPXERR2
+                sta     SCOPES,x
+                tya
+                sta     SCOPES + $80,x
+                inc     NNAMES
 ; NLOCAL: A = how many locals the function being parsed (FDEPTH deep)
 ; has so far: NNAMES - FBASE,FDEPTH.
 NLOCAL:         ldx     FDEPTH
@@ -212,14 +217,9 @@ DECLARE:        lda     PARSING
                 lda     BBASE
                 jsr     FINDIN
                 bcs     @dup
-                ldx     NNAMES
-                bmi     CPXERR2         ; SCOPES is full (128 names)
-                lda     TOKP
-                sta     SCOPES,x
-                lda     TOKP + 1
-                sta     SCOPES + $80,x
-                inc     NNAMES
-                jsr     NLOCAL
+                lda     TOKP            ; add it, and A = the locals
+                ldy     TOKP + 1
+                jsr     ADDNAME
                 dec     a               ; its slot
                 cmp     #MAXLOC
                 bcs     CPXERR2
@@ -397,19 +397,21 @@ CALL:           jsr     IFRUN
                 jmp     TYPERR
 @fn:            jsr     CHKBRK          ; Ctrl-C: stop (stmt.s)
                 jsr     LISTINFO        ; (for OBJ; LEN is meaningless)
-                jsr     FNCODE          ; PTR2 = its T_FUNC token
+                jsr     FNCODE          ; CODEP = its T_FUNC token
                 ldy     #2              ; the parameters
-                lda     (PTR2),y
+                lda     (CODEP),y
                 cmp     NARGS
                 beq     @nargs
                 jmp     ARGSERR
 @nargs:         dey                     ; an environment for the locals
-                lda     (PTR2),y        ; (T0, T1 = its size: E_SLOTS +
+                lda     (CODEP),y       ; (T0, T1 = its size: E_SLOTS +
                 jsr     SLOTOF          ; 3 * locals)
                 sta     T0
                 stz     T1
 ; (OBJ, which the collector moves with the closure, is used for it from
-; here on.  PTR2 points into its code block, which may move.)
+; here on.  CODEP points into its code block, which may move; it is
+; set again below, and a collection meanwhile only moves it by as much
+; as the caller's code block moves.)
                 lda     VSP             ; under 2 pages left for the value
                 cmp     HEAPNX          ; stack (which the 6502 stack is
                 lda     VSP + 1         ; about to be moved to): collect
@@ -573,8 +575,9 @@ SAVEEND:
                 .assert FR_FRAMEV = 7 && FR_FENV = 9, error, "SAVETAB"
 
 ; RUNFN: run the function whose T_FUNC token is at CODEP, with the 6502
-; stack empty, so return can go back to CALL from anywhere in it (RETURN
-; sets S to $FD, just under this routine's return address into CALL).
+; stack empty, so return can go back to CALL from anywhere in it (RETURN,
+; stmt.s, sets S to $FD, just under this routine's return address into
+; CALL).
 ; The parameters are already in the environment, so their tokens are
 ; just read past, up to the =>.  R0 = the body's value.
 RUNFN:          jsr     NEXT            ; T_FUNC
@@ -583,28 +586,6 @@ RUNFN:          jsr     NEXT            ; T_FUNC
                 bne     @par
                 jsr     NEXT
                 jmp     FBODY
-
-; RETURN: return, or return value (from STMT, at the return): R0 = the
-; value (null if there is none: the statement ends with ;, } or the
-; block's end), and go back to CALL.  When skipping (or parsing), it
-; returns from STMT instead, with C clear.  At run time the 6502 stack
-; is simply reset to where RUNFN's return address is, whatever loops
-; and blocks were in progress; CALL puts back the value stack.
-RETURN:         jsr     NEXT
-                jsr     ENULL
-                lda     TOK
-                cmp     #T_SEMI
-                beq     @go
-                cmp     #T_RBRACE       ; (while parsing)
-                beq     @go
-                cmp     #T_ENDBLK       ; (at run time)
-                beq     @go
-                jsr     EXPR1
-@go:            clc                     ; (a statement: C clear)
-                jsr     IFRUN
-                ldx     #$FD            ; RUNFN's return address
-                txs
-                rts
 
 ; LOCAL: if where the variable named R1 is is known (a local, or a global
 ; found before), C clear, with PTR2 pointing at its value.  R1 is a
@@ -702,19 +683,20 @@ GLOBAL:         jsr     LOOKUP
 
         .popseg
 
-; FNCODE: PTR2 = the T_FUNC token of the function in R0: the address in
-; its code block value (F_CODE + 1, + 2) plus its offset (F_OFS).
+; FNCODE: CODEP = the T_FUNC token of the function in R0: the address in
+; its code block value (F_CODE + 1, + 2) plus its offset (F_OFS).  (Its
+; callers set CODEP again before any token is read.)
 FNCODE:         ldy     #F_CODE + 1
                 lda     (R0 + 1),y
                 ldy     #F_OFS
                 clc
                 adc     (R0 + 1),y
-                sta     PTR2
+                sta     CODEP
                 ldy     #F_CODE + 2
                 lda     (R0 + 1),y
                 ldy     #F_OFS + 1
                 adc     (R0 + 1),y
-                sta     PTR2 + 1
+                sta     CODEP + 1
                 rts
 
 ; PRFN: print the function in R0 as its code, from its T_FUNC up to the
@@ -725,11 +707,7 @@ FNCODE:         ldy     #F_CODE + 1
 PRFN:           jsr     HERE
                 pha
                 phy
-                jsr     FNCODE
-                lda     PTR2
-                sta     CODEP
-                lda     PTR2 + 1
-                sta     CODEP + 1
+                jsr     FNCODE          ; CODEP = its T_FUNC
                 ldy     #3              ; it ends at the length from its
                 lda     (CODEP),y       ; operands
                 sec                     ; (+ 1)

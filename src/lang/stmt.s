@@ -1,5 +1,5 @@
 ; Statements and blocks: let, if/else, the two kinds of for, break,
-; continue, return (whose work is in funcs.s) and { } blocks.
+; continue, return (which goes back to CALL, funcs.s) and { } blocks.
 ;
 ; Like expressions (expr.s), statements are read from the tokens with
 ; NEXT, and one routine both checks and runs each kind
@@ -102,6 +102,68 @@ STMTS:          pha
                 tsx
                 cmp     $0103,x
                 rts
+
+; let and return, for STMT (below): they come before it, and SYN
+; between, so that all of STMT's branches reach.
+;
+; LET: let name = value, or (in a for's header) let name in ...  The
+; name is declared (DECLARE: a local if in a function or block) and
+; pushed on the value stack as a TG_NAME value, for DOLET (dicts.s).
+; For "let name in", it is pushed twice: DOLET sets it to null now and
+; takes one, and FORIN (which STMTOK, set here, lets FOR choose) uses
+; the other.
+LET:            jsr     NEXT
+                cmp     #T_NAME
+                bne     SYN
+                jsr     DECLARE         ; (parse time: a slot if local)
+                jsr     NAMER0          ; R0 = the name, as a TG_NAME
+                jsr     PUSHNX          ; push it; past the name
+                jsr     NAMEOFS         ; (as an offset: dicts.s)
+                lda     TOK
+                cmp     #T_IN
+                bne     @init
+                jsr     PUSHNAME        ; the name again, for FORIN
+                inc     STMTOK          ; (tells FOR this was "name in")
+                jsr     ENULL           ; (null until the loop sets it)
+                bra     @dolet
+@init:          lda     #T_ASSIGN       ; "let name" alone is an error
+                jsr     EXPECT
+                jsr     EXPR1           ; R0 = the value
+@dolet:         inc     QUIET           ; (a let prints nothing)
+                jsr     DOLET
+                clc
+                rts
+
+; RETST: return, from STMT: while parsing, only allowed in a function.
+; At run time the check was already made, so it just goes on into
+; RETURN, which either leaves the function or, when skipping, returns
+; from STMT.
+RETST:          lda     PARSING         ; (at run time, not checked again)
+                beq     RETURN
+                lda     FDEPTH          ; only in a function
+                beq     SYN
+; RETURN: return, or return value (from STMT, at the return): R0 = the
+; value (null if there is none: the statement ends with ;, } or the
+; block's end), and go back to CALL (funcs.s).  When skipping (or
+; parsing), it returns from STMT instead, with C clear.  At run time the
+; 6502 stack is simply reset to where RUNFN's return address is,
+; whatever loops and blocks were in progress; CALL puts back the value
+; stack.
+RETURN:         jsr     ENULL           ; (NEXT keeps R0)
+                jsr     NEXT
+                cmp     #T_SEMI
+                beq     @go
+                cmp     #T_RBRACE       ; (while parsing)
+                beq     @go
+                cmp     #T_ENDBLK       ; (at run time)
+                beq     @go
+                jsr     EXPR1
+@go:            clc                     ; (a statement: C clear)
+                jsr     IFRUN
+                ldx     #$FD            ; RUNFN's return address
+                txs
+                rts
+
 SYN:            jmp     SYNERR
 
 ; STMT: one statement, starting at the current token.  Returns C set if
@@ -125,13 +187,13 @@ STMT:           jsr     STKCHK          ; leave room on the 6502 stack
                 cmp     #T_FOR
                 beq     @for
                 cmp     #T_LET
-                beq     @let
+                beq     LET
                 cmp     #T_BREAK
                 beq     @brk
                 cmp     #T_CONTINUE
                 beq     @brk
                 cmp     #T_RETURN
-                beq     @ret
+                beq     RETST
                 lda     #1              ; an expression or assignment:
                 sta     STMTOK          ; STMTOK tells POSTFIX that what
                 jsr     EXPR            ; starts it may be assigned to
@@ -146,14 +208,6 @@ STMT:           jsr     STKCHK          ; leave room on the 6502 stack
                                         ; print, and no ';' needed
                 sec
                 rts
-; return: while parsing, only allowed in a function.  At run time the
-; check was already made, so it just goes to RETURN (funcs.s), which
-; either leaves the function or, when skipping, returns from STMT.
-@ret:           lda     PARSING         ; (at run time, not checked again)
-                beq     @return
-                lda     FDEPTH          ; only in a function
-                beq     SYN
-@return:        jmp     RETURN
 ; break or continue (A is the token): only allowed in a loop body.
 ; Unless skipping, LOOPF = the token, and SKIPN is raised so that the
 ; rest of the loop's body is only read through (RUNBODY clears it).
@@ -167,34 +221,6 @@ STMT:           jsr     STKCHK          ; leave room on the 6502 stack
                 sta     LOOPF
                 inc     SKIPN           ; skip the rest of the body
                 rts
-; let name = value, or (in a for's header) let name in ...  The name is
-; declared (DECLARE: a local if in a function or block) and pushed on
-; the value stack as a TG_NAME value, for DOLET (dicts.s).  For
-; "let name in", it is pushed twice: DOLET sets it to null now and
-; takes one, and FORIN (which STMTOK, set here, lets FOR choose) uses
-; the other.
-@let:           jsr     NEXT
-                cmp     #T_NAME
-                bne     SYN
-                jsr     DECLARE         ; (parse time: a slot if local)
-                jsr     NAMER0          ; R0 = the name, as a TG_NAME
-                jsr     PUSHNX          ; push it; past the name
-                jsr     NAMEOFS         ; (as an offset: dicts.s)
-                lda     TOK
-                cmp     #T_IN
-                bne     @init
-                jsr     PUSHNAME        ; the name again, for FORIN
-                inc     STMTOK          ; (tells FOR this was "name in")
-                jsr     ENULL           ; (null until the loop sets it)
-                bra     @dolet
-@init:          lda     #T_ASSIGN       ; "let name" alone is an error
-                jsr     EXPECT
-                jsr     EXPR1           ; R0 = the value
-@dolet:         inc     QUIET           ; (a let prints nothing)
-                jsr     DOLET
-                clc
-                rts
-
 ; FIXBLK: if the current token is a '{', it starts a block: make it
 ; T_BLOCK.  FIXTOK, the general form: if the current token is X, make it
 ; A, in the code too if parsing.  The token must have no operands, so
@@ -329,7 +355,7 @@ LBLOCK:         inc     LOOPD
 SKIPBODY:       inc     SKIPN
                 jsr     LBLOCK
                 dec     SKIPN
-                rts
+SKIPRTS:        rts
 
 ; IF: if (cond) body, perhaps followed by else and another body (a
 ; block, or another if: else if).  The condition must be a boolean; when
@@ -345,9 +371,8 @@ IF:             jsr     NEXTLP          ; past "if ("
                 pla
                 ldx     TOK
                 cpx     #T_ELSE
-                beq     @else
-                rts
-@else:          pha
+                bne     SKIPRTS         ; no else
+                pha
                 jsr     NEXT
                 pla
                 eor     #C_FALSE ^ C_TRUE ; skip the else if true
@@ -398,7 +423,9 @@ BODY:           jsr     FIXBLK          ; (a block, not a dict)
 ; is from those 2 bytes, for SKIPQ.  While parsing, room for them is
 ; made here and they are filled in at the end.  A block skipped at run
 ; time is jumped over by SKIPQ.  The block's names are scoped
-; (SCOPEIN, SCOPEOUT).  Ends past the T_ENDBLK.
+; (SCOPEIN, SCOPEOUT).  Ends past the T_ENDBLK.  (Its callers only come
+; here at a T_BLOCK, and STMTS and SKIPQ stop at the T_ENDBLK, so NEXT
+; goes past each without checking it.)
 ; HOT: 1.8% of the time in qsort (2% in a counting loop).  Measure
 ; before making it slower (docs/implementation.md, "Speed").
 BLOCK:          jsr     SKIPQ           ; (skipping it while running: past
@@ -411,8 +438,7 @@ BLOCK:          jsr     SKIPQ           ; (skipping it while running: past
                 beq     @run
                 jsr     EMIT            ; (room for it)
                 jsr     EMIT
-@run:           lda     #T_BLOCK
-                jsr     EXPECT          ; past T_BLOCK and its 2 bytes
+@run:           jsr     NEXT            ; past T_BLOCK and its 2 bytes
                 jsr     SCOPEIN         ; its own names
                 pha                     ; (A = the enclosing BBASE)
                 lda     #T_ENDBLK
@@ -436,8 +462,7 @@ BLOCK:          jsr     SKIPQ           ; (skipping it while running: past
                 sbc     PTR2 + 1
                 ldy     #1
                 sta     (PTR2),y
-@end:           lda     #T_ENDBLK       ; past the T_ENDBLK
-                jmp     EXPECT
+@end:           jmp     NEXT            ; past the T_ENDBLK
 SYN2:           jmp     SYNERR
 
 ; RUNBODY: run a loop body (with SKIPN 0).  Z set if break ended it.
@@ -540,9 +565,8 @@ STEP:           lda     TOK
 ; after the loop.
 ; HOT: 2% of the time in a counting loop (2% in a loop on a global).
 ; Measure before making it slower (docs/implementation.md, "Speed").
-FOR:            jsr     NEXTLP          ; past "for ("
+FOR:            jsr     NEXTLP          ; past "for (" (A = TOK)
                 stz     STMTOK          ; set if init is "name" before in
-                lda     TOK
                 cmp     #T_SEMI
                 beq     @semi           ; no init
                 jsr     STMT            ; the init (not a block)
@@ -608,8 +632,7 @@ FOR:            jsr     NEXTLP          ; past "for ("
 ; read through.
 FORIN:          jsr     NEXT            ; past in
                 jsr     EXPR1           ; the collection, or the start
-                ldx     TOK
-                cpx     #T_COMMA
+                jsr     COMMAQ          ; (past a ,)
                 beq     @from
                 jsr     R0TOR1          ; (the collection)
                 stz     R0              ; position 0
@@ -619,8 +642,7 @@ FORIN:          jsr     NEXT            ; past in
                 jsr     R1TOR0
                 bra     @coll
 @from:          jsr     STARTV          ; the start: the position
-                jsr     PUSHV
-                jsr     NEXT            ; past the ,
+                jsr     PUSHV           ; (NEXT kept R0)
                 jsr     EXPR1
 @coll:          jsr     PUSHV           ; the collection
                 jsr     EXPRP           ; past the ")"
@@ -669,16 +691,15 @@ NEXTEL:         ldy     #2
                 dex
                 bne     @inc
                 lda     R0
+                cmp     #TG_LIST
+                beq     @list
                 cmp     #TG_DICT
-                bne     @notd
+                bne     @str
 ; A dict's entries block holds key, value, key, value...  and its count
 ; (in the place of a list's length) counts values, so the key of entry
 ; IDX is value 2 * IDX of the block, read as a list's would be.
                 asl     IDX             ; a dict: key 2 * IDX
                 rol     IDX + 1
-                bra     @list
-@notd:          cmp     #TG_LIST
-                bne     @str
 @list:          jsr     LISTINFO        ; OBJ, LEN = the list (or dict)
                 jsr     IDXGE
                 bcs     @done           ; past the end
@@ -697,12 +718,10 @@ NEXTEL:         ldy     #2
                 jmp     SETINT          ; (C clear)
 @neg:           cmp     #$FF            ; a negative one: none (C set)
                 beq     @done
-                jsr     R0STR           ; SA, LEN = the string (C set if
-                bcs     @type           ; it isn't one)
-                jsr     IDXGE
+                jsr     STRR0           ; SA, LEN = the string (a type
+                jsr     IDXGE           ; error if it isn't one)
                 bcs     @done
                 jmp     STRCHAR         ; R0 = character IDX (C clear)
-@type:          jmp     TYPERR
 
 ; STARTV: R0, for (name in start, coll)'s start, must be an integer,
 ; taken as 16 bits unsigned (so a negative one is past any end), unless
