@@ -122,36 +122,6 @@ PEEKY:          ldx     #2              ; copy the high byte first, down
                 bpl     @copy
                 rts
 
-; Copy a register to R0 (ENVTOR0, IVTOR0, R2TOR0, R1TOR0), or the register
-; at X to the one at Y (MOVR: X and Y are zero-page addresses, and any
-; 3 bytes can be copied this way).
-; Each entry loads X and then skips the following LDX instructions: the
-; $2C is the opcode of BIT absolute, which swallows the next LDX # (2
-; bytes) as its operand and only reads memory, changing nothing but the
-; flags.  (Each $2C reads an address $xxA2, where xx is the next register:
-; not the I/O page.)
-                .assert IV < $C0 && R2 < $C0 && R1 < $C0, error, "BIT of I/O"
-ENVTOR0:        ldx     #ENV            ; R0 = the global environment
-                .byte   $2C             ; (each skips the next LDX)
-IVTOR0:         ldx     #IV             ; R0 = IV (a value built there)
-                .byte   $2C
-R2TOR0:         ldx     #R2
-                .byte   $2C
-R1TOR0:         ldx     #R1
-                ldy     #R0
-; There is no STA zp,Y, so the stores use absolute,Y addressing ("a:")
-; on the zero-page address.
-; HOT: 4% of the time in making garbage, and 1% or more in every
-; benchmark profiled.  Measure before making it slower
-; (docs/implementation.md, "Speed").
-MOVR:           lda     0,x
-                sta     a:0,y
-                lda     1,x
-                sta     a:1,y
-                lda     2,x
-                sta     a:2,y
-                rts
-
 ; ---------------------------------------------------------------------------
 ; The heap: allocation moves HEAPNX up (past any memory block in the
 ; way), and when there is no room, the collector (gc.s) runs.  Anything that can allocate can move objects: see
@@ -394,9 +364,8 @@ PAYLD:          ldy     2,x
 ; integer range, otherwise a new float on the heap (which may collect:
 ; the FAC is not touched by the collector).
 FAC2VAL:        jsr     FACINT          ; C set: the integer is in IV
-                bcc     @float
-                jmp     IVTOR0
-@float:         lda     #HDRLEN + 4     ; header and a 4-byte float
+                bcs     IVTOR0
+                lda     #HDRLEN + 4     ; header and a 4-byte float
                 sta     T0
                 stz     T1
                 lda     #TG_FLOAT
@@ -405,6 +374,38 @@ FAC2VAL:        jsr     FACINT          ; C set: the integer is in IV
                 jsr     PAYLD
                 tax                     ; MOVMF wants X low, Y high
                 jmp     MOVMF
+
+; (Here, after FAC2VAL, so that it can branch to IVTOR0.)
+;
+; Copy a register to R0 (ENVTOR0, IVTOR0, R2TOR0, R1TOR0), or the register
+; at X to the one at Y (MOVR: X and Y are zero-page addresses, and any
+; 3 bytes can be copied this way).
+; Each entry loads X and then skips the following LDX instructions: the
+; $2C is the opcode of BIT absolute, which swallows the next LDX # (2
+; bytes) as its operand and only reads memory, changing nothing but the
+; flags.  (Each $2C reads an address $xxA2, where xx is the next register:
+; not the I/O page.)
+                .assert IV < $C0 && R2 < $C0 && R1 < $C0, error, "BIT of I/O"
+ENVTOR0:        ldx     #ENV            ; R0 = the global environment
+                .byte   $2C             ; (each skips the next LDX)
+IVTOR0:         ldx     #IV             ; R0 = IV (a value built there)
+                .byte   $2C
+R2TOR0:         ldx     #R2
+                .byte   $2C
+R1TOR0:         ldx     #R1
+                ldy     #R0
+; There is no STA zp,Y, so the stores use absolute,Y addressing ("a:")
+; on the zero-page address.
+; HOT: 4% of the time in making garbage, and 1% or more in every
+; benchmark profiled.  Measure before making it slower
+; (docs/implementation.md, "Speed").
+MOVR:           lda     0,x
+                sta     a:0,y
+                lda     1,x
+                sta     a:1,y
+                lda     2,x
+                sta     a:2,y
+                rts
 
 ; Do a floating-point operation on R0 and R1: X is 0 (+), 2 (-), 4 (*)
 ; or 6 (/).  The result goes in R0.  (Both must be numbers: VAL2FAC
