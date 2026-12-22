@@ -297,8 +297,7 @@ ENEWROW:        jsr     EROOM           ; (C set: no room for more rows)
                 jsr     EDOWN
                 lda     CV              ; clear the new one
                 ldx     #'+' | $80
-                jsr     ECLR
-                clc
+                jsr     ECLR            ; (C clear: ECLR)
 ENWRTS:         rts                     ; (C set from EROOM)
 
 ; Before Return runs the entry (ERUNIT): if more than 20 of its rows are
@@ -313,45 +312,6 @@ EPRERUN:        lda     ELAST
                 jsr     EPUSHT
                 bra     EPRERUN
 
-        .segment "LANG2"                ; (for room)
-
-; Copy row A to row X.  BASL is row A after.
-; (All 40 columns, column 0 too.  BAS2 is row X.)  Keeps X.
-ECPROW:         pha
-                txa
-                jsr     BASCALC         ; (keeps X and Y)
-                lda     BASL            ; BAS2 = row X
-                sta     BAS2L
-                lda     BASH
-                sta     BAS2H
-                pla
-                jsr     BASCALC         ; BASL = row A
-; Copy the 40 bytes at BASL to BAS2.
-ECOPY:          ldy     #EMAXW
-@c:             lda     (BASL),y
-                sta     (BAS2L),y
-                dey
-                bpl     @c
-                rts
-
-; The rows after row A, to ELAST, move down one (from the last up), and
-; ELAST and CV one more (ENEWROW, EPULLUP).  A = $FF: all of them.
-EDOWN:          sta     ETMP
-                ldx     ELAST
-@d:             cpx     ETMP
-                beq     @inc
-                txa
-                inx
-                jsr     ECPROW          ; (row X to X + 1)
-                dex
-                dex
-                bra     @d
-@inc:           inc     ELAST
-                inc     CV
-                rts
-
-        .segment "LANGD2"
-
 ; A = screen row A, counted from the entry's first row (ENEXTL, EINDENT;
 ; the rows above the screen come first: EVROW).
 EVOF:           sec
@@ -360,7 +320,9 @@ EVOF:           sec
                 adc     ENA
                 rts
 
-; Clear row A, with X in column 0.  BASL is that row after.
+; Clear row A, with X in column 0.  BASL is that row after, and C is
+; clear (BASCALC always leaves it so: its last ASL shifts out bit 6 of
+; (A AND $18) + 0 or $80).
 ; (X is a screen character: '>' or '+' with the high bit, or SP.)
 ECLR:           jsr     BASCALC
                 ldy     #EMAXW
@@ -471,10 +433,9 @@ EREIND:         jsr     ETEXT           ; (Y = EF)
                 jsr     EINDENT         ; (A = ER)
                 sta     CH
                 cmp     EF
-                beq     @rts            ; (it is there: EMOVE would clear it)
+                beq     EBRKR           ; (it is there: EMOVE would clear it)
                 ldx     CV
                 jmp     EMOVE           ; (in place, either way)
-@rts:           rts
 
 ; A and ER = the column for the text EF to ELEND - 1 of the cursor's row
 ; (EKRETX, EREIND): two for each bracket open before the cursor, one
@@ -527,13 +488,12 @@ EINDENT:        stz     ETMP
                 sbc     #0
                 bpl     @col
                 lda     #0              ; (negative: 0)
-@col:           asl     a
+@col:           asl     a               ; (C clear: A was 0-127)
                 inc     a
                 sta     ETMP            ; 2 * depth + 1
                 lda     #EMAXW + 1      ; room: 39 - (ELEND - EF)
-                clc                     ; (the SBC takes one more off,
-                adc     EF              ; with C clear)
-                sbc     ELEND
+                adc     EF              ; (the SBC takes one more off,
+                sbc     ELEND           ; with C clear)
                 cmp     ETMP
                 bcc     @rts            ; less than that: the room
                 lda     ETMP
@@ -543,10 +503,10 @@ EINDENT:        stz     ETMP
 ; X = where A is in EBRACK, with Z set, or $FF with Z clear.
 EBRK:           ldx     #5
 @t:             cmp     EBRACK,x
-                beq     @rts
+                beq     EBRKR
                 dex
                 bpl     @t
-@rts:           rts
+EBRKR:          rts                     ; (EREIND's too)
 
 ; After an entry from Ctrl-E has run (LOOP): edit it again, with " = "
 ; and the value after it, which is a function's code with its rows broken
@@ -873,29 +833,15 @@ EROOM:          lda     ELAST           ; the rows: above and on the
                 jsr     EADDR
 ; C set if the 40 bytes at BAS2 aren't free heap: they must end on a page
 ; below HEAPLIM (where a memory block may start), and RESERVE below the
-; value stack, as ALLOCH's would.  (By pages, to be simple.)
-ECHK:           lda     BAS2H
+; value stack, as ALLOCH's would.  (By pages, to be simple.)  Y is BAS2H
+; (EADDR leaves it so).
+ECHK:           tya
                 inc     a
                 cmp     HEAPLIM
                 bcs     ECHKR
                 adc     #>RESERVE
                 cmp     VSP + 1
 ECHKR:          rts
-
-; Take the last row above the screen (X = 0) or below it (X = 1) back,
-; into screen row A.  BASL is that row after.
-EPOP:           pha
-                dec     ENA,x
-                lda     ENA,x
-                jsr     EADDR
-                pla
-                jsr     BASCALC
-                ldy     #EMAXW
-@c:             lda     (BAS2L),y
-                sta     (BASL),y
-                dey
-                bpl     @c
-                rts
 
 ; The entry's first row on the screen goes above it, and ETOPR down one
 ; (the screen is left as it is).
@@ -915,7 +861,12 @@ EPUSH:          jsr     BASCALC
                 plx
                 bcs     ECHKR
                 inc     ENA,x
-                jmp     ECOPY           ; (BASL to BAS2; C stays clear)
+                ldy     #EMAXW          ; BASL to BAS2 (C stays clear)
+@c:             lda     (BASL),y
+                sta     (BAS2L),y
+                dey
+                bpl     @c
+                rts
 
 ; Ctrl-E's listing (EPRE) is about to scroll the screen up (LBREAK): the
 ; entry's first row goes up one, and if it is at the top it goes above
@@ -974,7 +925,7 @@ EPULLUP:        lda     ETOPR
 @room:          dec     a               ; (A: ETOPR)
                 sta     ETOPR
                 ldx     #0
-EPOPJ:          jmp     EPOP            ; (EPULLDN's too, for room)
+                bra     EPOP
 
 ; Down arrow on the screen's last row of the entry (EKDOWN): the row
 ; below comes back, if there is one; if not, the cursor goes to the end
@@ -990,4 +941,45 @@ EKDNX:          lda     ENB
 EPULLDN:        inc     ELAST
                 lda     ELAST
                 ldx     #1
-                bra     EPOPJ
+; Take the last row above the screen (X = 0) or below it (X = 1) back,
+; into screen row A.  BASL is that row after.
+EPOP:           pha
+                dec     ENA,x
+                lda     ENA,x
+                jsr     EADDR
+                pla                     ; (on in ECPROW: BASL = row A,
+                bra     ECPROWB         ; and BAS2 to BASL)
+
+; Copy row A to row X.  BASL is row X after.
+; (All 40 columns, column 0 too.  BAS2 is row A.)  Keeps X.
+ECPROW:         jsr     BASCALC         ; (keeps X and Y)
+                lda     BASL            ; BAS2 = row A
+                sta     BAS2L
+                lda     BASH
+                sta     BAS2H
+                txa
+ECPROWB:        jsr     BASCALC         ; BASL = row X
+; Copy the 40 bytes at BAS2 to BASL.  (EPUSH has its own copy the other
+; way.)
+ECOPY:          ldy     #EMAXW
+@c:             lda     (BAS2L),y
+                sta     (BASL),y
+                dey
+                bpl     @c
+                rts
+
+; The rows after row A, to ELAST, move down one (from the last up), and
+; ELAST and CV one more (ENEWROW, EPULLUP).  A = $FF: all of them.
+EDOWN:          sta     ETMP
+                ldx     ELAST
+@d:             cpx     ETMP
+                beq     @inc
+                txa
+                inx
+                jsr     ECPROW          ; (row X to X + 1)
+                dex
+                dex
+                bra     @d
+@inc:           inc     ELAST
+                inc     CV
+                rts
