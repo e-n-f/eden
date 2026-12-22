@@ -24,6 +24,11 @@ if [ -n "$RAMB" ]; then HEAPEND=71; else HEAPEND=152; fi
 # The tests of the ROM alone, without EDEN.SYSTEM (or its memory use):
 # not for the RAM build, which is always on its disk.
 NODISK="string methods|collector, more than 24K|the mark stack overflows|os without a disk|gr without a disk"
+# EDEN_TESTAUX: set too for the RAM build with its heap in aux memory
+# (make testramaux), whose memory blocks and file buffers are never in the
+# heap: not the tests of how the heap makes room for them.
+AUXB=${EDEN_TESTAUX:-}
+INHEAP="os.bload moves its own file's buffer|memory blocks in the heap|memory blocks move objects|memory blocks step over blocks"
 
 screen() {
     if [ -n "$RAMB" ]; then             # (the RAM build: only on its disk)
@@ -47,10 +52,19 @@ diskscreen() {
 
 # check NAME TYPED EXPECTED [SECONDS]: EXPECTED is the screen between the
 # banner and the final prompt, SECONDS (default 2) after the typing ends.
-check() {
+# skipped NAME: say SKIP and succeed if this build doesn't run test NAME.
+skipped() {
     if [ -n "$RAMB" ] && printf "%s\n" "$NODISK" | tr '|' '\n' | grep -qxF "$1"; then
-        echo "SKIP: $1 (the ROM without a disk)"; return
+        echo "SKIP: $1 (the ROM without a disk)"; return 0
     fi
+    if [ -n "$AUXB" ] && printf "%s\n" "$INHEAP" | tr '|' '\n' | grep -qxF "$1"; then
+        echo "SKIP: $1 (blocks aren't in the aux heap)"; return 0
+    fi
+    return 1
+}
+
+check() {
+    if skipped "$1"; then return; fi
     out=$(${SCREEN:-screen} "$2" "$4" | sed -n '/^----- screen/,/^-\{18\}$/p' | grep -v '^-----' |
           sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')
     got=$(printf "%s\n" "$out" | sed '1,/^EDEN$/d' | sed '$d')
@@ -66,6 +80,7 @@ check() {
 # the last rows before the final prompt (for graphics, which move the
 # text window, so that the banner scrolls away).
 checktail() {
+    if skipped "$1"; then return; fi
     out=$(${SCREEN:-screen} "$2" "$4" | sed -n '/^----- screen/,/^-\{18\}$/p' | grep -v '^-----' |
           sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')
     n=$(printf "%s\n" "$3" | wc -l)

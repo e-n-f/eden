@@ -311,8 +311,12 @@ EMPTY:          stz     VSP
 ; (EDEN.SYSTEM's FAIL, system.s, does the same for ProDOS's errors,
 ; ending with MSGERROR and EDERR as this does.)
 ERROR:          cld
+.ifdef AUXHEAP
+                jsr     TOAUX           ; (the language's memory: ramio.s)
+.else
                 sta     CLRCXROM        ; (a math handler may have been
                                         ; running from the $Cxxx ROM)
+.endif
                 phx                     ; (keep the error number)
                 jsr     NORMAL          ; (normal text; to.str may have
                                         ; been printing)

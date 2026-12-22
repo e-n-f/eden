@@ -38,10 +38,16 @@ M1      = $96                           ; mantissa (3 bytes)
 ; floats.  They are all in one page, FPAGE, the resident part's first
 ; (system.s includes this file first): the helpers below take only a
 ; float's low byte, in A (or X), and supply the page themselves.
+.ifdef AUXHEAP
+FPAGE   = >FLOATS                       ; (the first page of MIRROR)
+.else
 FPAGE   = >RUN
+.endif
 ; Each polynomial's coefficients are highest power first, as POLY takes
 ; them; its length (NSINC, ...) is worked out from where the next starts.
 
+        MIRROR_ON "MIRFLT"              ; (the language reads these: in
+                                        ; MIRROR's first page)
 ; sin(2 pi u) = u P(u^2), |u| <= 1/4
 FLOATS:
 SINC:
@@ -110,10 +116,12 @@ NROT:           .byte   3, "rot"
 NSCALE:         .byte   5, "scale"
 NPAGE           = >(NMEM - HDRLEN)
                 .assert >(* - 1) = NPAGE, error, "NPAGE"
+        MIRROR_OFF
 
 ; math's table, as the ROM's package tables are (pkgs.s): name length,
 ; name, fewest and most arguments, handler.  MFLOOR, MCEIL, MRND and MSQRT
 ; are the ROM's.
+        MIRROR_ON
 MATHTAB2:       .byte   3, "abs", 1, 1
                 .word   MABS
                 .byte   5, "floor", 1, 1
@@ -143,6 +151,7 @@ MATHTAB2:       .byte   3, "abs", 1, 1
                 .byte   3, "mod", 2, 2
                 .word   MMOD
                 .byte   0               ; (the end of the table)
+        MIRROR_OFF
 
 ; ---------------------------------------------------------------------------
 ; Helpers.  A is the low byte of a float in FPAGE (above).

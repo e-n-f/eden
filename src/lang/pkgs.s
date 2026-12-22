@@ -223,8 +223,30 @@ CWRITE:         lda     #0
 ; line into IN, with X its length; STRIP ends it with a zero and clears
 ; the characters' top bits.
 CINPUT:         jsr     GETLN1
+.ifdef AUXHEAP
+                jsr     INMAIN          ; (GETLN1's IN is main memory's)
+.endif
                 jsr     STRIP
                 txa                     ; (X: the length)
+.ifdef AUXHEAP
+; IN = main memory's IN (the language runs with aux memory in; this code
+; is in the language card, which RAMRD doesn't change).  Keeps A and X.
+        .pushseg
+        .segment "LANGM3"
+INMAIN:         pha
+                phx
+                ldx     #0
+@c:             sta     RAMRDOFF
+                lda     IN,x
+                sta     RAMRDON
+                sta     IN,x
+                inx
+                bne     @c
+                plx
+                pla
+                rts
+        .popseg
+.endif
 ; R0 = a string of the first A characters of IN.  (IN is $0200, a page
 ; start.)  MKSTR copies them to the heap, or inline.
 INSTR:          sta     SAL
@@ -628,10 +650,24 @@ TYPERR1:        jmp     TYPERR
 ; code in RAM, which may call ProDOS, whose drivers need the slots'
 ; ROMs.)  ERROR switches the internal ROM out too.  DOMCALL (lists.s)
 ; calls this.
+.ifdef AUXHEAP
+; (AUXHEAP: a handler from $0400 to $BFFF is EDEN.SYSTEM's, in main
+; memory: it runs with main memory switched in, ramio.s.  Page 3's,
+; SIDXHK, goes to EDEN.SYSTEM's code in both memories.)
+MCALL:          lda     MH + 1
+                cmp     #$C0
+                bcs     MHJMP           ; (the language's own)
+                cmp     #>SIDXHK + 1
+                bcc     MHJMP           ; (page 3: SIDXHK)
+                jsr     TOMAIN
+                jsr     MHJMP
+                jmp     TOAUX
+.else
 MCALL:          lda     MH + 1
                 and     #$F0
                 cmp     #$C0
                 bne     MHJMP
+.endif
 ; Call the routine at MH with the internal $Cxxx ROM switched in (and
 ; out again after, if it wasn't in before).  (COLLECT, value.s, too.)
 CXCALL:
@@ -676,7 +712,13 @@ HPOKE:          lda     #1              ; the byte
                 pha
                 jsr     ARGINT0         ; R1 = the address
                 pla
+.ifdef AUXHEAP
+                sta     RAMWRTOFF       ; (main memory: ramio.s)
                 sta     (R1 + 1)
+                sta     RAMWRTON
+.else
+                sta     (R1 + 1)
+.endif
                 jmp     ENULL
 
         .pushseg

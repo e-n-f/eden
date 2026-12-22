@@ -63,6 +63,10 @@ RAMGO:          lda     RAMDEV
                 sta     FWT,x
                 lda     RAMMAINIMG + $100,x
                 sta     FWT + $100,x
+.ifdef AUXHEAP
+                lda     RAMMAINIMG + $200,x
+                sta     FWT + $200,x
+.endif
                 inx
                 bne     @main
 .ifdef AUXHEAP
@@ -71,6 +75,8 @@ RAMGO:          lda     RAMDEV
                 sta     FWT,x
                 lda     RAMMAINIMG + $100,x
                 sta     FWT + $100,x
+                lda     RAMMAINIMG + $200,x
+                sta     FWT + $200,x
                 inx
                 bne     @aux
                 sta     RAMWRTOFF
@@ -118,9 +124,8 @@ RAMGO:          lda     RAMDEV
                 sta     CSW + 1
                 sta     LCBANK1         ; the card's RAM, read only
 .ifdef AUXHEAP
-                jmp     AUXGO           ; (ramio.s: aux memory on, and the
-                                        ; language with its own packages
-                                        ; only, for now)
+                jmp     AUXGO           ; (ramio.s: aux memory in, and the
+                                        ; language started)
 .else
                 jmp     COLDOS
 .endif
@@ -148,5 +153,10 @@ LCEIMG:         .incbin "part.lce"
 LCELEN          = * - LCEIMG
                 .assert LCELEN <= $1FFA, error, "LCE"
 RAMMAINIMG:     .incbin "part.main"
+.ifdef AUXHEAP
+                .res    $300 - (* - RAMMAINIMG) ; (3 pages: @main copies
+                                        ; them all)
+.else
                 .res    $200 - (* - RAMMAINIMG) ; (2 pages: @main copies
                                         ; them all)
+.endif

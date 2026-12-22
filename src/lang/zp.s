@@ -54,11 +54,17 @@ IN      = $0200                         ; GETLN's input buffer: the row
 ; switches the language card to the ROM, calls the routine, and switches
 ; back: with the language card's RAM in, $D000-$FFFF is the language.
 ; FW_name is always the routine's own address.
-FWT     = $BD00                         ; (RAMBUILD) the trampolines
+.ifdef AUXHEAP
+FWT     = $BC00                         ; (RAMBUILD) the trampolines
+FWSTEP  = 13                            ; (each one's length: ramio.s)
+.else
+FWT     = $BD00
+FWSTEP  = 10
+.endif
 .macro  FWENTRY name, addr, num
         .ident(.concat("FW_", .string(name))) = addr
 .ifdef RAMBUILD
-        name = FWT + 10 * (num)
+        name = FWT + FWSTEP * (num)
 .else
         name = addr
 .endif
@@ -93,6 +99,8 @@ KEYIN   = $FD1B                         ; the keyboard's input routine
 ROMIN   = $C082                         ; the language card: read the ROM
 LCBANK1 = $C088                         ; read the card's RAM, bank 1
 RDLCRAM = $C012                         ; bit 7 set: the card's RAM is read
+RDRAMRD = $C013                         ; bit 7 set: aux memory is read
+RDRAMWRT = $C014                        ; bit 7 set: aux memory is written
 ALTZPOFF = $C008                        ; main zero page, stack and
 ALTZPON = $C009                         ; language card; or aux's
 RAMRDOFF = $C002                        ; $0200-$BFFF read from main

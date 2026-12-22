@@ -90,6 +90,7 @@ GCOLOR  = $30                           ; the Monitor's lo-res colour
 
 ; gr's table, as the ROM's are (pkgs.s): name length, name, fewest and
 ; most arguments, handler.
+        MIRROR_ON
 GRTAB:          .byte   4, "page", 1, 2
                 .word   GNEWPG
                 .byte   4, "show", 1, 1
@@ -123,6 +124,7 @@ GRTAB:          .byte   4, "page", 1, 2
                 .byte   3, "mix", 1, 1
                 .word   GMIX
                 .byte   0               ; (the end of the table)
+        MIRROR_OFF
 
 ; ---------------------------------------------------------------------------
 ; Arguments.
@@ -512,6 +514,34 @@ GXDRAW:         lda     #$80
 @fcerr:         jmp     FCERR           ; (for branches)
 @str:           jsr     VIEWR0          ; a string: SA, SAL
                 JCS     TYPERR
+.ifdef AUXHEAP
+; (AUXHEAP: a string is in aux memory, which DRAW1 can't read: a copy
+; of it in main memory, at SHBUF, whole pages of it.)
+                lda     SAL + 1
+                cmp     #>SHBUFL
+                bcs     @fcerr
+                lda     SA
+                sta     HP
+                lda     SA + 1
+                sta     HP + 1
+                stz     RP
+                lda     #>SHBUF
+                sta     RP + 1
+                sta     SA + 1
+                stz     SA
+                ldx     SAL + 1         ; EL = its pages
+                lda     SAL
+                beq     @pg
+                inx
+@pg:            stx     EL
+@copy:          ldy     #0              ; (256 bytes)
+                ldx     #$80            ; (from aux memory)
+                jsr     XCOPY
+                inc     HP + 1
+                inc     RP + 1
+                dec     EL
+                bne     @copy
+.endif
 @tab:           lda     SA
                 sta     SHAPEL
                 lda     SA + 1
@@ -666,6 +696,8 @@ EA4     = 28                            ; a, as 32 bits: then u
 EONE    = 32                            ; 1 and 2, for ESTEPS's counts
 ETWO    = 33
 EV      = MSTK
+SHBUF   = BOUNCE                        ; (AUXHEAP) a string shape's copy
+SHBUFL  = BOUNCEL                       ; (system.s)
 EY      = EV + 34                       ; y
 EVZERO  = 35                            ; (GELL2 zeroes EV up to here)
 ECXL    = EV + 35                       ; the centre
