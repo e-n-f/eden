@@ -75,6 +75,15 @@ BLKPTR:         ldy     #L_BLK + 1
                 sta     PTR1 + 1
                 rts
 
+; The same, and SA = its first value (PTR1 + HDRLEN; meaningless too
+; with no block).  (GROW, and to.keys: TKEYS, pkgs.s.)
+BLKSA:          jsr     BLKPTR
+                ldx     #PTR1 - 1       ; (PAYLD reads PTR1 + 1 and PTR1)
+                jsr     PAYLD
+                sta     SA
+                sty     SA + 1
+                rts
+
 ; PTR2 = the address of element IDX of the list at OBJ: the block, plus
 ; the header, plus 3 * IDX.  (No check against the length.)  A = PTR2's
 ; low byte, as ADDP2 leaves it (DDEL, dicts.s, uses that).
@@ -380,8 +389,8 @@ DOMOBJ:         jsr     PEEKN           ; the object, below the arguments
                 tya
                 bne     @cmp
                 lda     (PTR1)          ; found the name: the handler
-                sec
-                adc     #2              ; (length + 3)
+                adc     #2              ; (length + 3: C is set, from
+                                        ; the CMP that matched)
                 adc     COL
                 tay
                 lda     (PTR1),y
@@ -390,9 +399,8 @@ DOMOBJ:         jsr     PEEKN           ; the object, below the arguments
                 lda     (PTR1),y
                 sta     MH + 1
                 beq     @nometh         ; none for this type
-                lda     (PTR1)          ; the number of arguments
-                tay
-                iny
+                ldy     MLEN            ; the number of arguments
+                iny                     ; (after the name, MLEN long)
                 lda     NARGS
                 cmp     (PTR1),y        ; at least the minimum
                 bcc     @args
@@ -607,11 +615,7 @@ GROW:           jsr     TIMES3          ; SAL = the bytes to copy (IDX =
                 lda     (OBJ),y
                 cmp     #TG_BLK
                 bne     @alloc
-                jsr     BLKPTR
-                ldx     #PTR1 - 1       ; copy from its values
-                jsr     PAYLD
-                sta     SA
-                sty     SA + 1
+                jsr     BLKSA           ; copy from its values
                 ldy     #1              ; size * 2 - 3
                 lda     (PTR1),y
                 asl     a

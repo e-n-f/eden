@@ -158,11 +158,8 @@ TKEYS:          jsr     TKARG           ; R0 = the global dict, or d
                 beq     @dict
                 jmp     TYPERR          ; (d isn't a dict)
 @dict:          jsr     LISTINFO        ; LEN = 2 * the number of keys
-                jsr     BLKPTR          ; SA = key 0 (meaningless, but
-                ldx     #PTR1 - 1       ; never read, with no block)
-                jsr     PAYLD
-                sta     SA
-                sty     SA + 1
+                jsr     BLKSA           ; SA = key 0 (meaningless, but
+                                        ; never read, with no block)
                 lda     LEN + 1         ; CNT = LEN / 2
                 lsr     a
                 sta     CNT + 1
