@@ -341,19 +341,23 @@ PRLIST:         jsr     LISTINFO
                 iny
                 sbc     (OBJ),y
                 bcs     @end
-                lda     IDX             ; the first item: no separator
-                ora     IDX + 1
-                beq     @first
                 pla                     ; a list or a dict?
                 pha
                 cmp     #'{'
-                bne     @comma
+                bne     @list
                 lda     IDX             ; a dict: key: value, …
                 lsr     a
-                bcc     @comma          ; (even: a key)
-                lda     #':'
+                bcs     @colon          ; (odd: a value)
+                ora     IDX + 1         ; the first key starts a row, so
+                bne     @comma          ; a dict with any entries takes
+                jsr     LBREAK          ; rows of its own (and its }
+                bra     @first          ; one: @end)
+@colon:         lda     #':'
                 jsr     PRCHSP
                 bra     @first
+@list:          lda     IDX             ; the first item: no separator
+                ora     IDX + 1
+                beq     @first
 @comma:         jsr     COMMA
 @first:         jsr     GETELEM         ; R0 = item IDX
                 .assert OBJ = IDX + 2, error, "PRLIST saves IDX and OBJ as 4 bytes"

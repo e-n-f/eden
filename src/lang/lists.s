@@ -662,6 +662,8 @@ LINDEXOF:       jsr     GETARG0         ; R1 = x
 @found:         jmp     RETIDX
         .popseg
 
+        .pushseg
+        .segment "LANG"                 ; (for room)
 ; R0 = IDX.
 RETIDX:         lda     IDX
                 ldx     IDX + 1
@@ -673,6 +675,7 @@ MINUS1:         lda     #$FF
                 sta     R0 + 1
                 sta     R0 + 2
                 rts
+        .popseg
 
 ; s.indexOf(t) is EDEN.SYSTEM's (SINDEXOF, system.s), through SIDXHK
 ; (defs.s), for room: without it, it is an unknown method.

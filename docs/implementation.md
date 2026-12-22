@@ -63,8 +63,9 @@ Eden takes over:
   mini-assembler, the cassette routines and the self-test are gone:
   $C34A, $C4C8–$C7FF, $C800, $C84A, $C9A8, $CE1F, $CED4 and
   $CF37–$CFFE. They hold the collector, most of `math`, the
-  `length` and `pop` methods, and the `indexOf`, `to.str` and `join`
-  handlers (`LINDEXOF`, `TSTRP`, `LJOIN`): their output only ever goes to the capture, never
+  `length` and `pop` methods, and the `indexOf`, `to.str`, `join` and
+  `con.home` handlers and what only `join` uses (`LINDEXOF`, `TSTRP`,
+  `LJOIN`, `CHOME`, `PRJOIN`): their output only ever goes to the capture, never
   to a card's ROM, which this one hides while it is in. This ROM is visible at $C100–$CFFF only
   while it is switched in (`SETCXROM`), so code there runs only with it
   switched in: `COLLECT` switches it in to call the collector, `MCALL`
@@ -504,9 +505,9 @@ the row then ends the statement, as the lexer reads it back), indenting each row
 spaces for each bracket open (the lister counts them in `LDEP` as it lists each bracket, with a bit
 for each in `LBLK`: 1 for a block). A function inside a list or dict
 is indented inside it too: `PRLIST` counts its brackets in `LDEP`, which
-the lister starts from; and a list or dict that took more than one row
-(`LBREAK` counts them in `LROWS`) ends with its `]` or `}` on a row of
-its own. The `)` of an `if`'s or a `for`'s header (a
+the lister starts from. A dict with entries starts a row (`LBREAK`) before
+its first key, and a list or dict that took more than one row (`LBREAK`
+counts them in `LROWS`) ends with its `]` or `}` on a row of its own. The `)` of an `if`'s or a `for`'s header (a
 bit for each bracket in `LHB`, 1 for those; `LHF` marks the keyword
 before) is followed by a space, and what follows starts an expression,
 so `[for (x in l) -x]` doesn't list as `(x in l) - x`. Otherwise it breaks rows only after

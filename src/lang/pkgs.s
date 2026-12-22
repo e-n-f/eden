@@ -247,14 +247,20 @@ PRSA:           jsr     GETCH0          ; each character, until none are
 PRSRTS:         rts
 ; For a.join: print R0, a string with all 8 bits of each character (to
 ; COUT with the top bit flipped; CAPT flips it back, where PRCH would
-; lose it), another value as PRVAL does.
+; lose it), another value as PRVAL does.  (In the $Cxxx ROM, for room:
+; only JALL, within join's handler, comes here.)
+        .pushseg
+        .segment "LANGCF"
 PRJOIN:         jsr     R0STR
-                bcs     PRVALJ
+                bcc     @ch
+                jmp     PRVAL
 @ch:            jsr     GETCH0
-                bcs     PRSRTS
+                bcs     @rts
                 eor     #$80
                 jsr     COUT
                 bra     @ch
+@rts:           rts
+        .popseg
 
         .segment "LANG2"
 
@@ -373,7 +379,7 @@ TSTR:           stz     CNT             ; (none counted yet)
 ; passes and all (TSTR), printing each element (JALL) in place of one
 ; value.
         .pushseg
-        .segment "LANGCF"
+        .segment "LANGCX"
 LJOIN:          lda     #$80            ; (in the $Cxxx ROM: see TSTRP)
                 sta     JOINF
                 jmp     TSTR
@@ -561,7 +567,7 @@ CAT:            lda     NARGS
                 rts
 
         .pushseg
-        .segment "LANGCF"               ; (for room: a handler there runs
+        .segment "LANGC3"               ; (for room: a handler there runs
                                         ; with the $Cxxx ROM switched in)
 ; con.home(): clear the screen, with the cursor at the top left.  Gives
 ; null.

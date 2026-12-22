@@ -125,7 +125,7 @@ At the prompt:
 | boolean | `true`, `false` | `true`, `false` |
 | null | `null` | `null` |
 | list | `[1, "a", [2]]` | `[1, "a", [2]]` |
-| dict | `{"a": 1, "b c": 2, 7: true}` | `{"a": 1, "b c": 2, 7: true}` |
+| dict | `{"a": 1, "b c": 2, 7: true}` | on rows of its own, `{`, then its entries indented, then `}` (`{}` if empty) |
 | function | `(x) => x * 2` | its own text: `(x) => x * 2`, with rows broken to fit (below) |
 
 **Numbers.** Integers run from -65536 to 65535. A result outside that range, or a
@@ -177,7 +177,19 @@ statement: `let d = {for …}` works, a bare `{for …}` at the prompt doesn't.
 Dict keys may be any value, and a key is an expression like any other, so a string
 key needs its quotes: `{"a": 1}`, while `{k: 1}` uses the value of `k`. Dicts keep
 their keys in the order added, except that removing a key moves the last key into its
-place. A `{` at the start of a statement opens a block, so
+place. A dict with entries prints on rows of its own, indented inside any brackets
+around it, and a list that takes more than one row ends with its `]` on a row of its
+own too:
+
+```
+>[1, {"a": 2, "b": [3]}]
+[1, {
+    "a": 2, "b": [3]
+  }
+]
+```
+
+ A `{` at the start of a statement opens a block, so
 write `({"a": 1})` to show a dict literal there.
 
 ## Operators

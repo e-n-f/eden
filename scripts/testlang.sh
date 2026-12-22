@@ -328,11 +328,15 @@ y
 check "dicts" 'let d = {LBRACE}"a": 1, "b c": [2], 7: true,{RBRACE}\nd\n[d.z, d.a + d["a"]]\nd.n = 1; d.n *= 4; d[7] = false; d\nlet e = {LBRACE}"x": d, "y": true ? 2 : 3{RBRACE}\ne.x.n += e.y; d.n\n' \
 '>let d = {"a": 1, "b c": [2], 7: true,}
 >d
-{"a": 1, "b c": [2], 7: true}
+{
+  "a": 1, "b c": [2], 7: true
+}
 >[d.z, d.a + d["a"]]
 [null, 2]
 >d.n = 1; d.n *= 4; d[7] = false; d
-{"a": 1, "b c": [2], 7: false, "n": 4}
+{
+  "a": 1, "b c": [2], 7: false, "n": 4
+}
 >let e = {"x": d, "y": true ? 2 : 3}
 >e.x.n += e.y; d.n
 6'
@@ -578,7 +582,9 @@ let x
 >i--1
 7
 >let k = "z"; ({"a": 1, k: 2})
-{"a": 1, "z": 2}
+{
+  "a": 1, "z": 2
+}
 >({a: 1})
 a
 ?unknown name error
@@ -644,7 +650,10 @@ check "for in a list, if and errors" 'let m = [[1, 2], [3]]
 >[for (let x in m) if (false) x]
 []
 >[for (let x in [1]) ({"a": x})]
-[{"a": 1}]
+[{
+    "a": 1
+  }
+]
 >[for (let x in [1]) {"a": x}]
                          ^
 ?syntax error
@@ -661,15 +670,24 @@ e
 ' \
 '>let d = {for (let k in "ab") k: k}
 >d
-{"a": "a", "b": "b"}
+{
+  "a": "a", "b": "b"
+}
 >let e = {"z": 0,
 +  for (let i = 0; i < 4; i += 1)
 +  if ((i & 1) == 0) i: [i, -i]}
 >e
-{"z": 0, 0: [0, 0], 2: [2, -2]}
+{
+  "z": 0, 0: [0, 0], 2: [2, -2]
+}
 >[for (let x in [1, 2])
 +  ({for (let y in [x]) y: x})]
-[{1: 1}, {2: 2}]'
+[{
+    1: 1
+  }, {
+    2: 2
+  }
+]'
 
 check "for in a dict, in a function and errors" 'let g = (l) => {LBRACE}\nreturn {LBRACE}for (let x in l) x: 1{RBRACE} {RBRACE}
 g
@@ -683,7 +701,9 @@ g(["p"])
   return {for (let x in l) x: 1}
 }
 >g(["p"])
-{"p": 1}
+{
+  "p": 1
+}
 >let h = {"a": 1, for (let x in [1]) x}
                                       ^
 ?syntax error'
@@ -1242,7 +1262,18 @@ check "dict" 'let d = {LBRACE}"a": 1, "b c": [2], 7: true{RBRACE}
 [d.a, d.z, d["b c"], d[7]]
 d["b c"] = null; d.z = null; d
 d[7] = null; d.a = null; d
-let e = {LBRACE}"x": null, "y": 2, "z": 3{RBRACE}
+' \
+'>let d = {"a": 1, "b c": [2], 7: true}
+>[d.a, d.z, d["b c"], d[7]]
+[1, null, [2], true]
+>d["b c"] = null; d.z = null; d
+{
+  "a": 1, 7: true
+}
+>d[7] = null; d.a = null; d
+{}'
+
+check "dict, removing keys" 'let e = {LBRACE}"x": null, "y": 2, "z": 3{RBRACE}
 e
 for (let k in e) {LBRACE} e[k] = null {RBRACE}
 e
@@ -1251,19 +1282,16 @@ for (let k in e) {LBRACE} ks.push(k) {RBRACE}
 for (let k in ks) {LBRACE} e[k] = null {RBRACE}
 [e, dict]
 ' \
-'>let d = {"a": 1, "b c": [2], 7: true}
->[d.a, d.z, d["b c"], d[7]]
-[1, null, [2], true]
->d["b c"] = null; d.z = null; d
-{"a": 1, 7: true}
->d[7] = null; d.a = null; d
-{}
->let e = {"x": null, "y": 2, "z": 3}
+'>let e = {"x": null, "y": 2, "z": 3}
 >e
-{"y": 2, "z": 3}
+{
+  "y": 2, "z": 3
+}
 >for (let k in e) { e[k] = null }
 >e
-{"z": 3}
+{
+  "z": 3
+}
 >let ks = []
 >for (let k in e) { ks.push(k) }
 >for (let k in ks) { e[k] = null }
@@ -1304,7 +1332,9 @@ f.a = null; f
 }
 >let f = {"a": 1, "b": 2, "c": 3}
 >f.a = null; f
-{"c": 3, "b": 2}'
+{
+  "c": 3, "b": 2
+}'
 
 check "math" '[math.floor(2.5), math.ceil(2.5),\nmath.floor(-2.5), math.ceil(-2.5)]
 [math.floor(-70000.5),\nmath.floor(-1e10), math.sqrt(16),\nmath.sqrt(2)]
@@ -1396,11 +1426,6 @@ return s
 sum([1, 2,
 3])
 sum
-let d = {LBRACE}
-"a": [1,
-2]
-{DEL}{DEL}{RBRACE}
-d
 ' \
 '>sum([1, 2,
 +    3])
@@ -1413,13 +1438,22 @@ d
     s += x
   }
   return s
-}
->let d = {
+}'
+
+check "multi-line dict" 'let d = {LBRACE}
+"a": [1,
+2]
+{DEL}{DEL}{RBRACE}
+d
+' \
+'>let d = {
 +  "a": [1,
 +    2]
 +}
 >d
-{"a": [1, 2]}'
+{
+  "a": [1, 2]
+}'
 
 # The editor: an error edits the entry again, at the error; arrows, DEL
 # and typing; Ctrl-X; let with no value.
@@ -1523,13 +1557,15 @@ c[0].w(0)
 ' \
 '>let c = [{"w": (s) => {
 +      return 1 }, "v": 2}]
->c = [{"w": (s) => {
+>c = [{
++    "w": (s) => {
 +      return 1
 +    }, "v": 2
 +  }
 +]
 >c
-[{"w": (s) => {
+[{
+    "w": (s) => {
       return 1
     }, "v": 2
   }
@@ -1670,14 +1706,16 @@ let d = {LBRACE}
 +  "a": 1
 +}
 >d
-{"a": 1}'
+{
+  "a": 1
+}'
 
 checktail "editor, ctrl-e" 'let g = (x) => {LBRACE}
 if (x > 255) {LBRACE}
 return {LBRACE}"a": x > 9 ? 1 : -2{RBRACE}
 {RBRACE} else {LBRACE}
 return [x, -1, "a long string"] {RBRACE} {RBRACE}
-g{^E}{WAIT1}{UP}{UP}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}, 0{DOWN}{DOWN}{DOWN}{RET}{WAIT1}[g(1), g(256)]
+g{^E}{WAIT1}{UP}{UP}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}, 0{DOWN}{DOWN}{DOWN}{RET}{WAIT1}[g(1), g(256).a]
 let l = [1, "two", 3]
 l{^E}{WAIT1}{LEFT}, 4{RIGHT}{RET}{WAIT1}l
 let m = [1111111, 2222222, 3333333,\n4444444, 5555555, 6666666]
@@ -1694,8 +1732,8 @@ m{^E}{WAIT1}' \
 +    return [x, -1, "a long string", 0]
 +  }
 +}
->[g(1), g(256)]
-[[1, -1, "a long string", 0], {"a": 1}]
+>[g(1), g(256).a]
+[[1, -1, "a long string", 0], 1]
 >let l = [1, "two", 3]
 >l = [1, "two", 3, 4]
 >l
@@ -2009,7 +2047,9 @@ to.val("to.val(\"[3]\")")
 [[1], 42]
 >let r = to.chr(13)
 >to.val("{" + r + "7: [1," + r + "2]}")
-{7: [1, 2]}
+{
+  7: [1, 2]
+}
 >let g = (s) => to.val(s) + 1
 >g("2")
 3
