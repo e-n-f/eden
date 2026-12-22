@@ -418,17 +418,15 @@ FLOATOP:        phx
 ; The routines of fp.s, each FAC = ARG op FAC, indexed by X above.
 FOPTAB:         .word   WFADD, WFSUB, WFMUL, DIVIDE
 
-; Left operand (R0) in the ARG and in TMPF, right operand (R1) in the FAC.
+; Left operand (R0) in the ARG, right operand (R1) in the FAC.
 ; (The FAC is the only register a number can be loaded into, so the left
-; one goes through TMPF to the ARG.)
+; one is loaded there and swapped into the ARG: loading the right one
+; then leaves the ARG alone.)
 LEFTRIGHT:      ldx     #R0
                 jsr     VAL2FAC
-                ldx     #TMPF
-                jsr     MOVMFZ
+                jsr     WSWAP
                 ldx     #R1
-                jsr     VAL2FAC
-                lda     #TMPF
-                jmp     LOADZ
+                jmp     VAL2FAC
 
 ; ---------------------------------------------------------------------------
 ; Strings.  A view of a string is a pointer and a 16-bit length: SA and
