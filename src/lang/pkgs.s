@@ -659,7 +659,12 @@ COUT:           jmp     (CSW)
 ; 16 bits unsigned, so -1 is $FFFF; it is in R1 + 1, a pointer in zero
 ; page.)
 HPEEK:          jsr     ARGINT0
+.ifdef RAMBUILD
+                jsr     ROMPEEK         ; (the ROM's $D000-$FFFF, not the
+                                        ; language: ramio.s)
+.else
                 lda     (R1 + 1)
+.endif
 BYTER0:         ldx     #0              ; R0 = the byte A
                 jmp     SETINT
 
@@ -692,9 +697,14 @@ HPDL:           ldx     #4
 ; (@go jumps through the address in R1 + 1, so the machine code's RTS
 ; comes back after the JSR @go.)
 HCALL:          jsr     ARGINT0
+.ifdef RAMBUILD
+                jsr     ROMCALL         ; (with the ROM in, as under
+                jmp     ENULL           ; Applesoft: ramio.s)
+.else
                 jsr     @go
                 jmp     ENULL
 @go:            jmp     (R1 + 1)
+.endif
 
 ; ---------------------------------------------------------------------------
 ; math (and to.chr, to.code), in the internal $Cxxx ROM: MCALL, called by

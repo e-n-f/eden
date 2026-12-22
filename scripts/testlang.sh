@@ -2770,6 +2770,22 @@ true
 >os.bload("T", null)
 ?type error' 6
 
+# The ROM's $D000-$FFFF, for hw.peek and hw.call, in the RAM build too:
+# the enhanced //e's ID byte at $FBC0 ($E0), the IRQ vector's high byte
+# ($C3), and the Monitor's CROUT (a Return).
+check "hw and the ROM" 'let p = (a) => hw.peek(a)
+[p(64448), p(65535)]
+hw.call(64910)
+1
+' \
+'>let p = (a) => hw.peek(a)
+>[p(64448), p(65535)]
+[224, 195]
+>hw.call(64910)
+
+>1
+1'
+
 # hw.sleep: a fraction, 0, Ctrl-C stopping a long one, and errors.
 # (Its timing, 10 seconds in 9.983, is checked by hand.)
 check "hw.sleep" 'hw.sleep(0.05)

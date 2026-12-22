@@ -159,6 +159,18 @@ MLIX:           pla                     ; the return address: the JSR's
                 txs
                 rts
 
+; hw.peek and hw.call (pkgs.s): with the ROM in, as under Applesoft, so
+; that $D000-$FFFF is the ROM, and machine code can call the Monitor.
+ROMPEEK:        sta     ROMIN
+                lda     (R1 + 1)
+                sta     LCBANK1         ; (no change to the flags)
+                rts
+ROMCALL:        sta     ROMIN
+                jsr     @go
+                sta     LCBANK1
+                rts
+@go:            jmp     (R1 + 1)
+
 ; Reset (SOFTEV): the //e switches ALTZP off and the language card to the
 ; ROM; switch them back, and go to the prompt.
 RESETV:         sta     ALTZPON
