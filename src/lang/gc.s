@@ -154,7 +154,8 @@ GC:             ldx     #2              ; the raw pointers as values
 @p1:            jsr     ATEND2
                 bcs     @pass2
                 jsr     UNTHR
-                jsr     LIVE
+                lda     (GV)            ; live: marked?  (C, the mark bit)
+                lsr     a
                 bcc     @next1          ; (garbage: it isn't kept)
                 ldx     #GF             ; GF = where the next one goes
                 jsr     ADDGS           ; (NEWA + GS: UNTHR left NEWA = GF)
@@ -169,7 +170,8 @@ GC:             ldx     #2              ; the raw pointers as values
 @p2:            jsr     ATEND2
                 bcs     @done
                 jsr     UNTHR
-                jsr     LIVE
+                lda     (GV)            ; (live?)
+                lsr     a
                 bcc     @next2
                 lda     (GV)            ; unmark it
                 and     #$FE
@@ -356,7 +358,7 @@ FIELDS:         lda     (GP)
                 lda     GQ + 1
                 sbc     GE + 1
                 bcs     @rts
-                jsr     @call
+                jsr     CALLGV
                 lda     GQ              ; the next value
                 clc
                 adc     #3
@@ -364,7 +366,6 @@ FIELDS:         lda     (GP)
                 bcc     @loop
                 inc     GQ + 1
                 bra     @loop
-@call:          jmp     (GVEC)
 @rts:           rts
 
 ; GE = the end of the object at GP (one past its last byte), from its
@@ -454,12 +455,6 @@ MARKO:          lda     (GR)            ; the mark bit (bit 0) into C
                 inc     GSP + 1
 @rts:           rts
 @full:          sta     GOVF            ; (nonzero)
-                rts
-
-; C set if the object at GV is live: marked.  Its header must be
-; unthreaded.
-LIVE:           lda     (GV)
-                lsr     a
                 rts
 
 ; For WALK: mark what a marked object leads to.  (After the mark stack
@@ -573,7 +568,7 @@ ROOTS:          sta     GVEC
                 lda     ROOTHI,x
                 sta     GQ + 1
                 phx
-                jsr     @call
+                jsr     CALLGV
                 plx
                 dex
                 bpl     @mem
@@ -615,14 +610,15 @@ ROOTS:          sta     GVEC
                 bcc     @stack
                 inc     GV + 1
                 bra     @stack
+@rts:           rts
 @at:            clc                     ; GQ = GV + A
                 adc     GV
                 sta     GQ
                 lda     GV + 1
                 adc     #0
                 sta     GQ + 1
-@call:          jmp     (GVEC)          ; (and call the routine)
-@rts:           rts
+; Call (GVEC).  (FIELDS calls it here too.)
+CALLGV:         jmp     (GVEC)          ; (and call the routine)
 
 
         .segment "LANGCX"
