@@ -806,7 +806,7 @@ DIGITS:         ldx     #7
                 rts
 
 ; Add character A to FBUFFR (PUTD: digit A, PUTCDOT: '.', PUTC0: '0').
-; Keeps X.
+; Keeps X, and A (the character).
 ; (Clobbers Y.  Each $2C makes the next 2 bytes the operand of a harmless
 ; BIT.)
 PUTD:           ora     #'0'
@@ -978,9 +978,10 @@ FRTS:           rts
 DIGS7:          lda     #7
                 sta     NK
 DIGS:           jsr     FRAC1D
-; The zero at the end, and A (low), Y = FBUFFR.
+; The zero at the end, and A (low), Y = FBUFFR.  (PUTC keeps A, and
+; the zero is FBUFFR's low byte.)
+                .assert <FBUFFR = 0, error, "FOUTEND"
 FOUTEND:        lda     #0
                 jsr     PUTC
-                lda     #<FBUFFR
                 ldy     #>FBUFFR
                 rts
