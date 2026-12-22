@@ -128,8 +128,9 @@ LOOP:           ldx     #$FF            ; drop whatever was on the 6502
                 iny                     ; high bytes) before the entry
                 lda     (ENV + 1),y     ; runs: globals added after that
                 sta     LETBASE + 1     ; were made by this entry
-                jsr     PEND            ; switch to running, at the start
-                jsr     PENV            ; an environment for its locals
+                jsr     PEND            ; switch to running, at the start,
+                                        ; with an environment for its
+                                        ; locals (PENV)
                 jsr     LINE            ; and run it
                 lda     EDITF           ; from Ctrl-E: the editor shows the
                 cmp     #$42            ; value after the entry instead
@@ -187,30 +188,6 @@ PSTART:         sta     PARSING
                 sta     CODEP + 1
                 jmp     NEXT
 
-; If the entry just parsed has locals (lets in its blocks, NNAMES of
-; them), an environment for them, as a call makes (funcs.s): FENV.  Its
-; parent and slots are 0 until set.
-;
-; The block is TG_BLK, with E_SLOTS bytes of header and parent and then
-; 3 bytes a local: SLOTOF (funcs.s) gives that size for NNAMES locals.
-; ALLOCH zeroes it, so its parent and slots read as the integer 0 (a
-; let sets its slot when it runs).  With no locals FENV stays null.
-; ALLOCH may collect or fail with out of memory.
-PENV:           lda     NNAMES
-                beq     PENVRTS         ; no locals: FENV stays null
-                jsr     SLOTOF          ; A = the block's size,
-                sta     T0              ; less than a page
-                stz     T1
-                lda     #TG_BLK
-                jsr     ALLOCH          ; PTR1 = the block (A kept)
-; FENV = the block of type A at PTR1.  (Also called by a function call,
-; funcs.s, for its new environment.)  Goes through R0, so R0 is lost.
-SETFENV:        jsr     SETR0           ; R0 = the value: tag A, PTR1
-                ldx     #R0
-                ldy     #FENV
-                jmp     MOVR
-PENVRTS:        rts
-
 ; Run the code just parsed, from CODEP to CODEW.  Read the first token.
 ;
 ; PEND clears PARSING and SKIPN (now evaluate, and read the tokens from
@@ -220,9 +197,10 @@ PENVRTS:        rts
 ; (CODEBV, CODEBLK, and CODEP at its first token); otherwise it runs
 ; where it is, in CODEBUF, with no code block (CODEBV and CODEBLK 0, as
 ; LOOP and TVAL leave them while parsing).  CODEBUF is reused by the next
-; entry.
-; Callers: LOOP, and TVAL (pkgs.s).
-; Out: as NEXT, the first token in A and TOK.
+; entry.  Then, having read the first token, it falls into PENV: an
+; environment for the entry's locals.
+; Caller: LOOP.
+; Out: the first token in TOK (A is PENV's).
 PEND:           stz     PARSING
                 stz     SKIPN
 CODERUN:        lda     HASFN
@@ -263,7 +241,32 @@ CODERUN:        lda     HASFN
                 sta     CODEP + 1
                 ldy     #0              ; (MOVE wants Y = 0)
                 jsr     MOVE            ; copy CODEP..CODEW, inclusive
-@rts:           jmp     NEXT
+@rts:           jsr     NEXT
+                                        ; (on into PENV)
+
+; If the entry just parsed has locals (lets in its blocks, NNAMES of
+; them), an environment for them, as a call makes (funcs.s): FENV.  Its
+; parent and slots are 0 until set.
+;
+; The block is TG_BLK, with E_SLOTS bytes of header and parent and then
+; 3 bytes a local: SLOTOF (funcs.s) gives that size for NNAMES locals.
+; ALLOCH zeroes it, so its parent and slots read as the integer 0 (a
+; let sets its slot when it runs).  With no locals FENV stays null.
+; ALLOCH may collect or fail with out of memory.
+PENV:           lda     NNAMES
+                beq     PENVRTS         ; no locals: FENV stays null
+                jsr     SLOTOF          ; A = the block's size,
+                sta     T0              ; less than a page
+                stz     T1
+                lda     #TG_BLK
+                jsr     ALLOCH          ; PTR1 = the block (A kept)
+; FENV = the block of type A at PTR1.  (Also called by a function call,
+; funcs.s, for its new environment.)  Goes through R0, so R0 is lost.
+SETFENV:        jsr     SETR0           ; R0 = the value: tag A, PTR1
+                ldx     #R0
+                ldy     #FENV
+                jmp     MOVR
+PENVRTS:        rts
 
 ; End the line GETLN read (X long) with a zero, and clear the high bits.
 ; Keeps X.
