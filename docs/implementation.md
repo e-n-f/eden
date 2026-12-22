@@ -905,12 +905,13 @@ The routines that took the most:
 | The collector (`FIELDS`, `GSIZE`, `UNTHR`, `GC`, `FINDOBJ`, `ADDGS`), and the Monitor's `MOVE` it slides objects with | about 12% together | with 300 lists live; 3% with nothing live |
 
 Every routine that took 1.5% or more of any of these programs has a
-`HOT:` comment above it in the source, saying how much and where: 51 of
+`HOT:` comment above it in the source, saying how much and where: 50 of
 them. Check with `scripts/profile.sh` before making one slower, even by
 a cycle or two, and say what it costs in the pull request. Some hot
 paths already have code copied in for speed rather than shared:
-`RDTOK` has its own copy of `GETB`, `GOTO` of `ADDBASE`, `LOCAL` of
-`SLOTOF`, `NAMEABS` of `ONEBASE` and `INTCHK` of `ISINT`.
+`RDTOK` reads its bytes and moves `CODEP` on by itself, and `GOTO` has
+its own copy of `ADDBASE`, `LOCAL` of `SLOTOF`, `NAMEABS` of `ONEBASE`
+and `INTCHK` of `ISINT`.
 
 ## Known problems
 

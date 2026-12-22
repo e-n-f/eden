@@ -61,66 +61,23 @@ PUSHNX:         ldx     SKIPN
 ; NEXT: the next token in TOK and A, with TOKP at its operands.  While
 ; parsing, Z is set if it is T_EOF (PSTART relies on that); when reading
 ; the code, the flags are those of the last compare, so test A.  Clobbers
-; X and Y.
+; X and Y.  Running, it goes on into RDTOK, which reads the token from the
+; code; parsing, NEXTP lexes it and writes it to the code.
 ; HOT: 2% of the time in a counting loop, and 1% or more in every
 ; benchmark profiled.  Measure before making it slower
 ; (docs/implementation.md, "Speed").
 NEXT:           lda     PARSING
-                bne     @lex
-                bra     RDTOK           ; running: read it from the code
-; Parsing: lex it from IN, and write it to the code.
-@lex:           jsr     LEX
-                lda     TOK
-                sta     LASTT           ; (for SEMIQ)
-                jsr     EMIT            ; the token byte (keeps A)
-                ldx     CODEW           ; its operands start here
-                stx     TOKP
-                ldx     CODEW + 1
-                stx     TOKP + 1
-                jsr     @opnds
-                lda     TOK
-                rts
-; Write the operands of token A, from what the lexer left.
-                .assert N_INT = 1 && N_FLOAT = 3 && N_STR = 4, error, "@opnds"
-@opnds:         cmp     #N_STR          ; its operands
-                beq     @str
-                bcs     @name
-                tay                     ; T_EOF (0): none; N_INT (1)
-                beq     @rts            ; and N_FLOAT (3): A + 1 bytes,
-                iny                     ; 2 or 4, from TOKF
-                ldx     #TOKF
-@em:            lda     0,x             ; Y bytes from zero page X on
-                jsr     EMIT            ; (keeps X and Y)
-                inx
-                dey
-                bne     @em
-@rts:           rts
-@str:           jmp     EMITSTR         ; (decodes the escapes)
-@name:          cmp     #T_NAME
-                bne     @rts            ; the rest: no operands
-; A name: its text is IN from TOKS (where it started) up to LEXP.
-                lda     LEXP            ; the length, then the characters
-                sec                     ; from TOKS to LEXP (at least one)
-                sbc     TOKS
-                jsr     EMIT
-                ldy     TOKS
-@tc:            lda     IN,y
-                jsr     EMIT
-                iny
-                cpy     LEXP
-                bne     @tc
-                lda     #$FF            ; where its variable is,
-                jsr     EMIT            ; filled in by RESOLVE ($FF: a
-                inc     a               ; global, then 0; EMIT keeps A)
-                jmp     EMIT
+                bne     NEXTP           ; parsing: lex it
 
 ; RDTOK: read the token at CODEP into TOK (and A), point TOKP at its
 ; operands, and move CODEP past them to the next token.  Z is set only
 ; for T_EOF.  Keeps Y; clobbers X.
+; Each kind with operands goes to @skip with A and C to add to CODEP (A +
+; C bytes), using the C its compare left, which saves a CLC.
 ; HOT: 15% of the time in qsort, and 7% or more in every benchmark
 ; profiled.  Measure before making it slower (docs/implementation.md,
 ; "Speed").
-RDTOK:          lda     (CODEP)         ; (GETB, here for speed)
+RDTOK:          lda     (CODEP)
                 inc     CODEP
                 bne     @1
                 inc     CODEP + 1
@@ -135,44 +92,135 @@ RDTOK:          lda     (CODEP)         ; (GETB, here for speed)
                 beq     @len
                 bcs     @rts            ; N_STR+1 to T_DOT: none
                 cmp     #1              ; N_INT, (N_HEX), N_FLOAT: 2, 3 or
-                adc     #0              ; 4 bytes; T_EOF: none
-                bra     @skip           ; (C is set for 1 to 3: A + 1)
+                bra     @skip           ; 4 bytes (A + 1, C set); T_EOF:
+                                        ; none (0, C clear)
 @hi:            beq     @name
                 cmp     #T_BLOCK        ; a block: its length (BLOCK)
                 beq     @block
                 cmp     #T_FUNC         ; a function: 4 bytes (FUNCDEF)
                 bne     @rts            ; other keywords: none
-                lda     #4
+                lda     #3              ; (C set, from the compares)
                 bra     @skip
-@block:         lda     #2
+@block:         lda     #1              ; 2 bytes (C set)
                 bra     @skip
-@name:          jsr     GETB            ; a name: length, characters, and
-                inc     a               ; slot and depth
-                inc     a
+@name:          lda     (CODEP)         ; a name: length, characters, and
+                inc     a               ; slot and depth: its length + 3
+                inc     a               ; (C set)
                 bra     @skip
-@len:           jsr     GETB            ; a length, and that many bytes
-@skip:          jsr     SKIPA
-                lda     TOK             ; (Z set only for T_EOF)
+@len:           lda     (CODEP)         ; a length, and that many bytes
+@skip:          adc     CODEP           ; (C set: one more)
+                sta     CODEP
+                bcc     @2
+                inc     CODEP + 1
+@2:             lda     TOK             ; (Z set only for T_EOF)
 @rts:           rts
 
-; GETB: the next byte of code, at CODEP, in A; CODEP moves past it.
-; Keeps X and Y.
-GETB:           lda     (CODEP)
-                inc     CODEP
-                bne     @1
-                inc     CODEP + 1
-@1:             rts
+; NEXT while parsing: lex the token from IN, and write it to the code,
+; then its operands, from what the lexer left.  Each kind ends with TOK
+; in A, Z set only for T_EOF.
+NEXTP:          jsr     LEX
+                lda     TOK
+                sta     LASTT           ; (for SEMIQ)
+                jsr     EMIT            ; the token byte (keeps A)
+                ldx     CODEW           ; its operands start here
+                stx     TOKP
+                ldx     CODEW + 1
+                stx     TOKP + 1
+                .assert N_INT = 1 && N_FLOAT = 3 && N_STR = 4, error, "NEXTP"
+                cmp     #N_STR          ; its operands
+                beq     @str
+                bcs     @name
+                tay                     ; T_EOF (0): none; N_INT (1)
+                beq     @rts            ; and N_FLOAT (3): A + 1 bytes,
+                iny                     ; 2 or 4, from TOKF
+                ldx     #TOKF
+@em:            lda     0,x             ; Y bytes from zero page X on
+@em1:           jsr     EMIT            ; (keeps X and Y)
+                inx
+                dey
+                bne     @em
+@tok:           lda     TOK
+@rts:           rts
+@name:          cmp     #T_NAME
+                bne     @rts            ; the rest: no operands (Z clear)
+; A name: its text is IN from TOKS (where it started) up to LEXP.
+                lda     LEXP            ; the length, then the characters
+                sec                     ; from TOKS to LEXP (at least one)
+                sbc     TOKS
+                jsr     EMIT
+                ldy     TOKS
+@tc:            lda     IN,y
+                jsr     EMIT
+                iny
+                cpy     LEXP
+                bne     @tc
+                lda     #$FF            ; where its variable is, filled in
+                jsr     EMIT            ; by RESOLVE ($FF: a global, then
+                inc     a               ; 0; EMIT keeps A): the 0 goes out
+                ldy     #1              ; at @em1, as the last of Y = 1
+                bra     @em1            ; bytes
+; A string literal: its length and characters, decoding the escapes.  The
+; characters start after the quote at TOKS in IN.  (STRING has already
+; checked that the closing quote is there.)  The length byte is written
+; first as a placeholder and filled in at the end: it is at TOKP.
+; Escapes: those in ESCTAB (pkgs.s), and \xHH; any other is a syntax
+; error.  More than 255 characters is a "string too long" error.  Uses
+; T1 and T2.
+@str:           jsr     EMIT            ; (room for the length)
+                stz     T1              ; length
+                ldy     TOKS            ; (the opening quote)
+                iny
+@loop:          lda     IN,y
+                iny
+                cmp     #'"'
+                beq     @end            ; the closing quote
+                cmp     #'\'
+                bne     @char
+                lda     IN,y            ; an escape
+                iny
+; ESCTAB is pairs: the character after '\', and what it stands for.
+; Search it from the last pair down.
+                ldx     #ESCEND - ESCTAB - 2
+@esc:           cmp     ESCTAB,x
+                beq     @found
+                dex
+                dex
+                bpl     @esc
+                cmp     #'x'
+                bne     LEXSYN
+                jsr     HEXDIG          ; \xHH
+                asl     a               ; the high digit
+                asl     a
+                asl     a
+                asl     a
+                sta     T2
+                jsr     HEXDIG          ; and the low
+                ora     T2
+                bra     @char
+@found:         lda     ESCTAB + 1,x    ; what it stands for
+@char:          jsr     EMIT
+                inc     T1
+                bne     @loop
+                jmp     LONGERR         ; (256 characters)
+@end:           lda     T1
+                sta     (TOKP)
+                bra     @tok
 
-; SKIPA: move CODEP on by A bytes.  Keeps X and Y.
-; HOT: 2% of the time in a counting loop, and 1% or more in every
-; benchmark profiled.  Measure before making it slower
-; (docs/implementation.md, "Speed").
-SKIPA:          clc
-                adc     CODEP
-                sta     CODEP
-                bcc     @1
-                inc     CODEP + 1
-@1:             rts
+; The hex digit at IN,Y, as a number in A (either case of 'A'-'F').
+; Advances Y.  Not a hex digit: a syntax error.
+; (After the EOR, 'A'-'F' and 'a'-'f' are $71-$76 and $51-$56, which the
+; AND makes $51-$56 both; no other character comes to those.)
+HEXDIG:         lda     IN,y
+                iny
+                eor     #'0'
+                cmp     #10
+                bcc     @rts            ; '0'-'9'
+                and     #$DF            ; (either case)
+                sbc     #('A' ^ '0') & $DF ; (C set)
+                cmp     #6
+                bcs     LEXSYN          ; not 'A'-'F'
+                adc     #10             ; 'A'-'F' (C clear)
+@rts:           rts
 
 ; ---------------------------------------------------------------------------
 ; The kinds of token, from LEX.  Each starts with Y at the token's first
@@ -203,25 +251,27 @@ NUMBER:         jsr     FIN             ; into the FAC; Y past it
                 lda     #N_FLOAT
                 bra     SETTOK
 
+; A syntax error (for NEXTP, HEXDIG, STRING and LEX's branches).
+LEXSYN:         jmp     SYNERR
+
 ; Y at a string's opening quote in IN (or at any character in it): Y at
 ; its closing quote, with C set; or at the row's end (its 0), with C
 ; clear, if it has none.  A backslash skips the next character.  (For
 ; STRING and the editor's EINDENT.)  Clobbers A.
 STRSKIP:        iny
                 lda     IN,y
-                cmp     #1              ; (C clear: the row's end)
-                bcc     @rts
+                beq     @eol            ; the row's end
                 cmp     #'"'            ; (C set: the closing quote)
                 beq     @rts
                 cmp     #'\'
                 bne     STRSKIP
                 iny                     ; skip the escaped character
                 lda     IN,y
-                cmp     #1
-                bcs     STRSKIP
+                bne     STRSKIP
+@eol:           clc                     ; (C clear: the row's end)
 @rts:           rts
 
-; A string: '"' ... '"'.  EMITSTR decodes the escapes; here
+; A string: '"' ... '"'.  NEXTP decodes the escapes; here
 ; we only find the end.  The characters start after the quote at TOKS.
 ; A backslash makes the next character part of the string (so \" doesn't
 ; end it).  The end of the row before the closing quote is a syntax
@@ -235,8 +285,6 @@ STRING:         jsr     STRSKIP
 LEXEND:         sty     LEXP
 SETTOK:         sta     TOK
                 rts
-; A syntax error (for STRING and LEX's branches).
-LEXSYN:         jmp     SYNERR
 
 ; ---------------------------------------------------------------------------
 ; The lexer: LEX reads the next token from the row in IN, starting at
@@ -252,12 +300,12 @@ LEXSYN:         jmp     SYNERR
 ; there are no more, gives T_EOF.  Errors: a character that starts no
 ; token, or a string with no closing quote, is a syntax error (SYNERR).
 LEX:            ldy     LEXP
-@space:         lda     IN,y            ; skip spaces
+                dey
+@space:         iny                     ; skip spaces
+                lda     IN,y
                 cmp     #' '
-                bne     @start
-                iny
-                bra     @space
-@start:         sty     TOKS
+                beq     @space
+                sty     TOKS
                 tax                     ; the end of the row?
                 bne     @1
                 jsr     SEMIQ           ; the end of the line: a ;?
@@ -271,13 +319,13 @@ LEX:            ldy     LEXP
                 .byte   $2C             ; (skip the LDA)
 @eof:           lda     #T_EOF
                 bra     LEXEND
-; Which kind of token does this character start?
+; Which kind of token does this character start?  (X is it too.)
 @1:             cmp     #'.'            ; ".5" is a number too: for a '.',
                 bne     @digit          ; look at the character after it
                 lda     IN + 1,y
 @digit:         jsr     ISDIGIT
                 bcc     NUMBER          ; a digit: a number
-                lda     IN,y            ; (the '.' again)
+                txa                     ; (the '.' again)
                 cmp     #'"'
                 beq     STRING
                 jsr     ISALPHA         ; a letter or _: a name or keyword
@@ -321,20 +369,22 @@ LEXSET:         sty     LEXP
 ; Count the brackets open, with a bit in NEST for each: 1 for a {
 ; that starts a block (after one of BLKTOKS), 0 for (, [ or a dict's {.
 ; NEST is a 16-bit shift register (bit 0 is the innermost bracket; only
-; the innermost 16 are remembered) and NESTN the count.  OPENS holds the
-; three opening tokens; each closing token is its opener + 1 (T_RP is
-; T_LP + 1, and so on), so A - 1 is compared with them too.
+; the innermost 16 are remembered) and NESTN the count.  The opening
+; tokens are even, and each closing token is its opener + 1 (T_RP is T_LP
+; + 1, and so on), so the token ORed with 1 is the closing one for both,
+; which is searched for in the first three of ENDTOKS, ) ] }.  EORed with
+; the token, that is then 0 for a closing one, 1 for an opening one.  (A
+; is free here: the token is in TOK.)
+                ora     #1
                 ldx     #2
-@n:             cmp     OPENS,x
-                beq     @open
-                dec     a               ; (a closing bracket: A - 1 is
-                cmp     OPENS,x         ; its opener)
-                beq     @close
-                inc     a
+@n:             cmp     ENDTOKS,x
+                beq     @br
                 dex
                 bpl     @n
                 rts                     ; not a bracket
-@open:          cpx     #2              ; ( and [: C clear
+@br:            eor     TOK
+                beq     @close
+                cpx     #2              ; ( and [: C clear
                 bcc     @push
                 lda     LASTT           ; {: a block after one of BLKTOKS
                 ldx     #6              ; (7 entries, pkgs.s)
@@ -447,12 +497,13 @@ ENDYES:         sec
 ; tokens, other than literals, that can end a statement (ENDQ): T_RBRACE
 ; is a dict's }, as the lexer gives it; T_ENDBLK is a block's }, as it is
 ; in the code, for the lister (which puts it on a row of its own: so no
-; space at the end of the row before it, as after return).
+; space at the end of the row before it, as after return).  The first
+; three of ENDTOKS are the closing brackets, ) ] }, in the order the
+; lexer's count of brackets wants them (LEXSET, above).
 NOSPTOKS:       .byte   T_EOF, T_SEMI
 ENDTOKS:        .byte   T_RP, T_RB, T_RBRACE, T_ENDBLK, T_NAME, T_RETURN
                 .byte   T_BREAK, T_CONTINUE
-; The opening brackets, for the lexer's count (LEX, above): ( [ {.
-OPENS:          .byte   T_LP, T_LB, T_LBRACE
+                .assert (T_LP | T_LB | T_LBRACE) & 1 = 0 && T_RP = T_LP + 1 && T_RB = T_LB + 1 && T_RBRACE = T_LBRACE + 1, error, "LEXSET's brackets"
         .segment "LANG"
 
 ; The operators and punctuation: first character, second character (0 if
@@ -520,68 +571,3 @@ EMIT:           sta     (CODEW)
                 beq     @full
 @rts:           rts
 @full:          jmp     CPXERR
-
-; Add a string literal's length and characters to the code, decoding the
-; escapes.  The characters start after the quote at TOKS in IN.
-; (STRING has already checked that the closing quote is there.)  The
-; length byte is written first as a placeholder and filled in at the end:
-; it is at TOKP, which NEXT has just pointed at the operands.  Escapes:
-; those in ESCTAB (pkgs.s), and \xHH; any other is a syntax error.  More
-; than 255 characters is a "string too long" error.  Clobbers A, X, Y,
-; T1, T2.
-EMITSTR:        jsr     EMIT            ; (room for the length)
-                stz     T1              ; length
-                ldy     TOKS            ; (the opening quote)
-                iny
-@loop:          lda     IN,y
-                iny
-                cmp     #'"'
-                beq     @end            ; the closing quote
-                cmp     #'\'
-                bne     @char
-                lda     IN,y            ; an escape
-                iny
-; ESCTAB is pairs: the character after '\', and what it stands for.
-; Search it from the last pair down.
-                ldx     #ESCEND - ESCTAB - 2
-@esc:           cmp     ESCTAB,x
-                beq     @found
-                dex
-                dex
-                bpl     @esc
-                cmp     #'x'
-                bne     @syn
-                jsr     HEXDIG          ; \xHH
-                asl     a               ; the high digit
-                asl     a
-                asl     a
-                asl     a
-                sta     T2
-                jsr     HEXDIG          ; and the low
-                ora     T2
-                bra     @char
-@found:         lda     ESCTAB + 1,x    ; what it stands for
-@char:          jsr     EMIT
-                inc     T1
-                bne     @loop
-                jmp     LONGERR         ; (256 characters)
-@end:           lda     T1
-                sta     (TOKP)
-                rts
-@syn:
-ESSYN:          jmp     SYNERR
-
-; The hex digit at IN,Y, as a number in A (either case of 'A'-'F').
-; Advances Y.  Not a hex digit: a syntax error.
-HEXDIG:         lda     IN,y
-                iny
-                eor     #'0'
-                cmp     #10
-                bcc     @rts            ; '0'-'9'
-                eor     #'0'            ; (back as it was)
-                and     #$DF            ; upper case
-                sbc     #'A'            ; (C set)
-                cmp     #6
-                bcs     ESSYN           ; not 'A'-'F'
-                adc     #10             ; 'A'-'F' (C clear)
-@rts:           rts
