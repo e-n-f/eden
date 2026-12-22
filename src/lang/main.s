@@ -152,6 +152,8 @@ LOOPZ:          .byte   PARSING         ; (running, not parsing)
                 .byte   HASFN           ; and none made yet)
                 .byte   LMEAS           ; (the lister is printing, not
                                         ; measuring)
+                .byte   LDEP            ; (in no list or dict: an error
+                                        ; may stop a print)
                 .byte   FENV + 1, FENV + 2
                 .byte   R0, R1, R2      ; nothing is kept from the last
                                         ; line but variables (tag 0: each

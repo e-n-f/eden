@@ -282,6 +282,8 @@ PRVAL:          tsx                     ; lists in lists
 ; object each time, as LEN is not saved.
                 .assert TG_DICT = TG_LIST | $10 && (TG_LIST & $10) = 0 && '{' - '[' = $20, error, "PRLIST"
 PRLIST:         jsr     LISTINFO
+                inc     LDEP            ; (a function in it is indented
+                                        ; inside it: LISTFROM)
                 lda     R0              ; '[' for a list, '{' for a dict
                 and     #TG_LIST ^ TG_DICT
                 asl     a
@@ -328,7 +330,8 @@ PRLIST:         jsr     LISTINFO
                 bne     @item
                 inc     IDX + 1
                 bra     @item
-@end:           pla
+@end:           dec     LDEP
+                pla
                 inc     a
                 inc     a
                 jmp     PRCH

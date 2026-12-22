@@ -38,8 +38,8 @@
 ; LEND.)
 LISTFROM:       stz     T3              ; nonzero after an operand
                 stz     T2              ; a bit for each ? and {
-                stz     LDEP            ; no brackets open
-                stz     LBLK
+                stz     LBLK            ; (LDEP: the lists and dicts it
+                                        ; is in, PRLIST, ops.s)
 @loop:          lda     CODEP           ; at LEND? (CODEP >= LEND, as
                 cmp     LEND            ; 16-bit addresses)
                 lda     CODEP + 1
