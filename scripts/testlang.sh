@@ -1464,6 +1464,41 @@ f
   return
 }'
 
+# An if's or for's ) is followed by a space, and what comes after it
+# starts an expression: "-1", not "- 1", and "[", not an index.  A
+# function in a list or dict is indented inside it.
+check "function listing, headers and nesting" 'let f = () => [for (let i in 3)
+[for (let j in 2) -1]]
+f
+let g = (l) => [for (let x in l)
+if (x > 0) -x]
+g
+g([1, -2, 3])
+let h = (n) => (n) - 1; h
+let d = [(a) => {LBRACE}
+return a {RBRACE}, 3]
+d
+' \
+'>let f = () => [for (let i in 3)
++  [for (let j in 2) -1]]
+>f
+() => [for (let i in 3) [for (let j in
+      2) -1]]
+>let g = (l) => [for (let x in l)
++  if (x > 0) -x]
+>g
+(l) => [for (let x in l) if (x > 0) -x]
+>g([1, -2, 3])
+[-1, -3]
+>let h = (n) => (n) - 1; h
+(n) => (n) - 1
+>let d = [(a) => {
++    return a }, 3]
+>d
+[(a) => {
+    return a
+  }, 3]'
+
 check "editor" 'let f = (x) => {LBRACE}
 return x +* 2
 {DEL}{RIGHT}{RIGHT}{RIGHT}

@@ -74,6 +74,8 @@ LISTFROM:       stz     T3              ; nonzero after an operand
 @close:         lsr     LBLK
                 dec     LDEP
                 inc     a
+                lsr     LHB             ; an if's or for's (: its ) is
+                bcs     @hdr            ; ") ", and an expression follows
                 cpx     #3
                 bcc     @closer         ; ) ]
                 beq     @rbrace
@@ -83,15 +85,19 @@ LISTFROM:       stz     T3              ; nonzero after an operand
 @rbrace:        lsr     T2              ; pop the dict's 0
 @closer:        jsr     PROP            ; ) ] }: then as after an operand
                 bra     @operand
+@hdr:           jmp     @comma
 @empty:         jsr     RDTOK           ; (its }, here: no new row)
                 sta     LTOK
                 lsr     LBLK
+                lsr     LHB
                 dec     LDEP
                 jsr     PRSP
                 bra     @rb
 ; An opener: push its bit (C set for a block's {).
 @open:          cpx     #4
                 rol     LBLK
+                asl     LHF             ; (1 for an if's or for's ()
+                rol     LHB
                 inc     LDEP
                 cpx     #3
                 beq     @dict
@@ -178,7 +184,8 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 jsr     PROPSP          ; = (an expression follows)
                 lda     #T_ASSIGN
                 bra     @comma
-@kw:            jsr     LWORD           ; a keyword: let if else for in
+@kw:            jsr     LHDRQ           ; (if or for: LHF)
+                jsr     LWORD           ; a keyword: let if else for in
                 bra     @sep            ; break continue return, and a
                                         ; space after it, mostly
 ; T2 has a 1 for each ? waiting for its :, and a 0 for each open {, so
@@ -269,7 +276,22 @@ LOPENS:         .byte   T_FUNC, T_LP, T_LB, T_LBRACE, T_BLOCK
 ; The zero-page bytes that @fit saves while measuring (T3: after an
 ; operand?  Measuring changes it).
 LSAVES:         .byte   CODEP, CODEP + 1, T2, T3, LDEP, LBLK, CSW, CSW + 1
+                .byte   LHB, LHF
 LSAVEN          = * - LSAVES
+
+; LHF = $80 if keyword A is if or for, whose ( is a header's: its ) is
+; followed by a space, and what comes after starts an expression
+; ("[for (x in l) -x]", not "(x in l) - x"), where after another ) it
+; would be an operator or an index.  LHB has a bit for each bracket
+; open, as LBLK has, 1 for such a (.  Keeps A.
+LHDRQ:          ldx     #0
+                cmp     #T_FOR
+                beq     @y
+                cmp     #T_IF
+                bne     @n
+@y:             ldx     #$80
+@n:             stx     LHF
+                rts
         .popseg
 
 ; Print a space, then (PROP) operator or punctuation token A, from the
@@ -358,8 +380,11 @@ LFOUT:          jsr     FOUT
 
 ; A string literal: in quotes, with escapes for the characters that need
 ; them (PRQSTR, ops.s).
+        .pushseg
+        .segment "LANG2"                ; (for room)
 LSTR:           jsr     ESTRVIEW
                 jmp     PRQSTR
+        .popseg
 
 ; Print ", ", for PRLIST (ops.s); or, while to.str captures a row of
 ; 128 characters or more (CAPCOL, pkgs.s), "," and a Return, so that
