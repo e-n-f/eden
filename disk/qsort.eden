@@ -1,11 +1,16 @@
 (a, lo, hi) => {
-  if (hi - lo < 2) { return }
+  if (hi - lo < 2) {
+    return
+  }
   let p = a[lo + math.rnd(hi - lo)]
   let i = lo
   let j = hi - 1
   for (; i <= j;) {
-    if (a[i] < p) { i += 1 } else
-    if (a[j] >= p) { j -= 1 } else {
+    if (a[i] < p) {
+      i += 1
+    } else if (a[j] >= p) {
+      j -= 1
+    } else {
       let t = a[i]
       a[i] = a[j]
       a[j] = t
