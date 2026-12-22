@@ -33,8 +33,7 @@ NEWDICT:        lda     #TG_DICT
 NEWOBJ:         ldx     #LISTSIZE
                 stx     T0
                 stz     T1
-                jsr     ALLOCH          ; (returns the type)
-                jsr     SETR0           ; R0 = it
+                jsr     ALLOCR0         ; R0 = it
                 lda     #TG_CONST       ; no block: null
                 ldy     #L_BLK
                 sta     (PTR1),y
