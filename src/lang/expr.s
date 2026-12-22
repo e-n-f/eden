@@ -411,8 +411,8 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
                 bne     @rhs
                 jsr     R0TOR1          ; R1 = the name or key
                 tsx
-                lda     $0102,x         ; the kind
-                cmp     #1
+                lda     $0102,x         ; the kind: 1, a variable
+                dec     a
                 beq     @var
                 ldy     #5
                 jsr     PEEKY           ; what it is in

@@ -632,8 +632,7 @@ FOR:            jsr     NEXTLP          ; past "for (" (A = TOK)
 ; read through.
 FORIN:          jsr     NEXT            ; past in
                 jsr     EXPR1           ; the collection, or the start
-                ldx     TOK
-                cpx     #T_COMMA
+                jsr     COMMAQ          ; (past a ,)
                 beq     @from
                 jsr     R0TOR1          ; (the collection)
                 stz     R0              ; position 0
@@ -643,8 +642,7 @@ FORIN:          jsr     NEXT            ; past in
                 jsr     R1TOR0
                 bra     @coll
 @from:          jsr     STARTV          ; the start: the position
-                jsr     PUSHV
-                jsr     NEXT            ; past the ,
+                jsr     PUSHV           ; (NEXT kept R0)
                 jsr     EXPR1
 @coll:          jsr     PUSHV           ; the collection
                 jsr     EXPRP           ; past the ")"
