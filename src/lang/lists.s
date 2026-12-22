@@ -520,16 +520,11 @@ METHTAB:        .byte   6, "length", 0, 0
 ; OBJ points at a list, SA, SAL view a string.  Each leaves its result
 ; in R0.
 
-        .segment "LANGCE1"              ; (for room: DOMCALL switches in
+        .segment "LANGC3"               ; (for room: DOMCALL switches in
                                         ; the $Cxxx ROM for these)
-; (MCALL, which DOMCALL calls, does the switching.  MLENGTH and LPOP
-; live in free bytes of the internal $Cxxx ROM, at $CE1F and $C34A.)
-; a.length(), s.length()
-MLENGTH:        lda     LEN
-                ldx     LEN + 1
-                jmp     SETINT
-
-        .segment "LANGC3"
+; (MCALL, which DOMCALL calls, does the switching.  LPOP lives in free
+; bytes of the internal $Cxxx ROM at $C34A, and LPUSH and MLENGTH at
+; $C9A8.)
 
 ; a.pop(): the last element, removed; null if there are none.  (The
 ; value stays in the block, past the new length.)
@@ -546,10 +541,13 @@ LPOP:           lda     LEN             ; LEN - 1, if it isn't 0
 
         .segment "LANGC8"               ; (for room)
 
-; a.push(x): returns the new length.
+; a.push(x): returns the new length (falling into MLENGTH).
 LPUSH:          jsr     ARG0R0          ; R0 = x
                 jsr     APPEND
-                jmp     MLENGTH         ; (R0 = LEN)
+; a.length(), s.length()
+MLENGTH:        lda     LEN
+                ldx     LEN + 1
+                jmp     SETINT
 
         .segment "LANG2"
 
