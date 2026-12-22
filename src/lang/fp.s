@@ -95,9 +95,10 @@ DIGBUF  = $0119                         ; and the digits here (7, and
 ; the rounding.
 ;
 ; Several of them fall into one another, so their order matters: MD1 into
-; ABSWAP into WSWAP; WFSUB into WFADD; RNDE into ADDEND; NORM into
-; NORME; RTAR into RTLOG into RTLOG1; MDEND into NORMX into FCOMPL, which
-; goes back to ADDEND; WFMUL into MNORM into MROUND.
+; ABSWAP into WSWAP; WFSUB into WFADD; RNDE into ADDEND; INT2FAC (not
+; Woz's) into NORM into NORME; RTAR into RTLOG into RTLOG1; MDEND into
+; NORMX into FCOMPL, which goes back to ADDEND; WFMUL into MNORM into
+; MROUND.
 
 ; M1 = M1 + M2
 ; (The mantissas only.  C and V are those of the high byte's addition:
@@ -189,6 +190,38 @@ RNDE:           asl     E               ; (E's top bit, the half, to C)
 ; carry, the true sign, coming in at the top; otherwise normalize.
 ADDEND:         bvc     NORM
                 bvs     RTLOG
+; Load the integer in the register at X into the FAC.
+; (Any 24-bit value: tag, low, high, the tag being bits 23-16.  INTCHK,
+; value.s, uses that for an integer result that is out of range.)
+; When the tag only repeats the sign of the high byte, as it does for
+; anything from -32768 to 32767, high and low go in a byte up, with X1 =
+; $8E, so that NORM has 8 fewer places to shift.  (The tag plus that
+; sign, from ASL, is 0 just then: $00 + 0 or $FF + 1.)  They are put
+; there first, and moved down a byte under the tag if it is needed.
+; (On the way to NORM, which is hot: a sum that comes out whole becomes
+; an integer and is converted back for the next float addition, every
+; integer operand of / comes through here, and so does every integer
+; printed.  Here, between ADDEND and NORM, to fall into NORM.)  Keeps X
+; and Y.
+INT2FAC:        lda     #$8E            ; a byte up: M1 = high, low, 0
+                sta     X1
+                lda     2,x
+                sta     M1
+                asl     a               ; (high's sign to C)
+                lda     1,x
+                sta     M1 + 1
+                stz     M1 + 2
+                lda     0,x
+                adc     #0
+                beq     NORM
+                lda     M1 + 1          ; the whole 24 bits: M1 = tag,
+                sta     M1 + 2          ; high, low
+                lda     M1
+                sta     M1 + 1
+                lda     0,x
+                sta     M1
+                lda     #$96
+                sta     X1
 ; Normalize the FAC: shift it left until bits 7 and 6 of M1 differ (ASL
 ; puts bit 6 in bit 7, and EOR compares them), or until the exponent is
 ; 0: then the number is too small (or was 0), and it is 0, with M1
@@ -570,39 +603,6 @@ FACINT:         lda     X1              ; (for speed: most floats have a
 @no:            jsr     RESTF
 @frac:          clc
                 rts
-
-; Load the integer in the register at X into the FAC.
-; (Any 24-bit value: tag, low, high, the tag being bits 23-16.  INTCHK,
-; value.s, uses that for an integer result that is out of range.)
-; When the tag only repeats the sign of the high byte, as it does for
-; anything from -32768 to 32767, high and low go in a byte up, with X1 =
-; $8E, so that NORM has 8 fewer places to shift.  (The tag plus that
-; sign, from ASL, is 0 just then: $00 + 0 or $FF + 1.)
-; (On the way to NORM, which is hot: a sum that comes out whole becomes
-; an integer and is converted back for the next float addition, every
-; integer operand of / comes through here, and so does every integer
-; printed.)
-INT2FAC:        lda     2,x             ; high's sign to C
-                asl     a
-                lda     0,x
-                adc     #0
-                bne     @full
-                lda     2,x             ; a byte up
-                sta     M1
-                lda     1,x
-                sta     M1 + 1
-                stz     M1 + 2
-                lda     #$8E
-                bra     @x
-@full:          lda     0,x
-                sta     M1
-                lda     2,x
-                sta     M1 + 1
-                lda     1,x
-                sta     M1 + 2
-                lda     #$96
-@x:             sta     X1
-                jmp     NORM
 
 ; ---------------------------------------------------------------------------
 ; Decimal.
