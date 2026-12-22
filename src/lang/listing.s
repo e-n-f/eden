@@ -81,7 +81,8 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 beq     @rbrace
                 jsr     LBRK            ; a block's }
                 lda     #T_RBRACE
-                bra     @closer
+                .byte   $2C             ; (skip the LSR: a BIT of $xx46,
+                .assert T2 >= $D0, error, "BIT of I/O" ; xx = T2: the ROM)
 @rbrace:        lsr     T2              ; pop the dict's 0
 @closer:        jsr     PROP            ; ) ] }: then as after an operand
                 bra     @operand
