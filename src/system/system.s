@@ -1352,17 +1352,29 @@ HSLEEP:         jsr     NUMARG          ; FAC = n
 ;
 ; It runs in the middle of the expression that called it, so it saves
 ; what that still needs on the 6502 stack (VALTAB, funcs.s: CODEW, TOK,
-; TOKP, NARGS, CODEP and the code block) and puts it back after; the code
+; TOKP, NARGS, CODEP and the code block, and QUIET) and puts it back
+; after; the code
 ; it parsed at CODEW is then forgotten.  The code block is also pushed on
 ; the value stack, and taken back from there, since a collection while
 ; to.val's code runs may move it; so TOKP and CODEP are saved as offsets
-; in it (UNBASE), and made addresses again after (REBASE).  While it is
+; in it (UNBASE), and made addresses again after (REBASE).  The caller's
+; FENV waits on the value stack too, for the same reason: s's code gets
+; an environment of its own for its locals (PENV), as an entry does, so
+; that a let in it (as a comprehension's for has) doesn't write over the
+; caller's.  While it is
 ; parsed there is no code block (CODEBV and CODEBLK 0), as for an entry.
 ; The expression is gone through
 ; twice, as an entry is: parsed (and checked) with PSTART ... PEND, then
 ; run from the tokens.  Each time it must be one expression and then the
 ; end (T_EOF): anything more is a syntax error.  The value is left in R0.
 TVAL:           jsr     STRARG0
+                lda     QUIET           ; the caller's: what s parses and
+                pha                     ; runs may set it (an assignment
+                                        ; in a function in s), and then
+                                        ; the prompt would print nothing
+                lda     NNAMES          ; s's locals count from 0, as an
+                pha                     ; entry's do (LOOP clears it)
+                stz     NNAMES
                 ldx     #3              ; the rest of it: VSRC, VLEN
 @src:           lda     SA,x
                 sta     VSRC,x
@@ -1382,6 +1394,13 @@ TVAL:           jsr     STRARG0
                 sta     (VSP),y         ; and not through R0, which SA
                 dey                     ; may point into: a short string
                 bpl     @blk            ; is in the value itself)
+                lda     #3              ; and FENV, the caller's locals,
+                jsr     VALLOC          ; there too (s gets its own, as an
+                ldy     #2              ; entry does: PENV)
+@env:           lda     FENV,y
+                sta     (VSP),y
+                dey
+                bpl     @env
                 stz     CODEBV          ; no code block while parsing
                 stz     CODEBLK
                 stz     CODEBLK + 1
@@ -1394,7 +1413,16 @@ TVAL:           jsr     STRARG0
                 jsr     PSTART
                 jsr     @expr
                 jsr     PEND
+                jsr     PENV            ; its locals (a for's let in a
+                                        ; comprehension), not the caller's
                 jsr     @expr
+                ldy     #2              ; the caller's FENV back
+@fenv:          lda     (VSP),y
+                sta     FENV,y
+                dey
+                bpl     @fenv
+                lda     #3
+                jsr     DROP
                 ldx     #0
 @rest:          ldy     VALTAB,x
                 pla
@@ -1402,6 +1430,10 @@ TVAL:           jsr     STRARG0
                 inx
                 cpx     #VALEND - VALTAB
                 bne     @rest
+                pla
+                sta     NNAMES
+                pla
+                sta     QUIET
                 ldy     #2              ; the code block, as it is now
 @back:          lda     (VSP),y
                 sta     CODEBV,y
