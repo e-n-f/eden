@@ -219,6 +219,8 @@ OSTAB:          .byte   4, "read", 1, 3
                 .word   OSAVE
                 .byte   4, "load", 1, 2
                 .word   OLOAD
+                .byte   3, "run", 1, 2
+                .word   ORUN
                 .byte   5, "bload", 1, 3
                 .word   OBLOAD
                 .byte   10, "bload_into", 2, 3
@@ -477,7 +479,7 @@ OLOAD:          jsr     OREADF          ; R0 = the contents (a path, never
                                         ; a slot)
                 lda     OSERR           ; (failed: R0 is the fallback)
                 bne     ORTS
-                jsr     NARGY           ; in place of the path, for TVAL
+OVAL:           jsr     NARGY           ; R0 in place of the path, for TVAL
                 sbc     #2              ; (argument 0 is NARGS - 1 values
                 tay                     ; from the top, as GETARG finds
                                         ; it: Y = 3 (NARGS - 1) + 2, its
@@ -490,6 +492,45 @@ OLOAD:          jsr     OREADF          ; R0 = the contents (a path, never
                 dex
                 bpl     @arg
                 jmp     TVAL            ; to.val: R0 = the value
+
+; os.run(path): run the file as the body of a function with no name and
+; no parameters, (() => { ... })(), and give what it returns (null if it
+; doesn't).  Its lets are that function's locals, so it makes no globals,
+; and a function it makes can call itself as me whatever it is later
+; called.  os.run(path, f): f if the file can't be read.  The file's text
+; is put between RUNPRE and RUNSUF and given to to.val, as os.load does.
+ORUN:           jsr     OREADF          ; R0 = the contents
+                lda     OSERR           ; (failed: R0 is the fallback)
+                bne     ORTS
+                ldx     #R0             ; SB = them
+                ldy     #SB - SA
+                jsr     VIEW
+                ldx     #<RUNPRE        ; SA = RUNPRE
+                ldy     #RUNSUF - RUNPRE
+                jsr     @view
+                jsr     CONCAT          ; R0 = RUNPRE and the contents
+                jsr     VIEWR0          ; SA = that
+                ldx     #<RUNSUF        ; SB = RUNSUF
+                ldy     #RUNSUFE - RUNSUF
+                lda     #SB - SA
+                jsr     @view1
+                jsr     CONCAT          ; and RUNSUF after
+                bra     OVAL
+@view:          lda     #0              ; view Y characters at X (low;
+@view1:         phx                     ; high: RUNPRE's) in SA (A = 0)
+                tax                     ; or SB (A = SB - SA)
+                pla
+                sta     SA,x
+                lda     #>RUNPRE
+                sta     SA + 1,x
+                tya
+                sta     SAL,x
+                stz     SAL + 1,x
+                rts
+RUNPRE:         .byte   "(() => {", $0D
+RUNSUF:         .byte   $0D, "})()"
+RUNSUFE:
+                .assert >RUNPRE = >(RUNSUFE - 1), error, "RUNPRE: one page"
 
 ; os.bload(path): a block (below) of the file's contents, at the address
 ; it was saved from (a binary file's aux type, as os.bsave and BSAVE

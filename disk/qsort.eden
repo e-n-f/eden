@@ -21,6 +21,6 @@
       }
     }
   }
-  qsort(a, lo, i)
-  qsort(a, i, hi)
+  me(a, lo, i)
+  me(a, i, hi)
 }

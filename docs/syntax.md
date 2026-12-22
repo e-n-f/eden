@@ -105,6 +105,13 @@ There is no `this`.
 * A named function is a variable holding an arrow function:
   `let square = (x) => x * x`. The function itself has no name; listing
   and editing go by the variable.
+* `me` is the function running, so a function can call itself, or pass
+  itself on, without knowing what it is called: one loaded from a file
+  (`os.load`, `os.run`) into some other name still works. (HyperTalk's
+  `me` was the object whose script ran; here, a function is the
+  object.) It is a local of every function rather than a keyword: that
+  costs no lexer, evaluator or lister code, which the ROM had no room
+  for, and outside a function the name is free.
 * A one-parameter function still needs its parentheses (`(x) => x`),
   and its parameters and `=>` must be on one row: the lexer decides
   whether a `(` starts a function by looking ahead in the row.

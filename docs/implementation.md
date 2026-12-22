@@ -308,8 +308,16 @@ lists where in the code each name that can be a local is declared, and
 (`T_NAME`) has two bytes after its characters, which the parser fills
 with the variable's slot and how many functions out it is. A call makes
 an environment, a block of values: the closure's environment, then one
-slot per local, parameters first. So finding a local is a walk out a
-known number of environments and an index, with no search.
+slot per local. So finding a local is a walk out a known number of
+environments and an index, with no search.
+
+**`me`** is slot 0 of every function: `FUNCDEF` declares it before the
+parameters, from a name in the ROM (`MENAME`), as `SCOPEOUT` points a
+hidden name at `NOTAB`, and `CALL` puts the closure being called there.
+So `me` is found and read as any local is, and is listed and saved as
+the name it is, with nothing in the lexer, the evaluator or the lister.
+The parameters are slots 1 on. It costs 3 bytes an environment, and 34
+bytes of ROM; a keyword, the first try, would have cost 59.
 
 **Block scope** costs nothing at run time. A block, or a `for` with its
 header, notes where its names start in `SCOPES` (`BBASE`, `SCOPEIN`) and

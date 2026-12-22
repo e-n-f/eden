@@ -873,6 +873,39 @@ f(10)
 >f(10)
 3628800'
 
+# me is the function running, whatever it is called: renamed, its name
+# set to null, or with none; in a function made inside it, me is that
+# one.  It is a local (slot 0), so a parameter can't be called me, and
+# outside any function it is an ordinary name.
+check "me" 'let f = (n) => n < 2 ? 1 : n * me(n-1)
+let g = f; f = null; g(5)
+((n) => n < 1 ? 0 : 1 + me(n - 1))(7)
+let h = () => me; [h() == h, g == h]
+let o = () => () => me; o()()
+let p = (a, b, c) => [c, b, a]
+p(1, 2, 3)
+me
+let q = (me) => 1
+{^X}' \
+'>let f = (n) => n < 2 ? 1 : n * me(n-1)
+>let g = f; f = null; g(5)
+120
+>((n) => n < 1 ? 0 : 1 + me(n - 1))(7)
+7
+>let h = () => me; [h() == h, g == h]
+[true, false]
+>let o = () => () => me; o()()
+() => me
+>let p = (a, b, c) => [c, b, a]
+>p(1, 2, 3)
+[3, 2, 1]
+>me
+me
+?unknown name error
+>let q = (me) => 1
+          ^
+?dup name error'
+
 # A call runs from a copy of the function's code on the value stack, or
 # from one that is running already (FNCOPY): so e and o, which call each
 # other, make a copy each, not one a call (which would run out of memory
@@ -2119,6 +2152,30 @@ qsort(w, 0, 3); w
 >let w = ["pear", "fig", "apple"]
 >qsort(w, 0, 3); w
 ["apple", "fig", "pear"]' 8
+
+# QSORT calls itself as me, so it works under any name.  os.run runs a
+# file as a function's body: its lets are locals (n here), and what it
+# returns is os.run's value; a missing file gives the fallback.
+check "QSORT under another name, and os.run" 'let sort = os.load("QSORT")
+{WAIT9}let a = [5, 3, 9, 1, 7]
+sort(a, 0, 5); a
+{WAIT6}let t = "let n = 3" + to.chr(13)
+let u = "return (k) => k < 1 ? n :"
+os.writefile("R", t + u + " me(k-1)")
+{WAIT9}let r = os.run("R")
+{WAIT9}[r(4), os.run("NO", 0)]
+' \
+'>let sort = os.load("QSORT")
+>let a = [5, 3, 9, 1, 7]
+>sort(a, 0, 5); a
+[1, 3, 5, 7, 9]
+>let t = "let n = 3" + to.chr(13)
+>let u = "return (k) => k < 1 ? n :"
+>os.writefile("R", t + u + " me(k-1)")
+true
+>let r = os.run("R")
+>[r(4), os.run("NO", 0)]
+[3, 0]' 8
 
 # After a disk call, sorts that fill the heap: ProDOS's zero page once
 # held the hi-res heap region's next free byte, and the second sort or so
