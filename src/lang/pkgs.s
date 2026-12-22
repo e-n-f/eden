@@ -382,8 +382,7 @@ TSTR:           stz     CNT             ; (none counted yet)
 JALL:           ldx     #0              ; position 0
                 phx
                 phx
-@loop:          ldy     #2              ; the list
-                jsr     PEEKY
+@loop:          jsr     PEEK            ; the list
                 jsr     LISTINFO
                 pla                     ; IDX = the position
                 sta     IDX
@@ -587,7 +586,7 @@ CGET:           jsr     RDKEY           ; (with the cursor shown)
                 bne     @key
                 jmp     BRKERR
 @key:           and     #$7F
-                jmp     CHR1
+                bra     TCHRJ           ; (TCHR's JMP CHR1, just after)
 
         .popseg
 
@@ -703,7 +702,7 @@ HCALL:          jsr     ARGINT0
 ; 255): otherwise an illegal quantity error.
 TCHR:           ldx     #0              ; (0: up to 255)
                 jsr     ARGLT0
-                jmp     CHR1
+TCHRJ:          jmp     CHR1
 
 ; to.code(s): the code of the first character of s ("" is an error).
 ; (Here for room.)
