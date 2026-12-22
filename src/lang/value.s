@@ -219,29 +219,18 @@ FITS:           lda     HEAPNX
 ; may move, the running code's block too: CODEP and TOKP, which point
 ; into it, are offsets in it while the collector runs (UNBASE), and
 ; addresses in it again after (REBASE), from CODEBV's new address.
-; Keeps T0-T3.
+; Keeps T0-T3 (GC saves them, in the internal ROM, where there is room).
 ; GC itself is in the internal $Cxxx ROM (segment LANGCX), which is only
 ; visible while SETCXROM is on; CXCALL (pkgs.s) puts the switch back as
 ; it was, since a caller (a math handler, through MCALL) may already be
 ; running there.  (It calls through MH, the method handler, which nothing
 ; reads once the handler has been called.)
-COLLECT:        ldx     #3              ; save T0-T3 on the 6502 stack
-@save:          lda     T0,x            ; (T3 first: T0 is on top)
-                pha
-                dex
-                bpl     @save
-                jsr     UNBASE
+COLLECT:        jsr     UNBASE
                 lda     #<GC
                 sta     MH
                 lda     #>GC
                 sta     MH + 1
                 jsr     CXCALL
-                .assert T0 + 4 < $100, error, "COLLECT: T0 + 4,x in page 0"
-                ldx     #<-4            ; restore T0-T3: X = $FC up to
-@rest:          pla                     ; $FF, and T0 + 4 + X wraps round
-                sta     T0 + 4,x        ; page 0 to T0 up to T3
-                inx
-                bne     @rest
                 jsr     REBASE
                 jmp     (GCHOOK)        ; (an RTS, or EDEN.SYSTEM's
                                         ; MEMHOOK: it must keep T0-T3)
