@@ -535,7 +535,7 @@ CAT:            lda     NARGS
                 jsr     VTAB            ; (BASL for the row)
 @x:             pla
                 sta     CH
-                jmp     ENULL
+                bra     HNULL           ; (HCALL's JMP ENULL)
 @pos:           lda     #2              ; a list of two integers (0 until
                 sta     CNT             ; set: tag 0 and a 0 payload)
                 stz     CNT + 1
@@ -658,7 +658,7 @@ HPOKE:          lda     #1              ; the byte
                 jsr     ARGINT0         ; R1 = the address
                 pla
                 sta     (R1 + 1)
-                jmp     ENULL
+                bra     HNULL           ; (HCALL's JMP ENULL)
 
         .pushseg
         .segment "LANGCE"               ; (for room: a handler there runs
@@ -675,12 +675,12 @@ HPDL:           ldx     #4
         .popseg
 
 ; hw.call(address): JSR there.  Gives null.
-; (@go jumps through the address in R1 + 1, so the machine code's RTS
-; comes back after the JSR @go.)
+; (HCGO jumps through the address in R1 + 1, so the machine code's RTS
+; comes back after the JSR HCGO.)
 HCALL:          jsr     ARGINT0
-                jsr     @go
-                jmp     ENULL
-@go:            jmp     (R1 + 1)
+                jsr     HCGO
+HNULL:          jmp     ENULL
+HCGO:           jmp     (R1 + 1)
 
 ; ---------------------------------------------------------------------------
 ; math (and to.code), in the internal $Cxxx ROM: MCALL, called by
