@@ -494,7 +494,7 @@ the 6502 stack, and the list found afresh from the value stack each
 time, as `to.str` may collect between its passes. `to.val` parses its string as an entry is
 parsed, but into the heap rather than `CODEBUF`: into the free memory
 past `HEAPNX`, up to the next memory block or a page below the value
-stack (`TVROOM`), collecting first if that looks short. Nothing is
+stack (`TVROOM`), collecting first if that is less than the string's length and 3 pages more (its code is usually shorter than its text). Nothing is
 allocated while it parses, so once it has, `TVAL` makes that memory a
 block of bytes there, as long as the code, and runs it as a code block,
 as a function's code runs. `EMIT` counts the pages the code may still

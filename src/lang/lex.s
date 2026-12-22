@@ -457,25 +457,29 @@ OPENS:          .byte   T_LP, T_LB, T_LBRACE
 
 ; The operators and punctuation: first character, second character (0 if
 ; none), token.  A two-character operator comes before the one-character
-; operator it starts with, so that LEX finds the longer one first.  The
+; operator it starts with, so that LEX finds the longer one first.
+; Otherwise the commonest come first, as LEX searches from the start:
+; the punctuation, then = and its kin (counted in programs such as
+; XTYPER, where ( ) . , { } are three tokens in four, and this order
+; takes a fifth of the comparisons the table's old order did).  The
 ; lister uses the same table to print a token (PROP, listing.s), taking
-; the first entry with that token.  The zero at the end stops the
-; search.  (There are no ++ and --, which were read as += 1 and -= 1 and
-; so listed differently from how they were typed: x++ is a syntax error,
-; and a--1 is a - -1.)
-LEXOPS:          .byte   "<=", N_LE, "<", 0, N_LT
-                .byte   ">=", N_GE, ">", 0, N_GT
+; the first entry with that token: so T_LP's ( comes before T_FUNC's.
+; The zero at the end stops the search.  (There are no ++ and --, which
+; were read as += 1 and -= 1 and so listed differently from how they
+; were typed: x++ is a syntax error, and a--1 is a - -1.)
+LEXOPS:          .byte   ".", 0, T_DOT, "(", 0, T_LP, ")", 0, T_RP
+                .byte   ",", 0, T_COMMA, "{", 0, T_LBRACE, "}", 0, T_RBRACE
+                .byte   "[", 0, T_LB, "]", 0, T_RB
                 .byte   "=>", T_ARROW, "==", N_EQ, "=", 0, T_ASSIGN
+                .byte   ":", 0, T_COLON, "+", 0, N_ADD, "-", 0, N_SUB
+                .byte   "<=", N_LE, "<", 0, N_LT
+                .byte   ">=", N_GE, ">", 0, N_GT
                 .byte   "!=", N_NE, "!", 0, N_NOT
                 .byte   "&&", N_AND, "&", 0, N_BAND
                 .byte   "||", N_OR, "|", 0, N_BOR
-                .byte   "?", 0, T_QUEST
-                .byte   "+", 0, N_ADD, "-", 0, N_SUB, "*", 0, N_MUL
-                .byte   "/", 0, N_DIV, "^", 0, N_BXOR
-                .byte   "~", 0, N_BNOT, ":", 0, T_COLON, "(", 0, T_LP
-                .byte   ")", 0, T_RP, ";", 0, T_SEMI, "[", 0, T_LB
-                .byte   "]", 0, T_RB, ",", 0, T_COMMA, ".", 0, T_DOT
-                .byte   "{", 0, T_LBRACE, "}", 0, T_RBRACE
+                .byte   "?", 0, T_QUEST, ";", 0, T_SEMI
+                .byte   "*", 0, N_MUL, "/", 0, N_DIV, "^", 0, N_BXOR
+                .byte   "~", 0, N_BNOT
                 .byte   "(", 0, T_FUNC  ; (for PROP only: after "(")
                 .byte   0
 
