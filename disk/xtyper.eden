@@ -55,16 +55,19 @@ false, false], "names": ["", "", ""], "ft": 0, "lc": 0, "hc": 3, "cleared": fals
       "Wait for a key with the cursor flashing at the pen: it is drawn and drawn"
       "again (XDRAW twice), so it is on while the keyboard is read, off between."
       "The key is as Applesoft PEEKs it, 128 up."
+      "(Fields used in a loop are read into locals first: finding a field by name"
+      "is a search, which costs more than the drawing.)"
       let g = x.page
+      let cur = x.cur
       let px = g.x
       let py = g.y
       let s = x.size()
       let n = x.lc == 0 ? 1 : 2
       let k = 0
       for (;;) {
-        g.xdraw(x.cur, n, px, py, 0, s)
+        g.xdraw(cur, n, px, py, 0, s)
         k = hw.peek(49152)
-        g.xdraw(x.cur, n, px, py, 0, s)
+        g.xdraw(cur, n, px, py, 0, s)
         if (k > 127) {
           break
         }
@@ -139,19 +142,6 @@ false, false], "names": ["", "", ""], "ft": 0, "lc": 0, "hc": 3, "cleared": fals
         let c = j * 70
         g.xplot(c < 280 ? c : 279, 0, c < 280 ? c : 279, 191)
       }
-    }, "empty": (x, px, y, ht) => {
-      "Whether column px is black from y to y + ht + 1.  XDRAW's collision count"
-      "is the dots it turned on: drawing the one-dot shape there turns it on if it"
-      "was off, and drawing it again puts it back."
-      let g = x.page
-      for (let r in y, y + ht + 2) {
-        let c = g.xdraw(x.cur, 3, px, r)
-        g.xdraw(x.cur, 3, px, r)
-        if (c == 0) {
-          return false
-        }
-      }
-      return true
     }, "erase": (x, px, y, ht) => {
       "Ctrl-E: erase the character the cursor touches, from the first empty column"
       "on its left to the first on its right, up to 16 dots each way.  Gives where"
@@ -159,22 +149,37 @@ false, false], "names": ["", "", ""], "ft": 0, "lc": 0, "hc": 3, "cleared": fals
       if (y + ht + 1 > 191) {
         return px
       }
+      let g = x.page
+      let cur = x.cur
+      "empty(c): whether column c is black from y to y + ht + 1.  XDRAW's collision"
+      "count is the dots it turned on: drawing the one-dot shape there turns it on"
+      "if it was off, and drawing it again puts it back.  (A local function, with"
+      "g and cur, rather than a method: no fields to find for each dot.)"
+      let empty = (c) => {
+        for (let r in y, y + ht + 2) {
+          let n = g.xdraw(cur, 3, c, r, 0, 1)
+          g.xdraw(cur, 3, c, r, 0, 1)
+          if (n == 0) {
+            return false
+          }
+        }
+        return true
+      }
       let xr = px
       for (; xr < px + 17 && xr < 279; xr += 1) {
-        if (x.empty(xr, y, ht)) {
+        if (empty(xr)) {
           break
         }
       }
       let xl = px - 1
       for (; xl > px - 17 && xl > 0; xl -= 1) {
-        if (x.empty(xl, y, ht)) {
+        if (empty(xl)) {
           break
         }
       }
       if (xl < 0) {
         xl = 0
       }
-      let g = x.page
       g.hcolor = x.bg
       for (let c in xl, xr + 1) {
         g.hplot(c, y, c, y + ht)
@@ -265,8 +270,9 @@ false, false], "names": ["", "", ""], "ft": 0, "lc": 0, "hc": 3, "cleared": fals
           if (k > 191 && k < 224) {
             n += x.lc
           }
-          g.draw(x.fonts[x.ft], n)
-          g.xdraw(x.fonts[x.ft], 99)
+          let f = x.fonts[x.ft]
+          g.draw(f, n, g.x, g.y, 0, 1)
+          g.xdraw(f, 99, g.x, g.y, 0, 1)
           if (g.x > 279) {
             g.x -= 280
           }
