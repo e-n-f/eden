@@ -397,19 +397,21 @@ CALL:           jsr     IFRUN
                 jmp     TYPERR
 @fn:            jsr     CHKBRK          ; Ctrl-C: stop (stmt.s)
                 jsr     LISTINFO        ; (for OBJ; LEN is meaningless)
-                jsr     FNCODE          ; PTR2 = its T_FUNC token
+                jsr     FNCODE          ; CODEP = its T_FUNC token
                 ldy     #2              ; the parameters
-                lda     (PTR2),y
+                lda     (CODEP),y
                 cmp     NARGS
                 beq     @nargs
                 jmp     ARGSERR
 @nargs:         dey                     ; an environment for the locals
-                lda     (PTR2),y        ; (T0, T1 = its size: E_SLOTS +
+                lda     (CODEP),y       ; (T0, T1 = its size: E_SLOTS +
                 jsr     SLOTOF          ; 3 * locals)
                 sta     T0
                 stz     T1
 ; (OBJ, which the collector moves with the closure, is used for it from
-; here on.  PTR2 points into its code block, which may move.)
+; here on.  CODEP points into its code block, which may move; it is
+; set again below, and a collection meanwhile only moves it by as much
+; as the caller's code block moves.)
                 lda     VSP             ; under 2 pages left for the value
                 cmp     HEAPNX          ; stack (which the 6502 stack is
                 lda     VSP + 1         ; about to be moved to): collect
@@ -702,19 +704,20 @@ GLOBAL:         jsr     LOOKUP
 
         .popseg
 
-; FNCODE: PTR2 = the T_FUNC token of the function in R0: the address in
-; its code block value (F_CODE + 1, + 2) plus its offset (F_OFS).
+; FNCODE: CODEP = the T_FUNC token of the function in R0: the address in
+; its code block value (F_CODE + 1, + 2) plus its offset (F_OFS).  (Its
+; callers set CODEP again before any token is read.)
 FNCODE:         ldy     #F_CODE + 1
                 lda     (R0 + 1),y
                 ldy     #F_OFS
                 clc
                 adc     (R0 + 1),y
-                sta     PTR2
+                sta     CODEP
                 ldy     #F_CODE + 2
                 lda     (R0 + 1),y
                 ldy     #F_OFS + 1
                 adc     (R0 + 1),y
-                sta     PTR2 + 1
+                sta     CODEP + 1
                 rts
 
 ; PRFN: print the function in R0 as its code, from its T_FUNC up to the
@@ -725,11 +728,7 @@ FNCODE:         ldy     #F_CODE + 1
 PRFN:           jsr     HERE
                 pha
                 phy
-                jsr     FNCODE
-                lda     PTR2
-                sta     CODEP
-                lda     PTR2 + 1
-                sta     CODEP + 1
+                jsr     FNCODE          ; CODEP = its T_FUNC
                 ldy     #3              ; it ends at the length from its
                 lda     (CODEP),y       ; operands
                 sec                     ; (+ 1)
