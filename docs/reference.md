@@ -125,7 +125,7 @@ At the prompt:
 | boolean | `true`, `false` | `true`, `false` |
 | null | `null` | `null` |
 | list | `[1, "a", [2]]` | `[1, "a", [2]]` |
-| dict | `{"a": 1, "b c": 2, 7: true}` | `{"a": 1, "b c": 2, 7: true}` |
+| dict | `{"a": 1, "b c": 2, 7: true}` | on rows of its own, `{`, then its entries indented, then `}` (`{}` if empty) |
 | function | `(x) => x * 2` | its own text: `(x) => x * 2`, with rows broken to fit (below) |
 
 **Numbers.** Integers run from -65536 to 65535. A result outside that range, or a
@@ -177,7 +177,19 @@ statement: `let d = {for …}` works, a bare `{for …}` at the prompt doesn't.
 Dict keys may be any value, and a key is an expression like any other, so a string
 key needs its quotes: `{"a": 1}`, while `{k: 1}` uses the value of `k`. Dicts keep
 their keys in the order added, except that removing a key moves the last key into its
-place. A `{` at the start of a statement opens a block, so
+place. A dict with entries prints on rows of its own, indented inside any brackets
+around it, and a list that takes more than one row ends with its `]` on a row of its
+own too:
+
+```
+>[1, {"a": 2, "b": [3]}]
+[1, {
+    "a": 2, "b": [3]
+  }
+]
+```
+
+ A `{` at the start of a statement opens a block, so
 write `({"a": 1})` to show a dict literal there.
 
 ## Operators
@@ -265,6 +277,13 @@ returns what `return` gives, or null. A one-parameter function still needs the
 parentheses: `x => x` is a syntax error. Functions are values: store them in variables, lists or dict fields. They
 are closures: they keep the variables of the functions they were made in. They may be
 recursive. Calling with the wrong number of arguments is an arg count error.
+
+**`me`** is the function running, whatever it is called, or if it has no name:
+`(n) => n < 2 ? 1 : n * me(n - 1)` works under any name it is given, and can pass
+itself on as a value. In a function made inside another, `me` is the inner one. It is
+a local of every function, declared before the parameters, so a parameter can't be
+called `me` (a dup name error); a `let me` in the body hides it. Outside any function
+it is an ordinary name.
 `d.f(x)` calls the function in field `f` of `d`, which isn't told about `d`.
 
 **Classes.** If `d` has no field `f` but has a field `"class"`, `d.f(x)` is
@@ -460,13 +479,13 @@ is smaller (see "Memory").
 
 The disk also holds Eden code, as text files that `os.load` reads: each is one value,
 usually a function. They come from `disk/*.eden` in the source (`disk/qsort.eden` is
-the file `QSORT`). A function that calls itself by a global name needs to be loaded
-into that name. Binary data comes from `disk/*.bin`, as binary files without a load
+the file `QSORT`). A function that calls itself as `me` can be loaded into any name;
+one that calls itself by a global name needs to be loaded into that name. Binary data comes from `disk/*.bin`, as binary files without a load
 address: read one with `os.readfile`, or load it with `os.bload(name, address)`.
 
 | File | Load it with | Is |
 |---|---|---|
-| `QSORT` | `let qsort = os.load("QSORT")` | `qsort(a, lo, hi)`: sorts list `a` from `lo` up to but not including `hi` in place, by quicksort; numbers or strings. `qsort(a, 0, a.length())` sorts it all |
+| `QSORT` | `let qsort = os.load("QSORT")`, or any name | `qsort(a, lo, hi)`: sorts list `a` from `lo` up to but not including `hi` in place, by quicksort; numbers or strings. `qsort(a, 0, a.length())` sorts it all |
 | `GARAMOND` | `let font = os.readfile("GARAMOND")` | a shape-table font, Garamond, of 100 characters: shape `to.code(c) - 31` is character `c`, from space (shape 1) through all of printable ASCII, each in a cell 7 dots high from the pen down. A character leaves the pen 7 dots below the line, at its right edge; shape 99, which draws nothing, moves it 1 right and 7 up, to where the next character starts (97 and 98 are the same shape). So `g.xdraw(font, to.code(c) - 31)` then `g.xdraw(font, 99)` for each character writes a line, and the next line is 8 dots down. Shape 100 draws nothing and ends where it starts: Applesoft's `XDRAW 100 AT X,Y` put the pen at X,Y, which is `g.x = x; g.y = y` here |
 | `DRAW.TEXT` | `os.load("DRAW.TEXT")()` | a demonstration: writes "Hello world" in `GARAMOND` on hi-res page 1, which it clears and shows, and waits 2 seconds (`con.text()` for text again) |
 | `WALKING.LINES` | `os.load("WALKING.LINES")()` | a demonstration: 40 lines on hi-res page 1, which it clears and shows, each drawn with `gr.xplot` a step on from the one before and erased 40 lines later, their ends bouncing off the edges, until Ctrl-C (`con.text()` for text again) |

@@ -34,8 +34,11 @@
 ; found, in the code block, for every later run (LOCAL, GLOBAL).  A call
 ; makes an environment, a TG_BLK block of
 ; values: the parent environment (the closure's) at F_ENV, as in a
-; closure, then the slots from E_SLOTS on, 3 bytes each.  Parameters are
-; the first slots.  An entry at the prompt with lets in blocks gets an
+; closure, then the slots from E_SLOTS on, 3 bytes each.  Slot 0 is me,
+; the closure being called (so a function can call itself, or pass
+; itself on, whatever it is named), and the parameters are the slots
+; after it: me is a local like any other, which FUNCDEF declares before
+; the parameters.  An entry at the prompt with lets in blocks gets an
 ; environment the same way (PENV, main.s).
 ;
 ; While parsing, the names that can be locals are in SCOPES: the address
@@ -113,8 +116,15 @@ FUNCDEF:        ldx     #T_LP
                 lda     BBASE           ; (the parameters' scope)
                 pha
                 lda     NNAMES          ; its names start at the next one
+                bmi     @cpx            ; (SCOPES is full: 128 names)
                 sta     FBASE,x
                 sta     BBASE
+                tay                     ; the first is me, slot 0: a name
+                lda     #<MENAME        ; in ROM, as a hidden one is in
+                sta     SCOPES,y        ; NOTAB (SCOPEOUT, stmt.s)
+                lda     #>MENAME
+                sta     SCOPES + $80,y
+                inc     NNAMES
                 stx     HASFN           ; (nonzero: copy the line to the heap)
                 jsr     NEXT
 @par:           lda     TOK             ; the parameters
@@ -127,7 +137,8 @@ FUNCDEF:        ldx     #T_LP
                 jsr     COMMAQ
                 beq     @par
 @pend:          jsr     EXPRP
-                jsr     NLOCAL          ; the parameters: the locals so far
+                jsr     NLOCAL          ; the parameters: the locals so far,
+                dec     a               ; less me
                 pha
                 lda     #T_ARROW
                 jsr     EXPECT
@@ -281,6 +292,19 @@ FINDIN:         sta     T2
 @no:            clc
                 rts
 
+; me's name, as a T_NAME's operands are: the first local of every
+; function (FUNCDEF).
+MENAME:         .byte   2, "me"
+
+; SLOTOF: A = where slot A of an environment is, 3 * A + E_SLOTS, and
+; T0 = A.  (Also the size of an environment with A slots.)
+SLOTOF:         sta     T0
+                asl     a
+                adc     T0
+                adc     #E_SLOTS
+                rts
+
+
 ; ---------------------------------------------------------------------------
 ; Running.
 
@@ -401,7 +425,16 @@ CALL:           jsr     IFRUN
                 dey
                 cpy     #F_ENV
                 bcs     @par
-                ldy     #E_SLOTS        ; locals are null
+                ldy     #E_SLOTS        ; me (slot 0): the closure
+                lda     #TG_FUNC
+                sta     (PTR1),y
+                iny
+                lda     OBJ
+                sta     (PTR1),y
+                iny
+                lda     OBJ + 1
+                sta     (PTR1),y
+                iny                     ; the other locals are null
 @null:          cpy     T0              ; (ALLOCH zeroed the rest)
                 bcs     @arg
                 lda     #TG_CONST
@@ -411,13 +444,13 @@ CALL:           jsr     IFRUN
                 iny
                 bra     @null
 ; The arguments are popped last first: argument NARGS (counting from 0)
-; goes in slot NARGS, at 3 * NARGS + E_SLOTS (NARGY gives 3 * NARGS + 2,
-; with C clear).
+; goes in slot NARGS + 1 (after me), at 3 * NARGS + E_SLOTS + 3 (NARGY
+; gives 3 * NARGS + 2, with C clear).
 @arg:           dec     NARGS           ; parameters are the arguments
                 bmi     @argend
                 jsr     POP
                 jsr     NARGY
-                adc     #E_SLOTS - 2
+                adc     #E_SLOTS + 1
                 tay
                 ldx     #0
 @byte:          lda     R0,x
@@ -629,14 +662,6 @@ ENVELEM:        lda     ENV + 1         ; OBJ = the global dict
                 sta     OBJ + 1
                 jsr     ELEMAT          ; PTR2 = element IDX
                 clc
-                rts
-
-; SLOTOF: A = where slot A of an environment is, 3 * A + E_SLOTS, and
-; T0 = A.  (Also the size of an environment with A slots.)
-SLOTOF:         sta     T0
-                asl     a
-                adc     T0
-                adc     #E_SLOTS
                 rts
 
 ; NAMEPOS: Y = where the two bytes after the characters of the name R1

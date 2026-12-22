@@ -947,7 +947,7 @@ ESCRUP:         jsr     ESTASH
 ESCRUR:         rts
 EMKBEL:         dec     ELAST           ; (A: row 22)
                 ldx     #1
-                jmp     EPUSH
+                bra     EPUSH
 
 ; Up from the cursor's row (EKUP, EJOIN): if it is the screen's first of
 ; the entry, the row above comes back (EPULLUP), or, with none, beep and
@@ -974,7 +974,7 @@ EPULLUP:        lda     ETOPR
 @room:          dec     a               ; (A: ETOPR)
                 sta     ETOPR
                 ldx     #0
-                jmp     EPOP
+EPOPJ:          jmp     EPOP            ; (EPULLDN's too, for room)
 
 ; Down arrow on the screen's last row of the entry (EKDOWN): the row
 ; below comes back, if there is one; if not, the cursor goes to the end
@@ -990,4 +990,4 @@ EKDNX:          lda     ENB
 EPULLDN:        inc     ELAST
                 lda     ELAST
                 ldx     #1
-                jmp     EPOP
+                bra     EPOPJ

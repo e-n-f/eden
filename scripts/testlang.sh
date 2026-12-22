@@ -328,11 +328,15 @@ y
 check "dicts" 'let d = {LBRACE}"a": 1, "b c": [2], 7: true,{RBRACE}\nd\n[d.z, d.a + d["a"]]\nd.n = 1; d.n *= 4; d[7] = false; d\nlet e = {LBRACE}"x": d, "y": true ? 2 : 3{RBRACE}\ne.x.n += e.y; d.n\n' \
 '>let d = {"a": 1, "b c": [2], 7: true,}
 >d
-{"a": 1, "b c": [2], 7: true}
+{
+  "a": 1, "b c": [2], 7: true
+}
 >[d.z, d.a + d["a"]]
 [null, 2]
 >d.n = 1; d.n *= 4; d[7] = false; d
-{"a": 1, "b c": [2], 7: false, "n": 4}
+{
+  "a": 1, "b c": [2], 7: false, "n": 4
+}
 >let e = {"x": d, "y": true ? 2 : 3}
 >e.x.n += e.y; d.n
 6'
@@ -578,7 +582,9 @@ let x
 >i--1
 7
 >let k = "z"; ({"a": 1, k: 2})
-{"a": 1, "z": 2}
+{
+  "a": 1, "z": 2
+}
 >({a: 1})
 a
 ?unknown name error
@@ -644,7 +650,10 @@ check "for in a list, if and errors" 'let m = [[1, 2], [3]]
 >[for (let x in m) if (false) x]
 []
 >[for (let x in [1]) ({"a": x})]
-[{"a": 1}]
+[{
+    "a": 1
+  }
+]
 >[for (let x in [1]) {"a": x}]
                          ^
 ?syntax error
@@ -661,15 +670,24 @@ e
 ' \
 '>let d = {for (let k in "ab") k: k}
 >d
-{"a": "a", "b": "b"}
+{
+  "a": "a", "b": "b"
+}
 >let e = {"z": 0,
 +  for (let i = 0; i < 4; i += 1)
 +  if ((i & 1) == 0) i: [i, -i]}
 >e
-{"z": 0, 0: [0, 0], 2: [2, -2]}
+{
+  "z": 0, 0: [0, 0], 2: [2, -2]
+}
 >[for (let x in [1, 2])
 +  ({for (let y in [x]) y: x})]
-[{1: 1}, {2: 2}]'
+[{
+    1: 1
+  }, {
+    2: 2
+  }
+]'
 
 check "for in a dict, in a function and errors" 'let g = (l) => {LBRACE}\nreturn {LBRACE}for (let x in l) x: 1{RBRACE} {RBRACE}
 g
@@ -683,7 +701,9 @@ g(["p"])
   return {for (let x in l) x: 1}
 }
 >g(["p"])
-{"p": 1}
+{
+  "p": 1
+}
 >let h = {"a": 1, for (let x in [1]) x}
                                       ^
 ?syntax error'
@@ -872,6 +892,39 @@ f(10)
 >let f = (n) => n < 2 ? 1 : n * f(n-1)
 >f(10)
 3628800'
+
+# me is the function running, whatever it is called: renamed, its name
+# set to null, or with none; in a function made inside it, me is that
+# one.  It is a local (slot 0), so a parameter can't be called me, and
+# outside any function it is an ordinary name.
+check "me" 'let f = (n) => n < 2 ? 1 : n * me(n-1)
+let g = f; f = null; g(5)
+((n) => n < 1 ? 0 : 1 + me(n - 1))(7)
+let h = () => me; [h() == h, g == h]
+let o = () => () => me; o()()
+let p = (a, b, c) => [c, b, a]
+p(1, 2, 3)
+me
+let q = (me) => 1
+{^X}' \
+'>let f = (n) => n < 2 ? 1 : n * me(n-1)
+>let g = f; f = null; g(5)
+120
+>((n) => n < 1 ? 0 : 1 + me(n - 1))(7)
+7
+>let h = () => me; [h() == h, g == h]
+[true, false]
+>let o = () => () => me; o()()
+() => me
+>let p = (a, b, c) => [c, b, a]
+>p(1, 2, 3)
+[3, 2, 1]
+>me
+me
+?unknown name error
+>let q = (me) => 1
+          ^
+?dup name error'
 
 # A call runs from a copy of the function's code on the value stack, or
 # from one that is running already (FNCOPY): so e and o, which call each
@@ -1209,7 +1262,18 @@ check "dict" 'let d = {LBRACE}"a": 1, "b c": [2], 7: true{RBRACE}
 [d.a, d.z, d["b c"], d[7]]
 d["b c"] = null; d.z = null; d
 d[7] = null; d.a = null; d
-let e = {LBRACE}"x": null, "y": 2, "z": 3{RBRACE}
+' \
+'>let d = {"a": 1, "b c": [2], 7: true}
+>[d.a, d.z, d["b c"], d[7]]
+[1, null, [2], true]
+>d["b c"] = null; d.z = null; d
+{
+  "a": 1, 7: true
+}
+>d[7] = null; d.a = null; d
+{}'
+
+check "dict, removing keys" 'let e = {LBRACE}"x": null, "y": 2, "z": 3{RBRACE}
 e
 for (let k in e) {LBRACE} e[k] = null {RBRACE}
 e
@@ -1218,19 +1282,16 @@ for (let k in e) {LBRACE} ks.push(k) {RBRACE}
 for (let k in ks) {LBRACE} e[k] = null {RBRACE}
 [e, dict]
 ' \
-'>let d = {"a": 1, "b c": [2], 7: true}
->[d.a, d.z, d["b c"], d[7]]
-[1, null, [2], true]
->d["b c"] = null; d.z = null; d
-{"a": 1, 7: true}
->d[7] = null; d.a = null; d
-{}
->let e = {"x": null, "y": 2, "z": 3}
+'>let e = {"x": null, "y": 2, "z": 3}
 >e
-{"y": 2, "z": 3}
+{
+  "y": 2, "z": 3
+}
 >for (let k in e) { e[k] = null }
 >e
-{"z": 3}
+{
+  "z": 3
+}
 >let ks = []
 >for (let k in e) { ks.push(k) }
 >for (let k in ks) { e[k] = null }
@@ -1271,7 +1332,9 @@ f.a = null; f
 }
 >let f = {"a": 1, "b": 2, "c": 3}
 >f.a = null; f
-{"c": 3, "b": 2}'
+{
+  "c": 3, "b": 2
+}'
 
 check "math" '[math.floor(2.5), math.ceil(2.5),\nmath.floor(-2.5), math.ceil(-2.5)]
 [math.floor(-70000.5),\nmath.floor(-1e10), math.sqrt(16),\nmath.sqrt(2)]
@@ -1363,11 +1426,6 @@ return s
 sum([1, 2,
 3])
 sum
-let d = {LBRACE}
-"a": [1,
-2]
-{DEL}{DEL}{RBRACE}
-d
 ' \
 '>sum([1, 2,
 +    3])
@@ -1380,13 +1438,22 @@ d
     s += x
   }
   return s
-}
->let d = {
+}'
+
+check "multi-line dict" 'let d = {LBRACE}
+"a": [1,
+2]
+{DEL}{DEL}{RBRACE}
+d
+' \
+'>let d = {
 +  "a": [1,
 +    2]
 +}
 >d
-{"a": [1, 2]}'
+{
+  "a": [1, 2]
+}'
 
 # The editor: an error edits the entry again, at the error; arrows, DEL
 # and typing; Ctrl-X; let with no value.
@@ -1430,6 +1497,81 @@ f
   }
   return
 }'
+
+# An if's or for's ) is followed by a space, and what comes after it
+# starts an expression: "-1", not "- 1", and "[", not an index.  A
+# function in a list or dict is indented inside it, and a list or dict
+# that takes more than one row ends with its ] or } on a row of its own.
+# A [ inside a header is an index, as before.
+check "function listing, headers" 'let f = () => [for (let i in 3)
+[for (let j in 2) -1]]
+f
+let g = (l) => [for (let x in l)
+if (x > 0) -x]
+g
+g([1, -2, 3])
+let h = (n) => (n) - 1; h
+' \
+'>let f = () => [for (let i in 3)
++  [for (let j in 2) -1]]
+>f
+() => [for (let i in 3) [for (let j in
+      2) -1]]
+>let g = (l) => [for (let x in l)
++  if (x > 0) -x]
+>g
+(l) => [for (let x in l) if (x > 0) -x]
+>g([1, -2, 3])
+[-1, -3]
+>let h = (n) => (n) - 1; h
+(n) => (n) - 1'
+
+check "function listing, nesting" 'let d = [(a) => {LBRACE}
+return a {RBRACE}, 3]
+d
+let k = () => {LBRACE}
+if (d[1] == 3) {LBRACE} d[1] = 4 {RBRACE}{RBRACE}
+k
+' \
+'>let d = [(a) => {
++    return a }, 3]
+>d
+[(a) => {
+    return a
+  }, 3
+]
+>let k = () => {
++  if (d[1] == 3) { d[1] = 4 }}
+>k
+() => {
+  if (d[1] == 3) {
+    d[1] = 4
+  }
+}'
+
+# Ctrl-E reads a dict's } on its own row back as a space.
+check "function listing, in a dict" 'let c = [{LBRACE}"w": (s) => {LBRACE}
+return 1 {RBRACE}, "v": 2{RBRACE}]
+c{^E}{WAIT1}{RET}{WAIT1}c
+c[0].w(0)
+' \
+'>let c = [{"w": (s) => {
++      return 1 }, "v": 2}]
+>c = [{
++    "w": (s) => {
++      return 1
++    }, "v": 2
++  }
++]
+>c
+[{
+    "w": (s) => {
+      return 1
+    }, "v": 2
+  }
+]
+>c[0].w(0)
+1'
 
 check "editor" 'let f = (x) => {LBRACE}
 return x +* 2
@@ -1564,14 +1706,16 @@ let d = {LBRACE}
 +  "a": 1
 +}
 >d
-{"a": 1}'
+{
+  "a": 1
+}'
 
 checktail "editor, ctrl-e" 'let g = (x) => {LBRACE}
 if (x > 255) {LBRACE}
 return {LBRACE}"a": x > 9 ? 1 : -2{RBRACE}
 {RBRACE} else {LBRACE}
 return [x, -1, "a long string"] {RBRACE} {RBRACE}
-g{^E}{WAIT1}{UP}{UP}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}, 0{DOWN}{DOWN}{DOWN}{RET}{WAIT1}[g(1), g(256)]
+g{^E}{WAIT1}{UP}{UP}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}, 0{DOWN}{DOWN}{DOWN}{RET}{WAIT1}[g(1), g(256).a]
 let l = [1, "two", 3]
 l{^E}{WAIT1}{LEFT}, 4{RIGHT}{RET}{WAIT1}l
 let m = [1111111, 2222222, 3333333,\n4444444, 5555555, 6666666]
@@ -1588,8 +1732,8 @@ m{^E}{WAIT1}' \
 +    return [x, -1, "a long string", 0]
 +  }
 +}
->[g(1), g(256)]
-[[1, -1, "a long string", 0], {"a": 1}]
+>[g(1), g(256).a]
+[[1, -1, "a long string", 0], 1]
 >let l = [1, "two", 3]
 >l = [1, "two", 3, 4]
 >l
@@ -1903,7 +2047,9 @@ to.val("to.val(\"[3]\")")
 [[1], 42]
 >let r = to.chr(13)
 >to.val("{" + r + "7: [1," + r + "2]}")
-{7: [1, 2]}
+{
+  7: [1, 2]
+}
 >let g = (s) => to.val(s) + 1
 >g("2")
 3
@@ -2175,6 +2321,16 @@ qsort(w, 0, 3); w
 >let w = ["pear", "fig", "apple"]
 >qsort(w, 0, 3); w
 ["apple", "fig", "pear"]' 8
+
+# QSORT calls itself as me, so it works under any name.
+check "QSORT under another name" 'let sort = os.load("QSORT")
+{WAIT9}let a = [5, 3, 9, 1, 7]
+sort(a, 0, 5); a
+' \
+'>let sort = os.load("QSORT")
+>let a = [5, 3, 9, 1, 7]
+>sort(a, 0, 5); a
+[1, 3, 5, 7, 9]' 8
 
 # After a disk call, sorts that fill the heap: ProDOS's zero page once
 # held the hi-res heap region's next free byte, and the second sort or so
@@ -2577,7 +2733,7 @@ checktail "one-shot files' buffers in the heap" 'let b = "0123456789"
 for (let i = 0; i < 8; i += 1) {LBRACE}
 b = b + b {RBRACE}
 {WAIT6}os.writefile("BIG", b)
-{WAIT6}let ok = true
+{WAIT9}let ok = true
 let c = 0
 for (let i = 0; i < 20; i += 1) {LBRACE}
 let x = os.readfile("BIG")

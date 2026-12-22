@@ -85,7 +85,8 @@ DICTSIZE = LISTSIZE
 ; in, the code block and the offset of its T_FUNC token there (an integer
 ; value, so that the collector can see a closure as three values).  A call's
 ; environment is a block of values: the parent environment, then the
-; local variables, parameters first.
+; local variables: me (the closure called), then the parameters, then
+; the rest.
 ;
 ;   closure:      +0 TG_FUNC, size  +3 env  +6 code block  +9 0, offset
 ;   environment:  +0 TG_BLK, size   +3 parent env  +6 slot 0, slot 1...

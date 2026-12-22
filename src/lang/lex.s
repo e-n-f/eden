@@ -16,7 +16,8 @@
 ;                      which GLOBAL (funcs.s) later replaces with the
 ;                      entry number in the global dict, plus $8000
 ;   T_BLOCK            2 bytes: how far its T_ENDBLK is (BLOCK, stmt.s)
-;   T_FUNC             4 bytes: locals, parameters, and a 2-byte length
+;   T_FUNC             4 bytes: locals (me included), parameters, and a
+;                      2-byte length
 ;                      (FUNCDEF, funcs.s)
 ;   everything else    none (operators, punctuation, keywords, true,
 ;                      false, null and the package names)
