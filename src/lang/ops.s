@@ -53,11 +53,9 @@ OPMUL:          ldx     #4
                 .byte   $2C             ; (skip the LDX: a BIT of $06A2)
 OPDIV:          ldx     #6
 
-; A floating-point operation (X as for FLOATOP), if both are numbers.
-NUMOP:          jsr     BOTHNUM         ; (keeps X)
-                bcs     @bad
-                jmp     FLOATOP
-@bad:
+; A floating-point operation (X as for FLOATOP).  FLOATOP checks that
+; both are numbers itself: anything else is a type error there (VAL2FAC).
+NUMOP:          jmp     FLOATOP
 TYPERR3:        jmp     TYPERR
 
 ; Negate the 24-bit integer in the register at X: 0 - it, low byte,
