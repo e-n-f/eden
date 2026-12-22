@@ -116,6 +116,8 @@ LOOP:           ldx     #$FF            ; drop whatever was on the 6502
                 stz     CODEW           ; the code goes at the start of
                 ldx     #>CODEBUF       ; CODEBUF
                 stx     CODEW + 1
+                ldx     #>(CODEEND - CODEBUF) ; (its pages: EMIT)
+                stx     CODEPG
                 ldx     #T_SEMI         ; (as at the start of a statement)
                 jsr     PSTART
                 beq     LOOP            ; nothing on the line

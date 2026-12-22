@@ -507,18 +507,17 @@ ISARTS:         rts
 ; Writing the code.
 
 ; EMIT: add byte A to the code at CODEW, and move CODEW on.  Keeps A, X
-; and Y.  The code buffer ends at CODEEND (zp.s): reaching it is a "too
+; and Y.  CODEPG is how many more pages the code may start: 0 when its
+; space is used up, at CODEEND for an entry (LOOP), or at the end of
+; to.val's room in the heap (TVAL, system.s); reaching that is a "too
 ; complex" error (CPXERR).
 EMIT:           sta     (CODEW)
                 inc     CODEW
-                bne     @1
+                bne     @rts
                 inc     CODEW + 1
-@1:             pha
-                lda     CODEW + 1
-                cmp     #>CODEEND       ; (CODEEND is page-aligned)
-                pla
-                bcs     @full
-                rts
+                dec     CODEPG
+                beq     @full
+@rts:           rts
 @full:          jmp     CPXERR
 
 ; Add a string literal's length and characters to the code, decoding the

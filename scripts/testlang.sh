@@ -1961,6 +1961,31 @@ to.val(5)
 >to.val(5)
 ?type error' 20
 
+# to.val's code goes in the heap, not the entry's 2K code buffer: a
+# function of 400 rows (4K of text, 6K of code) reads back and runs.
+# So does one from a nested to.val, whose code goes after its caller's.
+check "to.val, long code" 'let a = 0; let r = to.chr(13)
+let q = "a = a + 12" + r
+let w = [for (let i in 400) q]
+{WAIT9}w[0] = "() => {LBRACE}" + r + q
+w.push("{RBRACE}"); let t = w.join()
+{WAIT9}w = 0; let g = to.val(t)
+{WAIT9}g(); [t.length(), a]
+{WAIT9}a = 0; to.val("to.val(t)")()
+{WAIT9}a
+' \
+'>let a = 0; let r = to.chr(13)
+>let q = "a = a + 12" + r
+>let w = [for (let i in 400) q]
+>w[0] = "() => {" + r + q
+>w.push("}"); let t = w.join()
+>w = 0; let g = to.val(t)
+>g(); [t.length(), a]
+[4409, 4800]
+>a = 0; to.val("to.val(t)")()
+>a
+4800'
+
 checktail "code moves while it runs, to.val" 'let z = "0123456789"
 z = z + z + z + z; z = z + z + z
 let t = []

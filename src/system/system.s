@@ -1368,7 +1368,19 @@ HSLEEP:         jsr     NUMARG          ; FAC = n
 ; run from the tokens.  Each time it must be one expression and then the
 ; end (T_EOF): anything more is a syntax error.  The value is left in R0.
 TVAL:           jsr     STRARG0
-                lda     QUIET           ; the caller's: what s parses and
+                jsr     TVROOM          ; pages free past the heap's end
+                sec
+                sbc     HEAPNX + 1
+                bcc     @gc
+                sbc     SAL + 1         ; less twice s's (each row's
+                bcc     @gc             ; tokens are seldom more than its
+                sbc     SAL + 1         ; characters, but a number's can
+                bcc     @gc             ; be twice them)
+                cmp     #3
+                bcs     @roomy
+@gc:            jsr     COLLECT         ; too few: make room first
+                jsr     STRARG0         ; (s may have moved)
+@roomy:         lda     QUIET           ; the caller's: what s parses and
                 pha                     ; runs may set it (an assignment
                                         ; in a function in s), and then
                                         ; the prompt would print nothing
@@ -1404,15 +1416,69 @@ TVAL:           jsr     STRARG0
                 stz     CODEBV          ; no code block while parsing
                 stz     CODEBLK
                 stz     CODEBLK + 1
-                stz     HASFN           ; (set if it makes a function:
-                                        ; then PEND copies the code to the
-                                        ; heap, for the closure)
+                lda     CODEPG          ; (the caller's: EMIT)
+                pha
+; The code goes in the heap, past its end, as a block of bytes made
+; there once it is parsed: nothing is allocated while it is parsed, so
+; it is still the end then.  It may fill what is free up to the next
+; memory block, or a page below the value stack (TVROOM).
+                clc                     ; CODEW = HEAPNX + HDRLEN, after
+                lda     HEAPNX          ; the block's header
+                adc     #HDRLEN
+                sta     CODEW
+                lda     HEAPNX + 1
+                adc     #0
+                sta     CODEW + 1
+                jsr     TVROOM          ; the pages it may start: up to
+                sec                     ; the limit's page
+                sbc     CODEW + 1
+                beq     @mem            ; none
+                bcs     @pages
+@mem:           jmp     MEMERR
+@pages:         sta     CODEPG
                 jsr     NEXTLS          ; its first row
                 ldx     #$FF            ; (X is no token: a { is a dict's)
                 lda     #$40
                 jsr     PSTART
                 jsr     @expr
-                jsr     PEND
+                stz     PARSING         ; now run it (as PEND does)
+                stz     SKIPN
+                lda     HEAPNX          ; the code block: at HEAPNX, as
+                sta     PTR1            ; long as the code (and the byte
+                sta     CODEBLK         ; at CODEW: PEND copies that too)
+                lda     HEAPNX + 1
+                sta     PTR1 + 1
+                sta     CODEBLK + 1
+                lda     #TG_BYTES
+                sta     CODEBV
+                sta     (PTR1)
+                sec                     ; T0, T1 = CODEW + 1 - HEAPNX
+                lda     CODEW
+                sbc     HEAPNX
+                sta     T0
+                lda     CODEW + 1
+                sbc     HEAPNX + 1
+                sta     T1
+                inc     T0
+                bne     @size
+                inc     T1
+@size:          ldy     #1
+                lda     T0
+                sta     (PTR1),y
+                iny
+                lda     T1
+                sta     (PTR1),y
+                clc                     ; HEAPNX past it
+                lda     HEAPNX
+                adc     T0
+                sta     HEAPNX
+                lda     HEAPNX + 1
+                adc     T1
+                sta     HEAPNX + 1
+                pla                     ; (the caller's)
+                sta     CODEPG
+                jsr     NEXT            ; its first token (CODEP is at
+                                        ; its start, from PSTART)
                 jsr     PENV            ; its locals (a for's let in a
                                         ; comprehension), not the caller's
                 jsr     @expr
@@ -1445,6 +1511,16 @@ TVAL:           jsr     STRARG0
 @expr:          jsr     EXPR1           ; one expression, then the end
                 lda     #T_EOF
                 jmp     EXPECT
+
+; A = the page to.val's code must end below: the next memory block's
+; (HEAPLIM), or a page below the value stack's (the heap's RESERVE), if
+; that is lower.
+TVROOM:         lda     VSP + 1
+                dec     a
+                cmp     HEAPLIM
+                bcc     @low
+                lda     HEAPLIM
+@low:           rts
 
 ; ---------------------------------------------------------------------------
 ; Memory blocks.
