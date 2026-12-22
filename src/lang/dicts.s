@@ -82,8 +82,8 @@ STORE:          jsr     IFRUN
                 pha
                 jsr     POPREF
                 pla
-                cmp     #1
-                beq     SETVAR
+                lsr     a               ; (C set for 1, clear for 2)
+                bcs     SETVAR
                 jsr     POP             ; R0 = what it is in
                 lda     R0
                 cmp     #TG_DICT
@@ -259,8 +259,8 @@ FETCH:          jsr     IFRUN
                 pha
                 jsr     R0TOR1          ; R1 = the name or key
                 pla
-                cmp     #1
-                beq     GETVAR
+                lsr     a               ; (C set for 1, clear for 2)
+                bcs     GETVAR
                 jsr     POP             ; R0 = what it is in
 ; R0 = element R1 of R0, a list, string or dict.  A key that a dict
 ; doesn't have gives null.
