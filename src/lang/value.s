@@ -581,8 +581,7 @@ NEWSTR:         ldy     #TG_STR
                 beq     @short
                 ldy     #TG_LSTR        ; 256 or more: a 2-byte length
                 inx
-@short:         phx                     ; (the offset, and under it the
-                phy                     ; tag)
+@short:         phx                     ; (the offset; Y keeps the tag)
                 txa                     ; T0, T1 = the size: the offset
                 clc                     ; of the characters plus CNT
                 adc     CNT
@@ -592,7 +591,7 @@ NEWSTR:         ldy     #TG_STR
                 sta     T1
                 bcc     @fits
                 jmp     MEMERR          ; (over 64K)
-@fits:          pla                     ; the tag
+@fits:          tya                     ; the tag
                 jsr     ALLOCH
                 ldy     #HDRLEN         ; the length, after the header
                 lda     CNT
