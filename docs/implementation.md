@@ -63,8 +63,8 @@ Eden takes over:
   mini-assembler, the cassette routines and the self-test are gone:
   $C34A, $C4C8–$C7FF, $C800, $C84A, $C9A8, $CE1F, $CED4 and
   $CF37–$CFFE. They hold the collector, most of `math`, the
-  `length` and `pop` methods, and `to.str`'s and `join`'s handlers
-  (`TSTRP`, `LJOIN`): their output only ever goes to the capture, never
+  `length` and `pop` methods, and the `indexOf`, `to.str` and `join`
+  handlers (`LINDEXOF`, `TSTRP`, `LJOIN`): their output only ever goes to the capture, never
   to a card's ROM, which this one hides while it is in. This ROM is visible at $C100–$CFFF only
   while it is switched in (`SETCXROM`), so code there runs only with it
   switched in: `COLLECT` switches it in to call the collector, `MCALL`
@@ -113,7 +113,7 @@ not. `src/lang/zp.s` has every address, with comments.
 | $02–$14 | The interpreter: the value registers `R0`–`R2`, `SKIPN`, `TOKP`, `IV`; the collector's `GV` |
 | $15–$1F | EDEN.SYSTEM's `gr` |
 | $20–$4F | The Monitor. ProDOS uses $3A–$4F as scratch, so nothing kept between calls may be there. The collector borrows A1–A4 ($3C–$43) and $4C–$4D, and `gr` uses $26–$27 as Applesoft does |
-| $50–$87 | The interpreter (Applesoft's old zero page): `ENV`, `FENV`, the method and loop state, `HEAPLIM` and `VSFLR` ($85, $86: the heap's and the value stack's limits at memory blocks), `LISTV` and `LISTK`; the running code (`CODEBV`, `CODEBLK`, `FRAMEV`) at $60–$62 and $65–$66; the collector's `GTAG` and `GQ` at $67–$69 and `fp.s`'s `INDEX` at $5E. EDEN.SYSTEM's `MP` (a memory block, or its heap walk) and `HP` (its hooks' pointer) at $88–$8B. The editor's `ENA` and `ENB` at $8E–$8F (and the lister's `LDEP` and `LBLK` at $EB–$EC, `LHB` at $6F and `LHF` at $F6). `JOINF` at $54 (bit 7 set while `to.str`'s capture is `join`'s). A few bytes are free ($59–$5B, $63–$64, and $0C–$0D, $BC and $EA elsewhere; EDEN.SYSTEM uses $8C–$8D) |
+| $50–$87 | The interpreter (Applesoft's old zero page): `ENV`, `FENV`, the method and loop state, `HEAPLIM` and `VSFLR` ($85, $86: the heap's and the value stack's limits at memory blocks), `LISTV` and `LISTK`; the running code (`CODEBV`, `CODEBLK`, `FRAMEV`) at $60–$62 and $65–$66; the collector's `GTAG` and `GQ` at $67–$69 and `fp.s`'s `INDEX` at $5E. EDEN.SYSTEM's `MP` (a memory block, or its heap walk) and `HP` (its hooks' pointer) at $88–$8B. The editor's `ENA` and `ENB` at $8E–$8F (and the lister's `LDEP` and `LBLK` at $EB–$EC, `LHB` at $6F and `LHF` at $F6). `JOINF` at $54 (bit 7 set while `to.str`'s capture is `join`'s). `LROWS` at $59. A few bytes are free ($5A–$5B, $63–$64, and $0C–$0D, $BC and $EA elsewhere; EDEN.SYSTEM uses $8C–$8D) |
 | $90–$AD | The floating point (`fp.s`); $A0, $A2, $AA and $AB in it are free |
 | $AE–$B0 | Free |
 | $B1–$C6 | The parser's brackets, the editor, the lister and `to.val` |
@@ -504,7 +504,9 @@ the row then ends the statement, as the lexer reads it back), indenting each row
 spaces for each bracket open (the lister counts them in `LDEP` as it lists each bracket, with a bit
 for each in `LBLK`: 1 for a block). A function inside a list or dict
 is indented inside it too: `PRLIST` counts its brackets in `LDEP`, which
-the lister starts from. The `)` of an `if`'s or a `for`'s header (a
+the lister starts from; and a list or dict that took more than one row
+(`LBREAK` counts them in `LROWS`) ends with its `]` or `}` on a row of
+its own. The `)` of an `if`'s or a `for`'s header (a
 bit for each bracket in `LHB`, 1 for those; `LHF` marks the keyword
 before) is followed by a space, and what follows starts an expression,
 so `[for (x in l) -x]` doesn't list as `(x in l) - x`. Otherwise it breaks rows only after

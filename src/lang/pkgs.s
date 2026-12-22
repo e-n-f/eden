@@ -363,7 +363,7 @@ TSTR:           stz     CNT             ; (none counted yet)
                 bmi     @all
                 jsr     ARG0R0
                 jsr     PRVAL
-@out:           jmp     OUTRST
+@out:           bra     OUTRST
 @all:           jsr     JALL
                 bra     @out
 

@@ -238,7 +238,8 @@ LISTFROM:       stz     T3              ; nonzero after an operand
 ; spaces for each bracket open (up to 30, as the editor cuts its indents).
 ; What follows starts the row (T3 = 0: no space before it), and is listed
 ; without measuring again (LTOK = T_EOF, which can end a statement).
-LBREAK:         stz     T3
+LBREAK:         inc     LROWS           ; (one more: PRLIST)
+                stz     T3
                 stz     LTOK
                 lda     EDITF
                 cmp     #$43
@@ -284,14 +285,13 @@ LSAVEN          = * - LSAVES
 ; ("[for (x in l) -x]", not "(x in l) - x"), where after another ) it
 ; would be an operator or an index.  LHB has a bit for each bracket
 ; open, as LBLK has, 1 for such a (.  Keeps A.
-LHDRQ:          ldx     #0
+LHDRQ:          stz     LHF
                 cmp     #T_FOR
                 beq     @y
                 cmp     #T_IF
                 bne     @n
-@y:             ldx     #$80
-@n:             stx     LHF
-                rts
+@y:             ror     LHF             ; ($80: C is set, as A matched)
+@n:             rts
         .popseg
 
 ; Print a space, then (PROP) operator or punctuation token A, from the

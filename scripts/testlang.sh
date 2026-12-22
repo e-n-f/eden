@@ -1466,8 +1466,10 @@ f
 
 # An if's or for's ) is followed by a space, and what comes after it
 # starts an expression: "-1", not "- 1", and "[", not an index.  A
-# function in a list or dict is indented inside it.
-check "function listing, headers and nesting" 'let f = () => [for (let i in 3)
+# function in a list or dict is indented inside it, and a list or dict
+# that takes more than one row ends with its ] or } on a row of its own.
+# A [ inside a header is an index, as before.
+check "function listing, headers" 'let f = () => [for (let i in 3)
 [for (let j in 2) -1]]
 f
 let g = (l) => [for (let x in l)
@@ -1475,9 +1477,6 @@ if (x > 0) -x]
 g
 g([1, -2, 3])
 let h = (n) => (n) - 1; h
-let d = [(a) => {LBRACE}
-return a {RBRACE}, 3]
-d
 ' \
 '>let f = () => [for (let i in 3)
 +  [for (let j in 2) -1]]
@@ -1491,13 +1490,52 @@ d
 >g([1, -2, 3])
 [-1, -3]
 >let h = (n) => (n) - 1; h
-(n) => (n) - 1
->let d = [(a) => {
+(n) => (n) - 1'
+
+check "function listing, nesting" 'let d = [(a) => {LBRACE}
+return a {RBRACE}, 3]
+d
+let k = () => {LBRACE}
+if (d[1] == 3) {LBRACE} d[1] = 4 {RBRACE}{RBRACE}
+k
+' \
+'>let d = [(a) => {
 +    return a }, 3]
 >d
 [(a) => {
     return a
-  }, 3]'
+  }, 3
+]
+>let k = () => {
++  if (d[1] == 3) { d[1] = 4 }}
+>k
+() => {
+  if (d[1] == 3) {
+    d[1] = 4
+  }
+}'
+
+# Ctrl-E reads a dict's } on its own row back as a space.
+check "function listing, in a dict" 'let c = [{LBRACE}"w": (s) => {LBRACE}
+return 1 {RBRACE}, "v": 2{RBRACE}]
+c{^E}{WAIT1}{RET}{WAIT1}c
+c[0].w(0)
+' \
+'>let c = [{"w": (s) => {
++      return 1 }, "v": 2}]
+>c = [{"w": (s) => {
++      return 1
++    }, "v": 2
++  }
++]
+>c
+[{"w": (s) => {
+      return 1
+    }, "v": 2
+  }
+]
+>c[0].w(0)
+1'
 
 check "editor" 'let f = (x) => {LBRACE}
 return x +* 2

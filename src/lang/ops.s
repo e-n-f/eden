@@ -272,6 +272,46 @@ PRVAL:          tsx                     ; lists in lists
                 jmp     (PRHOOK)        ; a function (PRFN), or EDEN.SYSTEM's
                                         ; memory block (PRMEM)
 
+; Print the SAL characters at SA in quotes, with escapes.
+; A character in ESCTAB (pkgs.s: pairs of the letter after '\' and the
+; character it stands for) prints as its escape, searching the table from
+; the end; any other control character or one of $7F and up prints as
+; \xHH; the rest as themselves.  (X is negative after searching ESCTAB
+; in vain, and PRCH keeps it: so after the \ and the letter, the x of
+; \xHH, it says the two hex digits are to follow.)
+PRQSTR:         jsr     @quote
+@loop:          jsr     GETCH0
+                bcs     @end
+                ldx     #ESCEND - ESCTAB - 2 ; the last pair
+@esc:           cmp     ESCTAB + 1,x    ; what it stands for
+                beq     @escape
+                dex
+                dex
+                bpl     @esc
+                cmp     #' '
+                bcc     @hex
+                cmp     #$7F
+                bcs     @hex
+                jsr     PRCH
+                bra     @loop
+@hex:           pha                     ; (X negative)
+                lda     #'x'
+                bra     @bs
+@escape:        lda     ESCTAB,x        ; the letter (\n for $0D: ESCTAB
+@bs:            pha                     ; has it after \r)
+                lda     #'\'
+                jsr     PRCH
+                pla
+                jsr     PRCH
+                txa                     ; an escape: done
+                bpl     @loop
+                pla                     ; \xHH: the hex digits
+                jsr     PRBYTE          ; (the Monitor's)
+                bra     @loop
+@end:
+@quote:         lda     #'"'
+                jmp     PRCH
+
 ; Print the list or dict in R0: [a, b, …] or {k: v, …}.
 ; A dict's entries block is a list of values too, key then value, so the
 ; same loop prints both: in a dict an odd IDX is a value, printed after
@@ -284,6 +324,8 @@ PRVAL:          tsx                     ; lists in lists
 PRLIST:         jsr     LISTINFO
                 inc     LDEP            ; (a function in it is indented
                                         ; inside it: LISTFROM)
+                lda     LROWS           ; the rows begun so far, for the
+                pha                     ; closing }
                 lda     R0              ; '[' for a list, '{' for a dict
                 and     #TG_LIST ^ TG_DICT
                 asl     a
@@ -330,48 +372,17 @@ PRLIST:         jsr     LISTINFO
                 bne     @item
                 inc     IDX + 1
                 bra     @item
+; A list or dict that took more than one row (a function in it did, as
+; LROWS shows) ends with its ] or } on a row of its own, as a block does
+; (inside one the end of a row reads back as a space: SEMIQ, lex.s).
 @end:           dec     LDEP
+                pla                     ; the bracket
+                ply                     ; and the rows before it
+                cpy     LROWS
+                beq     @close          ; one row: ] or } there
+                pha
+                jsr     LBREAK
                 pla
+@close:         inc     a
                 inc     a
-                inc     a
-                jmp     PRCH
-
-; Print the SAL characters at SA in quotes, with escapes.
-; A character in ESCTAB (pkgs.s: pairs of the letter after '\' and the
-; character it stands for) prints as its escape, searching the table from
-; the end; any other control character or one of $7F and up prints as
-; \xHH; the rest as themselves.  (X is negative after searching ESCTAB
-; in vain, and PRCH keeps it: so after the \ and the letter, the x of
-; \xHH, it says the two hex digits are to follow.)
-PRQSTR:         jsr     @quote
-@loop:          jsr     GETCH0
-                bcs     @end
-                ldx     #ESCEND - ESCTAB - 2 ; the last pair
-@esc:           cmp     ESCTAB + 1,x    ; what it stands for
-                beq     @escape
-                dex
-                dex
-                bpl     @esc
-                cmp     #' '
-                bcc     @hex
-                cmp     #$7F
-                bcs     @hex
-                jsr     PRCH
-                bra     @loop
-@hex:           pha                     ; (X negative)
-                lda     #'x'
-                bra     @bs
-@escape:        lda     ESCTAB,x        ; the letter (\n for $0D: ESCTAB
-@bs:            pha                     ; has it after \r)
-                lda     #'\'
-                jsr     PRCH
-                pla
-                jsr     PRCH
-                txa                     ; an escape: done
-                bpl     @loop
-                pla                     ; \xHH: the hex digits
-                jsr     PRBYTE          ; (the Monitor's)
-                bra     @loop
-@end:
-@quote:         lda     #'"'
                 jmp     PRCH

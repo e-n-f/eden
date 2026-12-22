@@ -651,9 +651,16 @@ GROW:           jsr     TIMES3V         ; (IDX = LEN) bytes to copy
 
 ; a.indexOf(x): the index of the first element equal to x, or -1.
 ; (Equal as for ==.)
+; (In free bytes of the internal $Cxxx ROM, for room: MCALL switches it
+; in for a handler there, and nothing here prints or calls user code.)
+        .pushseg
+        .segment "LANGCX"
 LINDEXOF:       jsr     GETARG0         ; R1 = x
                 jsr     LFIND
-                bcc     MINUS1          ; (C set: found at IDX)
+                bcs     @found          ; (C set: found at IDX)
+                jmp     MINUS1
+@found:         jmp     RETIDX
+        .popseg
 
 ; R0 = IDX.
 RETIDX:         lda     IDX

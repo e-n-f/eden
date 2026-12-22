@@ -947,7 +947,7 @@ ESCRUP:         jsr     ESTASH
 ESCRUR:         rts
 EMKBEL:         dec     ELAST           ; (A: row 22)
                 ldx     #1
-                jmp     EPUSH
+                bra     EPUSH
 
 ; Up from the cursor's row (EKUP, EJOIN): if it is the screen's first of
 ; the entry, the row above comes back (EPULLUP), or, with none, beep and

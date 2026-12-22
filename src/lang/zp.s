@@ -118,6 +118,8 @@ LEXP    = $F4                           ; lexer position in IN (1 byte)
 TOK     = $F5                           ; current token (1 byte)
 LHF     = $F6                           ; the lister: $80 after an if or
                                         ; a for, for its ( (was TOKX)
+LROWS   = $59                           ; the lister: rows it has begun
+                                        ; (LBREAK), for a dict's } (PRLIST)
 LHB     = $6F                           ; the lister: a bit for each
                                         ; bracket open, 1 for an if's or
                                         ; a for's ( (listing.s)
