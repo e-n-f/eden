@@ -1910,6 +1910,37 @@ to.val("to.val(\"[3]\")")
 >to.val("to.val(\"[3]\")")
 [3]'
 
+# A let in to.val's code (here a comprehension's for) has its own
+# locals, not the caller's (f's q), and an assignment in it (in a
+# function) doesn't stop the prompt printing the value.
+check "to.val, lets and assignments" 'let s = "[for (let i in 3) i]"
+[to.val(s), 4]
+let f = (n) => {LBRACE}
+let q = 7
+return [q, to.val(s), n] {RBRACE}
+f(9)
+let k = 0
+for (let j in 200) {LBRACE}
+k = to.val(s) {RBRACE}
+{WAIT9}[to.val("() => {LBRACE} k = 1 {RBRACE}") == k, 5]
+k
+' \
+'>let s = "[for (let i in 3) i]"
+>[to.val(s), 4]
+[[0, 1, 2], 4]
+>let f = (n) => {
++  let q = 7
++  return [q, to.val(s), n] }
+>f(9)
+[7, [0, 1, 2], 9]
+>let k = 0
+>for (let j in 200) {
++  k = to.val(s) }
+>[to.val("() => { k = 1 }") == k, 5]
+[false, 5]
+>k
+[0, 1, 2]' 12
+
 check "to.val limits" 'let n = 0
 for (let i = 0; i < 300; i += 1) {LBRACE}
 n += to.val("1") {RBRACE}
@@ -1929,6 +1960,31 @@ to.val(5)
 ?syntax error
 >to.val(5)
 ?type error' 20
+
+# to.val's code goes in the heap, not the entry's 2K code buffer: a
+# function of 400 rows (4K of text, 6K of code) reads back and runs.
+# So does one from a nested to.val, whose code goes after its caller's.
+check "to.val, long code" 'let a = 0; let r = to.chr(13)
+let q = "a = a + 12" + r
+let w = [for (let i in 400) q]
+{WAIT9}w[0] = "() => {LBRACE}" + r + q
+w.push("{RBRACE}"); let t = w.join()
+{WAIT9}w = 0; let g = to.val(t)
+{WAIT9}g(); [t.length(), a]
+{WAIT9}a = 0; to.val("to.val(t)")()
+{WAIT9}a
+' \
+'>let a = 0; let r = to.chr(13)
+>let q = "a = a + 12" + r
+>let w = [for (let i in 400) q]
+>w[0] = "() => {" + r + q
+>w.push("}"); let t = w.join()
+>w = 0; let g = to.val(t)
+>g(); [t.length(), a]
+[4409, 4800]
+>a = 0; to.val("to.val(t)")()
+>a
+4800'
 
 checktail "code moves while it runs, to.val" 'let z = "0123456789"
 z = z + z + z + z; z = z + z + z

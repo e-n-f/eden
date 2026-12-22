@@ -213,6 +213,7 @@ FIXTOK:         cpx     TOK
                 ldx     CODEW           ; it was the last byte written
                 bne     @1
                 dec     CODEW + 1
+                inc     CODEPG          ; (EMIT crosses the page again)
 @1:             dec     CODEW
                 jsr     EMIT            ; write A over it
 @done:          lda     TOK

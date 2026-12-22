@@ -396,7 +396,9 @@ breaks a list's or a dict's row after a `,` once the row is 128 characters long 
 Return in place of the space); what it writes reads back unless one item, such as a
 string, is longer than 125 characters. `os.save` breaks rows at 128 too, and inside
 functions as well (after a `, `, `; ` or `{ `), and `os.load` reads them back on the
-same terms.
+same terms. A typed entry's code must fit in 2K, but `to.val`'s and `os.load`'s goes
+in the heap: it can be as long as there is memory for it beside the text (past that,
+`too complex`). A file of 10K reads back with about 30K free, as EDEN.SYSTEM's heap is.
 
 ## Errors
 

@@ -191,6 +191,8 @@ TOKF    = $50                           ; a float literal from the lexer
                                         ; (4 bytes, packed: fp.s)
 TMPF    = $55                           ; left operand of a float operation
                                         ; (4 bytes)
+CODEPG  = $5B                           ; EMIT: pages the code may still
+                                        ; start (LOOP, TVAL)
 NNAMES  = $5C                           ; parsing: names in SCOPES,
 FDEPTH  = $5D                           ; and how many functions deep
 ; The code being run.  Code runs from its code block, which the
