@@ -415,7 +415,9 @@ breaks a list's or a dict's row after a `,` once the row is 128 characters long 
 Return in place of the space); what it writes reads back unless one item, such as a
 string, is longer than 125 characters. `os.save` breaks rows at 128 too, and inside
 functions as well (after a `, `, `; ` or `{ `), and `os.load` reads them back on the
-same terms.
+same terms. A typed entry's code must fit in 2K, but `to.val`'s and `os.load`'s goes
+in the heap: it can be as long as there is memory for it beside the text (past that,
+`too complex`). A file of 10K reads back with about 30K free, as EDEN.SYSTEM's heap is.
 
 ## Errors
 
@@ -487,6 +489,7 @@ address: read one with `os.readfile`, or load it with `os.bload(name, address)`.
 | `GARAMOND` | `let font = os.readfile("GARAMOND")` | a shape-table font, Garamond, of 100 characters: shape `to.code(c) - 31` is character `c`, from space (shape 1) through all of printable ASCII, each in a cell 7 dots high from the pen down. A character leaves the pen 7 dots below the line, at its right edge; shape 99, which draws nothing, moves it 1 right and 7 up, to where the next character starts (97 and 98 are the same shape). So `g.xdraw(font, to.code(c) - 31)` then `g.xdraw(font, 99)` for each character writes a line, and the next line is 8 dots down. Shape 100 draws nothing and ends where it starts: Applesoft's `XDRAW 100 AT X,Y` put the pen at X,Y, which is `g.x = x; g.y = y` here |
 | `DRAW.TEXT` | `os.load("DRAW.TEXT")()` | a demonstration: writes "Hello world" in `GARAMOND` on hi-res page 1, which it clears and shows, and waits 2 seconds (`con.text()` for text again) |
 | `WALKING.LINES` | `os.load("WALKING.LINES")()` | a demonstration: 40 lines on hi-res page 1, which it clears and shows, each drawn with `gr.xplot` a step on from the one before and erased 40 lines later, their ends bouncing off the edges, until Ctrl-C (`con.text()` for text again) |
+| `XTYPER` | `let xt = os.load("XTYPER")`, then `xt.run()` | a port of Beagle Bros' XTYPER (Bert Kersey, 1982, from *Apple Mechanic*): type onto hi-res page 1 in up to three shape-table fonts in Beagle's layout, such as `GARAMOND`, from a menu that also clears, loads and saves the picture and lists the disk. Return from the menu starts typing; Ctrl-R goes back to it. While typing: the arrows (or Ctrl-H and Ctrl-U) move a character, Ctrl-K and Ctrl-L a dot left and right, Ctrl-A and Ctrl-Z a line up and down, Ctrl-S and Ctrl-X a dot; Esc switches capitals to small letters; Ctrl-P, Ctrl-Q and Ctrl-T type `[`, `\` and `_`; Ctrl-B erases a column of dots and moves back one, Ctrl-E the character the cursor touches, Ctrl-W the line; Ctrl-F changes the font, Ctrl-O the colour, and Ctrl-G draws a grid, or removes it. Q in the menu returns; `xt.run()` again goes on with the fonts loaded, which are in `xt`'s fields, as the rest of its state is. (The original's drive number is the prefix here, and it can't lock files) |
 
 ### os
 

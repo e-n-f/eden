@@ -114,7 +114,7 @@ not. `src/lang/zp.s` has every address, with comments.
 | $02–$14 | The interpreter: the value registers `R0`–`R2`, `SKIPN`, `TOKP`, `IV`; the collector's `GV` |
 | $15–$1F | EDEN.SYSTEM's `gr` |
 | $20–$4F | The Monitor. ProDOS uses $3A–$4F as scratch, so nothing kept between calls may be there. The collector borrows A1–A4 ($3C–$43) and $4C–$4D, and `gr` uses $26–$27 as Applesoft does |
-| $50–$87 | The interpreter (Applesoft's old zero page): `ENV`, `FENV`, the method and loop state, `HEAPLIM` and `VSFLR` ($85, $86: the heap's and the value stack's limits at memory blocks), `LISTV` and `LISTK`; the running code (`CODEBV`, `CODEBLK`, `FRAMEV`) at $60–$62 and $65–$66; the collector's `GTAG` and `GQ` at $67–$69 and `fp.s`'s `INDEX` at $5E. EDEN.SYSTEM's `MP` (a memory block, or its heap walk) and `HP` (its hooks' pointer) at $88–$8B. The editor's `ENA` and `ENB` at $8E–$8F (and the lister's `LDEP` and `LBLK` at $EB–$EC, `LHB` at $6F and `LHF` at $F6). `JOINF` at $54 (bit 7 set while `to.str`'s capture is `join`'s). `LROWS` at $59. A few bytes are free ($5A–$5B, $63–$64, and $0C–$0D, $BC and $EA elsewhere; EDEN.SYSTEM uses $8C–$8D) |
+| $50–$87 | The interpreter (Applesoft's old zero page): `ENV`, `FENV`, the method and loop state, `HEAPLIM` and `VSFLR` ($85, $86: the heap's and the value stack's limits at memory blocks), `LISTV` and `LISTK`; the running code (`CODEBV`, `CODEBLK`, `FRAMEV`) at $60–$62 and $65–$66; the collector's `GTAG` and `GQ` at $67–$69 and `fp.s`'s `INDEX` at $5E. EDEN.SYSTEM's `MP` (a memory block, or its heap walk) and `HP` (its hooks' pointer) at $88–$8B. The editor's `ENA` and `ENB` at $8E–$8F (and the lister's `LDEP` and `LBLK` at $EB–$EC, `LHB` at $6F and `LHF` at $F6). `JOINF` at $54 (bit 7 set while `to.str`'s capture is `join`'s). `LROWS` at $59 and `CODEPG` at $5B. A few bytes are free ($5A, $63–$64, and $0C–$0D, $BC and $EA elsewhere; EDEN.SYSTEM uses $8C–$8D) |
 | $90–$AD | The floating point (`fp.s`); $A0, $A2, $AA and $AB in it are free |
 | $AE–$B0 | Free |
 | $B1–$C6 | The parser's brackets, the editor, the lister and `to.val` |
@@ -125,7 +125,7 @@ not. `src/lang/zp.s` has every address, with comments.
 | $0340–$034E | `indexOf`'s saved views, `to.str`'s capture state, `math.rnd`'s state, the parser's `BBASE` and `SDEPTH` |
 | $0350–$0369 | `PKGRAM`: the six packages' tables, then `VSTOPH` and the hooks: `GCHOOK`, `PRHOOK`, `SIDXHK` (a string's `indexOf`), and the heap's for memory blocks, `HOLEHK` and `PLACEHK` (copied from the ROM by `COLD`, or put there by EDEN.SYSTEM) |
 | $0400–$07FF | Text page 1: the screen, which is also the editor's text |
-| $0800–$0FFF | `CODEBUF`: the tokens of the entry being parsed and run (the limit on one entry) |
+| $0800–$0FFF | `CODEBUF`: the tokens of the entry being parsed and run (the limit on one entry; `to.val`'s code goes in the heap) |
 | $1000–$110F | The parser's tables: where each local's name is in the code (`SCOPES`) and where each nested function's names start (`FBASE`) |
 | $1110–$117F | Free in Eden; EDEN.SYSTEM keeps most of its variables there (`LOWV`), which its loader zeroes |
 | $1180–$11FF | The collector's variables |
@@ -432,8 +432,11 @@ keyboard is looked at on each pass of a loop (`RUNBODY`) and in each
 call (`CALL`). With no key waiting the check is 19 cycles, against
 thousands for a pass or a call: the empty counting loop in "Speed" is
 0.4% slower for it, and `fib(15)` 0.2%. A key other than Ctrl-C is left
-waiting for the editor or `con.input`. A long built-in, such as `join` of a big
-list, isn't stopped until it ends. 29 bytes.
+waiting for the editor or `con.input`. Printing checks too, at each
+value (`PRVAL`) and each character of a string (`PRQSTR`, `PRSA`, and
+`join`'s), so a long print stops, whether to the screen, `to.str` or
+`os.save`. Otherwise a long built-in, such as `join` of a big list,
+isn't stopped until it ends. 29 bytes, and 12 for printing.
 
 ### Methods and packages
 
@@ -489,9 +492,16 @@ with its top bit flipped (`PRJOIN`), so all 8 bits come back, and
 anything else is printed as `to.str` prints it. The position is kept on
 the 6502 stack, and the list found afresh from the value stack each
 time, as `to.str` may collect between its passes. `to.val` parses its string as an entry is
-parsed, to code after the running line's, then runs it there; the
-caller's place in the code is saved on the 6502 stack. Names in it are
-globals, whatever function calls it.
+parsed, but into the heap rather than `CODEBUF`: into the free memory
+past `HEAPNX`, up to the next memory block or a page below the value
+stack (`TVROOM`), collecting first if that looks short. Nothing is
+allocated while it parses, so once it has, `TVAL` makes that memory a
+block of bytes there, as long as the code, and runs it as a code block,
+as a function's code runs. `EMIT` counts the pages the code may still
+start in `CODEPG` (8 for `CODEBUF`, set by `LOOP`). The caller's place in
+the code is saved on the 6502 stack, and its environment on the value
+stack: the string's code gets its own (`PENV`), for its locals. Names in
+it are otherwise globals, whatever function calls it.
 
 ### Printing
 
