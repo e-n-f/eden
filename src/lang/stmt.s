@@ -397,7 +397,9 @@ BODY:           jsr     FIXBLK          ; (a block, not a dict)
 ; is from those 2 bytes, for SKIPQ.  While parsing, room for them is
 ; made here and they are filled in at the end.  A block skipped at run
 ; time is jumped over by SKIPQ.  The block's names are scoped
-; (SCOPEIN, SCOPEOUT).  Ends past the T_ENDBLK.
+; (SCOPEIN, SCOPEOUT).  Ends past the T_ENDBLK.  (Its callers only come
+; here at a T_BLOCK, and STMTS and SKIPQ stop at the T_ENDBLK, so NEXT
+; goes past each without checking it.)
 ; HOT: 1.8% of the time in qsort (2% in a counting loop).  Measure
 ; before making it slower (docs/implementation.md, "Speed").
 BLOCK:          jsr     SKIPQ           ; (skipping it while running: past
@@ -410,8 +412,7 @@ BLOCK:          jsr     SKIPQ           ; (skipping it while running: past
                 beq     @run
                 jsr     EMIT            ; (room for it)
                 jsr     EMIT
-@run:           lda     #T_BLOCK
-                jsr     EXPECT          ; past T_BLOCK and its 2 bytes
+@run:           jsr     NEXT            ; past T_BLOCK and its 2 bytes
                 jsr     SCOPEIN         ; its own names
                 pha                     ; (A = the enclosing BBASE)
                 lda     #T_ENDBLK
@@ -435,8 +436,7 @@ BLOCK:          jsr     SKIPQ           ; (skipping it while running: past
                 sbc     PTR2 + 1
                 ldy     #1
                 sta     (PTR2),y
-@end:           lda     #T_ENDBLK       ; past the T_ENDBLK
-                jmp     EXPECT
+@end:           jmp     NEXT            ; past the T_ENDBLK
 SYN2:           jmp     SYNERR
 
 ; RUNBODY: run a loop body (with SKIPN 0).  Z set if break ended it.
