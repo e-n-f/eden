@@ -185,21 +185,19 @@ TKARG:          jsr     ENVTOR0
         .segment "LANGCX"
 ; (COPYV0 copies each key, moving SA and PTR2 on, and SAIDX skips its
 ; value: IDX = 3.  So it is slow, but to.keys is rare.)
-GLOBKEY:        lda     #3
-                sta     IDX
-                stz     IDX + 1
+GLOBKEY:        stz     IDX + 1
                 stz     SAL + 1
-@key:           lda     LEN             ; one key for each element
-                ora     LEN + 1
+@key:           lda     LEN             ; one key for each element: LEN
+                bne     @1              ; counts them down
+                lda     LEN + 1
                 beq     @done
+                dec     LEN + 1
+@1:             dec     LEN
                 lda     #3              ; key, to element
                 sta     SAL
+                sta     IDX
                 jsr     COPYV0
                 jsr     SAIDX           ; the next key: past its value
-                lda     LEN
-                bne     @2
-                dec     LEN + 1
-@2:             dec     LEN
                 bra     @key
 @done:          rts
         .popseg
