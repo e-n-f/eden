@@ -1,0 +1,35 @@
+{"class": {"words": (sorter) => {
+  return [for (let i in 26)[for (let i in math.rnd(5) + 5) to.chr(math.rnd(26) + 65)].join()]
+}, "sort": (sorter) => {
+  let as = sorter.words()
+  con.print(as)
+  let n = as.length()
+  let bs = [for (let i in n) ""]
+  let a = [for (let i in 26) 0]
+  let b = [for (let i in n) - 1]
+  for (let x in 0, n) {
+    b[x] = to.code(as[x][0]) - 65
+    a[b[x]] = a[b[x]] + 1
+  }
+  let y = 0
+  for (let x in 0, 26) {
+    let e = y
+    y = y + a[x]
+    a[x] = e
+  }
+  for (let x in 0, n) {
+    y = a[b[x]]
+    for (;;) {
+      if (bs[y] == "") {
+        bs[y] = as[x]
+        break
+      } else if (bs[y] > as[x]) {
+        let ts = bs[y]
+        bs[y] = as[x]
+        as[x] = ts
+      }
+      y += 1
+    }
+  }
+  con.print(bs)
+}}}
