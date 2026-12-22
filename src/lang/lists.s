@@ -112,24 +112,22 @@ GETP2:          ldy     #2
                 rts
 
 ; R0 = a new list of CNT elements, with room for exactly that many (and
-; OBJ points at it).  PTR2 points at its first element.  The elements
+; OBJ points at it, LEN = CNT).  PTR2 points at its first element.  The elements
 ; are 0 until the caller fills them in.  CNT = 0 makes a list with no
 ; block (and leaves PTR2 alone).  16,384 or more is out of memory, as
 ; the block's size wouldn't fit in 16 bits.
 NEWLIST:        lda     #TG_LIST
                 jsr     NEWOBJ          ; length 0, block null
-                lda     CNT + 1
+                lda     CNT + 1         ; LEN = CNT (NEWOBJ made it 0)
                 cmp     #$40            ; 3 * $4000 + 3 is past 64K
                 bcs     @mem
+                sta     LEN + 1
                 ora     CNT
                 beq     @done
                 lda     CNT
-                sta     IDX
                 sta     LEN
-                lda     CNT + 1
-                sta     IDX + 1
-                sta     LEN + 1
                 jsr     SETLEN
+                jsr     LENIDX
                 jsr     TIMES3          ; the block: 3 * CNT + 3 bytes
                 ldx     #PTR2 - 1       ; (PTR2 + HDRLEN, as for a
                 jsr     PAYLD           ; payload)

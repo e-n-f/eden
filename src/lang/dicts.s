@@ -25,24 +25,20 @@
 ; R0 = a new, empty dict.
 NEWDICT:        lda     #TG_DICT
 ; R0 = a new list or dict (type A; both are LISTSIZE bytes): no values,
-; and no block.  OBJ points at it too.  ALLOCH zeroes it, so the count is
-; the integer 0 already; the block is made null (TG_CONST, C_NULL = 0).
+; and no block.  OBJ points at it too, and LEN = 0 (LISTINFO).  ALLOCH
+; zeroes it, so the count is the integer 0 already; the block is made
+; null (TG_CONST, C_NULL = 0).
                 .assert DICTSIZE = LISTSIZE, error, "NEWOBJ: one size"
                 .assert C_NULL = 0, error, "NEWOBJ: null"
 NEWOBJ:         ldx     #LISTSIZE
                 stx     T0
                 stz     T1
-                jsr     ALLOCH
-                tax                     ; (the type)
+                jsr     ALLOCH          ; (returns the type)
+                jsr     SETR0           ; R0 = it
                 lda     #TG_CONST       ; no block: null
                 ldy     #L_BLK
                 sta     (PTR1),y
-                lda     PTR1
-                sta     OBJ
-                lda     PTR1 + 1
-                sta     OBJ + 1
-                txa
-                jmp     SETR0
+                jmp     LISTINFO        ; OBJ = it (and LEN = 0)
 
 ; Find key R1 in the dict at OBJ (LEN values), or (LFIND) the value R1 in
 ; the list at OBJ.  C set if it is there, with IDX its position.  Uses R0
