@@ -20,6 +20,10 @@ BOOT=${EDEN_TESTBOOT:-10}
 # EDEN_TESTRAM: set when testing the RAM build (make testram), whose heap
 # is 2 pages shorter (a few results that show the heap's layout differ).
 RAMB=${EDEN_TESTRAM:-}
+if [ -n "$RAMB" ]; then HEAPEND=71; else HEAPEND=152; fi
+# The tests of the ROM alone, without EDEN.SYSTEM (or its memory use):
+# not for the RAM build, which is always on its disk.
+NODISK="string methods|collector, more than 24K|the mark stack overflows|os without a disk|gr without a disk"
 
 screen() {
     if [ -n "$RAMB" ]; then             # (the RAM build: only on its disk)
@@ -44,6 +48,9 @@ diskscreen() {
 # check NAME TYPED EXPECTED [SECONDS]: EXPECTED is the screen between the
 # banner and the final prompt, SECONDS (default 2) after the typing ends.
 check() {
+    if [ -n "$RAMB" ] && printf "%s\n" "$NODISK" | tr '|' '\n' | grep -qxF "$1"; then
+        echo "SKIP: $1 (the ROM without a disk)"; return
+    fi
     out=$(${SCREEN:-screen} "$2" "$4" | sed -n '/^----- screen/,/^-\{18\}$/p' | grep -v '^-----' |
           sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')
     got=$(printf "%s\n" "$out" | sed '1,/^EDEN$/d' | sed '$d')
@@ -2932,7 +2939,7 @@ let h = gr.page(2)
 >for (let i = 0; i < 400; i += 1) {
 +  j = [i, i, i, i, i] }
 >[k[49], p(243), k.length()]
-[[199, "t199"], '"${RAMB:+71}${RAMB:-152}"', 50]
+[[199, "t199"], '"$HEAPEND"', 50]
 >g = null; t = null
 >let h = gr.page(2)
 >[p(133), p(134), p(243), k[0]]
