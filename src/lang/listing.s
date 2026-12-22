@@ -366,15 +366,17 @@ LLITTAB:        .word   LINT, LINT, LFLOAT, LSTR ; (N_HEX is unused)
 
 ; An integer literal: its value as a number, printed as FOUT writes it.
 LINT:           jsr     EINT            ; (R0 is free: the lister's
-                ldx     #R0             ; callers are done with it)
-                jsr     INT2FAC
+                                        ; callers are done with it)
+; Print the number in R0 (also PRVAL's, ops.s, for numbers).
+LR0OUT:         ldx     #R0
+                jsr     VAL2FAC
                 bra     LFOUT
 
 ; A float literal: the 4 bytes at TOKP into the FAC.
 LFLOAT:         lda     TOKP
                 ldy     TOKP + 1
                 jsr     MOVFM
-; Print the FAC (also PRVAL's, ops.s, for numbers).
+; Print the FAC.
 LFOUT:          jsr     FOUT
                 jmp     STROUT
 

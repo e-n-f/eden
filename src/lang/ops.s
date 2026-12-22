@@ -250,9 +250,7 @@ PRVAL:          tsx                     ; lists in lists
                 lda     R0
                 jsr     ISNUM
                 bcs     @notnum
-                ldx     #R0
-                jsr     VAL2FAC
-                jmp     LFOUT
+                jmp     LR0OUT          ; a number (listing.s)
 @notnum:        jsr     VIEWR0
                 bcc     PRQSTR          ; a string
                 lda     R0
