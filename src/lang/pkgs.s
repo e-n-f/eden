@@ -782,18 +782,18 @@ MRTS:           rts
 
 ; math.rnd(): a float from 0 to 1; math.rnd(n): a whole number from 0 to
 ; n - 1.  A 16-bit xorshift, seeded from the Monitor's keyboard count.
-; The state, 1 to 65535, as an integer in IV, made a float and divided by
-; 65536 (16 off the exponent): so never exactly 0 or 1.  With n, it is
+; The state, 1 to 65535, as an integer, made a float and divided by
+; 65536 (16 off the exponent): so never exactly 0 or 1.  The integer is
+; read where it is, as a value whose tag is SKIPN, just before RNDS in
+; zero page: 0, a positive integer's, as a handler runs only when
+; evaluating (DOMCALL's IFRUN).  With n, it is
 ; floor(that * n); n isn't checked otherwise (a negative n gives n to -1,
 ; and a float works too).
+                .assert RNDS = SKIPN + 1, error, "MRND"
 MRND:           jsr     RNDNEXT
-                stz     IV              ; / 65536
-                sta     IV + 2
-                lda     RNDS
-                sta     IV + 1
-                ldx     #IV
+                ldx     #SKIPN          ; (tag 0, then RNDS)
                 jsr     INT2FAC
-                lda     X1
+                lda     X1              ; / 65536
                 sec
                 sbc     #16
                 sta     X1
