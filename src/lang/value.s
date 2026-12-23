@@ -503,6 +503,10 @@ GETCH:          lda     SAL,x           ; one fewer left: the low byte
 @2:             clc
 GETEND:         rts                     ; (COPYV's end too)
 
+; Copy view SA, then view SB, to PTR2.
+COPYAB:         jsr     COPYV0
+                ldx     #SB - SA
+                .byte   $2C             ; (skip the LDX: a BIT of $00A2)
 ; Copy the rest of view X (COPYV0: SA) to PTR2, moving PTR2 on.
 COPYV0:         ldx     #0
 COPYV:          jsr     GETCH
@@ -547,11 +551,6 @@ CONCAT:         lda     SAL             ; CNT = the total length
                 lda     (PTR1)          ; the tag is the header's type
                 bra     SETR0
 @long:          jmp     LONGERR
-
-; Copy view SA, then view SB, to PTR2.
-COPYAB:         jsr     COPYV0
-                ldx     #SB - SA
-                bra     COPYV
 
 ; Allocate a heap string of CNT characters (3 or more).  PTR1 is the
 ; object, and PTR2 is where the characters go.
