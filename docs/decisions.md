@@ -606,7 +606,10 @@ dict entry, whose key and value may each be long. Measuring costs 78
 bytes more than that. Measuring every item printed it twice, which
 made `to.str` of a list or dict about a third slower; so it measures
 only with fewer than 64 columns left, which on the screen is always,
-and `to.str` is as fast as before. Now the prompt and `con.print` break a long list
+and `to.str` is as fast as before. Asking whether to split a string at
+each character was slower too, by about a third for a long string, so
+`PRQSTR` counts down the characters that surely fit (`QCNT`), 20 bytes
+more: 70 bytes more than the separate rules in all. Now the prompt and `con.print` break a long list
 too, after a `,` instead of the screen wrapping it mid-number. And as
 the lister breaks `to.str`'s rows, `os.save`'s breaking routine and
 its state went from EDEN.SYSTEM's resident part, 61 bytes.
