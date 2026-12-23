@@ -572,6 +572,12 @@ FOR:            jsr     NEXTLP          ; past "for (" (A = TOK)
                 stz     STMTOK          ; set if init is "name" before in
                 cmp     #T_SEMI
                 beq     @semi           ; no init
+                cmp     #T_IN           ; for (in coll): no variable, so
+                bne     @init           ; null in the name's place
+                jsr     ENULL
+                jsr     PUSHV
+                bra     FORIN
+@init:
                 jsr     STMT            ; the init (not a block)
                 bcs     SYN2
                 lda     TOK
@@ -623,7 +629,8 @@ FOR:            jsr     NEXTLP          ; past "for (" (A = TOK)
                 pla
                 rts
 
-; FORIN: for (name in coll) block, or for (name in start, coll) block.
+; FORIN: for (name in coll) block, or for (name in start, coll) block,
+; or either without the name (FOR pushes null in its place).
 ; The name is on the value stack (as a TG_NAME value, pushed by POSTFIX
 ; or by STMT's let), and the current token is in.  The position in the
 ; collection (an integer: start, or 0) and the collection are pushed
@@ -658,10 +665,12 @@ FORIN:          jsr     NEXT            ; past in
                 jsr     R0TOR2          ; set the variable
                 ldy     #8              ; (R1 = the name, the value
                 jsr     PEEKY           ; whose last byte is 8 from the
-                jsr     R0TOR1          ; top)
+                cmp     #TG_NAME        ; top; A = its tag; null: there
+                bne     @run            ; is none, for (in coll))
+                jsr     R0TOR1
                 jsr     NAMEABS         ; (an address again: dicts.s)
                 jsr     SETVAR
-                jsr     RUNBODY
+@run:           jsr     RUNBODY
                 beq     @done           ; break
                 jsr     GOTOTOP         ; back to the body's start
                 bra     @iter
