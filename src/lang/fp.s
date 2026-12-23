@@ -81,7 +81,7 @@ NK      = $A3                           ; FOUT: the significant digits
 ESG     = $A4                           ; FIN: the exponent's sign
 FSAVE   = $A6                           ; a saved FAC (4 bytes)
 RL      = $AC                           ; FOUT: X1 times 77, its low byte
-SDV     = $AD                           ; SCALE: $FF to divide
+SDV     = $AD                           ; SCALE: 4 to multiply, 6 to divide
 FBUFFR  = $0100                         ; FOUT builds its text here,
 DIGBUF  = $0119                         ; and the digits here (7, and
                                         ; one more before them)
@@ -465,12 +465,17 @@ MOVMF:          stx     INDEX
 ; time), or divided by it if A is negative: each step is one rounding,
 ; and 10^1 to 10^8 are exact.  Clobbers the ARG, X and Y.  (Here, away
 ; from the other decimal routines below, to be in reach of ZEROF.)
-SCALE:          stz     SDV             ; (N already as A)
+; SDV is the operation, as an index into FOPTAB (value.s): 4 for WFMUL
+; or 6 for DIVIDE (which, as the power of ten is never 0, goes on to
+; WFDIV).
+SCALE:          ldx     #4              ; multiply,
+                tay                     ; (Y = A, for its sign at @big)
                 bpl     @pos
                 eor     #$FF            ; (A = -A)
                 inc     a
-                dec     SDV
-@pos:           cmp     #64
+                ldx     #6              ; or divide
+@pos:           stx     SDV
+                cmp     #64
                 bcs     @big
                 sta     SN2
                 ldx     #0
@@ -483,12 +488,9 @@ SCALE:          stz     SDV             ; (N already as A)
                 adc     #<(POW10 - 1)
                 ldy     #>POW10
                 jsr     MOVFM
-                bit     SDV
-                bpl     @mul
-                jsr     WFDIV
-                bra     @done
-@mul:           jsr     WFMUL
-@done:          plx
+                ldx     SDV             ; FAC = ARG * or / FAC
+                jsr     FOPJMP
+                plx
 @next:          inx                     ; the next power
                 inx
                 inx
@@ -496,9 +498,9 @@ SCALE:          stz     SDV             ; (N already as A)
                 lda     SN2
                 bne     @bit
                 rts
-@big:           ldy     X1              ; 0 stays 0 (0e99 is 0)
+@big:           lda     X1              ; 0 stays 0 (0e99 is 0)
                 beq     ZEROF
-                bit     SDV             ; 10^64 or more: overflow; 10^-64
+                tya                     ; 10^64 or more: overflow; 10^-64
                 bmi     ZEROF           ; or less: 0
                 jmp     OVFL
 
@@ -540,11 +542,10 @@ TOINT:          stz     E
                 sta     M1,x
                 dex
                 bne     @byte
-                asl     a               ; (A is M1: its sign fills M1)
-                lda     #0
-                adc     #$FF
-                eor     #$FF
-                sta     M1
+                and     #$80            ; (A is M1: its sign fills M1,
+                bpl     @fill           ; 0 or $FF)
+                lda     #$FF
+@fill:          sta     M1
                 bra     @loop
 @bit:           jsr     RTAR
                 bra     @loop

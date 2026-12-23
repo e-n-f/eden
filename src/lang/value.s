@@ -356,6 +356,8 @@ VAL2FAC:        lda     0,x
 @int:           jmp     INT2FAC
 
 ; The routines of fp.s, each FAC = ARG op FAC, indexed by X in FLOATOP.
+; (SCALE, fp.s, calls WFMUL and DIVIDE through FOPJMP too, with X = 4
+; and 6.)
 FOPTAB:         .word   WFADD, WFSUB, WFMUL, DIVIDE
 FOPJMP:         jmp     (FOPTAB,x)
 
