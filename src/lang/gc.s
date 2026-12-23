@@ -318,7 +318,7 @@ GSIZE:          ldy     #1
                 iny
                 lda     (GV),y
                 sta     GS + 1
-                rts
+GSRTS:          rts                     ; (WALK's end too)
 
 ; Call (WVEC), A (low) X (high), with GV at each object in the heap, up
 ; to HEAPNX.  The routine may clobber A, X, Y, GS and anything but GV.
@@ -330,13 +330,12 @@ WALK:           sta     WVEC
                 stx     WVEC + 1
                 jsr     START2          ; GV = the start of the heap
 @loop:          jsr     ATEND2
-                bcs     @rts
+                bcs     GSRTS
                 jsr     @call
                 jsr     GSIZE           ; GS, after the call
                 jsr     NEXTGV
                 bra     @loop
 @call:          jmp     (WVEC)
-@rts:           rts
 
 ; Call (GVEC) with GQ at each value of the object from GP to GE, if it is
 ; one that holds values (lists, dicts, closures and blocks of values).
@@ -414,7 +413,7 @@ INHEAP:         lda     GR              ; below HEAPNX?
                 cmp     #>HEAPLO        ; not: it is a page start)
                 rts
 ; Return with C clear (also the end of INHEAP, MARKV and RESCAN when
-; there is nothing to do).
+; there is nothing to do, and of DRAIN).
 NOTIN:          clc
                 rts
 
@@ -424,9 +423,9 @@ NOTIN:          clc
 ; low byte borrows from the high byte just when the low byte is 0.)
 DRAIN:          lda     GSP             ; (MSTK is at a page start)
                 bne     @pop            ; empty when GSP is back at MSTK
-                lda     GSP + 1
-                cmp     #>MSTK
-                beq     @rts
+                lda     GSP + 1         ; (and then return through NOTIN:
+                cmp     #>MSTK          ; nothing needs DRAIN's C)
+                beq     NOTIN
                 dec     GSP + 1         ; (the borrow)
 @pop:           dec     GSP             ; GSP -= 2
                 dec     GSP
@@ -437,7 +436,6 @@ DRAIN:          lda     GSP             ; (MSTK is at a page start)
                 sta     GP + 1
                 jsr     GPFLDS
                 bra     DRAIN
-@rts:           rts
 
 ; Mark the object the value at GQ points to, if it is in the heap.
 MARKV:          jsr     HEAPV

@@ -494,7 +494,7 @@ GETCH:          lda     SAL,x           ; one fewer left: the low byte
                 bne     @1              ; is enough unless it is 0, and
                 lda     SAL + 1,x       ; then the length is 0 (the end)
                 sec                     ; if the high byte is 0 too
-                beq     @end
+                beq     GETEND
                 dec     SAL + 1,x
 @1:             dec     SAL,x
                 lda     (SA,x)          ; the character
@@ -502,18 +502,17 @@ GETCH:          lda     SAL,x           ; one fewer left: the low byte
                 bne     @2
                 inc     SA + 1,x
 @2:             clc
-@end:           rts
+GETEND:         rts                     ; (COPYV's end too)
 
 ; Copy the rest of view X (COPYV0: SA) to PTR2, moving PTR2 on.
 COPYV0:         ldx     #0
 COPYV:          jsr     GETCH
-                bcs     @done
+                bcs     GETEND
                 sta     (PTR2)
                 inc     PTR2
                 bne     COPYV
                 inc     PTR2 + 1
                 bra     COPYV
-@done:          rts
 
 ; Make a string value in R0 from the view SA.
 MKSTR:          stz     SBL             ; (SB empty: nothing to add)
