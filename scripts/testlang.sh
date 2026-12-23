@@ -1582,14 +1582,16 @@ c[0].w(0)
 >c = [{
 +    "w": (s) => {
 +      return 1
-+    }, "v": 2
++    },
++    "v": 2
 +  }
 +]
 >c
 [{
     "w": (s) => {
       return 1
-    }, "v": 2
+    },
+    "v": 2
   }
 ]
 >c[0].w(0)
@@ -1747,16 +1749,13 @@ l{^E}{WAIT1}{LEFT}, 4{RIGHT}{RET}{WAIT1}l
 let m = [1111111, 2222222, 3333333,\n4444444, 5555555, 6666666]
 m{^E}{WAIT1}{RET}{WAIT1}m[5]\n' \
 '+  } else {
-+    return [x, -1, "a long string"] }}
->g = (x) => {
-+  if (x > 255) {
-+    return {"a": x > 9 ? 1 : -2}
-+  } else {
 +    return [x, -1, "a long string", 0]
 +  }
 +}
 >[g(1), g(256).a]
-[[1, -1, "a long string", 0], 1]
+[[1, -1, "a long string", 0],
+  1
+]
 >let l = [1, "two", 3]
 >l = [1, "two", 3, 4]
 >l
@@ -2099,7 +2098,7 @@ check "to.str rows of long items" 'let s = "0123456789"
 >s += s
 >let t = to.str([s, s, s])
 >[t.length(), t.indexOf("\n")]
-[375, 248]
+[377, 124]
 >to.val(t)[2] == s
 true' 6
 
@@ -2386,7 +2385,7 @@ true
 >[m.length(), m[2] == s]
 [3, true]
 >os.readfile("S").indexOf("\n")
-251' 6
+94' 6
 
 # A string that won't fit on its row goes on on the next (" +), as with
 # to.str: here a row of 98 and a string printed as
@@ -2408,7 +2407,7 @@ true
 >os.load("S")[1] == s
 true
 >os.readfile("S").indexOf("\n")
-251' 6
+94' 6
 
 # A statement of 400 characters, with no ", ", in a function: os.save
 # breaks its row after an operator, as the lister does on the screen (a

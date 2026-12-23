@@ -304,10 +304,9 @@ MGO:            jmp     (T0)
 ; COUT while MEASURE measures: CSW points here.  It prints nothing, and
 ; counts down the room left; at none, the text doesn't fit.
 LCOUNT:         dec     MLIM
-                bne     MGORTS
-                sec                     ; it doesn't fit
-                bcs     MEND
-MGORTS:         rts
+                bne     MEARTS
+MNOFIT:         sec                     ; it doesn't fit (also from
+                bcs     MEND            ; PRVCHK, main.s)
 
         .pushseg
         .segment "LANG2"                ; (for room)

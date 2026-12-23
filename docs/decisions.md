@@ -623,8 +623,14 @@ item that broke into rows leaves more room after it, and so counts
 too). The flag for the next item is bit 7 of the bracket `PRLIST` keeps
 on the stack, which `PRCH` sets anyway when it prints the closing one.
 Starting a new row after an item that had to start one was tried too,
-but in a list of numbers it left one alone on its row. 47 bytes,
-leaving 10 in $D000–$F7FF.
+but in a list of numbers it left one alone on its row. 47 bytes.
+
+As each item is now measured, a Ctrl-C (or a "too complex" error) was
+likely to come while `MEASURE` measured, with the output going to its
+counter: the error message went there too, and the counter then
+returned to a stack that was gone. Now `OUTRST`, which every error
+calls, sends the output back to the screen (the Monitor's `SETVID`) if
+it was measuring. 6 bytes more, leaving 4 in $D000–$F7FF.
 
 ## Counting and ranges in `for (x in …)`, `join` in place of `slice`
 

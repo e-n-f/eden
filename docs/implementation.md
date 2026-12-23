@@ -546,7 +546,10 @@ the printing moves (`LSAVES`: the lister's state, `PRLIST`'s `IDX` and
 saved on the stack and put back. So measuring a long item costs no more
 than a row of it. When `LBREAK` would start a new row, what comes
 before fits, and it returns the same way. Measuring is never nested:
-while it measures, `MEASURE` says it fits. Nor does it measure with 64
+while it measures, `MEASURE` says it fits. An error while it measures
+(Ctrl-C, or "too complex") finds the output going to the counter:
+`OUTRST`, which every error calls, sends it back to the screen
+(`SETVID`). Nor does it measure with 64
 columns or more left, which happens only in `to.str`'s rows: what can't
 break its own rows is shorter than that, and measuring every item there
 made `to.str` of a list about a third slower.
