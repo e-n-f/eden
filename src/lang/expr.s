@@ -460,6 +460,41 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
                 rts
 EXSYN:          jmp     SYNERR          ; (POSTFIX's and PRIMARY's)
 
+; DOFUNC: T_FUNC at TOKP, when running (from PRIMARY, which follows, so
+; that it can branch here; the rest of funcs.s is in funcs.s): R0 = a new
+; closure (unless skipping), and go on after the function: the length
+; operand (at TOKP + 2) is added to TOKP, the first operand's address.
+; The closure's offset is the token's offset in the running code block
+; (HERE); the block (CODEBV) is a root, which the collector moves.
+DOFUNC:         ldx     SKIPN
+                bne     @skip
+                jsr     HERE            ; the T_FUNC token: T2, T3 =
+                sta     T2              ; its offset in the block
+                sty     T3
+                lda     #FUNCSIZE
+                sta     T0
+                stz     T1
+                lda     #TG_FUNC
+                jsr     ALLOCR0         ; (keeps T1, 0)
+                ldy     #F_ENV          ; its values, from DOFTAB
+@val:           ldx     DOFTAB - F_ENV,y
+                lda     0,x
+                sta     (PTR1),y
+                iny
+                cpy     #FUNCSIZE
+                bne     @val
+@skip:          ldy     #2              ; skip the function (SKIPY,
+                jmp     SKIPY           ; stmt.s: DOFUNC only runs as code
+                                        ; does, so RDTOK is NEXT here)
+
+; DOFTAB: where a closure's values come from, the zero-page address of
+; each byte from F_ENV to the end: the environment (FENV), the code block
+; (CODEBV, TG_BYTES, and CODEBLK) and the offset (an integer: T1 is 0,
+; its tag; T2, T3 the offset).
+DOFTAB:         .byte   FENV, FENV + 1, FENV + 2, CODEBV, CODEBLK, CODEBLK + 1
+                .byte   T1, T2, T3
+                .assert * - DOFTAB = FUNCSIZE - F_ENV, error, "DOFTAB"
+
 ; PRIMARY: a literal, a list or dict literal, a function, or a
 ; parenthesized expression; R0 = its value (unless skipping), and the
 ; current token is the one after it.  (A name is handled by POSTFIX.)
@@ -470,9 +505,7 @@ PRIMARY:        lda     TOK
                 cmp     #T_LP
                 beq     @paren
                 cmp     #T_FUNC         ; (a function at run time: the
-                bne     @nofn           ; parser made its ( T_FUNC)
-                jmp     DOFUNC
-@nofn:
+                beq     DOFUNC          ; parser made its ( T_FUNC)
                 cmp     #T_LB
                 beq     @coll
                 cmp     #T_LBRACE

@@ -312,6 +312,37 @@ FIXTOK:         cpx     TOK
                 jsr     EMIT            ; write A over it
 @done:          lda     TOK
                 rts
+
+; A block's names (or a for's), while parsing.  SCOPEIN: they start at
+; the next name: BBASE = NNAMES, and A = the enclosing block's BBASE, to
+; be pushed and handed back to SCOPEOUT.  DECLARE (funcs.s) only looks
+; for duplicates from BBASE up, so an inner let may hide an outer one.
+; SDEPTH counts the blocks we are in: at the prompt, a let in a block is
+; a local of the entry rather than a global.
+; SCOPEOUT, with that A: the names declared since SCOPEIN can't be found
+; any more (each SCOPES entry is pointed at NOTAB, an empty name, which
+; never matches), but each keeps its slot, which a closure made in the
+; block may still use.  BBASE goes back to the enclosing block's.
+; (At run time there are no new names, so this does nothing but move
+; BBASE and SDEPTH; SDEPTH may drift, as a return leaves blocks without
+; SCOPEOUT: LOOP clears it.)
+SCOPEIN:        inc     SDEPTH
+                lda     BBASE
+                ldx     NNAMES
+                stx     BBASE
+                rts
+SCOPEOUT:       dec     SDEPTH
+                ldx     BBASE           ; X = this block's first name
+                sta     BBASE
+@hide:          cpx     NNAMES
+                bcs     @rts
+                lda     #<NOTAB
+                sta     SCOPES,x        ; (low bytes, then high at +$80)
+                lda     #>NOTAB
+                sta     SCOPES + $80,x
+                inx
+                bra     @hide
+@rts:           rts
         .segment "LANG2"
 
 ; ---------------------------------------------------------------------------
@@ -700,34 +731,3 @@ IDXGE:          lda     IDX
                 lda     IDX + 1
                 sbc     LEN + 1
                 rts
-
-; A block's names (or a for's), while parsing.  SCOPEIN: they start at
-; the next name: BBASE = NNAMES, and A = the enclosing block's BBASE, to
-; be pushed and handed back to SCOPEOUT.  DECLARE (funcs.s) only looks
-; for duplicates from BBASE up, so an inner let may hide an outer one.
-; SDEPTH counts the blocks we are in: at the prompt, a let in a block is
-; a local of the entry rather than a global.
-; SCOPEOUT, with that A: the names declared since SCOPEIN can't be found
-; any more (each SCOPES entry is pointed at NOTAB, an empty name, which
-; never matches), but each keeps its slot, which a closure made in the
-; block may still use.  BBASE goes back to the enclosing block's.
-; (At run time there are no new names, so this does nothing but move
-; BBASE and SDEPTH; SDEPTH may drift, as a return leaves blocks without
-; SCOPEOUT: LOOP clears it.)
-SCOPEIN:        inc     SDEPTH
-                lda     BBASE
-                ldx     NNAMES
-                stx     BBASE
-                rts
-SCOPEOUT:       dec     SDEPTH
-                ldx     BBASE           ; X = this block's first name
-                sta     BBASE
-@hide:          cpx     NNAMES
-                bcs     @rts
-                lda     #<NOTAB
-                sta     SCOPES,x        ; (low bytes, then high at +$80)
-                lda     #>NOTAB
-                sta     SCOPES + $80,x
-                inx
-                bra     @hide
-@rts:           rts
