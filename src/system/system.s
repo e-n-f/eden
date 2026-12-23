@@ -153,21 +153,7 @@ LOADER:          bit     $C082           ; (the ROM)
 @low:           stz     LOWV,x
                 dex
                 bpl     @low
-                ldx     #BRKN - 1       ; and os.save's table after them
-@brk:           lda     BRKINIT,x       ; (BRKCH: here, it would make the
-                sta     BRKCH,x         ; resident part too big)
-                dex
-                bpl     @brk
                 jmp     COLDOS
-
-; The characters after which, and a space, os.save may break a row
-; (SAVOUT, from BRKCH): the end of a ",", ";" or "{", or of a binary
-; operator (+ - * / & | ^, the comparisons and assignments, which end in
-; = < or >, && ||, and ? and : of ?: or a dict).  None of those can end
-; a statement, so the Return reads back as a space.  (A unary - or ! has
-; no space after it.)
-BRKINIT:        .byte   ",;{+-*/&|^=<>?:"
-BRKN            = * - BRKINIT
 
 ; Not the ROM this file was assembled against: say so, and quit to
 ; ProDOS's launcher.
@@ -658,10 +644,8 @@ OWFILE:         jsr     OBASE2
                                         ; write them
 
 ; os.save(path, x): the file is x as to.str would write it (to.val, or
-; os.load, reads it back), with a row broken after a ", ", "; " or "{ "
-; (outside strings) once it is 128 characters long, and a
-; Return at the end.  None of those can end a statement, so a Return
-; after one adds no ; when it is read back.
+; os.load, reads it back), with its rows broken as to.str breaks them,
+; and a Return at the end.
 ; os.save(path, x, f): the same, or f if ProDOS fails.  Gives true.
 ; It prints x with the ROM's PRVAL, with CSW (the Monitor's output
 ; hook) pointed at SAVOUT, which collects the characters in IN (free
@@ -677,12 +661,8 @@ OSAVE:          jsr     OBASE2
                 lda     #1
                 jsr     ARGR0           ; R0 = x
                 stz     OSERR           ; (0: no write has failed)
-                ldx     #2              ; IN is empty (WPOS), in code
-@zero:          stz     WPOS,x          ; (STATE), after no character
-                dex                     ; (PREV), at the start of a row
-                bpl     @zero           ; (OCOL)
-                stz     OCOL
-                .assert STATE = WPOS + 1 && PREV = WPOS + 2, error, "WPOS"
+                stz     WPOS            ; IN is empty, at the start of
+                stz     OCOL            ; a row
                 lda     #<SAVOUT        ; print into the file
                 ldx     #>SAVOUT
                 jsr     SETCSW
@@ -2881,57 +2861,18 @@ CLOSE1:         ldx     ONEREF
 
 ; os.save's output routine (CSW): A, into IN, and the file when that is
 ; full.  Keeps A, X and Y.
-; It follows what it prints, to know where a row may be broken: STATE is
-; 0 in code, 1 in a string, 2 just after a \ in a string (the next
-; character is escaped, so a " there doesn't end the string).  OCOL
-; counts the row's characters, and PREV is the last character.  In
-; code, a space after a ",", ";", "{" or a binary operator (BRKCH)
-; becomes a Return once the row is
-; 128 characters long (as to.str breaks a list's rows), so that a row
-; is at most 127, a space, one item and a , long: none of those can end a statement, so the parser
-; reads the rows back as one (and to.val can't read a row of 256
-; characters or more, which a function's code could easily make).
-; OCOL is the ROM's CAPCOL, as to.str's, so a string that reaches 240
-; on its row goes on on the next (PRQSTR, ops.s), and a list's , breaks
-; there too (COMMA, listing.s).  OUTRST sets it back to 0.
+; OCOL, the row's length so far, is the ROM's CAPCOL, as to.str's: the
+; ROM's printer breaks the rows by it, as it does to.str's (ROWROOM,
+; edit.s), so that to.val can read them back.  OUTRST sets it back to 0.
 SAVOUT:         pha
                 phx
                 phy
                 and     #$7F            ; (as it goes in the file)
                 cmp     #$0D
-                beq     @cr             ; a Return: a new row
-                inc     OCOL            ; (past 255 it wraps, but such a
-                                        ; row can't be read back anyway)
-                ldx     STATE           ; 0, 1 or 2: code, a string, an
-                beq     @code           ; escape
-                dex
-                bne     @state          ; an escape: back in the string (1)
-                cmp     #'"'
-                beq     @state          ; the string ends (0)
-                cmp     #'\'
-                bne     @put
-                ldx     #2              ; an escape: skip the next
-                bra     @state
-@code:          cmp     #'"'
-                bne     @space
-                inx                     ; a string starts (1)
-@state:         stx     STATE
-                bra     @put
-@space:         cmp     #' '            ; ", " in a long row: ",", Return
-                bne     @put            ; (and after the others of
-                ldy     #BRKN           ; BRKCH, as a function's code
-@brk:           ldx     BRKCH - 1,y     ; may have no ", " for long;
-                cpx     PREV            ; A stays the space)
-                beq     @long
-                dey
-                bne     @brk
-                beq     @put            ; (none: the space)
-@long:          bit     OCOL            ; 128 or more?
-                bpl     @put            ; (not long yet: the space)
-                lda     #$0D            ; the Return in place of the
-                                        ; space, and a new row
-@cr:            stz     OCOL
-@put:           sta     PREV
+                bne     @col
+                stz     OCOL            ; a Return: a new row
+                dec     OCOL            ; (which the INC makes 0)
+@col:           inc     OCOL
                 ldx     WPOS            ; the character into IN
                 sta     IN,x
                 inx
@@ -2968,11 +2909,8 @@ LOWV    = $1110
 OSERR   = LOWV + 0                      ; the last error (os.error)
 OBASE   = LOWV + 1                      ; the fallback's argument (FAIL)
 WPOS    = LOWV + 2                      ; os.save: bytes in IN,
-STATE   = LOWV + 3                      ; 0 code, 1 string, 2 escape,
-PREV    = LOWV + 4                      ; and the last character
 OCOL    = CAPCOL                        ; (the row's length so far: the
-                                        ; ROM's, so that its PRQSTR breaks
-                                        ; a long string's rows here too)
+                                        ; ROM's, which breaks rows by it)
 ELEN    = LOWV + 6                      ; os.cat: a directory's entry
 EPB     = LOWV + 7                      ; length and entries per block,
 ECNT    = LOWV + 8                      ; entries left in the block,
@@ -3016,10 +2954,9 @@ SPP     = LOWV + 76                     ; goes, where this one goes, its
 SPS     = LOWV + 78                     ; size, the page of its end + 2,
 SPE     = LOWV + 80
 SHO     = LOWV + 81                     ; and how far it moves
-LOWLEN  = 83                            ; (LOWV + 24, 56, 58, 61, 63 to 66,
+LOWLEN  = 83                            ; (LOWV + 3, 4, 24, 56, 58, 61, 63 to 66,
                                         ; 72 and 73 are free)
-BRKCH   = LOWV + LOWLEN                 ; os.save's table (BRKINIT)
-                .assert BRKCH + BRKN <= DSLOT, error, "LOWV"
+                .assert LOWV + LOWLEN <= DSLOT, error, "LOWV"
 NPAGES          = >RUN                  ; (no block is at RUN or above)
 USED:           .res    NPAGES          ; nonzero: page X is a block's
 

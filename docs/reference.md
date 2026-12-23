@@ -19,7 +19,7 @@ A program that uses only the first works in both. In plain Eden, a function of `
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
 what to cut. The ROM language is about 11,800 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 194 bytes are free, in pieces (127 of them in
+ROM and the Monitor's free blocks; about 147 bytes are free, in pieces (77 of them in
 $D000–$F7FF). EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
@@ -72,11 +72,10 @@ In the editor:
   the function's code on as many rows as it needs. The code is listed the way the
   prompt prints a function (below): a statement to a row, indented. A function longer
   than the screen scrolls,
-  with its first rows above the screen. A long string, alone or in a function's code,
-  is broken into pieces joined by `+` (`"…" +`, then `"…"` on the next row), so that
-  each row fits; Return joins them back into the same string. A list's or a dict's
-  row breaks after a `,` once it reaches column 25, onto an indented `+` row. If a row
-  doesn't fit even so (a number or name too long for what is left), or the code is
+  with its first rows above the screen. Its rows are broken as the prompt breaks them
+  (a long list after a `,`, a long string into pieces joined by `+`: "Values", above),
+  each starting with `+`, and Return runs them back as they were. If a row
+  doesn't fit even so (a name too long for what is left), or the code is
   too long (below), Ctrl-E beeps and leaves it printed, with a new prompt below.
   In any other entry, Ctrl-E only beeps.
 - Ctrl-X abandons the entry, as Ctrl-Reset does. After a syntax error, the message
@@ -195,6 +194,28 @@ own too:
  A `{` at the start of a statement opens a block, so
 write `({"a": 1})` to show a dict literal there.
 
+The same rules break every printed row that would be too long: at the prompt, by
+`con.print`, for Ctrl-E's editing, and in what `to.str` and `os.save` write. A row is 40
+columns on the screen, and 255 characters in `to.str`'s and `os.save`'s text, as
+`to.val` reads rows of up to 255. A list's or a dict's row breaks after a `,` when its
+next item (in a dict, the key and its value) doesn't fit on the row, onto a row indented
+two spaces for each bracket open; and then the `]` goes on a row of its own. A long
+string goes on onto the next row as `"…" +` and `"…"` when fewer than 8 columns are
+left, if the rest of it doesn't fit, which reads back as the same string. A function's
+code breaks the same way as a list, where what comes before the next place to break
+doesn't fit (below). (In `to.str`'s rows of 255, an item with 64 columns or more left
+isn't measured, for speed: if it is longer, it breaks its own rows, as only a list, a
+dict, a string or code can be that long.) The end of a row inside brackets, or after a `+`, reads back as a space, so
+everything printed reads back as it was:
+
+```
+>[for (let i in 12) i * 1111]
+[0, 1111, 2222, 3333, 4444,
+  5555, 6666, 7777, 8888, 9999,
+  11110, 12221
+]
+```
+
 ## Operators
 
 From tightest to loosest:
@@ -310,11 +331,10 @@ of their own: a new row starts after a block's `{` and in place of the `;` betwe
 statements, and its `}` is on a row of its own, lined up with the row its `{` is on,
 with what follows it (`} else {`, `}, 3)`). An empty block stays `{ }`, and a `;` just
 before a `}` is left out: a block has no value, so `return s; }` is `return s }`. Each
-row is indented two spaces for each bracket still open, as the editor indents. A row too long for the screen is broken, up to 39
-columns, only after something that can't end a statement (an operator, `,`, `=>`,
-`else`, an opening bracket), so that the rows read back as the same code. A part with
-no such place in it that is longer than a row (a long string, say) is wrapped by the
-screen.
+row is indented two spaces for each bracket still open, as the editor indents. A row too
+long (39 columns on the screen, 254 in `to.str`'s text) is broken only after something
+that can't end a statement (an operator, `,`, `=>`, `else`, an opening bracket), so
+that the rows read back as the same code; a long string in it is split as above.
 
 ```
 >let f = (n) => { let s = 0
@@ -413,13 +433,9 @@ editor can't read inverse capitals back if you move up into them.
 numbers, constants and functions. What the text can't hold: a function's captured
 variables (a copy of `mk(2)` from `let mk = (n) => (x) => x + n` has no `n`), shared
 structure (a list in two places becomes two lists), cycles (`too complex`), and float
-digits past the sixth. `to.val` reads rows of at most 255 characters, so `to.str`
-breaks a list's or a dict's row after a `,` once the row is 128 characters long (a
-Return in place of the space). A string that reaches 240 characters on its row goes on
-on the next: `"…" +`, a Return, and `"…"`, which reads back as the same string. So what
-it writes reads back, unless some other single item is longer than 125 characters.
-`os.save` breaks rows the same way, and inside functions as well (after a `, `, `; `,
-`{ ` or a binary operator and its space, such as `+ `), and `os.load` reads them back on the same terms. A typed entry's code must fit in 2K, but `to.val`'s and `os.load`'s goes
+digits past the sixth. `to.val` reads rows of at most 255 characters, so `to.str` and
+`os.save` break their rows to fit, by the same rules as the screen's ("Values", above)
+with rows of 255, and `to.val` and `os.load` read them back as they were. A typed entry's code must fit in 2K, but `to.val`'s and `os.load`'s goes
 in the heap: it can be as long as there is memory for it beside the text (past that,
 `too complex`). A file of 10K reads back with about 30K free, as EDEN.SYSTEM's heap is.
 
