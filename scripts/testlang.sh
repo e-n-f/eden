@@ -1182,7 +1182,8 @@ true'
 # to.str of any length: counted, then written into a string made that
 # long (in IN up to 255, else on the heap); 65536 or more is too long,
 # found while counting.  A list's row is broken after a , once it is 128
-# characters long (a Return in place of the space).
+# characters long (a Return in place of the space), and a string once
+# its row is 240 (" +, a Return and "): u's strings are in pieces.
 check "to.str longer than 255" 'let l = []
 for (let i = 0; i < 100; i += 1) {LBRACE}
 {WAIT}l.push(i) {RBRACE}
@@ -1195,7 +1196,7 @@ for (let i = 0; i < 10; i += 1) {LBRACE}
 {WAIT9}to.str([s, s, s, s, s, s, s])
 {WAIT9}{WAIT9}let u = to.str([s, s])
 {WAIT9}{WAIT9}{WAIT9}{WAIT9}u.length()
-let b = 10239
+let b = 10449
 [for (let i in b, b + 6) u[i]].join()
 ' \
 '>let l = []
@@ -1213,10 +1214,10 @@ let b = 10239
 ?too long error
 >let u = to.str([s, s])
 >u.length()
-20488
->let b = 10239
+20908
+>let b = 10449
 >[for (let i in b, b + 6) u[i]].join()
-"789\", "' 10
+"789\",\n"' 10
 
 # Underflow: a result under 2^-127 (about 5.9e-39) is 0, from reading
 # a number, multiplying or dividing; never an exponent of 0 with a
@@ -2033,7 +2034,7 @@ check "to.str of a long string" 'let s = ""
 {WAIT9}let t = to.str([1, s])
 {WAIT9}let u = to.val(t)
 {WAIT9}[u[1] == s, t.length(), t.indexOf("\{n}")]
-{WAIT}let d = {LBRACE}s: 1, "s": s{RBRACE}
+{WAIT9}{WAIT9}let d = {LBRACE}s: 1, "s": s{RBRACE}
 {WAIT9}let e = to.val(to.str(d))
 {WAIT9}[e[s], e.s == s]
 ' \
