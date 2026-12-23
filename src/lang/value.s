@@ -174,16 +174,14 @@ ALLOCH:         pha                     ; save the type
                 lda     T1
                 adc     HEAPNX + 1
                 sta     HEAPNX + 1
-                pla                     ; the type: write the header at
-                sta     (PTR1)          ; PTR1: type A, size T0 (low), T1
-                tax                     ; (high)
-                ldy     #1
-                lda     T0
+                ldy     #1              ; write the header at PTR1: size
+                lda     T0              ; T0 (low), T1 (high),
                 sta     (PTR1),y
                 iny
                 lda     T1
                 sta     (PTR1),y
-                txa                     ; (and return the type)
+                pla                     ; and the type (which is returned
+                sta     (PTR1)          ; in A)
                 rts
 @here:          lda     HEAPNX          ; PTR1 = where it goes
                 sta     PTR1
@@ -290,6 +288,12 @@ BOTHINT:        lda     R0
                 lda     R1
                 bra     ISINT
 
+; C clear if both R0 and R1 are numbers.  (R1's is checked by falling
+; into ISNUM.)
+BOTHNUM:        lda     R0
+                jsr     ISNUM
+                bcs     ISRTS
+                lda     R1
 ; C clear if the tag in A is a number (ISINT: an integer, 0 or $FF).
 ; Keeps X and Y.
 ISNUM:          cmp     #TG_FLOAT
@@ -301,13 +305,6 @@ ISINT:          cmp     #$FF            ; ($FF + C is 0)
                 adc     #0
                 cmp     #1              ; C clear only for 0
 ISRTS:          rts
-
-; C clear if both R0 and R1 are numbers.
-BOTHNUM:        lda     R0
-                jsr     ISNUM
-                bcs     ISRTS
-                lda     R1
-                bra     ISNUM
 
 ; ---------------------------------------------------------------------------
 ; Numbers.  Integers are inline; floats are 4-byte Wozniak floats (fp.s),
@@ -347,17 +344,19 @@ LEFTRIGHT:      ldx     #R0
                 ldx     #R1             ; (falling into VAL2FAC)
 ; Load the number in the register at X (R0 or R1) into the FAC.  A type
 ; error if it isn't a number.
-VAL2FAC:        lda     0,x
-                beq     @int
-                cmp     #$FF
-                beq     @int
-                cmp     #TG_FLOAT
+VAL2FAC:        lda     0,x             ; the tag plus 1: 1 or 0 for an
+                inc     a               ; integer
+                cmp     #2
+                bcc     @int
+                cmp     #TG_FLOAT + 1
                 bne     TYPERR2
                 jsr     PAYLD           ; the float is after the header
                 jmp     MOVFM           ; (A low, Y high)
 @int:           jmp     INT2FAC
 
 ; The routines of fp.s, each FAC = ARG op FAC, indexed by X in FLOATOP.
+; (SCALE, fp.s, calls WFMUL and DIVIDE through FOPJMP too, with X = 4
+; and 6.)
 FOPTAB:         .word   WFADD, WFSUB, WFMUL, DIVIDE
 FOPJMP:         jmp     (FOPTAB,x)
 
@@ -441,15 +440,15 @@ VIEW:           lda     0,x
                 bcc     @no
                 cmp     #TG_CONST       ; $04-$06: inline
                 bcs     @heap
-                sbc     #TG_STR0 - 1    ; (C clear) inline: length
-                sta     SAL,y
+                .assert TG_STR0 & 3 = 0, error, "VIEW: TG_STR0"
+                eor     #TG_STR0        ; inline: the length, 0-2 (C
+                sta     SAL,y           ; stays clear, for the return)
                 lda     #0
                 sta     SAL + 1,y
                 sta     SA + 1,y        ; (in zero page)
                 inx                     ; characters are in the register
                 txa
                 sta     SA,y
-                clc
                 rts
 @heap:          cmp     #TG_STR
                 beq     @str
@@ -478,10 +477,9 @@ VIEW:           lda     0,x
                 clc
                 adc     PTR2
                 sta     SA,x
-                lda     PTR2 + 1
-                adc     #0
-                sta     SA + 1,x
-                clc
+                lda     PTR2 + 1        ; (no carry out: a string is
+                adc     #0              ; never in page $FF, so C is
+                sta     SA + 1,x        ; clear, for the return)
                 rts
 @no:            sec
                 rts
@@ -491,12 +489,11 @@ VIEW:           lda     0,x
 GETCH0:         ldx     #0
 ; HOT: 3% of the time in dict fields (2% in making garbage).  Measure
 ; before making it slower (docs/implementation.md, "Speed").
-GETCH:          lda     SAL,x           ; length 0: the end
-                ora     SAL + 1,x
-                sec
-                beq     @end
-                lda     SAL,x           ; one fewer left
-                bne     @1
+GETCH:          lda     SAL,x           ; one fewer left: the low byte
+                bne     @1              ; is enough unless it is 0, and
+                lda     SAL + 1,x       ; then the length is 0 (the end)
+                sec                     ; if the high byte is 0 too
+                beq     GETEND
                 dec     SAL + 1,x
 @1:             dec     SAL,x
                 lda     (SA,x)          ; the character
@@ -504,18 +501,21 @@ GETCH:          lda     SAL,x           ; length 0: the end
                 bne     @2
                 inc     SA + 1,x
 @2:             clc
-@end:           rts
+GETEND:         rts                     ; (COPYV's end too)
 
+; Copy view SA, then view SB, to PTR2.
+COPYAB:         jsr     COPYV0
+                ldx     #SB - SA
+                .byte   $2C             ; (skip the LDX: a BIT of $00A2)
 ; Copy the rest of view X (COPYV0: SA) to PTR2, moving PTR2 on.
 COPYV0:         ldx     #0
 COPYV:          jsr     GETCH
-                bcs     @done
+                bcs     GETEND
                 sta     (PTR2)
                 inc     PTR2
                 bne     COPYV
                 inc     PTR2 + 1
                 bra     COPYV
-@done:          rts
 
 ; Make a string value in R0 from the view SA.
 MKSTR:          stz     SBL             ; (SB empty: nothing to add)
@@ -551,11 +551,6 @@ CONCAT:         lda     SAL             ; CNT = the total length
                 lda     (PTR1)          ; the tag is the header's type
                 bra     SETR0
 @long:          jmp     LONGERR
-
-; Copy view SA, then view SB, to PTR2.
-COPYAB:         jsr     COPYV0
-                ldx     #SB - SA
-                bra     COPYV
 
 ; Allocate a heap string of CNT characters (3 or more).  PTR1 is the
 ; object, and PTR2 is where the characters go.
