@@ -22,6 +22,23 @@
 ; a new block).  A dict is laid out the same way for its first two
 ; fields (dicts.s), so everything here works on a dict's entries too.
 
+; R0 = a new, empty dict (dicts.s).  (Here, to fall into LISTINFO.)
+NEWDICT:        lda     #TG_DICT
+; R0 = a new list or dict (type A; both are LISTSIZE bytes): no values,
+; and no block.  OBJ points at it too, and LEN = 0 (LISTINFO).  ALLOCH
+; zeroes it, so the count is the integer 0 already; the block is made
+; null (TG_CONST, C_NULL = 0).
+                .assert DICTSIZE = LISTSIZE, error, "NEWOBJ: one size"
+                .assert C_NULL = 0, error, "NEWOBJ: null"
+NEWOBJ:         ldx     #LISTSIZE
+                stx     T0
+                stz     T1
+                jsr     ALLOCR0         ; R0 = it
+                lda     #TG_CONST       ; no block: null
+                ldy     #L_BLK
+                sta     (PTR1),y        ; (then LISTINFO, just after: OBJ
+                                        ; = it, and LEN = 0)
+
 ; R0 is a list: OBJ points at it, LEN is its length.
 ; HOT: 1.5% of the time in making garbage.  Measure before making it
 ; slower (docs/implementation.md, "Speed").

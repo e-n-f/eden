@@ -22,22 +22,8 @@
 ; the global dict is the exception, as a variable may hold null (DOLET
 ; and SETVAR store it as it is).
 
-; R0 = a new, empty dict.
-NEWDICT:        lda     #TG_DICT
-; R0 = a new list or dict (type A; both are LISTSIZE bytes): no values,
-; and no block.  OBJ points at it too, and LEN = 0 (LISTINFO).  ALLOCH
-; zeroes it, so the count is the integer 0 already; the block is made
-; null (TG_CONST, C_NULL = 0).
-                .assert DICTSIZE = LISTSIZE, error, "NEWOBJ: one size"
-                .assert C_NULL = 0, error, "NEWOBJ: null"
-NEWOBJ:         ldx     #LISTSIZE
-                stx     T0
-                stz     T1
-                jsr     ALLOCR0         ; R0 = it
-                lda     #TG_CONST       ; no block: null
-                ldy     #L_BLK
-                sta     (PTR1),y
-                jmp     LISTINFO        ; OBJ = it (and LEN = 0)
+; (NEWDICT, which makes a new, empty dict, is in lists.s, with NEWOBJ,
+; which falls into LISTINFO there.)
 
 ; Find key R1 in the dict at OBJ (LEN values), or (LFIND) the value R1 in
 ; the list at OBJ.  C set if it is there, with IDX its position.  Uses R0

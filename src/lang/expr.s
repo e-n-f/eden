@@ -506,7 +506,7 @@ PRIMARY:        lda     TOK
                 ldx     SKIPN
                 bne     @item
                 cmp     #T_RB           ; a list or a dict with no items
-                bne     @newd           ; (NEWOBJ, dicts.s)
+                bne     @newd           ; (NEWOBJ, lists.s)
                 lda     #TG_LIST
                 .byte   $2C             ; (skip the LDA: a BIT of $B0A9)
                 .assert TG_DICT < $C0, error, "@newd: not the I/O page"
