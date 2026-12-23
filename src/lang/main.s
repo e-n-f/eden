@@ -5,7 +5,8 @@
 ; error and Ctrl-Reset comes back to.  It also has the routines that
 ; start parsing a line (PSTART), switch from parsing to running it (PEND,
 ; CODERUN, PENV), report errors (ERROR and the xxxERR stubs) and print
-; characters and messages (PRCH, PRSP, PRMSG, STROUT).
+; messages (PRMSG, STROUT; PRCH and PRSP, for characters, are in
+; listing.s).
 ;
 ; How an entry is handled.  An entry is parsed twice over, from the same
 ; routine (LINE, stmt.s), first to check it and then to run it
@@ -433,28 +434,7 @@ R0TOR1:         ldy     #R1
                 ldx     #R0
                 jmp     MOVR
 
-; Print character A (high bit clear), or (PRSP) a space.
-;
-; COUT wants the high bit set for normal text; it goes through CSW, so
-; to.str can capture what is printed.  Keeps X and Y, as COUT and every
-; routine CSW is pointed at must (PRMSG and STROUT count on Y).
-PRSP:           lda     #' '
-; In inverse (INVFLG $3F: con.inverse, pkgs.s), lowercase goes out with
-; INVFLG $7F, which keeps bit 6: the alternate character set's inverse
-; lowercase ($60-$7F).  (The Monitor's COUT1 only masks with INVFLG, and
-; $3F would make it the primary set's inverse symbols.)  Uses ROL and LSR
-; so that A is kept.
-PRCH:           ora     #$80
-                cmp     #$E0            ; lowercase?
-                bcc     @out
-                bit     INVFLG
-                bmi     @out            ; (normal: $FF)
-                rol     INVFLG          ; $3F to $7F (C is still set
-                                        ; from the CMP)
-                jsr     COUT
-                lsr     INVFLG          ; and back
-                rts
-@out:           jmp     COUT
+; (PRCH and PRSP, which print a character, are in listing.s.)
 
 ; Print message X of MSGS.
 ;

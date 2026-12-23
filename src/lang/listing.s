@@ -50,9 +50,9 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 bcs     @tok            ; yes: no break here
                 bit     LMEAS           ; a place to break: stop here if
                 bmi     @done           ; measuring, else maybe break
-                jsr     @fit
-; List the next token.  (@fit also calls here, to measure: it then
-; returns at the next place to break.)
+                jsr     LFIT
+; List the next token.  (LFIT also calls here, to measure: it then
+; returns at the next place to break: LTOKN, below.)
 @tok:           jsr     RDTOK
                 sta     LTOK
                 bne     @1
@@ -199,14 +199,42 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 bcs     @spaced
                 asl     T2              ; 0: a dict's (put back the 0),
                 bra     @comma          ; then as a , (a value follows)
-; Measure what comes before the next place to break, and break the row
-; if it doesn't fit (MEASURE, below).
-@fit:           lda     #<@tok          ; list up to the next place
-                ldx     #>@tok
-                ldy     #0
-                jsr     MEASURE
-                bcc     LBRTS           ; it fits: on with this row
+LTOKN           = @tok                  ; (for LFIT; here, after the
+                                        ; last @ label in LISTFROM)
+
+; Print A and a space (PRCHSP), or a space (PRSP), or character A (PRCH,
+; high bit clear).
+;
+; COUT wants the high bit set for normal text; it goes through CSW, so
+; to.str can capture what is printed.  Keeps X and Y, as COUT and every
+; routine CSW is pointed at must (PRMSG and STROUT count on Y).
+PRCHSP:         jsr     PRCH
+PRSP:           lda     #' '
+; In inverse (INVFLG $3F: con.inverse, pkgs.s), lowercase goes out with
+; INVFLG $7F, which keeps bit 6: the alternate character set's inverse
+; lowercase ($60-$7F).  (The Monitor's COUT1 only masks with INVFLG, and
+; $3F would make it the primary set's inverse symbols.)  Uses ROL and LSR
+; so that A is kept.
+PRCH:           ora     #$80
+                cmp     #$E0            ; lowercase?
+                bcc     @out
+                bit     INVFLG
+                bmi     @out            ; (normal: $FF)
+                rol     INVFLG          ; $3F to $7F (C is still set
+                                        ; from the CMP)
+                jsr     COUT
+                lsr     INVFLG          ; and back
+                rts
+@out:           jmp     COUT
+
+; Print ", ", for PRLIST (ops.s); or with C set, "," and a new row
+; (LBREAK), as the next item doesn't fit on this one.  A Return after a ,
+; doesn't end a statement, so to.val reads the rows back as one.
+COMMA:          lda     #','
+                bcc     PRCHSP
+                jsr     PRCH
                                         ; (on into LBREAK)
+
 ; End a row of a listing.  In a listing for the editor (EDITF is $43,
 ; from EPRE), the next row starts with '+', and a row that the Return
 ; would scroll off the top is kept first (ESTASH).
@@ -237,8 +265,16 @@ LBREAK:         bit     LMEAS           ; measuring: it fits, as what
                 beq     LBRTS
                 tax
                 jmp     PRBL2           ; (the Monitor's: X spaces)
-MFITQ:          clc                     ; (MEASURE: it fits)
-LBRTS:          rts
+
+; For LISTFROM: measure what comes before the next place to break, and
+; break the row if it doesn't fit (MEASURE, below).
+LFIT:           lda     #<LTOKN         ; list up to the next place
+                ldx     #>LTOKN
+                ldy     #0
+                jsr     MEASURE
+                bcs     LBREAK          ; it doesn't fit: a new row
+MFITQ:          clc                     ; (it fits: on with this row;
+LBRTS:          rts                     ; and MEASURE's: it fits)
 
 ; MEASURE: C clear if what the routine at A (low), X (high) prints fits
 ; on the row being printed, with Y more columns of it (Y < 16), as it
@@ -418,13 +454,3 @@ PRKW:           ldx     #$FF
                 bra     @char
 LRTS:           rts
 
-; Print ", ", for PRLIST (ops.s); or with C set, "," and a new row
-; (LBREAK), as the next item doesn't fit on this one.  A Return after a ,
-; doesn't end a statement, so to.val reads the rows back as one.
-COMMA:          lda     #','
-                bcc     PRCHSP
-                jsr     PRCH
-                jmp     LBREAK
-; Print A and a space.
-PRCHSP:         jsr     PRCH
-                jmp     PRSP
