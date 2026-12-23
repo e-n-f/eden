@@ -45,9 +45,10 @@
 ; ending with a zero byte; LEXP is where the next token starts in it;
 ; TOKS is where the current token started (for the ^ under a syntax error,
 ; and for the editor's cursor: EDERR, and where a name's or string's text
-; starts); TOKF a number literal's value.  LASTT, NESTN and NEST
-; remember the last token and the brackets open, which decide whether the
-; end of a row ends a statement (SEMIQ) and whether a { starts a block.
+; starts); TOKF a float literal's value (an integer's is at IV + 1:
+; NUMBER).  LASTT, NESTN and NEST remember the last token and the
+; brackets open, which decide whether the end of a row ends a statement
+; (SEMIQ) and whether a { starts a block.
 
 ; ---------------------------------------------------------------------------
 ; Getting the next token.
@@ -132,8 +133,11 @@ NEXTP:          jsr     LEX
                 bcs     @name
                 tay                     ; T_EOF (0): none; N_INT (1)
                 beq     @rts            ; and N_FLOAT (3): A + 1 bytes,
-                iny                     ; 2 or 4, from TOKF
-                ldx     #TOKF
+                iny                     ; 2 or 4: a float's from TOKF, an
+                ldx     #TOKF           ; integer's from IV + 1, where
+                cpy     #2              ; FACINT left it (NUMBER)
+                bne     @em
+                ldx     #IV + 1
 @em:            lda     0,x             ; Y bytes from zero page X on
 @em1:           jsr     EMIT            ; (keeps X and Y)
                 inx
@@ -230,19 +234,16 @@ HEXDIG:         lda     IN,y
 
 ; A number starting at Y: FIN reads it straight from IN.  N_INT if it is
 ; a whole number from 0 to 65535, otherwise N_FLOAT.
-; TOKF holds the value: 2 bytes for N_INT, 4 (packed) for N_FLOAT.  (So
-; 70000 is a float, while 1.0 and 1e2 are whole and become N_INT 1 and
-; 100, and list as 1 and 100.)
+; The value is left for NEXTP: for N_INT, 2 bytes at IV + 1 (from
+; FACINT: nothing else uses IV before NEXTP writes them); for N_FLOAT, 4
+; (packed) at TOKF.  (So 70000 is a float, while 1.0 and 1e2 are whole
+; and become N_INT 1 and 100, and list as 1 and 100.)
 NUMBER:         jsr     FIN             ; into the FAC; Y past it
                 sty     LEXP
                 jsr     FACINT          ; a whole number that fits?
                 bcc     @isfloat
                 lda     IV              ; (FIN's result is never negative)
                 bne     @isfloat        ; (IV: 0 or $FF, then low, high)
-                lda     IV + 1
-                sta     TOKF
-                lda     IV + 2
-                sta     TOKF + 1
                 lda     #N_INT
                 bra     SETTOK
 @isfloat:       jsr     NORM            ; (FIN may leave a whole number
@@ -289,8 +290,8 @@ SETTOK:         sta     TOK
 ; ---------------------------------------------------------------------------
 ; The lexer: LEX reads the next token from the row in IN, starting at
 ; LEXP, and leaves it in TOK, with LEXP after it.  What else it leaves
-; depends on the token: TOKF (a number's value).  TOKS is where the token
-; started, for error messages and for the text of a string or name.
+; depends on the token: a number's value (NUMBER).  TOKS is where the
+; token started, for error messages and for the text of a string or name.
 ; Operators and names end in LEXSET, which counts the brackets in NEST
 ; and NESTN (below).  Clobbers A, X and Y.
 ;
@@ -309,16 +310,14 @@ LEX:            ldy     LEXP
                 tax                     ; the end of the row?
                 bne     @1
                 jsr     SEMIQ           ; the end of the line: a ;?
-                bcs     @semi
+                lda     #T_SEMI         ; (keeps C)
+                bcs     LEXEND
                 jsr     NEXTL           ; or the next row of the entry
-                bcc     @eof            ; (C clear: there is none)
-                bra     LEX             ; (a new row in IN, LEXP = 0)
+                bcs     LEX             ; (a new row in IN, LEXP = 0)
+                lda     #T_EOF          ; (C clear: there is none)
+                bra     LEXEND
 ; (LEXP stays at the end of the row, so after a T_SEMI here the next LEX
 ; comes back to it, and with LASTT now T_SEMI, SEMIQ says no.)
-@semi:          lda     #T_SEMI
-                .byte   $2C             ; (skip the LDA)
-@eof:           lda     #T_EOF
-                bra     LEXEND
 ; Which kind of token does this character start?  (X is it too.)
 @1:             cmp     #'.'            ; ".5" is a number too: for a '.',
                 bne     @digit          ; look at the character after it
@@ -406,13 +405,20 @@ LEXSET:         sty     LEXP
 ; statements' keywords), or T_NAME, with its text from TOKS to LEXP.
 ; Keywords must match exactly (in small letters).  Either way it ends in
 ; LEXSET, through the count of brackets (it isn't one).
+; The search starts at @skip with X = $FF, which passes over the byte
+; before KWTAB as if it were the token ending an entry before the first:
+; that is the 0 that ends LEXOPS, just above KWTAB, below 'a'.
 IDENT:          iny                     ; to the end of the name
                 lda     IN,y
                 jsr     ISALNUM
                 bcc     IDENT
                 sty     T0              ; (the name's end)
-                ldx     #0              ; search KWTAB
-@kw:            ldy     TOKS
+                ldx     #$FF            ; search KWTAB
+@skip:          inx                     ; to the next entry, past the
+                lda     KWTAB - 1,x     ; token
+                cmp     #'a'
+                bcs     @skip
+                ldy     TOKS
 @cmp:           lda     KWTAB,x         ; compare the characters
                 beq     @name           ; (0: the end of the table)
                 cmp     #'a'            ; (a token: the keyword's end)
@@ -423,15 +429,43 @@ IDENT:          iny                     ; to the end of the name
                 iny
                 bra     @cmp
 @end:           cpy     T0              ; the name's end too?
-                beq     @found
-@skip:          lda     KWTAB,x         ; to the next entry, past the
-                inx                     ; token
-                cmp     #'a'
-                bcs     @skip
-                bra     @kw
+                bne     @skip
+                .byte   $2C             ; (found: skip the LDA, BIT abs
+                                        ; of $00A9 + 256 * T_NAME, RAM)
+                .assert T_NAME < $C0, error, "IDENT: the BIT reads I/O"
 @name:          lda     #T_NAME         ; (the text: TOKS to LEXP)
-@found:         ldy     T0
+                ldy     T0
                 bra     LEXSET
+
+; The operators and punctuation: first character, second character (0 if
+; none), token.  A two-character operator comes before the one-character
+; operator it starts with, so that LEX finds the longer one first.
+; Otherwise the commonest come first, as LEX searches from the start:
+; the punctuation, then = and its kin (counted in programs such as
+; XTYPER, where ( ) . , { } are three tokens in four, and this order
+; takes a fifth of the comparisons the table's old order did).  The
+; lister uses the same table to print a token (PROP, listing.s), taking
+; the first entry with that token: so T_LP's ( comes before T_FUNC's.
+; The zero at the end stops the search (and is the byte before KWTAB,
+; which IDENT reads).  (There are no ++ and --, which were read as += 1
+; and -= 1 and so listed differently from how they were typed: x++ is a
+; syntax error, and a--1 is a - -1.)
+LEXOPS:          .byte   ".", 0, T_DOT, "(", 0, T_LP, ")", 0, T_RP
+                .byte   ",", 0, T_COMMA, "{", 0, T_LBRACE, "}", 0, T_RBRACE
+                .byte   "[", 0, T_LB, "]", 0, T_RB
+                .byte   "=>", T_ARROW, "==", N_EQ, "=", 0, T_ASSIGN
+                .byte   ":", 0, T_COLON, "+", 0, N_ADD, "-", 0, N_SUB
+                .byte   "<=", N_LE, "<", 0, N_LT
+                .byte   ">=", N_GE, ">", 0, N_GT
+                .byte   "!=", N_NE, "!", 0, N_NOT
+                .byte   "&&", N_AND, "&", 0, N_BAND
+                .byte   "||", N_OR, "|", 0, N_BOR
+                .byte   "?", 0, T_QUEST, ";", 0, T_SEMI
+                .byte   "*", 0, N_MUL, "/", 0, N_DIV, "^", 0, N_BXOR
+                .byte   "~", 0, N_BNOT
+                .byte   "(", 0, T_FUNC  ; (for PROP only: after "(")
+LEXOPSE:        .byte   0               ; (the end, below 'a': IDENT)
+                .assert KWTAB = LEXOPSE + 1, error, "IDENT: KWTAB after LEXOPS's 0"
 
 ; The keywords: the characters (small letters, from 'a' up), then the
 ; token (below 'a', and not 0).  A 0 ends the table.  The lister prints
@@ -468,8 +502,11 @@ NOTAB:          .byte   0               ; (also an empty package table)
 ; with something that can end one (LASTT, as in Go).  Inside (, [ or a
 ; dict's {, or with no bracket open (NESTN zero, or negative after more
 ; closed than opened), the end of a row is only a space.  Clobbers X.
-SEMIQ:          lda     NESTN
-                beq     ENDNO           ; no bracket open
+; (NESTN is never 128 or -128: the parser's check of the 6502 stack,
+; STKCHK, stops it nesting that deep, and it stops at a closing bracket
+; too many.)
+SEMIQ:          ldx     NESTN           ; no bracket open (0, now
+                dex                     ; negative), or negative
                 bmi     ENDNO
                 lda     NEST
                 lsr     a               ; the innermost bracket's bit
@@ -506,44 +543,19 @@ ENDTOKS:        .byte   T_RP, T_RB, T_RBRACE, T_ENDBLK, T_NAME, T_RETURN
                 .assert (T_LP | T_LB | T_LBRACE) & 1 = 0 && T_RP = T_LP + 1 && T_RB = T_LB + 1 && T_RBRACE = T_LBRACE + 1, error, "LEXSET's brackets"
         .segment "LANG"
 
-; The operators and punctuation: first character, second character (0 if
-; none), token.  A two-character operator comes before the one-character
-; operator it starts with, so that LEX finds the longer one first.
-; Otherwise the commonest come first, as LEX searches from the start:
-; the punctuation, then = and its kin (counted in programs such as
-; XTYPER, where ( ) . , { } are three tokens in four, and this order
-; takes a fifth of the comparisons the table's old order did).  The
-; lister uses the same table to print a token (PROP, listing.s), taking
-; the first entry with that token: so T_LP's ( comes before T_FUNC's.
-; The zero at the end stops the search.  (There are no ++ and --, which
-; were read as += 1 and -= 1 and so listed differently from how they
-; were typed: x++ is a syntax error, and a--1 is a - -1.)
-LEXOPS:          .byte   ".", 0, T_DOT, "(", 0, T_LP, ")", 0, T_RP
-                .byte   ",", 0, T_COMMA, "{", 0, T_LBRACE, "}", 0, T_RBRACE
-                .byte   "[", 0, T_LB, "]", 0, T_RB
-                .byte   "=>", T_ARROW, "==", N_EQ, "=", 0, T_ASSIGN
-                .byte   ":", 0, T_COLON, "+", 0, N_ADD, "-", 0, N_SUB
-                .byte   "<=", N_LE, "<", 0, N_LT
-                .byte   ">=", N_GE, ">", 0, N_GT
-                .byte   "!=", N_NE, "!", 0, N_NOT
-                .byte   "&&", N_AND, "&", 0, N_BAND
-                .byte   "||", N_OR, "|", 0, N_BOR
-                .byte   "?", 0, T_QUEST, ";", 0, T_SEMI
-                .byte   "*", 0, N_MUL, "/", 0, N_DIV, "^", 0, N_BXOR
-                .byte   "~", 0, N_BNOT
-                .byte   "(", 0, T_FUNC  ; (for PROP only: after "(")
-                .byte   0
 
 
 ; ---------------------------------------------------------------------------
 ; Character classes.  These take 7-bit characters (high bit clear).
 
 ; ISDIGIT: C clear if A is a digit.  Keeps A.
+        .segment "LANGD2"               ; (for room)
 ISDIGIT:        pha
                 eor     #'0'            ; ('0'-'9' are $30-$39)
                 cmp     #10             ; (now 0-9 if it was a digit)
                 pla
                 rts
+        .segment "LANG"
 
 ; ISALNUM: C clear if A is a letter, '_' or a digit (ISALPHA: a letter or
 ; '_').  Keeps A.  Letters are either case.
