@@ -1,4 +1,5 @@
-; Dicts, variables and assignment.
+; Dicts, variables and assignment (and APPEND, which adds to a list or a
+; dict's entries).
 ;
 ; Globals are the entries of the global dict, ENV (made by COLD, main.s),
 ; whose keys are strings.  Locals are not here: they are slots in a
@@ -102,6 +103,51 @@ LFIND:          lda     #1
                 inc     IDX + 1
 @rts:           rts
 
+; let name = value: name on the value stack, the value in R0.  The name
+; mustn't be declared already, unless by this line, which a loop may run
+; more than once.
+; A local's slot (from the parser) is just set.  Otherwise it is a
+; global: added to the global dict if it isn't there.  If it is, it was
+; added by this line if its entry is at or after LETBASE (the dict's
+; count when the line started, main.s), and is set again; otherwise it
+; is a duplicate name error.  (Here, before SETVAR, and in reach of
+; DADD further on: that comes before ADDLIST and APPR2, and APPR2 falls
+; into APPEND, at the end.)
+DOLET:          jsr     IFRUN
+                jsr     POPREF
+                jsr     LOCAL           ; a local: just set it
+                bcc     SETP2
+                jsr     ENVFIND         ; a global
+                bcc     DADD            ; not there: add it
+                lda     IDX             ; added by this line (in a loop):
+                cmp     LETBASE         ; set it again
+                lda     IDX + 1
+                sbc     LETBASE + 1
+                bcs     SETVAL
+DUPERR:         ldx     #ERRDUP
+                jmp     ERROR
+
+; Set the variable named R1 to R2.  A local (or a global whose entry
+; the name already remembers) is set where LOCAL says it is; otherwise
+; GLOBAL finds it in the global dict, an undeclared name error if it
+; isn't there.
+SETVAR:         jsr     LOCAL
+                bcc     SETP2
+                jsr     GLOBAL
+; Element IDX + 1 (the value after key IDX), or IDX, of the list or dict
+; at OBJ = R2.
+SETVAL:         inc     IDX             ; (IDX is even: no carry)
+SETELEM:        jsr     ELEMAT
+; Store R2 at PTR2.
+SETP2:          ldy     #2
+@copy:          lda     R2,y
+                sta     (PTR2),y
+                dey
+                bpl     @copy
+                rts
+
+; (LOOKUP, which finds a global variable, is in lists.s, with UNDEF.)
+
 ; Remove the entry (key IDX) from the dict at OBJ (LEN values): the last
 ; entry takes its place.  So the order the keys were added in is kept
 ; only until one is removed.  (SA is used as a second pointer here; the
@@ -130,8 +176,8 @@ DDEL:           jsr     ELEMAT          ; SA = the key (A = PTR2's low
 ; the value stack, with what it is in under it.
 ; A dict's key is set (or removed, for null) by RDSET; a list's element,
 ; which must exist, is replaced; anything else is a type error.
-; (Here, before RDSET, DOLET and SETVAR, so that branches reach them,
-; with its type error first.)
+; (Here, after DOLET and SETVAR and before RDSET, so that branches
+; reach them, with its type error first.)
 STORET:         jmp     TYPERR
 STORE:          jsr     IFRUN
                 pha
@@ -191,52 +237,78 @@ ITEMY:          pha
                 bne     RDSET
 ; Add R2 to the list in R0 (APPR2: to the list at OBJ, LEN long).
 ADDLIST:        jsr     LISTINFO
-APPR2:          jsr     R2TOR0
-                jmp     APPEND
+APPR2:          jsr     R2TOR0          ; (and on into APPEND)
 
-; let name = value: name on the value stack, the value in R0.  The name
-; mustn't be declared already, unless by this line, which a loop may run
-; more than once.
-; A local's slot (from the parser) is just set.  Otherwise it is a
-; global: added to the global dict if it isn't there.  If it is, it was
-; added by this line if its entry is at or after LETBASE (the dict's
-; count when the line started, main.s), and is set again; otherwise it
-; is a duplicate name error.  (Here, between DADD and SETVAR, so that
-; branches reach both.)
-DOLET:          jsr     IFRUN
-                jsr     POPREF
-                jsr     LOCAL           ; a local: just set it
-                bcc     SETP2
-                jsr     ENVFIND         ; a global
-                bcc     DADD            ; not there: add it
-                lda     IDX             ; added by this line (in a loop):
-                cmp     LETBASE         ; set it again
-                lda     IDX + 1
-                sbc     LETBASE + 1
-                bcs     SETVAL
-DUPERR:         ldx     #ERRDUP
-                jmp     ERROR
-
-; Set the variable named R1 to R2.  A local (or a global whose entry
-; the name already remembers) is set where LOCAL says it is; otherwise
-; GLOBAL finds it in the global dict, an undeclared name error if it
-; isn't there.
-SETVAR:         jsr     LOCAL
-                bcc     SETP2
-                jsr     GLOBAL
-; Element IDX + 1 (the value after key IDX), or IDX, of the list or dict
-; at OBJ = R2.
-SETVAL:         inc     IDX             ; (IDX is even: no carry)
-SETELEM:        jsr     ELEMAT
-; Store R2 at PTR2.
-SETP2:          ldy     #2
-@copy:          lda     R2,y
+; Add R0 at the end of the list at OBJ, LEN long (or of a dict's entries).
+; LEN and the list's length go up by one.  May allocate (making a new
+; block), which may collect: R0 and OBJ are moved with their objects.
+;
+; First, IDX = LEN, and whether the block has room for element IDX: its
+; size is at least HDRLEN + 3 * (IDX + 1).  A list with no block (null:
+; TG_CONST, below TG_BLK) has none.
+;
+; If not, the list gets a block twice the size (or room for 4), with the
+; LEN values from the old one.  The new size is 2 * size - 3, the header
+; and twice the values, worked out as 2 * (size - 2) + 1.  The old values
+; are copied through the view SA, which the collector moves if ALLOCH
+; collects.  A block of 64K or more is out of memory; in practice ALLOCH
+; runs out first, as a block must fit in one region.
+; HOT: 3% of the time in making garbage (2% in collecting with live
+; data), and the test for room 2% (2%).  Measure before making it
+; slower (docs/implementation.md, "Speed").
+                .assert TG_CONST < TG_BLK, error, "APPEND"
+APPEND:         jsr     LENIDX
+                ldy     #L_BLK
+                lda     (OBJ),y
+                cmp     #TG_BLK         ; no block: no room (and Y is
+                bcc     @grow           ; still L_BLK)
+                jsr     TIMES3          ; it needs 3 * IDX + 6 bytes
+                lda     #HDRLEN + 3
+                jsr     ADDP2
+                jsr     BLKPTR
+                ldy     #1              ; the block's size (and Y isn't
+                lda     (PTR1),y        ; L_BLK after)
+                cmp     PTR2
+                iny
+                lda     (PTR1),y
+                sbc     PTR2 + 1
+                bcs     @store          ; room
+@grow:          jsr     TIMES3          ; SAL = the bytes to copy (IDX =
+                sta     SAL + 1         ; LEN; A = PTR2's high byte)
+                lda     PTR2
+                sta     SAL
+                lda     #HDRLEN + 4 * 3 ; no block yet: room for 4
+                sta     T0
+                stz     T1
+                cpy     #L_BLK          ; (TIMES3 keeps Y)
+                beq     @alloc
+                jsr     BLKSA           ; copy from its values
+                ldy     #1              ; size - 2
+                lda     (PTR1),y
+                sec
+                sbc     #2
+                sta     T0
+                iny
+                lda     (PTR1),y
+                sbc     #0
+                sta     T1
+                sec                     ; * 2 + 1
+                rol     T0
+                rol     T1
+                bcs     @mem
+@alloc:         jsr     NEWBLK
+                jsr     COPYV0          ; SAL bytes from SA to PTR2
+@store:         jsr     ELEMAT
+                ldy     #2
+@copy:          lda     R0,y
                 sta     (PTR2),y
                 dey
                 bpl     @copy
-                rts
-
-; (LOOKUP, which finds a global variable, is in lists.s, with UNDEF.)
+                inc     LEN
+                bne     @1
+                inc     LEN + 1
+@1:             jmp     SETLEN
+@mem:           jmp     MEMERR
 
 ; ---------------------------------------------------------------------------
 ; References.  POSTFIX (expr.s) leaves one of these in R0, and A says

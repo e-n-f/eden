@@ -65,7 +65,7 @@ SETLEN:         ldy     #L_LEN + 1
 
 ; PTR2 = 3 * IDX: the offset of value IDX in a block (after its header),
 ; or the bytes of IDX values.  Bits past 16 are lost.  A = PTR2's high
-; byte (APPEND uses that, growing a block).
+; byte (APPEND, dicts.s, uses that, growing a block).
 ; HOT: 3% of the time in making garbage (3% in dict fields).  Measure
 ; before making it slower (docs/implementation.md, "Speed").
 TIMES3:         lda     IDX + 1         ; PTR2 = IDX * 2
@@ -93,7 +93,7 @@ BLKPTR:         ldy     #L_BLK + 1
                 rts
 
 ; The same, and SA = its first value (PTR1 + HDRLEN; meaningless too
-; with no block).  (APPEND, and to.keys: TKEYS, pkgs.s.)
+; with no block).  (APPEND, dicts.s, and to.keys: TKEYS, pkgs.s.)
 BLKSA:          jsr     BLKPTR
                 ldx     #PTR1 - 1       ; (PAYLD reads PTR1 + 1 and PTR1)
                 jsr     PAYLD
@@ -617,76 +617,9 @@ MLENGTH:        lda     LEN
 
         .segment "LANG2"
 
-; Add R0 at the end of the list at OBJ, LEN long (or of a dict's entries).
-; LEN and the list's length go up by one.  May allocate (making a new
-; block), which may collect: R0 and OBJ are moved with their objects.
-;
-; First, IDX = LEN, and whether the block has room for element IDX: its
-; size is at least HDRLEN + 3 * (IDX + 1).  A list with no block (null:
-; TG_CONST, below TG_BLK) has none.
-;
-; If not, the list gets a block twice the size (or room for 4), with the
-; LEN values from the old one.  The new size is 2 * size - 3, the header
-; and twice the values, worked out as 2 * (size - 2) + 1.  The old values
-; are copied through the view SA, which the collector moves if ALLOCH
-; collects.  A block of 64K or more is out of memory; in practice ALLOCH
-; runs out first, as a block must fit in one region.
-; HOT: 3% of the time in making garbage (2% in collecting with live
-; data), and the test for room 2% (2%).  Measure before making it
-; slower (docs/implementation.md, "Speed").
-                .assert TG_CONST < TG_BLK, error, "APPEND"
-APPEND:         jsr     LENIDX
-                ldy     #L_BLK
-                lda     (OBJ),y
-                cmp     #TG_BLK         ; no block: no room (and Y is
-                bcc     @grow           ; still L_BLK)
-                jsr     TIMES3          ; it needs 3 * IDX + 6 bytes
-                lda     #HDRLEN + 3
-                jsr     ADDP2
-                jsr     BLKPTR
-                ldy     #1              ; the block's size (and Y isn't
-                lda     (PTR1),y        ; L_BLK after)
-                cmp     PTR2
-                iny
-                lda     (PTR1),y
-                sbc     PTR2 + 1
-                bcs     @store          ; room
-@grow:          jsr     TIMES3          ; SAL = the bytes to copy (IDX =
-                sta     SAL + 1         ; LEN; A = PTR2's high byte)
-                lda     PTR2
-                sta     SAL
-                lda     #HDRLEN + 4 * 3 ; no block yet: room for 4
-                sta     T0
-                stz     T1
-                cpy     #L_BLK          ; (TIMES3 keeps Y)
-                beq     @alloc
-                jsr     BLKSA           ; copy from its values
-                ldy     #1              ; size - 2
-                lda     (PTR1),y
-                sec
-                sbc     #2
-                sta     T0
-                iny
-                lda     (PTR1),y
-                sbc     #0
-                sta     T1
-                sec                     ; * 2 + 1
-                rol     T0
-                rol     T1
-                bcs     @mem
-@alloc:         jsr     NEWBLK
-                jsr     COPYV0          ; SAL bytes from SA to PTR2
-@store:         jsr     ELEMAT
-                ldy     #2
-@copy:          lda     R0,y
-                sta     (PTR2),y
-                dey
-                bpl     @copy
-                inc     LEN
-                bne     @1
-                inc     LEN + 1
-@1:             jmp     SETLEN
-@mem:           jmp     MEMERR
+; (APPEND, which adds R0 at the end of a list, is in dicts.s, after
+; APPR2, which falls into it.)
+
 
 
 
