@@ -292,9 +292,8 @@ PENVRTS:        rts
 ; has them; the lexer wants plain ASCII.  Used by con.input (pkgs.s).
 STRIP:          stz     IN,x            ; the terminator
                 phx
-@loop:          lda     IN,x            ; from the end down to IN[0]
-                and     #$7F
-                sta     IN,x
+@loop:          asl     IN,x            ; from the end down to IN[0]:
+                lsr     IN,x            ; bit 7 out, and a 0 in
                 dex
                 cpx     #$FF            ; (lines can be over 128)
                 bne     @loop           ; (so not BPL)
