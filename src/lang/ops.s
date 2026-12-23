@@ -281,17 +281,27 @@ PRVAL:          jsr     PRVCHK          ; (main.s: too complex when
 ; escape is at most 4 characters, and '" +' 3), with the pieces joined
 ; by + (a Return after a + doesn't end a statement).  Outside to.str,
 ; CAPCOL stays 0.
+; Likewise for Ctrl-E's editing (EDITF $43, EPRE, edit.s), at column 33,
+; with LBREAK's Return and '+' (and indent): so a long string is edited
+; as rows that fit on the screen, which end at most in column 38 (33, an
+; escape and '" +').
 PRQSTR:         jsr     @quote
 @loop:          jsr     CHKBRK          ; (Ctrl-C: stop)
-                lda     CAPCOL
+                lda     EDITF
+                cmp     #$43
+                bne     @cap
+                lda     CH              ; Ctrl-E's: column 33
+                cmp     #33
+                bcc     @char
+                jsr     @plus
+                jsr     LBREAK
+                bra     @again
+@cap:           lda     CAPCOL
                 cmp     #240
                 bcc     @char
-                jsr     @quote          ; " +, a Return, and "
-                jsr     PRSP
-                lda     #'+'
-                jsr     PRCH
+                jsr     @plus           ; " +, a Return, and "
                 jsr     CROUT
-                jsr     @quote
+@again:         jsr     @quote
 @char:          jsr     GETCH0
                 bcs     @end
                 ldx     #ESCEND - ESCTAB - 2 ; the last pair
@@ -322,6 +332,10 @@ PRQSTR:         jsr     @quote
                 bra     @loop
 @end:
 @quote:         lda     #'"'
+                jmp     PRCH
+@plus:          jsr     @quote          ; '" +'
+                jsr     PRSP
+                lda     #'+'
                 jmp     PRCH
 
 ; Print the list or dict in R0: [a, b, …] or {k: v, …}.

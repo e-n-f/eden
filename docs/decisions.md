@@ -564,6 +564,14 @@ escape (4 characters) and the ` " +` (3). `os.save` now keeps its row
 length in `CAPCOL` too, so the same code serves it, and its `, ` breaks
 come from `COMMA` as well as from its own. 24 bytes of ROM.
 
+Ctrl-E had the same trouble on the screen: XTYPER's `xt.cur` printed as
+one string of 160 characters, which the screen wrapped by itself, so
+Ctrl-E beeped instead of editing it. `PRQSTR` now splits a string for
+Ctrl-E too (`EDITF` $43), once the cursor is at column 33, with
+`LBREAK`'s Return, `+` and indent, so a string in a function's code
+lines up with its statement. 33 leaves room for one escape and the
+` " +` before column 39. 23 bytes more.
+
 ## Counting and ranges in `for (x in …)`, `join` in place of `slice`
 
 *Done.* `for (let i = 0; i < n; i += 1)` parses and runs three

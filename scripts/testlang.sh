@@ -1761,6 +1761,21 @@ q r{^E}{^X}d.f{^E}{WAIT1}{RET}{WAIT1}d.f(1)
 +  3]
 [1, 2, 3]'
 
+# Ctrl-E on a long string: it is edited as pieces joined by +, on rows
+# that fit on the screen, and Return gives back the same string.
+check "editor, ctrl-e of a long string" 'let s = "0123456789\x01"
+s = s + s + s + s
+let t = s
+s{^E}{WAIT}\n{WAIT}s == t
+' \
+'>let s = "0123456789\x01"
+>s = s + s + s + s
+>let t = s
+>s = "0123456789\x010123456789\x01" +
++"0123456789\x010123456789\x01"
+>s == t
+true'
+
 # Entries longer than the screen: rows off it are kept above the heap.
 # A 32-row block; scrolling up to its first row to edit it, and back
 # down; a syntax error above the screen, which scrolls back to it; and

@@ -19,7 +19,7 @@ A program that uses only the first works in both. In plain Eden, a function of `
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
 what to cut. The ROM language is about 11,800 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 267 bytes are free, in pieces (200 of them in
+ROM and the Monitor's free blocks; about 244 bytes are free, in pieces (177 of them in
 $D000–$F7FF). EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
@@ -72,8 +72,10 @@ In the editor:
   the function's code on as many rows as it needs. The code is listed the way the
   prompt prints a function (below): a statement to a row, indented. A function longer
   than the screen scrolls,
-  with its first rows above the screen. If a row doesn't fit even so (a value
-  that isn't a function, such as a long list, isn't broken into rows), or the code is
+  with its first rows above the screen. A long string, alone or in a function's code,
+  is broken into pieces joined by `+` (`"…" +`, then `"…"` on the next row), so that
+  each row fits; Return joins them back into the same string. If a row doesn't fit
+  even so (a long list, say, isn't broken into rows), or the code is
   too long (below), Ctrl-E beeps and leaves it printed, with a new prompt below.
   In any other entry, Ctrl-E only beeps.
 - Ctrl-X abandons the entry, as Ctrl-Reset does. After a syntax error, the message
