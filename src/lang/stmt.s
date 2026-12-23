@@ -282,22 +282,25 @@ LFOR:           ldx     LISTK
 ; checked, so nothing in it needs looking at.  Otherwise Z clear and
 ; nothing done.  (TOKP points at T_BLOCK's 2 length bytes, and the
 ; length is counted from there.)
-SKIPQ:          lda     PARSING
-                bne     @rts            ; parsing: Z clear
+; SKIPY: go on from the token at TOKP + the 2 bytes at (TOKP),Y (low,
+; high), reading it with RDTOK (so only while code runs); Z set only if
+; Y was 0.  DOFUNC (funcs.s) skips a function's body with it.
+SKIPQ:          ldy     PARSING         ; (Y = 0 if not parsing, for SKIPY)
+                bne     SKIPQR          ; parsing: Z clear
                 ldx     SKIPN
                 dex
-                bmi     @rts            ; (not skipping)
-                lda     (TOKP)          ; to the T_ENDBLK (BLOCK)
+                bmi     SKIPQR          ; (not skipping)
+SKIPY:          lda     (TOKP),y        ; to the T_ENDBLK (BLOCK)
                 clc
                 adc     TOKP
                 sta     CODEP
-                ldy     #1
+                iny
                 lda     (TOKP),y
                 adc     TOKP + 1
                 sta     CODEP + 1
                 jsr     RDTOK           ; (keeps Y)
-                dey                     ; (Z set)
-@rts:           rts
+                dey                     ; (Z set, for SKIPQ: Y was 0)
+SKIPQR:         rts
 
 ; A block's names (or a for's), while parsing.  SCOPEIN: they start at
 ; the next name: BBASE = NNAMES, and A = the enclosing block's BBASE, to
@@ -509,7 +512,6 @@ SUBBASE:        sec
 
 ; GOTO: go on from the token at offset A (low), Y (high) in the code:
 ; CODEP = CODEBLK + A, Y, and NEXT reads it as the current token.
-; GOTOA: the same with an address.
 ; GOTOTOP: the same as GOTO, with the offset on top of the caller's 6502
 ; stack, pushed low byte first (so high byte on top): above it is only
 ; the return address to the caller, at $0101-$0102.  It is left there.
@@ -524,9 +526,6 @@ GOTO:           clc                     ; (ADDBASE, inline for speed)
                 tya
                 adc     CODEBLK + 1
                 sta     CODEP + 1
-                jmp     NEXT
-GOTOA:          sta     CODEP
-                sty     CODEP + 1
                 jmp     NEXT
 
 ; A, Y += CODEBLK: an offset in the running code as an address.  Keeps X.

@@ -330,17 +330,9 @@ DOFUNC:         ldx     SKIPN
                 iny
                 cpy     #FUNCSIZE
                 bne     @val
-@skip:          ldy     #2              ; skip the function
-                lda     (TOKP),y
-                clc
-                adc     TOKP
-                pha
-                iny
-                lda     (TOKP),y
-                adc     TOKP + 1
-                tay
-                pla
-                jmp     GOTOA
+@skip:          ldy     #2              ; skip the function (SKIPY,
+                jmp     SKIPY           ; stmt.s: DOFUNC only runs as code
+                                        ; does, so RDTOK is NEXT here)
 
 ; DOFTAB: where a closure's values come from, the zero-page address of
 ; each byte from F_ENV to the end: the environment (FENV), the code block
