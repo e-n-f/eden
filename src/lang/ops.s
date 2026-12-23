@@ -281,18 +281,19 @@ PRVAL:          jsr     PRVCHK          ; (main.s: too complex when
 ; escape is at most 4 characters, and '" +' 3), with the pieces joined
 ; by + (a Return after a + doesn't end a statement).  Outside to.str,
 ; CAPCOL stays 0.
-; Likewise for Ctrl-E's editing (EDITF $43, EPRE, edit.s), at column 33,
-; with LBREAK's Return and '+' (and indent): so a long string is edited
-; as rows that fit on the screen, which end at most in column 38 (33, an
-; escape and '" +').
+; Likewise for Ctrl-E's editing (EDITF $43, EPRE, edit.s), from column
+; 33, with LBREAK's Return and '+' (and indent): so a long string is
+; edited as rows that fit on the screen, which end at most in column 38
+; (33, an escape and '" +').  Only if the rest of the string can't end by
+; column 37, so a string that fits isn't split; and never while the
+; lister measures a statement (LMEAS), which would print the break.
 PRQSTR:         jsr     @quote
 @loop:          jsr     CHKBRK          ; (Ctrl-C: stop)
                 lda     EDITF
                 cmp     #$43
                 bne     @cap
-                lda     CH              ; Ctrl-E's: column 33
-                cmp     #33
-                bcc     @char
+                jsr     EQSPLIT         ; Ctrl-E's (edit.s): C set to
+                bcc     @char           ; split here
                 jsr     @plus
                 jsr     LBREAK
                 bra     @again

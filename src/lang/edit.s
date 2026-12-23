@@ -548,6 +548,26 @@ EPREBAD:        jsr     BELL            ; (the value stays printed, and a
 EPREOK:         lda     #1
                 jmp     ENOMSG
 
+; For PRQSTR (ops.s), while EPRE prints a value: C set if a string, with
+; SAL characters left, is to go on on the next row here: from column 33,
+; if the rest and the closing quote can't end by column 37 (so a string
+; that fits isn't split), and never while the lister measures a
+; statement (LMEAS), which would print the break.
+EQSPLIT:        bit     LMEAS
+                bmi     @no
+                lda     CH
+                cmp     #33
+                bcc     @rts            ; (C clear)
+                lda     SAL + 1
+                bne     @rts            ; (C set)
+                lda     CH              ; (C set: CH + SAL + 1)
+                adc     SAL
+                bcs     @rts
+                cmp     #39
+@rts:           rts
+@no:            clc
+                rts
+
         .segment "LANG2"
 
 ; Return: on the last row with nothing after the cursor, parse and run

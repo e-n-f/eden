@@ -570,7 +570,10 @@ Ctrl-E beeped instead of editing it. `PRQSTR` now splits a string for
 Ctrl-E too (`EDITF` $43), once the cursor is at column 33, with
 `LBREAK`'s Return, `+` and indent, so a string in a function's code
 lines up with its statement. 33 leaves room for one escape and the
-` " +` before column 39. 23 bytes more.
+` " +` before column 39. It splits only if the rest of the string
+can't end by column 37, so a string that fits stays whole, and never
+while the lister measures a statement, which would print the break
+into the measuring (`EQSPLIT`, `edit.s`). 47 bytes more.
 
 ## Counting and ranges in `for (x in …)`, `join` in place of `slice`
 
