@@ -114,7 +114,7 @@ not. `src/lang/zp.s` has every address, with comments.
 | $02–$14 | The interpreter: the value registers `R0`–`R2`, `SKIPN`, `TOKP`, `IV`; the collector's `GV` |
 | $15–$1F | EDEN.SYSTEM's `gr` |
 | $20–$4F | The Monitor. ProDOS uses $3A–$4F as scratch, so nothing kept between calls may be there. The collector borrows A1–A4 ($3C–$43) and $4C–$4D, and `gr` uses $26–$27 as Applesoft does |
-| $50–$87 | The interpreter (Applesoft's old zero page): `ENV`, `FENV`, the method and loop state, `HEAPLIM` and `VSFLR` ($85, $86: the heap's and the value stack's limits at memory blocks), `LISTV` and `LISTK`; the running code (`CODEBV`, `CODEBLK`, `FRAMEV`) at $60–$62 and $65–$66; the collector's `GTAG` and `GQ` at $67–$69 and `fp.s`'s `INDEX` at $5E. EDEN.SYSTEM's `MP` (a memory block, or its heap walk) and `HP` (its hooks' pointer) at $88–$8B. The editor's `ENA` and `ENB` at $8E–$8F (and the lister's `LDEP` and `LBLK` at $EB–$EC, `LHB` at $6F and `LHF` at $F6). `JOINF` at $54 (bit 7 set while `to.str`'s capture is `join`'s). `LROWS` at $59 and `CODEPG` at $5B. A few bytes are free ($5A, $63–$64, and $0C–$0D, $BC and $EA elsewhere; EDEN.SYSTEM uses $8C–$8D) |
+| $50–$87 | The interpreter (Applesoft's old zero page): `ENV`, `FENV`, the method and loop state, `HEAPLIM` and `VSFLR` ($85, $86: the heap's and the value stack's limits at memory blocks), `LISTV` and `LISTK`; the running code (`CODEBV`, `CODEBLK`, `FRAMEV`) at $60–$62 and $65–$66; the collector's `GTAG` and `GQ` at $67–$69 and `fp.s`'s `INDEX` at $5E. EDEN.SYSTEM's `MP` (a memory block, or its heap walk) and `HP` (its hooks' pointer) at $88–$8B. The editor's `ENA` and `ENB` at $8E–$8F (and the lister's `LDEP` and `LBLK` at $EB–$EC, `LHB` at $6F and `LHF` at $F6). `JOINF` at $54 (bit 7 set while `to.str`'s capture is `join`'s). `LROWS` at $59 and `CODEPG` at $5B. `MSP` at $5A, the stack pointer of the lister's `MEASURE` (and its `MLIM` at $BC), and `QCNT` at $63, `PRQSTR`'s count of the characters before it asks `QSPLIT`. A few bytes are free ($64, and $0C–$0D and $EA elsewhere; EDEN.SYSTEM uses $8C–$8D) |
 | $90–$AD | The floating point (`fp.s`); $A0, $A2, $AA and $AB in it are free |
 | $AE–$B0 | Free |
 | $B1–$C6 | The parser's brackets, the editor, the lister and `to.val` |
@@ -481,10 +481,10 @@ characters, then, with a string made that long (in `IN` for 255 or
 fewer, else on the heap), storing them in it. Printing allocates
 nothing, so nothing moves between the passes; the second stops at the
 count whatever happens, so it can't write past the string. In both
-passes the hook keeps `CAPCOL`, the row's length so far, and `COMMA`
-(the `, ` between a list's or a dict's items) prints `,` and a Return
-once it is 128 or more, so that `to.val` can read the rows back;
-`OUTRST` sets it back to 0, so other printing never breaks. Characters
+passes the hook keeps `CAPCOL`, the row's length so far, which the
+printer breaks rows by as it does on the screen ("Printing", below), so
+that `to.val` can read the rows back; `OUTRST` sets it back to 0.
+Characters
 reach the hook with their top bit set, and it flips the bit back.
 `l.join()` is the same capture, printing each element in turn (`JALL`)
 in place of one value: a string goes to `COUT` a character at a time
@@ -523,9 +523,30 @@ before) is followed by a space, and what follows starts an expression,
 so `[for (x in l) -x]` doesn't list as `(x in l) - x`. Otherwise it breaks rows only after
 a token that can't end a statement (`ENDQ`, shared with the lexer), so
 that what it prints reads back as the same code: at each such place it
-measures what comes before the next one by listing it with `CSW`
-pointing at a counter (`LCOUNT`), and starts a new row if that doesn't
-fit.
+measures what comes before the next one, and starts a new row if that
+doesn't fit. `PRLIST` likewise measures each item after the first (in
+a dict, a key and its value) before its `, `, and puts `,` and a new row
+in its place if it doesn't fit; `PRQSTR` splits a string that doesn't
+(`QSPLIT`), asking only for the characters printed with fewer than 8
+columns left: a character is at most 4 columns (`\xHH`), so it counts
+down how many surely have more (`QCNT`). The room on a row is the same question everywhere
+(`ROWROOM`, `edit.s`): 40 less the cursor's column on the screen,
+which Ctrl-E's editing uses too, or 255 less `CAPCOL` while `to.str`
+or `os.save` takes the output.
+
+`MEASURE` (`listing.s`) measures by printing with `CSW` pointing at a
+counter (`LCOUNT`) that counts down the room left. When it runs out,
+the text doesn't fit, and the counter returns straight to `MEASURE`'s
+caller: the 6502 stack pointer is kept (`MSP`), and the zero-page bytes
+the printing moves (`LSAVES`: the lister's state, `PRLIST`'s `IDX` and
+`OBJ`, and `CODEP` and `TOKP`, which listing a function moves) are
+saved on the stack and put back. So measuring a long item costs no more
+than a row of it. When `LBREAK` would start a new row, what comes
+before fits, and it returns the same way. Measuring is never nested:
+while it measures, `MEASURE` says it fits. Nor does it measure with 64
+columns or more left, which happens only in `to.str`'s rows: what can't
+break its own rows is shorter than that, and measuring every item there
+made `to.str` of a list about a third slower.
 
 ### The collector
 

@@ -193,6 +193,26 @@ false
 >false ? [1,[2,3]] : [4]
 [4]'
 
+# A list too long for its row breaks after a ",", where the next item
+# won't fit, at the prompt and in con.print alike; one that fits stays
+# on its row.
+check "long lists" 'let m = [for (let i in 12) i * 1111]
+m
+con.print(m)
+[3.14159, 0.841471, 0.540302, 1.5574]
+' \
+'>let m = [for (let i in 12) i * 1111]
+>m
+[0, 1111, 2222, 3333, 4444, 5555, 6666,
+  7777, 8888, 9999, 11110, 12221
+]
+>con.print(m)
+[0, 1111, 2222, 3333, 4444, 5555, 6666,
+  7777, 8888, 9999, 11110, 12221
+]
+>[3.14159, 0.841471, 0.540302, 1.5574]
+[3.14159, 0.841471, 0.540302, 1.5574]'
+
 check "indexing" '[10,20,30][-1]\n[10,20,30][3]\n"hello"[1]\n"hello"[-1]\n[[1,2],[3,[4,5]]][1][1][0]\n-[5][0]\n[1]["a"]\n' \
 '>[10,20,30][-1]
 30
@@ -1041,8 +1061,8 @@ check "collector and strings" 'let s = ""\nfor (let k = 0; k < 1500; k += 1) {LB
 +  s = s + "abc"
 +  if (s.length() > 60) { s = "xy" } }
 >s
-"xyabcabcabcabcabcabcabcabcabcabcabcabca
-bcabcabcabcabcabcabc"' 5
+"xyabcabcabcabcabcabcabcabcabcabc" +
+"abcabcabcabcabcabcabcabcabc"' 5
 
 # A function's code block moves while it runs: collections during h (its
 # garbage strings) slide it down past t's dropped list.  Each place
@@ -1181,9 +1201,10 @@ true'
 
 # to.str of any length: counted, then written into a string made that
 # long (in IN up to 255, else on the heap); 65536 or more is too long,
-# found while counting.  A list's row is broken after a , once it is 128
-# characters long (a Return in place of the space), and a string once
-# its row is 240 (" +, a Return and "): u's strings are in pieces.
+# found while counting.  Its rows are at most 255 long, as to.val reads
+# them: a list's row is broken after a , when its next item won't fit (a
+# Return in place of the space), and a string goes on on the next row
+# (" +, a Return and ") when it won't: u's strings are in pieces.
 check "to.str longer than 255" 'let l = []
 for (let i = 0; i < 100; i += 1) {LBRACE}
 {WAIT}l.push(i) {RBRACE}
@@ -1196,7 +1217,7 @@ for (let i = 0; i < 10; i += 1) {LBRACE}
 {WAIT9}to.str([s, s, s, s, s, s, s])
 {WAIT9}{WAIT9}let u = to.str([s, s])
 {WAIT9}{WAIT9}{WAIT9}{WAIT9}u.length()
-let b = 10449
+let b = 246
 [for (let i in b, b + 6) u[i]].join()
 ' \
 '>let l = []
@@ -1204,9 +1225,9 @@ let b = 10449
 +  l.push(i) }
 >let t = to.str(l)
 >t.length()
-390
+393
 >[for (let c in 380, t) c].join()
-"7, 98, 99]"
+" 97, 98, 99\n]"
 >let s = "0123456789"
 >for (let i = 0; i < 10; i += 1) {
 +  s += s }
@@ -1214,10 +1235,10 @@ let b = 10449
 ?too long error
 >let u = to.str([s, s])
 >u.length()
-20908
->let b = 10449
+21065
+>let b = 246
 >[for (let i in b, b + 6) u[i]].join()
-"789\",\n"' 10
+"45\" +\n"' 10
 
 # Underflow: a result under 2^-127 (about 5.9e-39) is 0, from reading
 # a number, multiplying or dividing; never an exponent of 0 with a
@@ -1661,8 +1682,9 @@ check "editor, limits" '"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx{DEL}"\n[1, "("
 [1, "(", 5, 2]
 >["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 +  "bbbbbb"]
-["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbb
-bb"]'
+["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "bbbbbb"
+]'
 
 # Up arrow on an entry's first row beeps and stays (there is no recall).
 check "editor, up arrow" '[1,\n2]\n{UP}7\nx{UP}{DEL}8\n' \
@@ -1711,8 +1733,9 @@ let d = {LBRACE}
   "a": 1
 }'
 
-# (The list m is broken into rows, after a "," from column 25, and
-# Return runs it back as the same list.  The first rows scroll off.)
+# (The list m is broken into rows, after a "," where the next item won't
+# fit, and Return runs it back as the same list.  The first rows scroll
+# off.)
 checktail "editor, ctrl-e" 'let g = (x) => {LBRACE}
 if (x > 255) {LBRACE}
 return {LBRACE}"a": x > 9 ? 1 : -2{RBRACE}
@@ -1779,8 +1802,8 @@ s{^E}{WAIT}\n{WAIT}s == t
 true'
 
 # Ctrl-E on a dict with a long list in it, and on a list of lists:
-# their rows break after a "," from column 25, indented, and Return
-# runs them back as they were.
+# their rows break after a "," where the next item won't fit (in a dict,
+# a key and its value), indented, and Return runs them back as they were.
 checktail "editor, ctrl-e of long lists and dicts" 'let m = [for (let i in 12) i * 1111]
 {WAIT}let d = {LBRACE}"aaaa": 11111{RBRACE}
 {WAIT}d.cccc = m
@@ -1790,21 +1813,22 @@ checktail "editor, ctrl-e of long lists and dicts" 'let m = [for (let i in 12) i
 ' \
 '>d.cccc = m
 >d = {
-+  "aaaa": 11111, "cccc": [0,
-+    1111, 2222, 3333, 4444,
-+    5555, 6666, 7777, 8888,
-+    9999, 11110, 12221
++  "aaaa": 11111,
++  "cccc": [0, 1111, 2222, 3333, 4444,
++    5555, 6666, 7777, 8888, 9999,
++    11110, 12221
 +  ]
 +}
 >d.cccc[11]
 12221
 >let n = [m, m]
->n = [[0, 1111, 2222, 3333,
-+    4444, 5555, 6666, 7777,
-+    8888, 9999, 11110, 12221
-+  ], [0, 1111, 2222, 3333,
-+    4444, 5555, 6666, 7777,
-+    8888, 9999, 11110, 12221
+>n = [[0, 1111, 2222, 3333, 4444, 5555,
++    6666, 7777, 8888, 9999, 11110,
++    12221
++  ],
++  [0, 1111, 2222, 3333, 4444, 5555,
++    6666, 7777, 8888, 9999, 11110,
++    12221
 +  ]
 +]
 >n[1][11]
@@ -2049,7 +2073,7 @@ check "to.val of a long to.str" 'let l = []
 +  l.push(i * 7) }
 >let t = to.str(l)
 >[t.length(), t.indexOf("\n")]
-[1640, 133]
+[1653, 253]
 >let m = to.val(t)
 >[m.length(), m[299], m[150]]
 [300, 2093, 1050]
@@ -2058,8 +2082,9 @@ check "to.val of a long to.str" 'let l = []
 >[e.l[299], e.s, to.str([1, 2])]
 [2093, "a, b", "[1, 2]"]' 6
 
-# Rows break after a , once 128 long, and a string goes on on the next
-# row (" +) once its row is 240 long: here the second string, at 243.
+# Rows break after a , where the next item won't fit in 255, and a
+# string goes on on the next row (" +) where it won't: here the second
+# string, at 248.
 check "to.str rows of long items" 'let s = "0123456789"
 {WAIT}s = s + s + s
 {WAIT}s += s
@@ -2074,7 +2099,7 @@ check "to.str rows of long items" 'let s = "0123456789"
 >s += s
 >let t = to.str([s, s, s])
 >[t.length(), t.indexOf("\n")]
-[377, 243]
+[375, 248]
 >to.val(t)[2] == s
 true' 6
 
@@ -2095,9 +2120,9 @@ check "to.str of a long string" 'let s = ""
 >let t = to.str([1, s])
 >let u = to.val(t)
 >[u[1] == s, t.length()]
-[true, 717]
+[true, 722]
 >t.indexOf("\n")
-244
+251
 >let d = {s: 1, "s": s}
 >let e = to.val(to.str(d))
 >[e[s], e.s == s]
@@ -2341,9 +2366,9 @@ true
 >[m.length(), m[99]]
 [100, 99000]' 6
 
-# os.save breaks a row after a , once it is 128 long, as to.str does, so
-# that items of up to 125 characters load back (at 200, this list's
-# first row would be 281 long).
+# os.save breaks rows as to.str does, so that they load back: here after
+# the second item, which ends at 251 (all three on one row would be
+# 281 long).
 check "os save of long items" 'let s = "0123456789"
 s = s + s + s
 s = s + s + s
@@ -2361,10 +2386,10 @@ true
 >[m.length(), m[2] == s]
 [3, true]
 >os.readfile("S").indexOf("\n")
-188' 6
+251' 6
 
-# A string that reaches 240 characters on its row goes on on the next
-# row (" +), as with to.str: here a row of 98 and a string printed as
+# A string that won't fit on its row goes on on the next (" +), as with
+# to.str: here a row of 98 and a string printed as
 # 700 characters, as XTYPER's cursor shapes were after os.save.
 check "os save of a long string" 'let s = ""
 {WAIT}for (let i in 100) {LBRACE} s += "a\x01\"" {RBRACE}
@@ -2383,11 +2408,11 @@ true
 >os.load("S")[1] == s
 true
 >os.readfile("S").indexOf("\n")
-244' 6
+251' 6
 
 # A statement of 400 characters, with no ", ", in a function: os.save
-# breaks its row after an operator (a Return after one reads back as a
-# space), so the file loads back.
+# breaks its row after an operator, as the lister does on the screen (a
+# Return after one reads back as a space), so the file loads back.
 check "os save of a long statement" 'let s = "1111111"
 {WAIT}let p = " +\{n}1111111"
 {WAIT}for (let i in 40) {LBRACE} s += p {RBRACE}
@@ -2406,8 +2431,31 @@ true
 >os.load("F")() == f()
 true' 8
 
+# The same statement through to.str: its rows break as on the screen
+# (here at 7, after "{", and at 257, after an operator), so to.val reads
+# it back.
+check "to.str of a long statement" 'let s = "1111111"
+{WAIT}let p = " +\{n}1111111"
+{WAIT}for (let i in 40) {LBRACE} s += p {RBRACE}
+{WAIT9}let a = "() => {LBRACE} return "
+{WAIT}let f = to.val(a + s + "{RBRACE}")
+{WAIT9}{WAIT9}let t = to.str(f)
+{WAIT9}[t.length(), t[257]]
+{WAIT9}to.val(t)() == f()
+{WAIT9}{WAIT9}' \
+'>let s = "1111111"
+>let p = " +\n1111111"
+>for (let i in 40) { s += p }
+>let a = "() => { return "
+>let f = to.val(a + s + "}")
+>let t = to.str(f)
+>[t.length(), t[257]]
+[429, "\n"]
+>to.val(t)() == f()
+true' 8
+
 # A function with no ", " for 255 characters: os.save breaks its rows
-# after "; " too, as to.val reads at most 255 characters a row.
+# as the lister does, as to.val reads at most 255 characters a row.
 checktail "os save of a long function" 'let f = () => {LBRACE}
 let x = 0
 x += 1; x += 1; x += 1; x += 1
@@ -2689,8 +2737,9 @@ for (let i = 0; i < 6; i += 1) {LBRACE}
 ' \
 '>let t = os.readfile("T1")
 >[k[0], k[149], k.length(), t]
-[[0, "abc0"], [149, "abc149"], 150, "hel
-lo"]' 20
+[[0, "abc0"], [149, "abc149"], 150,
+  "hello"
+]' 20
 
 # A close that fails (the disk taken out, so the last of the file can't
 # be written) leaves ProDOS with the file open, and its buffer in use:
@@ -3350,8 +3399,9 @@ true
 >gr.page(1)
 ?memory in use error
 >[d, gr.page(2).mem]
-[<3 bytes at 8300>, <8192 bytes at 16384
->]' 6
+[<3 bytes at 8300>,
+  <8192 bytes at 16384>
+]' 6
 
 # os.write to a slot, through a card's own firmware: a Super Serial Card
 # in slot 2 (its ROM from scripts/fetch-support-roms.sh), with a null

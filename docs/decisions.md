@@ -575,21 +575,44 @@ can't end by column 37, so a string that fits stays whole, and never
 while the lister measures a statement, which would print the break
 into the measuring (`EQSPLIT`, `edit.s`). 47 bytes more.
 
-A list had the same trouble, and a dict's entries: `COMMA` now also
-breaks a row, with `LBREAK`, after a `,` once the cursor is at column
-25 (`ECOMMAQ`), which leaves room after the `, ` for a number of up to
-12 characters and a `,` or `]`. A list in it breaks its own rows, and
-a long string splits itself. Inside the brackets a row's end reads
-back as a space, so Return runs the entry as it was. 26 bytes more.
+A list had the same trouble, and a dict's entries, and `os.save` could
+still write a statement of a function's code as a row too long to read
+back, when it had no `, `, `; ` or `{ ` for 255 characters (a long sum,
+say); `to.str` didn't break a function's code at all.
 
-And `os.save` could still write a statement of a function's code as a
-row too long to read back, when it had no `, `, `; ` or `{ ` for 255
-characters (a long sum, say). It now also breaks a row after a binary
-operator and its space: none of those can end a statement either. The
-characters to break after are a table (`BRKINIT`), which the loader
-copies to the free bytes after `LOWV`'s variables, as EDEN.SYSTEM's
-resident part had only 3 bytes free; the search is no longer than the
-three compares it replaced.
+**One rule for every row.** By then there were four sets of rules: the
+lister's for a function on the screen (measure what comes before the
+next place to break), Ctrl-E's (split a string at column 33, break a
+list at column 25), `to.str`'s (at 128 and 240 in `CAPCOL`), and
+`os.save`'s own, in EDEN.SYSTEM, which followed strings and escapes in
+its output to break after `, `, `; ` and `{ `. They differed in only two
+things, how wide a row is and how a new row starts, and `LBREAK`
+already knew the second. So now one question, the room left on the row
+(`ROWROOM`: 40 less the cursor's column on the screen, 255 less
+`CAPCOL` while the output is captured), serves them all, and the
+lister's measuring serves lists as well as code: `MEASURE` prints the
+next item with the output counting, and `PRLIST` breaks the row before
+it if it doesn't fit. A dict's key is measured with its value, so a
+key never ends a row. Measuring stops as soon as the room runs out
+(the counter returns straight to `MEASURE`, through a kept stack
+pointer), so a long item costs no more than a row of it, however deep
+the nesting.
+
+A fixed rule (break when fewer than 16 columns are left, room for the
+longest number) was tried first, and was 28 bytes smaller than the
+rules it replaced; but it broke lists that fit, such as four of
+`math`'s results on one row, and a fixed margin can't be right for a
+dict entry, whose key and value may each be long. Measuring costs 78
+bytes more than that. Measuring every item printed it twice, which
+made `to.str` of a list or dict about a third slower; so it measures
+only with fewer than 64 columns left, which on the screen is always,
+and `to.str` is as fast as before. Asking whether to split a string at
+each character was slower too, by about a third for a long string, so
+`PRQSTR` counts down the characters that surely fit (`QCNT`), 20 bytes
+more: 70 bytes more than the separate rules in all. Now the prompt and `con.print` break a long list
+too, after a `,` instead of the screen wrapping it mid-number. And as
+the lister breaks `to.str`'s rows, `os.save`'s breaking routine and
+its state went from EDEN.SYSTEM's resident part, 61 bytes.
 
 ## Counting and ranges in `for (x in …)`, `join` in place of `slice`
 

@@ -814,10 +814,6 @@ FORGET:         stz     OBJ + 1
                 stz     SB + 1
                 rts
 
-; COUT while the lister measures.
-; (CSW points here: it counts the column, and prints nothing.)
-LCOUNT:         inc     LCOL
-                rts
 
 
 ; The first argument, which must be a number, in R0 and the FAC.

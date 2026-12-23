@@ -21,11 +21,11 @@
 ; and so for the prompt, con.write and con.print, to.str, Ctrl-E's EPRE
 ; and EDEN.SYSTEM's os.save).  Output goes through PRCH and COUT, so it
 ; follows CSW: to.str captures it, and the lister itself points CSW at a
-; counter (LCOUNT, pkgs.s) to measure.
+; counter (LCOUNT, MEASURE) to measure.
 ;
 ; The lister reads the code with RDTOK, so it moves CODEP, TOK and TOKP:
 ; PRFN puts them back afterwards (GOTO).  Its state: LTOK, the last token
-; listed; LMEAS, $FF while measuring; LCOL, the column measured to; T3,
+; listed; LMEAS, $FF while measuring (MEASURE); T3,
 ; nonzero after an operand; T2, a stack of bits for ? and a dict's {;
 ; LDEP and LBLK, the brackets open (@nest).
 
@@ -79,7 +79,7 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 cpx     #3
                 bcc     @closer         ; ) ]
                 beq     @rbrace
-                jsr     LBRK            ; a block's }
+                jsr     LBREAK          ; a block's }
                 lda     #T_RBRACE
                 .byte   $2C             ; (skip the LSR: a BIT of $xx46,
                 .assert T2 >= $D0, error, "BIT of I/O" ; xx = T2: the ROM)
@@ -114,7 +114,7 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 lda     (CODEP)         ; (the next token, not read yet)
                 cmp     #T_ENDBLK
                 beq     @empty
-@brk:           jsr     LBRK            ; (T3 = 0 after it)
+@brk:           jsr     LBREAK          ; (T3 = 0 after it)
                 bra     @nosp
 @dict:          asl     T2              ; push a 0 for a dict's {
 @plain:         jsr     PROP            ; ( [ { . and unary operators
@@ -199,40 +199,14 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 bcs     @spaced
                 asl     T2              ; 0: a dict's (put back the 0),
                 bra     @comma          ; then as a , (a value follows)
-; Measure what comes before the next place to break, by listing it with
-; COUT counting the characters, and break the row if it doesn't fit.
-; The bytes in LSAVES (CODEP, T2, T3, LDEP, LBLK and CSW) are saved on
-; the 6502 stack and put back, so the same tokens are listed again for
-; real afterwards.  LCOL starts at the cursor's column (CH) and LCOUNT
-; adds one for each character.  If it reaches 40, the text would reach
-; the last column of the screen (where COUT would wrap it), so the row is
-; broken first.
-@fit:           ldx     #LSAVEN - 1     ; push them, the last first
-@push:          ldy     LSAVES,x
-                lda     a:0,y
-                pha
-                dex
-                bpl     @push
-                lda     #<LCOUNT        ; output only counts
-                sta     CSW
-                lda     #>LCOUNT
-                sta     CSW + 1
-                lda     CH
-                sta     LCOL
-                dec     LMEAS           ; ($FF: measuring)
-                jsr     @tok            ; list up to the next place
-                stz     LMEAS
-                ldx     #<-LSAVEN       ; pull them, the first first (X
-@pull:          pla                     ; from -LSAVEN up to -1)
-                ldy     LSAVES + LSAVEN - $100,x
-                sta     a:0,y
-                inx
-                bne     @pull
-                lda     LCOL
-                cmp     #40             ; (EMAXW + 1)
+; Measure what comes before the next place to break, and break the row
+; if it doesn't fit (MEASURE, below).
+@fit:           lda     #<@tok          ; list up to the next place
+                ldx     #>@tok
+                ldy     #0
+                jsr     MEASURE
                 bcc     LBRTS           ; it fits: on with this row
                                         ; (on into LBREAK)
-
 ; End a row of a listing.  In a listing for the editor (EDITF is $43,
 ; from EPRE), the next row starts with '+', and a row that the Return
 ; would scroll off the top is kept first (ESTASH).
@@ -241,7 +215,9 @@ LISTFROM:       stz     T3              ; nonzero after an operand
 ; What follows starts the row (T3 = 0: no space before it), and is listed
 ; without measuring again (LTOK = T_EOF, which can end a statement).
 ; Clobbers A, X and Y.
-LBREAK:         inc     LROWS           ; (one more: PRLIST)
+LBREAK:         bit     LMEAS           ; measuring: it fits, as what
+                bmi     MFITS           ; follows starts a new row
+                inc     LROWS           ; (one more: PRLIST)
                 stz     T3
                 stz     LTOK
                 lda     EDITF
@@ -261,25 +237,88 @@ LBREAK:         inc     LROWS           ; (one more: PRLIST)
                 beq     LBRTS
                 tax
                 jmp     PRBL2           ; (the Monitor's: X spaces)
-; A new row now (a block's { or }, or in place of a ;).  When measuring,
-; the measure stops here instead: what follows is on another row.  (LBRK
-; is called at the depth of @fit's JSR @tok, from @semi, @block and
-; @close, so it returns to @fit.)
-LBRK:           bit     LMEAS
-                bpl     LBREAK
-                pla                     ; (the caller's return)
-                pla
 LBRTS:          rts
+
+; MEASURE: C clear if what the routine at A (low), X (high) prints fits
+; on the row being printed, with Y more columns of it (Y < 16), as it
+; would be printed now.  The routine prints with COUT counting (LCOUNT,
+; below, through CSW), down from the room left on the row (ROWROOM) less
+; Y, in MLIM: when that reaches 0, it doesn't fit, and the measure stops
+; there, with the 6502 stack put back as it was (MSP).  When
+; LBREAK would start a new row, what comes before fits, and it stops too
+; (MFITS).  So the lister measures what comes before the next place to
+; break, and PRLIST a list's next item, and how long a long one is
+; doesn't matter.  The bytes in LSAVES (the lister's state, PRLIST's IDX
+; and OBJ, and CODEP and TOKP, which listing a function moves: PRFN's
+; GOTO reads TOK again when it is printed for real) are saved on the
+; stack and put back, so the same is printed again for real afterwards.
+; Never nested: while measuring, it gives C clear.
+; With 64 columns or more left (only while to.str or os.save takes the
+; output, in rows of 255), it gives C clear without measuring: measuring
+; would only slow them, as what can't break its own rows (a number,
+; null, a memory block) is shorter than that, and a list or dict, a
+; string or a function's code breaks its own when it needs to.
+MEASURE:        bit     LMEAS           ; (measuring: it fits, and MLIM
+                bmi     MFITQ           ; goes on counting)
+                sty     MLIM
+                sta     T0              ; the routine
+                stx     T1
+                jsr     ROWROOM         ; MLIM = the room left, less Y
+                cmp     #64             ; (64 or more: it fits, if it
+                bcs     MFITQ           ; can't break its own rows)
+                sec
+                sbc     MLIM
+                beq     MEARTS          ; (none: C set)
+                bcc     MFULL
+                sta     MLIM
+                ldx     #LSAVEN - 1     ; push them, the last first
+@push:          ldy     LSAVES,x
+                lda     a:0,y
+                pha
+                dex
+                bpl     @push
+                lda     #<LCOUNT        ; output only counts
+                sta     CSW
+                lda     #>LCOUNT
+                sta     CSW + 1
+                dec     LMEAS           ; ($FF: measuring)
+                tsx
+                stx     MSP
+                jsr     MGO
+MFITS:          clc                     ; it fits
+MEND:           ldx     MSP             ; the stack as it was
+                txs
+                stz     LMEAS
+                ldx     #<-LSAVEN       ; pull them, the first first (X
+@pull:          pla                     ; from -LSAVEN up to -1)
+                ldy     LSAVES + LSAVEN - $100,x
+                sta     a:0,y
+                inx
+                bne     @pull
+MEARTS:         rts
+MFITQ:          clc
+                rts
+MFULL:          sec
+                rts
+MGO:            jmp     (T0)
+; COUT while MEASURE measures: CSW points here.  It prints nothing, and
+; counts down the room left; at none, the text doesn't fit.
+LCOUNT:         dec     MLIM
+                bne     MGORTS
+                sec                     ; it doesn't fit
+                bcs     MEND
+MGORTS:         rts
 
         .pushseg
         .segment "LANG2"                ; (for room)
 ; The opening brackets (@nest): a function's (, ( [ and a dict's {, and
 ; last a block's { (in LBLK, a 1).  (T_FUNC + 1 is no token.)
 LOPENS:         .byte   T_FUNC, T_LP, T_LB, T_LBRACE, T_BLOCK
-; The zero-page bytes that @fit saves while measuring (T3: after an
+; The zero-page bytes that MEASURE saves while measuring (T3: after an
 ; operand?  Measuring changes it).
 LSAVES:         .byte   CODEP, CODEP + 1, T2, T3, LDEP, LBLK, CSW, CSW + 1
-                .byte   LHB, LHF
+                .byte   LHB, LHF, LTOK, TOKP, TOKP + 1
+                .byte   IDX, IDX + 1, OBJ, OBJ + 1
 LSAVEN          = * - LSAVES
 
 ; LHF = $80 if keyword A is if or for, whose ( is a header's: its ) is
@@ -381,24 +420,20 @@ PRKW:           ldx     #$FF
                 bra     @char
 LRTS:           rts
 
-; Print ", ", for PRLIST (ops.s); or, while to.str captures a row of
-; 128 characters or more (CAPCOL, pkgs.s), "," and a Return, so that
-; to.val can read it back (the lexer reads rows of up to 255, and a
-; Return after a , doesn't end a statement): so a row is at most 127, a
-; space, an item and a , long, which fits for items of up to 125.  (A
-; longer string goes on on the next row: PRQSTR, ops.s.)
-; While Ctrl-E prints a value (ECOMMAQ, edit.s), "," and LBREAK's Return
-; and '+' once the cursor is at column 25, so that a list fits on the
-; screen's rows to be edited.
-COMMA:          jsr     ECOMMAQ         ; (C set: Ctrl-E's break)
-                lda     #','
-                bcs     @ctrle
-                bit     CAPCOL
-                bpl     PRCHSP
+; Print ", ", for PRLIST (ops.s); or with C set, "," and a new row
+; (LBREAK), as the next item doesn't fit on this one.  A Return after a ,
+; doesn't end a statement, so to.val reads the rows back as one.
+COMMA:          lda     #','
+                bcc     PRCHSP
                 jsr     PRCH
-                jmp     CROUT
-@ctrle:         jsr     PRCH
                 jmp     LBREAK
+; For MEASURE, from PRLIST: print a dict's key IDX, ": " and its value.
+; (A list's item: MITEM, ops.s.)
+MPAIR:          jsr     PRITEM          ; the key
+                lda     #':'
+                jsr     PRCHSP
+                inc     IDX             ; (even: no carry)
+                jmp     PRITEM          ; the value
 ; Print A and a space.
 PRCHSP:         jsr     PRCH
                 jmp     PRSP

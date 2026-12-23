@@ -152,8 +152,11 @@ EDITF   = $BF                           ; Ctrl-E: $85, then halved by LOOP
                                         ; (so $42 while its entry runs,
                                         ; $43 while EPRE lists its value)
 LTOK    = $C0                           ; the lister: the last token,
-LMEAS   = $C1                           ; $FF while measuring,
-LCOL    = $C2                           ; and the column measured to
+LMEAS   = $C1                           ; $FF while measuring
+MLIM    = $BC                           ; MEASURE (listing.s): the room
+MSP     = $5A                           ; left, and its stack pointer
+QCNT    = $63                           ; PRQSTR: characters before it
+                                        ; asks QSPLIT (edit.s), less 1
 LDEP    = $EB                           ; the lister: brackets open, and
 LBLK    = $EC                           ; a bit for each (1: a block's {)
 VSRC    = $C3                           ; to.val: the rest of its string

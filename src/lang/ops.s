@@ -275,34 +275,39 @@ PRVAL:          jsr     PRVCHK          ; (main.s: too complex when
 ; \xHH; the rest as themselves.  (X is negative after searching ESCTAB
 ; in vain, and PRCH keeps it: so after the \ and the letter, the x of
 ; \xHH, it says the two hex digits are to follow.)
-; While to.str captures a row (CAPCOL, pkgs.s) that has reached 240
-; characters, the string goes on on the next row: '" +', a Return, and
-; '"'.  So to.val can read any string back, as rows of at most 255 (an
-; escape is at most 4 characters, and '" +' 3), with the pieces joined
-; by + (a Return after a + doesn't end a statement).  Outside to.str,
-; CAPCOL stays 0.
-; Likewise for Ctrl-E's editing (EDITF $43, EPRE, edit.s), from column
-; 33, with LBREAK's Return and '+' (and indent): so a long string is
-; edited as rows that fit on the screen, which end at most in column 38
-; (33, an escape and '" +').  Only if the rest of the string can't end by
-; column 37, so a string that fits isn't split; and never while the
-; lister measures a statement (LMEAS), which would print the break.
+; When the rest of the string won't fit on the row (QSPLIT, edit.s),
+; it goes on on the next: '" +', LBREAK's new row, and '"' again.  The
+; pieces read back as the same string, joined by + (a Return after a +
+; doesn't end a statement), and each row fits: on the screen, and for
+; Ctrl-E's editing, and in what to.str and os.save write, which to.val
+; and os.load read as rows of at most 255.
+; QSPLIT is asked only for the characters printed with fewer than 8
+; columns left.  A character prints as 4 columns at most (\xHH), so with
+; R columns left, the next (R - 8) / 4 after this one have 8 or more
+; left: QCNT counts them down, and when it is negative they are worked
+; out again.
 PRQSTR:         jsr     @quote
+                stz     QCNT            ; (work them out first)
 @loop:          jsr     CHKBRK          ; (Ctrl-C: stop)
-                lda     EDITF
-                cmp     #$43
-                bne     @cap
-                jsr     EQSPLIT         ; Ctrl-E's (edit.s): C set to
-                bcc     @char           ; split here
-                jsr     @plus
-                jsr     LBREAK
-                bra     @again
-@cap:           lda     CAPCOL
-                cmp     #240
+                dec     QCNT
+                bpl     @char
+                jsr     ROWROOM         ; how many have 8 or more left
+                sec
+                sbc     #8
+                bcc     @ask            ; this one hasn't: ask QSPLIT
+                lsr     a
+                lsr     a
+                sta     QCNT
+                bra     @char
+@ask:           jsr     QSPLIT          ; (C set: split here)
                 bcc     @char
-                jsr     @plus           ; " +, a Return, and "
-                jsr     CROUT
-@again:         jsr     @quote
+                jsr     @quote          ; '" +'
+                jsr     PRSP
+                lda     #'+'
+                jsr     PRCH
+                jsr     LBREAK          ; a new row
+                jsr     @quote          ; (QCNT is negative: it works
+                                        ; them out again)
 @char:          jsr     GETCH0
                 bcs     @end
                 ldx     #ESCEND - ESCTAB - 2 ; the last pair
@@ -333,10 +338,6 @@ PRQSTR:         jsr     @quote
                 bra     @loop
 @end:
 @quote:         lda     #'"'
-                jmp     PRCH
-@plus:          jsr     @quote          ; '" +'
-                jsr     PRSP
-                lda     #'+'
                 jmp     PRCH
 
 ; Print the list or dict in R0: [a, b, …] or {k: v, …}.
@@ -387,20 +388,15 @@ PRLIST:         jsr     LISTINFO
 @colon:         lda     #':'
                 jsr     PRCHSP
                 bra     @first
-@comma:         jsr     COMMA
-@first:         jsr     GETELEM         ; R0 = item IDX
-                .assert OBJ = IDX + 2, error, "PRLIST saves IDX and OBJ as 4 bytes"
-                ldx     #3              ; the item may be a list too:
-@save:          lda     IDX,x           ; save IDX and OBJ
-                pha
-                dex
-                bpl     @save
-                jsr     PRVAL
-                ldx     #$FC            ; X = -4 up to -1
-@rest:          pla
-                sta     IDX + 4,x       ; (wraps in zero page)
-                inx
-                bne     @rest
+@comma:         lda     #<MITEM         ; measure the next item (C set
+                ldx     #>MITEM         ; by the CMP: a list's), or a
+                bcs     @meas           ; dict's key and value (C clear,
+                lda     #<MPAIR         ; from the LSR)
+                ldx     #>MPAIR
+@meas:          ldy     #3              ; (and ", " before it, and a "," or
+                jsr     MEASURE         ; a closing bracket after it)
+                jsr     COMMA           ; (C set: break the row first)
+@first:         jsr     PRITEM
                 inc     IDX
                 bne     @item
                 inc     IDX + 1
@@ -419,3 +415,22 @@ PRLIST:         jsr     LISTINFO
 @close:         inc     a
                 inc     a
                 jmp     PRCH
+
+; Print item IDX of the list or dict at OBJ (PRLIST; and MITEM, for
+; MEASURE).  The item may be a list too: IDX and OBJ are kept on the
+; 6502 stack meanwhile.
+                .assert OBJ = IDX + 2, error, "PRITEM saves IDX and OBJ as 4 bytes"
+MITEM:
+PRITEM:         jsr     GETELEM         ; R0 = item IDX
+                ldx     #3
+@save:          lda     IDX,x           ; save IDX and OBJ
+                pha
+                dex
+                bpl     @save
+                jsr     PRVAL
+                ldx     #$FC            ; X = -4 up to -1
+@rest:          pla
+                sta     IDX + 4,x       ; (wraps in zero page)
+                inx
+                bne     @rest
+                rts
