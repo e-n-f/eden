@@ -554,18 +554,34 @@ EPREOK:         lda     #1
 ; that fits isn't split), and never while the lister measures a
 ; statement (LMEAS), which would print the break.
 EQSPLIT:        bit     LMEAS
-                bmi     @no
+                bmi     EQNO
                 lda     CH
                 cmp     #33
-                bcc     @rts            ; (C clear)
+                bcc     EQRTS           ; (C clear)
                 lda     SAL + 1
-                bne     @rts            ; (C set)
+                bne     EQRTS           ; (C set)
                 lda     CH              ; (C set: CH + SAL + 1)
                 adc     SAL
-                bcs     @rts
+                bcs     EQRTS
                 cmp     #39
-@rts:           rts
-@no:            clc
+EQRTS:          rts
+
+; For COMMA (listing.s): C set if, while EPRE prints a value, the ", "
+; between a list's items (or a dict's entries) is to be a "," and a new
+; row: once the cursor is at column 25, which leaves room after the ", "
+; for an item of up to 12 characters (as a number is at most) and a ","
+; or "]".  A string longer than that goes on on the next row itself
+; (EQSPLIT); a list in it breaks its own rows.  Never while the lister
+; measures a statement (LMEAS).
+ECOMMAQ:        lda     EDITF
+                cmp     #$43
+                bne     EQNO
+                bit     LMEAS
+                bmi     EQNO
+                lda     CH
+                cmp     #25
+                rts
+EQNO:           clc
                 rts
 
         .segment "LANG2"

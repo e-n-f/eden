@@ -575,6 +575,22 @@ can't end by column 37, so a string that fits stays whole, and never
 while the lister measures a statement, which would print the break
 into the measuring (`EQSPLIT`, `edit.s`). 47 bytes more.
 
+A list had the same trouble, and a dict's entries: `COMMA` now also
+breaks a row, with `LBREAK`, after a `,` once the cursor is at column
+25 (`ECOMMAQ`), which leaves room after the `, ` for a number of up to
+12 characters and a `,` or `]`. A list in it breaks its own rows, and
+a long string splits itself. Inside the brackets a row's end reads
+back as a space, so Return runs the entry as it was. 26 bytes more.
+
+And `os.save` could still write a statement of a function's code as a
+row too long to read back, when it had no `, `, `; ` or `{ ` for 255
+characters (a long sum, say). It now also breaks a row after a binary
+operator and its space: none of those can end a statement either. The
+characters to break after are a table (`BRKINIT`), which the loader
+copies to the free bytes after `LOWV`'s variables, as EDEN.SYSTEM's
+resident part had only 3 bytes free; the search is no longer than the
+three compares it replaced.
+
 ## Counting and ranges in `for (x in …)`, `join` in place of `slice`
 
 *Done.* `for (let i = 0; i < n; i += 1)` parses and runs three
