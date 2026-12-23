@@ -266,6 +266,22 @@ SETFENV:        jsr     SETR0           ; R0 = the value: tag A, PTR1
                 ldx     #R0
                 ldy     #FENV
                 jmp     MOVR
+
+; Leave room on the 6502 stack for the operators, ERROR and the firmware
+; (as at least $40 free at the call), or a "too complex" error.  While
+; parsing, $28 is enough: then no operator runs (SKIPN is 1) and no
+; number is printed (FOUT, whose text is at the stack page's bottom), and
+; only the lexer and ERROR go deeper.  So a program loaded (os.load,
+; to.val) from deep in a running one may nest more deeply.  (Below $40
+; is the slow path; above it, the same cycles as with one limit.)
+;
+; The 6502 stack is $0100-$01FF and S counts down from $FF, so S is
+; how many bytes are free.  Called by STMT and UNARY, which recurse for
+; nested statements and expressions.  Keeps A and Y.
+; (Its RTS is PENVRTS's; STKLOW is below, near CPXERR.)
+STKCHK:         tsx
+                cpx     #$40 - 2        ; (with this call's return address)
+                bcc     STKLOW
 PENVRTS:        rts
 
 ; End the line GETLN read (X long) with a zero, and clear the high bits.
@@ -340,15 +356,11 @@ ERROR:          cld
                 jmp     EDERR           ; (edit.s: back to the editor or
                                         ; to LOOP)
 
-; Leave room on the 6502 stack for the operators, ERROR and the firmware
-; (as at least $40 free at the call), or a "too complex" error.
-;
-; The 6502 stack is $0100-$01FF and S counts down from $FF, so S is
-; how many bytes are free.  Called by STMT and UNARY, which recurse for
-; nested statements and expressions.  Keeps A and Y.
-STKCHK:         tsx
-                cpx     #$40 - 2        ; (with this call's return address)
-                bcc     CPXERR          ; under $40 free: too deep
+; STKCHK's slow path (above, before PENVRTS), under $40 free.
+STKLOW:         cpx     #$28 - 2        ; under $28 free: too deep
+                bcc     CPXERR
+                ldx     PARSING         ; under $40 and running: too deep
+                beq     CPXERR
 STKRTS:         rts
 
 ; PRVAL's checks (ops.s), for each value it prints: at least $50 free on
