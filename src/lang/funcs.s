@@ -195,16 +195,6 @@ NLOCAL:         ldx     FDEPTH
                 sbc     FBASE,x
                 rts
 
-; FBODY: a function's body, after =>: a block (R0 = null, which is what
-; falling off its end returns) or an expression (R0 = its value).  Used
-; both while parsing (FUNCDEF) and when the function runs (RUNFN).
-FBODY:          jsr     FIXBLK
-                cmp     #T_BLOCK
-                bne     @expr
-                jsr     BLOCK
-                jmp     ENULL
-@expr:          jmp     EXPR1
-
 ; DECLARE: let name, or a parameter, while parsing.  If it is in a
 ; function, or in a block at the prompt (FDEPTH or SDEPTH nonzero), the
 ; name at TOKP becomes a new local of the function being parsed (or of
@@ -574,19 +564,6 @@ SAVEEND:
                 .assert FR_CODEP = 1 && FR_LOOPD = 3 && FR_CODEB = 4, error, "SAVETAB"
                 .assert FR_FRAMEV = 7 && FR_FENV = 9, error, "SAVETAB"
 
-; RUNFN: run the function whose T_FUNC token is at CODEP, with the 6502
-; stack empty, so return can go back to CALL from anywhere in it (RETURN,
-; stmt.s, sets S to $FD, just under this routine's return address into
-; CALL).
-; The parameters are already in the environment, so their tokens are
-; just read past, up to the =>.  R0 = the body's value.
-RUNFN:          jsr     NEXT            ; T_FUNC
-@par:           jsr     NEXT            ; past the parameters
-                cmp     #T_ARROW
-                bne     @par
-                jsr     NEXT
-                jmp     FBODY
-
 ; LOCAL: if where the variable named R1 is is known (a local, or a global
 ; found before), C clear, with PTR2 pointing at its value.  R1 is a
 ; TG_NAME value (NAMER0, dicts.s), pointing HDRLEN bytes before the
@@ -721,3 +698,24 @@ PRFN:           jsr     HERE
                 ply
                 pla
                 jmp     GOTO
+
+; RUNFN: run the function whose T_FUNC token is at CODEP, with the 6502
+; stack empty, so return can go back to CALL from anywhere in it (RETURN,
+; stmt.s, sets S to $FD, just under this routine's return address into
+; CALL).
+; The parameters are already in the environment, so their tokens are
+; just read past, up to the =>.  R0 = the body's value.
+RUNFN:          jsr     NEXT            ; T_FUNC
+@par:           jsr     NEXT            ; past the parameters
+                cmp     #T_ARROW
+                bne     @par
+                jsr     NEXT            ; (into FBODY)
+
+; FBODY: a function's body, after =>: a block (R0 = null, which is what
+; falling off its end returns) or an expression (R0 = its value).  Used
+; both while parsing (FUNCDEF) and when the function runs (RUNFN).
+FBODY:          jsr     FIXBLK
+                cmp     #T_BLOCK
+                bne     EXPR1           ; (expr.s, which follows)
+                jsr     BLOCK
+                jmp     ENULL
