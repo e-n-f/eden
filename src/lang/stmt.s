@@ -577,9 +577,9 @@ FOR:            jsr     NEXTLP          ; past "for (" (A = TOK)
                 lda     TOK
                 cmp     #T_IN
                 bne     @semi
-                lda     STMTOK          ; in after something other than a
-                beq     SYN2            ; name or "let name"
-                bra     FORIN
+                lda     STMTOK          ; in after a name or "let name"
+                bne     FORIN           ; (after anything else, SEMIHERE
+                                        ; finds the in a syntax error)
 @semi:          jsr     SEMIHERE        ; the condition
                 pha
                 phy
