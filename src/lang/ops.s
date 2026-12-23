@@ -254,8 +254,9 @@ PRVAL:          jsr     PRVCHK          ; (main.s: too complex when
                 jmp     LR0OUT          ; a number (listing.s)
 @notnum:        jsr     VIEWR0
                 bcc     PRQSTR          ; a string
-                lda     R0
-                cmp     #TG_CONST
+                cmp     #TG_CONST       ; (VIEW, value.s, leaves A = the
+                                        ; tag when it isn't a string: its
+                                        ; @no; this counts on that)
                 bne     @other
 ; A constant's payload, XORed with N_NULL ^ C_NULL, is its keyword's
 ; token (null, false, true, and the packages gr ... con; see defs.s).
@@ -301,10 +302,9 @@ PRQSTR:         jsr     QUOTE
                 bra     @char
 @ask:           jsr     QSPLIT          ; (C set: split here)
                 bcc     @char
-                jsr     QUOTE           ; '" +'
-                jsr     PRSP
-                lda     #'+'
-                jsr     PRCH
+                jsr     QUOTE           ; '" +' (PROPSP: the space and
+                lda     #N_ADD          ; the +, listing.s)
+                jsr     PROPSP
                 jsr     LBREAK          ; a new row
                 jsr     QUOTE           ; (QCNT is negative: it works
                                         ; them out again)
