@@ -634,9 +634,8 @@ FORIN:          jsr     NEXT            ; past in
                 jsr     PUSHV
                 jsr     R1TOR0
                 bra     @coll
-@from:          jsr     STARTV          ; the start: the position
-                jsr     PUSHV           ; (NEXT kept R0)
-                jsr     EXPR1
+@from:          jsr     STARTV          ; the start: the position, pushed
+                jsr     EXPR1           ; (NEXT kept R0)
 @coll:          jsr     PUSHV           ; the collection
                 jsr     EXPRP           ; past the ")"
                 jsr     HERE            ; where the body starts
@@ -715,13 +714,6 @@ NEXTEL:         ldy     #2
                 jsr     IDXGE           ; error if it isn't one)
                 bcs     @done
                 jmp     STRCHAR         ; R0 = character IDX (C clear)
-
-; STARTV: R0, for (name in start, coll)'s start, must be an integer,
-; taken as 16 bits unsigned (so a negative one is past any end), unless
-; skipping: a float or anything else is a type error.
-STARTV:         jsr     IFRUN
-                ldx     #R0
-                jmp     INTX
 
 ; IDXGE: C set if IDX >= LEN (unsigned 16-bit).
 IDXGE:          lda     IDX

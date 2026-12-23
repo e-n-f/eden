@@ -159,6 +159,13 @@ IFRUN:          ldx     SKIPN
                 pla
 @run:           rts
 
+; STARTV: R0, for (name in start, coll)'s start (FORIN, stmt.s), must be
+; an integer, taken as 16 bits unsigned (so a negative one is past any
+; end), unless skipping: a float or anything else is a type error.  Then
+; it is pushed, as the loop's position (PUSHV, which follows).
+STARTV:         jsr     IFRUN
+                ldx     #R0
+                jsr     INTX
 ; PUSHV: push R0 on the value stack, if evaluating.
 PUSHV:          jsr     IFRUN
                 jmp     PUSH
