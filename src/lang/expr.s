@@ -108,18 +108,21 @@ EXPR:           pha                     ; the minimum precedence
 ; b is needed if a is C_TRUE for N_AND or C_FALSE for N_OR: just when a
 ; EOR the operator is N_AND ^ C_TRUE.  When skipping, TRUTH gives C_TRUE
 ; without looking at R0, and either way b is only checked.
+; The other two values of a EOR the operator are below that one, so the
+; CMP leaves C set just when b is needed, and the PLA (of the right
+; operand's precedence) can come before the branch.
                 .assert N_AND ^ C_TRUE = N_OR ^ C_FALSE, error, "@short"
+                .assert N_AND ^ C_FALSE < N_AND ^ C_TRUE && N_OR ^ C_TRUE < N_AND ^ C_TRUE, error, "@short"
 @short:         jsr     NEXT            ; past the operator
                 jsr     TRUTH           ; A = a: C_FALSE or C_TRUE
                 tsx
                 eor     $0102,x         ; the operator
                 cmp     #N_AND ^ C_TRUE
-                beq     @right
                 pla
+                bcs     @right
                 jsr     SKIPEXPR        ; a is the result
                 bra     @op
-@right:         pla
-                jsr     EXPR            ; b is the result
+@right:         jsr     EXPR            ; b is the result
                 jsr     TRUTH           ; (a boolean)
 @op:            pla                     ; (the operator)
                 bra     @loop
@@ -229,24 +232,27 @@ EXPECT:         cmp     TOK
 ; HOT: 2% of the time in a counting loop, and 1% or more in every
 ; benchmark profiled.  Measure before making it slower
 ; (docs/implementation.md, "Speed").
+; The operator is told by the token less N_NOT: 0 for !, 1 for ~ and 3
+; for -; anything else (2 is N_ADD) is no unary operator.  (POSTFIX
+; reads TOK again.)
+                .assert N_BNOT = N_NOT + 1 && N_SUB = N_NOT + 3, error, "UNARY"
 UNARY:          jsr     STKCHK          ; leave room on the 6502 stack
                 lda     TOK
-                cmp     #N_SUB
-                beq     @unary
-                cmp     #N_NOT
-                beq     @unary
-                cmp     #N_BNOT
-                bne     POSTFIX
-@unary:         stz     STMTOK          ; -x = 1 is no assignment
-                pha                     ; the operator
+                sec
+                sbc     #N_NOT
+                cmp     #N_SUB - N_NOT + 1
+                bcs     POSTFIX
+                cmp     #N_ADD - N_NOT
+                beq     POSTFIX
+                stz     STMTOK          ; -x = 1 is no assignment
+                pha                     ; the operator, less N_NOT
                 jsr     NEXT
                 jsr     UNARY           ; R0 = the operand
                 pla
                 jsr     IFRUN
-                cmp     #N_BNOT         ; (N_NOT is below it, N_SUB
-                bcc     NOTR0           ; above)
+                lsr     a               ; 0 (!): C clear; 1 (~): C set and
+                bcc     NOTR0           ; A 0; 3 (-): C set and A 1
                 beq     BNOTR0
-                .assert N_NOT < N_BNOT && N_SUB > N_BNOT, error, "UNARY"
 ; NEGR0: R0 = -R0, as 0 - R0 (OPSUB: integers, floats, or a type error).
 NEGR0:          jsr     R0TOR1          ; 0 - R0
                 stz     R0
