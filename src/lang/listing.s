@@ -203,14 +203,18 @@ LISTFROM:       stz     T2              ; a bit for each ? and {
 LTOKN           = @tok                  ; (for LFIT; here, after the
                                         ; last @ label in LISTFROM)
 
-; Print A and a space (PRCHSP), or a space (PRSP), or character A (PRCH,
-; high bit clear).
+; Print A and a space (PRCHSP), a space (PRSP), a '"' (QUOTE, for
+; PRQSTR, ops.s), or character A (PRCH, high bit clear).  (PRSP's $2C
+; skips QUOTE's LDA, as a BIT of $22A9, in RAM.)
 ;
 ; COUT wants the high bit set for normal text; it goes through CSW, so
 ; to.str can capture what is printed.  Keeps X and Y, as COUT and every
 ; routine CSW is pointed at must (PRMSG and STROUT count on Y).
+                .assert '"' = $22, error, "QUOTE's BIT"
 PRCHSP:         jsr     PRCH
 PRSP:           lda     #' '
+                .byte   $2C             ; (skip the LDA)
+QUOTE:          lda     #'"'
 ; In inverse (INVFLG $3F: con.inverse, pkgs.s), lowercase goes out with
 ; INVFLG $7F, which keeps bit 6: the alternate character set's inverse
 ; lowercase ($60-$7F).  (The Monitor's COUT1 only masks with INVFLG, and
@@ -322,7 +326,7 @@ MEASURE:        bit     LMEAS           ; (measuring: it fits, and MLIM
                 dec     LMEAS           ; ($FF: measuring)
                 tsx
                 stx     MSP
-                jsr     MGO
+                jsr     MGO             ; (LANGM1, below)
 MFITS:          clc                     ; it fits
 MEND:           ldx     MSP             ; the stack as it was
                 txs
@@ -336,7 +340,10 @@ MEND:           ldx     MSP             ; the stack as it was
 MEARTS:         rts
 MFULL:          sec
                 rts
-MGO:            jmp     (T0)
+        .pushseg
+        .segment "LANGM1"               ; (for room)
+MGO:            jmp     (T0)            ; (MEASURE: call the routine)
+        .popseg
 ; COUT while MEASURE measures: CSW points here.  It prints nothing, and
 ; counts down the room left; at none, the text doesn't fit.
 LCOUNT:         dec     MLIM

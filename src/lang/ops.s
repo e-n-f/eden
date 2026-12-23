@@ -291,7 +291,7 @@ PRVAL:          jsr     PRVCHK          ; (main.s: too complex when
 ; R columns left, the next (R - 8) / 4 after this one have 8 or more
 ; left: QCNT counts them down, and when it is negative they are worked
 ; out again.
-PRQSTR:         jsr     QUOTE 
+PRQSTR:         jsr     QUOTE           ; (listing.s)
                 stz     QCNT            ; (work them out first)
 @loop:          jsr     CHKBRK          ; (Ctrl-C: stop)
                 dec     QCNT
@@ -439,13 +439,6 @@ NESTQ:          ldy     #3              ; (the next element)
                 cmp     #$22
                 rts
 
-        .popseg
-
-        .pushseg
-        .segment "LANGM1"               ; (for room)
-; Print a '"' (PRQSTR).
-QUOTE:          lda     #'"'
-                jmp     PRCH
         .popseg
 
 ; For MEASURE, from PRLIST: print item IDX of the list at OBJ, or if
