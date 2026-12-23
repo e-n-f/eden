@@ -1786,7 +1786,9 @@ checktail "editor, long entries, ctrl-e" 'let f = () => {LBRACE}\n{WAIT}let s = 
 
 # Return in the middle of a full screen: the rows below move down (the
 # last goes below the screen), and the cursor's row stays where it is.
-checktail "editor, long entries, splitting" 'let s = 0\n{WAIT}{LBRACE} s += 100\n{WAIT}s += 1\n{WAIT}s += 2\n{WAIT}s += 3\n{WAIT}s += 4\n{WAIT}s += 5\n{WAIT}s += 6\n{WAIT}s += 7\n{WAIT}s += 8\n{WAIT}s += 9\n{WAIT}s += 10\n{WAIT}s += 11\n{WAIT}s += 12\n{WAIT}s += 13\n{WAIT}s += 14\n{WAIT}s += 15\n{WAIT}s += 16\n{WAIT}s += 17\n{WAIT}s += 18\n{WAIT}s += 19\n{WAIT}s += 20\n{WAIT}s += 21\n{WAIT}s += 22\n{WAIT}s += 23\n{WAIT}s += 24\n{WAIT}s += 25\n{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{LEFT}{LEFT}\n{WAIT}' \
+# (Then Up, onto the empty row: the flashing cursor shows as a space, so
+# on the s of s += 16 the screen would read "+   += 16" half the time.)
+checktail "editor, long entries, splitting" 'let s = 0\n{WAIT}{LBRACE} s += 100\n{WAIT}s += 1\n{WAIT}s += 2\n{WAIT}s += 3\n{WAIT}s += 4\n{WAIT}s += 5\n{WAIT}s += 6\n{WAIT}s += 7\n{WAIT}s += 8\n{WAIT}s += 9\n{WAIT}s += 10\n{WAIT}s += 11\n{WAIT}s += 12\n{WAIT}s += 13\n{WAIT}s += 14\n{WAIT}s += 15\n{WAIT}s += 16\n{WAIT}s += 17\n{WAIT}s += 18\n{WAIT}s += 19\n{WAIT}s += 20\n{WAIT}s += 21\n{WAIT}s += 22\n{WAIT}s += 23\n{WAIT}s += 24\n{WAIT}s += 25\n{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{LEFT}{LEFT}\n{WAIT}{UP}{WAIT}' \
 '+  s += 4
 +  s += 5
 +  s += 6
@@ -2033,8 +2035,9 @@ check "to.str of a long string" 'let s = ""
 {WAIT}for (let i in 100) {LBRACE} s += "a\x01\"" {RBRACE}
 {WAIT9}let t = to.str([1, s])
 {WAIT9}let u = to.val(t)
-{WAIT9}[u[1] == s, t.length(), t.indexOf("\{n}")]
-{WAIT9}{WAIT9}let d = {LBRACE}s: 1, "s": s{RBRACE}
+{WAIT9}[u[1] == s, t.length()]
+{WAIT}t.indexOf("\{n}")
+{WAIT9}let d = {LBRACE}s: 1, "s": s{RBRACE}
 {WAIT9}let e = to.val(to.str(d))
 {WAIT9}[e[s], e.s == s]
 ' \
@@ -2042,8 +2045,10 @@ check "to.str of a long string" 'let s = ""
 >for (let i in 100) { s += "a\x01\"" }
 >let t = to.str([1, s])
 >let u = to.val(t)
->[u[1] == s, t.length(), t.indexOf("\n")]
-[true, 717, 244]
+>[u[1] == s, t.length()]
+[true, 717]
+>t.indexOf("\n")
+244
 >let d = {s: 1, "s": s}
 >let e = to.val(to.str(d))
 >[e[s], e.s == s]
