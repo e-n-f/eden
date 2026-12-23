@@ -87,36 +87,8 @@ MATHTAB:        .byte   5, "floor", 1, 1
 
 ; ---------------------------------------------------------------------------
 ; math
-
-; The next state of math.rnd's generator, in RNDS and A (the high byte).
 ;
-; It is a 16-bit xorshift (x ^= x << 7, x ^= x >> 9, x ^= x << 8), which
-; goes through every number from 1 to 65535 before it repeats.  A state
-; of 0 would stay 0, so it means "not seeded yet" (as zero page may be at
-; a cold start): then the state starts from the Monitor's count of the
-; time spent waiting for keys, made odd so that it isn't 0.  (Any other
-; state at power-on is as good a seed.)  Keeps X and
-; Y.
-RNDNEXT:        lda     RNDS
-                ora     RNDS + 1
-                bne     @next
-                lda     RNDL            ; seed it
-                ora     #1
-                sta     RNDS
-                lda     RNDL + 1
-                sta     RNDS + 1
-@next:          lda     RNDS + 1        ; the high byte of x ^= x << 7
-                lsr     a               ; (x << 7's high byte is x >> 1's
-                lda     RNDS            ; low byte)
-                ror     a
-                eor     RNDS + 1
-                sta     RNDS + 1
-                ror     a               ; x ^= x >> 9, and the low byte of
-                eor     RNDS            ; x ^= x << 7
-                sta     RNDS
-                eor     RNDS + 1        ; x ^= x << 8
-                sta     RNDS + 1
-                rts
+; (In the internal $Cxxx ROM, all but the table: below.)
 
 ; ---------------------------------------------------------------------------
 ; dict
@@ -566,14 +538,7 @@ CGET:           jsr     RDKEY           ; (with the cursor shown)
                 bne     @key
                 jmp     BRKERR
 @key:           and     #$7F
-                bra     TCHRJ           ; (TCHR's JMP CHR1, just after)
-
-; to.chr(code): the 1-character string.  (Here, by con.get, for room.)
-; The code must be 0 to 255 (a negative one is 16 bits unsigned, over
-; 255): otherwise an illegal quantity error.
-TCHR:           ldx     #0              ; (0: up to 255)
-                jsr     ARGLT0
-TCHRJ:          jmp     CHR1
+                jmp     CHR1
 
         .popseg
 
@@ -705,6 +670,13 @@ TCODE:          jsr     STRARG0
                 jmp     BYTER0
 CXFCERR:        jmp     FCERR
 
+; to.chr(code): the 1-character string.  (Here, by to.code, for room.)
+; The code must be 0 to 255 (a negative one is 16 bits unsigned, over
+; 255): otherwise an illegal quantity error.
+TCHR:           ldx     #0              ; (0: up to 255)
+                jsr     ARGLT0
+                jmp     CHR1
+
 ; math.sqrt(x), by Newton's method: g = (g + x / g) / 2, five times,
 ; starting from x with its exponent halved.
 ; R0 is x (NUMARG); 0 gives itself, and a negative x is an illegal
@@ -744,13 +716,15 @@ MSQRT:          jsr     NUMARG
 
 
 
-        .segment "LANGCF"
+        .segment "LANGC8"               ; (for room)
 
 ; math.ceil(x): -floor(-x).
 MCEIL:          jsr     NUMARG
                 jsr     NEGR0
                 jsr     FLOOR
                 jmp     NEGR0
+
+        .segment "LANGCF"
 
 ; math.floor(x)
 MFLOOR:         jsr     NUMARG
@@ -781,7 +755,16 @@ FLOOR:          lda     R0
 MRTS:           rts
 
 ; math.rnd(): a float from 0 to 1; math.rnd(n): a whole number from 0 to
-; n - 1.  A 16-bit xorshift, seeded from the Monitor's keyboard count.
+; n - 1.
+;
+; First, the next state of the generator, in RNDS.  It is a 16-bit
+; xorshift (x ^= x << 7, x ^= x >> 9, x ^= x << 8), which goes through
+; every number from 1 to 65535 before it repeats.  A state of 0 would
+; stay 0, so it means "not seeded yet" (as zero page may be at a cold
+; start): then the state starts from the Monitor's count of the time
+; spent waiting for keys, made odd so that it isn't 0.  (Any other
+; state at power-on is as good a seed.)
+;
 ; The state, 1 to 65535, as an integer, made a float and divided by
 ; 65536 (16 off the exponent): so never exactly 0 or 1.  The integer is
 ; read where it is, as a value whose tag is SKIPN, just before RNDS in
@@ -790,7 +773,25 @@ MRTS:           rts
 ; floor(that * n); n isn't checked otherwise (a negative n gives n to -1,
 ; and a float works too).
                 .assert RNDS = SKIPN + 1, error, "MRND"
-MRND:           jsr     RNDNEXT
+MRND:           lda     RNDS
+                ora     RNDS + 1
+                bne     @next
+                lda     RNDL            ; seed it
+                ora     #1
+                sta     RNDS
+                lda     RNDL + 1
+                sta     RNDS + 1
+@next:          lda     RNDS + 1        ; the high byte of x ^= x << 7
+                lsr     a               ; (x << 7's high byte is x >> 1's
+                lda     RNDS            ; low byte)
+                ror     a
+                eor     RNDS + 1
+                sta     RNDS + 1
+                ror     a               ; x ^= x >> 9, and the low byte of
+                eor     RNDS            ; x ^= x << 7
+                sta     RNDS
+                eor     RNDS + 1        ; x ^= x << 8
+                sta     RNDS + 1
                 ldx     #SKIPN          ; (tag 0, then RNDS)
                 jsr     INT2FAC
                 lda     X1              ; / 65536

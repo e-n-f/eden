@@ -87,7 +87,7 @@ R2      = $08                           ; leave their value there, and the
 SKIPN   = $0B                           ; nonzero: check, don't evaluate
                                         ; (a count: each skip adds one)
 RNDS    = $0C                           ; math.rnd's state (2 bytes:
-                                        ; RNDNEXT, pkgs.s; MRND needs it
+                                        ; MRND, pkgs.s, which needs it
                                         ; just after SKIPN)
 TOKP    = $0E                           ; the current token's operands in
                                         ; the code (2 bytes)
