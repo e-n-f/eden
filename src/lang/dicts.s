@@ -63,9 +63,7 @@ LFIND:          lda     #1
 ; rather than found from IDX each time.  (SB and PTR1 stay put: nothing
 ; here allocates, R1 doesn't change, and only a heap string's view uses
 ; PTR2, while it is made.)
-                ldx     #R1
-                ldy     #SB - SA
-                jsr     VIEW
+                jsr     VIEWR1B         ; SB = R1 (ops.s)
                 bcs     @loop           ; not a string: EQUAL for each
                 jsr     ELEMAT          ; PTR1 = value 0
                 lda     PTR2
@@ -89,9 +87,7 @@ LFIND:          lda     #1
                 bne     @snext
                 jsr     STRCMP          ; the same length: A = 0 if the
                 beq     @yes            ; same characters
-                ldx     #R1             ; (SB again)
-                ldy     #SB - SA
-                jsr     VIEW
+                jsr     VIEWR1B         ; (SB again)
 @snext:         jsr     @step
                 lda     T3              ; PTR1 += 3 * T3 (3 or 6)
                 asl     a

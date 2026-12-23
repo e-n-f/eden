@@ -159,9 +159,10 @@ CMPLT:          lda     #$FF
 CMPEQ:          rts
 
 ; SA = the string R0 and SB = the string R1.  C set if either isn't one.
+; (VIEWR1B: SB = the string R1 alone, for DFIND, dicts.s.)
 VIEW2:          jsr     VIEWR0
                 bcs     CMPEQ           ; (an RTS)
-                ldx     #R1
+VIEWR1B:        ldx     #R1
                 ldy     #SB - SA
                 jmp     VIEW
 
