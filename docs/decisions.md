@@ -614,16 +614,17 @@ too, after a `,` instead of the screen wrapping it mid-number. And as
 the lister breaks `to.str`'s rows, `os.save`'s breaking routine and
 its state went from EDEN.SYSTEM's resident part, 61 bytes.
 
-**A dict's long entries on rows of their own.** In a dict, an entry
-that had to start a new row, or whose value is long (a list that broke
-into rows, say), now has its row to itself: the next entry starts a
-new row too, so that what follows a long entry isn't lost at the end of
-its last row. "Long" is cheap to find: the room on the row before the
-value less the room after it, 16 or more (a value that broke into rows
-leaves more room after it, and so counts too). The flag for the next
-entry is bit 7 of the bracket `PRLIST` keeps on the stack, which `PRCH`
-sets anyway when it prints the closing one. 54 bytes, leaving 3 in
-$D000–$F7FF; the width check is 28 of them.
+**After a long item, a new row.** In a list or a dict, the item (or a
+dict's value) after a long one now starts a new row, so that what
+follows a long item isn't lost at the end of its last row, and lists
+and dicts look alike, from the same code. "Long" is cheap to find: the
+room on the row before the item less the room after it, 16 or more (an
+item that broke into rows leaves more room after it, and so counts
+too). The flag for the next item is bit 7 of the bracket `PRLIST` keeps
+on the stack, which `PRCH` sets anyway when it prints the closing one.
+Starting a new row after an item that had to start one was tried too,
+but in a list of numbers it left one alone on its row. 47 bytes,
+leaving 10 in $D000–$F7FF.
 
 ## Counting and ranges in `for (x in …)`, `join` in place of `slice`
 

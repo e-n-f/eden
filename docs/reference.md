@@ -19,7 +19,7 @@ A program that uses only the first works in both. In plain Eden, a function of `
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
 what to cut. The ROM language is about 11,800 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 73 bytes are free, in pieces (3 of them in
+ROM and the Monitor's free blocks; about 80 bytes are free, in pieces (10 of them in
 $D000–$F7FF). EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
@@ -199,9 +199,10 @@ The same rules break every printed row that would be too long: at the prompt, by
 columns on the screen, and 255 characters in `to.str`'s and `os.save`'s text, as
 `to.val` reads rows of up to 255. A list's or a dict's row breaks after a `,` when its
 next item (in a dict, the key and its value) doesn't fit on the row, onto a row indented
-two spaces for each bracket open; and then the `]` goes on a row of its own. A dict's
-entry that starts a new row, or whose value is long (16 columns or more, or on rows of
-its own), has its row to itself: the next entry starts a new row too. A long
+two spaces for each bracket open; and then the `]` goes on a row of its own. After a
+long item (a list's item or a dict's value: 16 columns or more, or on rows of its own),
+the next item or entry starts a new row, so that nothing is lost at the end of a long
+one. A long
 string goes on onto the next row as `"…" +` and `"…"` when fewer than 8 columns are
 left, if the rest of it doesn't fit, which reads back as the same string. A function's
 code breaks the same way as a list, where what comes before the next place to break
