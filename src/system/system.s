@@ -153,7 +153,21 @@ LOADER:          bit     $C082           ; (the ROM)
 @low:           stz     LOWV,x
                 dex
                 bpl     @low
+                ldx     #BRKN - 1       ; and os.save's table after them
+@brk:           lda     BRKINIT,x       ; (BRKCH: here, it would make the
+                sta     BRKCH,x         ; resident part too big)
+                dex
+                bpl     @brk
                 jmp     COLDOS
+
+; The characters after which, and a space, os.save may break a row
+; (SAVOUT, from BRKCH): the end of a ",", ";" or "{", or of a binary
+; operator (+ - * / & | ^, the comparisons and assignments, which end in
+; = < or >, && ||, and ? and : of ?: or a dict).  None of those can end
+; a statement, so the Return reads back as a space.  (A unary - or ! has
+; no space after it.)
+BRKINIT:        .byte   ",;{+-*/&|^=<>?:"
+BRKN            = * - BRKINIT
 
 ; Not the ROM this file was assembled against: say so, and quit to
 ; ProDOS's launcher.
@@ -2871,7 +2885,8 @@ CLOSE1:         ldx     ONEREF
 ; 0 in code, 1 in a string, 2 just after a \ in a string (the next
 ; character is escaped, so a " there doesn't end the string).  OCOL
 ; counts the row's characters, and PREV is the last character.  In
-; code, a space after a ",", ";" or "{" becomes a Return once the row is
+; code, a space after a ",", ";", "{" or a binary operator (BRKCH)
+; becomes a Return once the row is
 ; 128 characters long (as to.str breaks a list's rows), so that a row
 ; is at most 127, a space, one item and a , long: none of those can end a statement, so the parser
 ; reads the rows back as one (and to.val can't read a row of 256
@@ -2903,14 +2918,14 @@ SAVOUT:         pha
 @state:         stx     STATE
                 bra     @put
 @space:         cmp     #' '            ; ", " in a long row: ",", Return
-                bne     @put            ; (and "; " and "{ ", as a
-                ldx     PREV            ; function's code may have no
-                cpx     #','            ; ", " for long)
+                bne     @put            ; (and after the others of
+                ldy     #BRKN           ; BRKCH, as a function's code
+@brk:           ldx     BRKCH - 1,y     ; may have no ", " for long;
+                cpx     PREV            ; A stays the space)
                 beq     @long
-                cpx     #';'
-                beq     @long
-                cpx     #'{'
-                bne     @put
+                dey
+                bne     @brk
+                beq     @put            ; (none: the space)
 @long:          bit     OCOL            ; 128 or more?
                 bpl     @put            ; (not long yet: the space)
                 lda     #$0D            ; the Return in place of the
@@ -3003,7 +3018,8 @@ SPE     = LOWV + 80
 SHO     = LOWV + 81                     ; and how far it moves
 LOWLEN  = 83                            ; (LOWV + 24, 56, 58, 61, 63 to 66,
                                         ; 72 and 73 are free)
-                .assert LOWV + LOWLEN <= DSLOT, error, "LOWV"
+BRKCH   = LOWV + LOWLEN                 ; os.save's table (BRKINIT)
+                .assert BRKCH + BRKN <= DSLOT, error, "LOWV"
 NPAGES          = >RUN                  ; (no block is at RUN or above)
 USED:           .res    NPAGES          ; nonzero: page X is a block's
 

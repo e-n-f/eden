@@ -548,6 +548,42 @@ EPREBAD:        jsr     BELL            ; (the value stays printed, and a
 EPREOK:         lda     #1
                 jmp     ENOMSG
 
+; For PRQSTR (ops.s), while EPRE prints a value: C set if a string, with
+; SAL characters left, is to go on on the next row here: from column 33,
+; if the rest and the closing quote can't end by column 37 (so a string
+; that fits isn't split), and never while the lister measures a
+; statement (LMEAS), which would print the break.
+EQSPLIT:        bit     LMEAS
+                bmi     EQNO
+                lda     CH
+                cmp     #33
+                bcc     EQRTS           ; (C clear)
+                lda     SAL + 1
+                bne     EQRTS           ; (C set)
+                lda     CH              ; (C set: CH + SAL + 1)
+                adc     SAL
+                bcs     EQRTS
+                cmp     #39
+EQRTS:          rts
+
+; For COMMA (listing.s): C set if, while EPRE prints a value, the ", "
+; between a list's items (or a dict's entries) is to be a "," and a new
+; row: once the cursor is at column 25, which leaves room after the ", "
+; for an item of up to 12 characters (as a number is at most) and a ","
+; or "]".  A string longer than that goes on on the next row itself
+; (EQSPLIT); a list in it breaks its own rows.  Never while the lister
+; measures a statement (LMEAS).
+ECOMMAQ:        lda     EDITF
+                cmp     #$43
+                bne     EQNO
+                bit     LMEAS
+                bmi     EQNO
+                lda     CH
+                cmp     #25
+                rts
+EQNO:           clc
+                rts
+
         .segment "LANG2"
 
 ; Return: on the last row with nothing after the cursor, parse and run

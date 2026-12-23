@@ -19,7 +19,7 @@ A program that uses only the first works in both. In plain Eden, a function of `
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
 what to cut. The ROM language is about 11,800 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 267 bytes are free, in pieces (200 of them in
+ROM and the Monitor's free blocks; about 194 bytes are free, in pieces (127 of them in
 $D000–$F7FF). EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
@@ -72,8 +72,11 @@ In the editor:
   the function's code on as many rows as it needs. The code is listed the way the
   prompt prints a function (below): a statement to a row, indented. A function longer
   than the screen scrolls,
-  with its first rows above the screen. If a row doesn't fit even so (a value
-  that isn't a function, such as a long list, isn't broken into rows), or the code is
+  with its first rows above the screen. A long string, alone or in a function's code,
+  is broken into pieces joined by `+` (`"…" +`, then `"…"` on the next row), so that
+  each row fits; Return joins them back into the same string. A list's or a dict's
+  row breaks after a `,` once it reaches column 25, onto an indented `+` row. If a row
+  doesn't fit even so (a number or name too long for what is left), or the code is
   too long (below), Ctrl-E beeps and leaves it printed, with a new prompt below.
   In any other entry, Ctrl-E only beeps.
 - Ctrl-X abandons the entry, as Ctrl-Reset does. After a syntax error, the message
@@ -415,8 +418,8 @@ breaks a list's or a dict's row after a `,` once the row is 128 characters long 
 Return in place of the space). A string that reaches 240 characters on its row goes on
 on the next: `"…" +`, a Return, and `"…"`, which reads back as the same string. So what
 it writes reads back, unless some other single item is longer than 125 characters.
-`os.save` breaks rows the same way, and inside functions as well (after a `, `, `; ` or
-`{ `), and `os.load` reads them back on the same terms. A typed entry's code must fit in 2K, but `to.val`'s and `os.load`'s goes
+`os.save` breaks rows the same way, and inside functions as well (after a `, `, `; `,
+`{ ` or a binary operator and its space, such as `+ `), and `os.load` reads them back on the same terms. A typed entry's code must fit in 2K, but `to.val`'s and `os.load`'s goes
 in the heap: it can be as long as there is memory for it beside the text (past that,
 `too complex`). A file of 10K reads back with about 30K free, as EDEN.SYSTEM's heap is.
 

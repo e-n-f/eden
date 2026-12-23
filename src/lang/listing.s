@@ -387,11 +387,18 @@ LRTS:           rts
 ; Return after a , doesn't end a statement): so a row is at most 127, a
 ; space, an item and a , long, which fits for items of up to 125.  (A
 ; longer string goes on on the next row: PRQSTR, ops.s.)
-COMMA:          lda     #','
+; While Ctrl-E prints a value (ECOMMAQ, edit.s), "," and LBREAK's Return
+; and '+' once the cursor is at column 25, so that a list fits on the
+; screen's rows to be edited.
+COMMA:          jsr     ECOMMAQ         ; (C set: Ctrl-E's break)
+                lda     #','
+                bcs     @ctrle
                 bit     CAPCOL
                 bpl     PRCHSP
                 jsr     PRCH
                 jmp     CROUT
+@ctrle:         jsr     PRCH
+                jmp     LBREAK
 ; Print A and a space.
 PRCHSP:         jsr     PRCH
                 jmp     PRSP

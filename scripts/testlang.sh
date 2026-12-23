@@ -1711,6 +1711,8 @@ let d = {LBRACE}
   "a": 1
 }'
 
+# (The list m is broken into rows, after a "," from column 25, and
+# Return runs it back as the same list.  The first rows scroll off.)
 checktail "editor, ctrl-e" 'let g = (x) => {LBRACE}
 if (x > 255) {LBRACE}
 return {LBRACE}"a": x > 9 ? 1 : -2{RBRACE}
@@ -1720,11 +1722,8 @@ g{^E}{WAIT1}{UP}{UP}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIG
 let l = [1, "two", 3]
 l{^E}{WAIT1}{LEFT}, 4{RIGHT}{RET}{WAIT1}l
 let m = [1111111, 2222222, 3333333,\n4444444, 5555555, 6666666]
-m{^E}{WAIT1}' \
-'>let g = (x) => {
-+  if (x > 255) {
-+    return {"a": x > 9 ? 1 : -2}
-+  } else {
+m{^E}{WAIT1}{RET}{WAIT1}m[5]\n' \
+'+  } else {
 +    return [x, -1, "a long string"] }}
 >g = (x) => {
 +  if (x > 255) {
@@ -1741,8 +1740,11 @@ m{^E}{WAIT1}' \
 [1, "two", 3, 4]
 >let m = [1111111, 2222222, 3333333,
 +  4444444, 5555555, 6666666]
->m = [1111111, 2222222, 3333333, 4444444
-, 5555555, 6666666]'
+>m = [1111111, 2222222, 3333333,
++  4444444, 5555555, 6666666
++]
+>m[5]
+6666666'
 
 check "editor, ctrl-e limits" 'let d = {LBRACE}"f": (x) => x + 1{RBRACE}
 let g = (a) =>{^E} a
@@ -1760,6 +1762,53 @@ q r{^E}{^X}d.f{^E}{WAIT1}{RET}{WAIT1}d.f(1)
 >[1, 2,
 +  3]
 [1, 2, 3]'
+
+# Ctrl-E on a long string: it is edited as pieces joined by +, on rows
+# that fit on the screen, and Return gives back the same string.
+check "editor, ctrl-e of a long string" 'let s = "0123456789\x01"
+s = s + s + s + s
+let t = s
+s{^E}{WAIT}\n{WAIT}s == t
+' \
+'>let s = "0123456789\x01"
+>s = s + s + s + s
+>let t = s
+>s = "0123456789\x010123456789\x01" +
++"0123456789\x010123456789\x01"
+>s == t
+true'
+
+# Ctrl-E on a dict with a long list in it, and on a list of lists:
+# their rows break after a "," from column 25, indented, and Return
+# runs them back as they were.
+checktail "editor, ctrl-e of long lists and dicts" 'let m = [for (let i in 12) i * 1111]
+{WAIT}let d = {LBRACE}"aaaa": 11111{RBRACE}
+{WAIT}d.cccc = m
+{WAIT}d{^E}{WAIT}{RET}{WAIT}d.cccc[11]
+{WAIT}let n = [m, m]
+{WAIT}n{^E}{WAIT}{RET}{WAIT}n[1][11]
+' \
+'>d.cccc = m
+>d = {
++  "aaaa": 11111, "cccc": [0,
++    1111, 2222, 3333, 4444,
++    5555, 6666, 7777, 8888,
++    9999, 11110, 12221
++  ]
++}
+>d.cccc[11]
+12221
+>let n = [m, m]
+>n = [[0, 1111, 2222, 3333,
++    4444, 5555, 6666, 7777,
++    8888, 9999, 11110, 12221
++  ], [0, 1111, 2222, 3333,
++    4444, 5555, 6666, 7777,
++    8888, 9999, 11110, 12221
++  ]
++]
+>n[1][11]
+12221' 4
 
 # Entries longer than the screen: rows off it are kept above the heap.
 # A 32-row block; scrolling up to its first row to edit it, and back
@@ -2335,6 +2384,27 @@ true
 true
 >os.readfile("S").indexOf("\n")
 244' 6
+
+# A statement of 400 characters, with no ", ", in a function: os.save
+# breaks its row after an operator (a Return after one reads back as a
+# space), so the file loads back.
+check "os save of a long statement" 'let s = "1111111"
+{WAIT}let p = " +\{n}1111111"
+{WAIT}for (let i in 40) {LBRACE} s += p {RBRACE}
+{WAIT9}let a = "() => {LBRACE} return "
+{WAIT}let f = to.val(a + s + "{RBRACE}")
+{WAIT9}{WAIT9}os.save("F", f)
+{WAIT9}{WAIT9}os.load("F")() == f()
+{WAIT9}{WAIT9}' \
+'>let s = "1111111"
+>let p = " +\n1111111"
+>for (let i in 40) { s += p }
+>let a = "() => { return "
+>let f = to.val(a + s + "}")
+>os.save("F", f)
+true
+>os.load("F")() == f()
+true' 8
 
 # A function with no ", " for 255 characters: os.save breaks its rows
 # after "; " too, as to.val reads at most 255 characters a row.
