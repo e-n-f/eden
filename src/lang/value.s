@@ -174,16 +174,14 @@ ALLOCH:         pha                     ; save the type
                 lda     T1
                 adc     HEAPNX + 1
                 sta     HEAPNX + 1
-                pla                     ; the type: write the header at
-                sta     (PTR1)          ; PTR1: type A, size T0 (low), T1
-                tax                     ; (high)
-                ldy     #1
-                lda     T0
+                ldy     #1              ; write the header at PTR1: size
+                lda     T0              ; T0 (low), T1 (high),
                 sta     (PTR1),y
                 iny
                 lda     T1
                 sta     (PTR1),y
-                txa                     ; (and return the type)
+                pla                     ; and the type (which is returned
+                sta     (PTR1)          ; in A)
                 rts
 @here:          lda     HEAPNX          ; PTR1 = where it goes
                 sta     PTR1
@@ -491,12 +489,11 @@ VIEW:           lda     0,x
 GETCH0:         ldx     #0
 ; HOT: 3% of the time in dict fields (2% in making garbage).  Measure
 ; before making it slower (docs/implementation.md, "Speed").
-GETCH:          lda     SAL,x           ; length 0: the end
-                ora     SAL + 1,x
-                sec
+GETCH:          lda     SAL,x           ; one fewer left: the low byte
+                bne     @1              ; is enough unless it is 0, and
+                lda     SAL + 1,x       ; then the length is 0 (the end)
+                sec                     ; if the high byte is 0 too
                 beq     @end
-                lda     SAL,x           ; one fewer left
-                bne     @1
                 dec     SAL + 1,x
 @1:             dec     SAL,x
                 lda     (SA,x)          ; the character
