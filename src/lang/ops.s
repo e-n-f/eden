@@ -231,9 +231,13 @@ CMPBIT:         tay                     ; Y = 0, 1 or 2
                 lda     #0              ; C_FALSE + C
                 adc     #C_FALSE
                 jmp     ECONST
+        .pushseg
+        .segment "LANGD1"               ; (for room: the Monitor's block,
+                                        ; always there, edit.s)
 ; Bits 0 to 5: == != < > <= >=, true if R0 is less than R1, equal to it,
 ; or greater.
 CMPTAB:         .byte   %010110, %110001, %101010
+        .popseg
 
 ; ---------------------------------------------------------------------------
 ; Printing values.
