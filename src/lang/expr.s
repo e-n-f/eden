@@ -467,7 +467,7 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
 EXSYN:          jmp     SYNERR          ; (POSTFIX's and PRIMARY's)
 
 ; DOFUNC: T_FUNC at TOKP, when running (from PRIMARY, which follows, so
-; that it can branch here; the rest of funcs.s is in funcs.s): R0 = a new
+; that it can branch here; the rest of the function code is in funcs.s): R0 = a new
 ; closure (unless skipping), and go on after the function: the length
 ; operand (at TOKP + 2) is added to TOKP, the first operand's address.
 ; The closure's offset is the token's offset in the running code block
