@@ -45,7 +45,9 @@ NEWOBJ:         ldx     #LISTSIZE
 ; A linear search from the start, comparing with EQUAL (ops.s): keys are
 ; equal as for ==, and a name (TG_NAME) matches the string key with the
 ; same characters.  T3 is the step: 2 for a dict (only its keys), 1 for
-; a list.  EQUAL also uses SA, SB, T0, PTR2 and the FAC.
+; a list.  EQUAL also uses SA, SB, T0, PTR2 and the FAC.  (ENVFIND: in
+; the global dict, ENV, for DOLET and LOOKUP.)
+ENVFIND:        jsr     ENVTOR0
 RFIND:          jsr     LISTINFO
 DFIND:          lda     #2              ; (keys are every other value)
                 .byte   $2C             ; (skip the LDA)
@@ -223,8 +225,7 @@ DOLET:          jsr     IFRUN
                 jsr     POPREF
                 jsr     LOCAL           ; a local: just set it
                 bcc     SETP2
-                jsr     ENVTOR0         ; a global
-                jsr     RFIND
+                jsr     ENVFIND         ; a global
                 bcc     DADD            ; not there: add it
                 lda     IDX             ; added by this line (in a loop):
                 cmp     LETBASE         ; set it again
@@ -255,8 +256,7 @@ SETP2:          ldy     #2
 
 ; Find the global variable named R1, in the global dict (ENV): OBJ, LEN
 ; and IDX as for DFIND.  An error if there is none.
-LOOKUP:         jsr     ENVTOR0
-                jsr     RFIND
+LOOKUP:         jsr     ENVFIND
                 bcc     UNDEF
                 rts
 ; An unknown name error for R1 (UNKNOWN and GETC, lists.s, too).
