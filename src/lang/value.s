@@ -441,15 +441,15 @@ VIEW:           lda     0,x
                 bcc     @no
                 cmp     #TG_CONST       ; $04-$06: inline
                 bcs     @heap
-                sbc     #TG_STR0 - 1    ; (C clear) inline: length
-                sta     SAL,y
+                .assert TG_STR0 & 3 = 0, error, "VIEW: TG_STR0"
+                eor     #TG_STR0        ; inline: the length, 0-2 (C
+                sta     SAL,y           ; stays clear, for the return)
                 lda     #0
                 sta     SAL + 1,y
                 sta     SA + 1,y        ; (in zero page)
                 inx                     ; characters are in the register
                 txa
                 sta     SA,y
-                clc
                 rts
 @heap:          cmp     #TG_STR
                 beq     @str
@@ -478,10 +478,9 @@ VIEW:           lda     0,x
                 clc
                 adc     PTR2
                 sta     SA,x
-                lda     PTR2 + 1
-                adc     #0
-                sta     SA + 1,x
-                clc
+                lda     PTR2 + 1        ; (no carry out: a string is
+                adc     #0              ; never in page $FF, so C is
+                sta     SA + 1,x        ; clear, for the return)
                 rts
 @no:            sec
                 rts
