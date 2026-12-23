@@ -36,57 +36,10 @@
 ; (The code is a function's, so it ends with an operand or a ) ] or }:
 ; the lister reads the token after a , ; or keyword without checking for
 ; LEND.)
-LISTFROM:       stz     T3              ; nonzero after an operand
-                stz     T2              ; a bit for each ? and {
+LISTFROM:       stz     T2              ; a bit for each ? and {
                 stz     LBLK            ; (LDEP: the lists and dicts it
                                         ; is in, PRLIST, ops.s)
-@loop:          lda     CODEP           ; at LEND? (CODEP >= LEND, as
-                cmp     LEND            ; 16-bit addresses)
-                lda     CODEP + 1
-                sbc     LEND + 1
-                bcs     @done
-                lda     LTOK
-                jsr     ENDQ            ; can the last token end one?
-                bcs     @tok            ; yes: no break here
-                bit     LMEAS           ; a place to break: stop here if
-                bmi     @done           ; measuring, else maybe break
-                jsr     LFIT
-; List the next token.  (LFIT also calls here, to measure: it then
-; returns at the next place to break: LTOKN, below.)
-@tok:           jsr     RDTOK
-                sta     LTOK
-                bne     @1
-@done:          rts                     ; T_EOF, the end, or measured
-; Literals (N_INT to N_GR) and names: after a space if after an operand.
-@1:             cmp     #N_LITEND
-                bcc     @opnd
-                cmp     #T_NAME
-                bne     @nest
-@opnd:          jsr     LWORD
-@operand:       inc     T3              ; what follows comes after an
-                                        ; operand (T3 counts operands in
-                                        ; a row, as x)]: never 256)
-                bra     @loop
-; A closer: pop its bit.  A block's "}" is on a row of its own, indented
-; as the row its { is on; then as after an operand ("} else", "}, 3").
-; (Ending a statement there, the row before reads back with a ; before
-; the }, which the lister leaves out again.)
-@close:         lsr     LBLK
-                dec     LDEP
-                inc     a
-                lsr     LHB             ; an if's or for's (: its ) is
-                bcs     @hdr            ; ") ", and an expression follows
-                cpx     #3
-                bcc     @closer         ; ) ]
-                beq     @rbrace
-                jsr     LBREAK          ; a block's }
-                lda     #T_RBRACE
-                .byte   $2C             ; (skip the LSR: a BIT of $xx46,
-                .assert T2 >= $D0, error, "BIT of I/O" ; xx = T2: the ROM)
-@rbrace:        lsr     T2              ; pop the dict's 0
-@closer:        jsr     PROP            ; ) ] }: then as after an operand
-                bra     @operand
-@hdr:           jmp     @comma
+                jmp     @nosp           ; (T3 = 0: @loop, below)
 ; An empty block's }: " }", popped as a dict's } is, as @close does
 ; with X under 3 and T_LBRACE (+ 1 is T_RBRACE), but with no new row.
 @empty:         jsr     RDTOK           ; (its }, here: no new row)
@@ -119,6 +72,31 @@ LISTFROM:       stz     T3              ; nonzero after an operand
 @dict:          asl     T2              ; push a 0 for a dict's {
 @plain:         jsr     PROP            ; ( [ { . and unary operators
                 bra     @nosp
+; A closer: pop its bit.  A block's "}" is on a row of its own, indented
+; as the row its { is on; then as after an operand ("} else", "}, 3").
+; (Ending a statement there, the row before reads back with a ; before
+; the }, which the lister leaves out again.)
+@close:         lsr     LBLK
+                dec     LDEP
+                inc     a
+                lsr     LHB             ; an if's or for's (: its ) is
+                bcs     @comma          ; ") ", and an expression follows
+                cpx     #3
+                bcc     @closer         ; ) ]
+                beq     @rbrace
+                jsr     LBREAK          ; a block's }
+                lda     #T_RBRACE
+                .byte   $2C             ; (skip the LSR: a BIT of $xx46,
+                .assert T2 >= $D0, error, "BIT of I/O" ; xx = T2: the ROM)
+@rbrace:        lsr     T2              ; pop the dict's 0
+@closer:        jsr     PROP            ; ) ] }: then as after an operand
+                bra     @drop
+; The token read (@tok): a literal or a name (@opnd), or else
+; brackets, then the rest.
+@1:             cmp     #N_LITEND
+                bcc     @opnd
+                cmp     #T_NAME
+                beq     @opnd
 ; Brackets: LDEP counts them open, with a bit for each in LBLK (the
 ; innermost bit 0): 1 for a block's {, 0 for ( [ a dict's { and a
 ; function's (.  Each closing token is its opener + 1.
@@ -155,9 +133,7 @@ LISTFROM:       stz     T3              ; nonzero after an operand
 ; binary (spaced) after one: the code was parsed, so T3 tells them apart.
                 ldx     T3
                 beq     @plain
-; " op ": binary operators, = and =>, and ? and the : after it.
-@spaced:        jsr     PROPSP
-                bra     @sp1
+                bra     @spaced
 ; A ; between a block's statements: a new row instead.  (Not a for's,
 ; inside its (; nor one at the end.)  One just before a block's } is left
 ; out: a block has no value, so "return s; }" lists as "return s" and
@@ -180,8 +156,31 @@ LISTFROM:       stz     T3              ; nonzero after an operand
 @nosp:          stz     T3              ; (then as after an operator)
                 .byte   $2C             ; (skips the INC: BIT $xxE6, xx
                 .assert T3 <> $C0, error, "BIT of I/O" ; = T3)
-@drop:          inc     T3              ; (as after an operand)
-                jmp     @loop
+@drop:          inc     T3              ; (as after an operand: T3
+                                        ; counts operands in a row, as
+                                        ; x)]: never 256)
+; The loop: list each token, at each place to break measuring what
+; comes before the next.
+@loop:          lda     CODEP           ; at LEND? (CODEP >= LEND, as
+                cmp     LEND            ; 16-bit addresses)
+                lda     CODEP + 1
+                sbc     LEND + 1
+                bcs     @done
+                lda     LTOK
+                jsr     ENDQ            ; can the last token end one?
+                bcs     @tok            ; yes: no break here
+                bit     LMEAS           ; a place to break: stop here if
+                bmi     @done           ; measuring, else maybe break
+                jsr     LFIT
+; List the next token.  (LFIT also calls here, to measure: it then
+; returns at the next place to break: LTOKN, below.)
+@tok:           jsr     RDTOK
+                sta     LTOK
+                bne     @1
+@done:          rts                     ; T_EOF, the end, or measured
+; Literals (N_INT to N_GR) and names: after a space if after an operand.
+@opnd:          jsr     LWORD           ; (then as after an operand)
+                bra     @drop
 @opeq:          and     #<~T_OPEQ       ; op=: " op", then "= " as an
                 jsr     PROPSP          ; = (an expression follows)
                 lda     #T_ASSIGN
@@ -194,7 +193,9 @@ LISTFROM:       stz     T3              ; nonzero after an operand
 ; a : in a dict is "a: b" and one after ? is "a ? b : c".
 @quest:         rol     T2              ; push a 1 (C is set: the CMP
                                         ; matched)
-                bra     @spaced
+; " op ": binary operators, = and =>, and ? and the : after it.
+@spaced:        jsr     PROPSP
+                bra     @sp1
 @colon:         lsr     T2              ; pop: 1, the ? one
                 bcs     @spaced
                 asl     T2              ; 0: a dict's (put back the 0),
