@@ -547,6 +547,23 @@ prompt's own printing never breaks (`CAPCOL` stays 0 outside
 `to.str`). In all, `to.str` of any length with the breaking cost about
 130 bytes of ROM, leaving 20 in $D000–$F7FF.
 
+**Long strings, later.** That left a string longer than about 125
+printed characters unreadable whenever it started late in a row, and
+one longer than 255 (a 64-character string of `\xHH` escapes is) always.
+XTYPER, saved again with `os.save`, came back as a `too long` error:
+its cursor shapes, a string printed as 160 characters, followed 98 on
+their row. Rows can't simply be longer: the lexer indexes a row with
+one byte, in the 256 bytes of `IN`. Breaking rows later in the reader
+would need to follow strings and escapes there, and still couldn't
+split one string. So the printer splits it: `PRQSTR`, while `CAPCOL`
+is 240 or more, ends the string, prints ` +` and a Return, and starts
+it again. A Return after a `+` ends no statement, and a dict's key is
+an expression too, so the pieces read back as the same string, in a
+list, a dict or a function's code. 240 leaves room for one more
+escape (4 characters) and the ` " +` (3). `os.save` now keeps its row
+length in `CAPCOL` too, so the same code serves it, and its `, ` breaks
+come from `COMMA` as well as from its own. 24 bytes of ROM.
+
 ## Counting and ranges in `for (x in …)`, `join` in place of `slice`
 
 *Done.* `for (let i = 0; i < n; i += 1)` parses and runs three

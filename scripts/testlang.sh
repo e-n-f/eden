@@ -1182,7 +1182,8 @@ true'
 # to.str of any length: counted, then written into a string made that
 # long (in IN up to 255, else on the heap); 65536 or more is too long,
 # found while counting.  A list's row is broken after a , once it is 128
-# characters long (a Return in place of the space).
+# characters long (a Return in place of the space), and a string once
+# its row is 240 (" +, a Return and "): u's strings are in pieces.
 check "to.str longer than 255" 'let l = []
 for (let i = 0; i < 100; i += 1) {LBRACE}
 {WAIT}l.push(i) {RBRACE}
@@ -1195,7 +1196,7 @@ for (let i = 0; i < 10; i += 1) {LBRACE}
 {WAIT9}to.str([s, s, s, s, s, s, s])
 {WAIT9}{WAIT9}let u = to.str([s, s])
 {WAIT9}{WAIT9}{WAIT9}{WAIT9}u.length()
-let b = 10239
+let b = 10449
 [for (let i in b, b + 6) u[i]].join()
 ' \
 '>let l = []
@@ -1213,10 +1214,10 @@ let b = 10239
 ?too long error
 >let u = to.str([s, s])
 >u.length()
-20488
->let b = 10239
+20908
+>let b = 10449
 >[for (let i in b, b + 6) u[i]].join()
-"789\", "' 10
+"789\",\n"' 10
 
 # Underflow: a result under 2^-127 (about 5.9e-39) is 0, from reading
 # a number, multiplying or dividing; never an exponent of 0 with a
@@ -1785,7 +1786,9 @@ checktail "editor, long entries, ctrl-e" 'let f = () => {LBRACE}\n{WAIT}let s = 
 
 # Return in the middle of a full screen: the rows below move down (the
 # last goes below the screen), and the cursor's row stays where it is.
-checktail "editor, long entries, splitting" 'let s = 0\n{WAIT}{LBRACE} s += 100\n{WAIT}s += 1\n{WAIT}s += 2\n{WAIT}s += 3\n{WAIT}s += 4\n{WAIT}s += 5\n{WAIT}s += 6\n{WAIT}s += 7\n{WAIT}s += 8\n{WAIT}s += 9\n{WAIT}s += 10\n{WAIT}s += 11\n{WAIT}s += 12\n{WAIT}s += 13\n{WAIT}s += 14\n{WAIT}s += 15\n{WAIT}s += 16\n{WAIT}s += 17\n{WAIT}s += 18\n{WAIT}s += 19\n{WAIT}s += 20\n{WAIT}s += 21\n{WAIT}s += 22\n{WAIT}s += 23\n{WAIT}s += 24\n{WAIT}s += 25\n{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{LEFT}{LEFT}\n{WAIT}' \
+# (Then Up, onto the empty row: the flashing cursor shows as a space, so
+# on the s of s += 16 the screen would read "+   += 16" half the time.)
+checktail "editor, long entries, splitting" 'let s = 0\n{WAIT}{LBRACE} s += 100\n{WAIT}s += 1\n{WAIT}s += 2\n{WAIT}s += 3\n{WAIT}s += 4\n{WAIT}s += 5\n{WAIT}s += 6\n{WAIT}s += 7\n{WAIT}s += 8\n{WAIT}s += 9\n{WAIT}s += 10\n{WAIT}s += 11\n{WAIT}s += 12\n{WAIT}s += 13\n{WAIT}s += 14\n{WAIT}s += 15\n{WAIT}s += 16\n{WAIT}s += 17\n{WAIT}s += 18\n{WAIT}s += 19\n{WAIT}s += 20\n{WAIT}s += 21\n{WAIT}s += 22\n{WAIT}s += 23\n{WAIT}s += 24\n{WAIT}s += 25\n{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{LEFT}{LEFT}\n{WAIT}{UP}{WAIT}' \
 '+  s += 4
 +  s += 5
 +  s += 6
@@ -2006,8 +2009,8 @@ check "to.val of a long to.str" 'let l = []
 >[e.l[299], e.s, to.str([1, 2])]
 [2093, "a, b", "[1, 2]"]' 6
 
-# Rows break after a , once 128 long, so that items of up to 125
-# characters read back; here 248 and 123.
+# Rows break after a , once 128 long, and a string goes on on the next
+# row (" +) once its row is 240 long: here the second string, at 243.
 check "to.str rows of long items" 'let s = "0123456789"
 {WAIT}s = s + s + s
 {WAIT}s += s
@@ -2022,9 +2025,34 @@ check "to.str rows of long items" 'let s = "0123456789"
 >s += s
 >let t = to.str([s, s, s])
 >[t.length(), t.indexOf("\n")]
-[372, 248]
+[377, 243]
 >to.val(t)[2] == s
 true' 6
+
+# A string longer than a row (300 characters, printed as 700: \x01 and
+# \") reads back, in pieces of rows of 244, and so does a key.
+check "to.str of a long string" 'let s = ""
+{WAIT}for (let i in 100) {LBRACE} s += "a\x01\"" {RBRACE}
+{WAIT9}let t = to.str([1, s])
+{WAIT9}let u = to.val(t)
+{WAIT9}[u[1] == s, t.length()]
+{WAIT}t.indexOf("\{n}")
+{WAIT9}let d = {LBRACE}s: 1, "s": s{RBRACE}
+{WAIT9}let e = to.val(to.str(d))
+{WAIT9}[e[s], e.s == s]
+' \
+'>let s = ""
+>for (let i in 100) { s += "a\x01\"" }
+>let t = to.str([1, s])
+>let u = to.val(t)
+>[u[1] == s, t.length()]
+[true, 717]
+>t.indexOf("\n")
+244
+>let d = {s: 1, "s": s}
+>let e = to.val(to.str(d))
+>[e[s], e.s == s]
+[1, true]' 9
 
 check "to.val" 'con.print(to.str("ab"), to.str(1))
 to.val("[1, 2 + 3]")
@@ -2285,6 +2313,28 @@ true
 [3, true]
 >os.readfile("S").indexOf("\n")
 188' 6
+
+# A string that reaches 240 characters on its row goes on on the next
+# row (" +), as with to.str: here a row of 98 and a string printed as
+# 700 characters, as XTYPER's cursor shapes were after os.save.
+check "os save of a long string" 'let s = ""
+{WAIT}for (let i in 100) {LBRACE} s += "a\x01\"" {RBRACE}
+{WAIT9}let r = "0123456789"
+{WAIT}r = r + r + r + r + r + r + r + r + r
+{WAIT}os.save("S", [r, s])
+{WAIT9}{WAIT6}os.load("S")[1] == s
+{WAIT9}os.readfile("S").indexOf("\{n}")
+' \
+'>let s = ""
+>for (let i in 100) { s += "a\x01\"" }
+>let r = "0123456789"
+>r = r + r + r + r + r + r + r + r + r
+>os.save("S", [r, s])
+true
+>os.load("S")[1] == s
+true
+>os.readfile("S").indexOf("\n")
+244' 6
 
 # A function with no ", " for 255 characters: os.save breaks its rows
 # after "; " too, as to.val reads at most 255 characters a row.
