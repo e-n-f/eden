@@ -555,9 +555,9 @@ METHTAB:        .byte   6, "length", 0, 0
 
         .segment "LANGC3"               ; (for room: DOMCALL switches in
                                         ; the $Cxxx ROM for these)
-; (MCALL, which DOMCALL calls, does the switching.  LPOP lives in free
-; bytes of the internal $Cxxx ROM at $C34A, and LPUSH and MLENGTH at
-; $C9A8.)
+; (MCALL, which DOMCALL calls, does the switching.  LPOP and LINDEXOF
+; live in free bytes of the internal $Cxxx ROM at $C34A, and LPUSH and
+; MLENGTH at $C9A8.)
 
 ; a.pop(): the last element, removed; null if there are none.  (The
 ; value stays in the block, past the new length.)
@@ -570,6 +570,13 @@ LPOP:           lda     LEN             ; LEN - 1, if it isn't 0
                 jsr     SETLENI         ; IDX = the new length: the last
                 jmp     GETELEM
 @empty:         jmp     ENULL
+
+; a.indexOf(x): the index of the first element equal to x, or -1.
+; (Equal as for ==.)  Here for room: nothing LFIND does reads the
+; slots' ROMs or soft switches, which the internal ROM would hide.
+LINDEXOF:       jsr     GETARG0         ; R1 = x
+                jsr     LFIND
+                jmp     CIDX            ; (LANG2)
 
         .segment "LANGC8"               ; (for room)
 
@@ -656,12 +663,10 @@ APPEND:         jsr     LENIDX
 
 
 
-; a.indexOf(x): the index of the first element equal to x, or -1.
-; (Equal as for ==.)  With RETIDX and MINUS1 (EDEN.SYSTEM's s.indexOf
-; uses them too), which it falls and branches into.
-LINDEXOF:       jsr     GETARG0         ; R1 = x
-                jsr     LFIND
-                bcc     MINUS1          ; (C set: found at IDX)
+; R0 = IDX if C is set, else -1 (a.indexOf's ending: LINDEXOF, which is
+; in the $Cxxx ROM, jumps here).  With RETIDX and MINUS1 (EDEN.SYSTEM's
+; s.indexOf uses them too), which it falls and branches into.
+CIDX:           bcc     MINUS1          ; (C set: found at IDX)
 ; R0 = IDX.
 RETIDX:         lda     IDX
                 ldx     IDX + 1
