@@ -1373,12 +1373,11 @@ TVAL:           jsr     STRARG0
                 sec
                 sbc     HEAPNX + 1
                 bcc     @gc
-                sbc     SAL + 1         ; less twice s's (each row's
-                bcc     @gc             ; tokens are seldom more than its
-                sbc     SAL + 1         ; characters, but a number's can
-                bcc     @gc             ; be twice them)
-                cmp     #3
-                bcs     @roomy
+                sbc     SAL + 1         ; less s's (its code is usually
+                bcc     @gc             ; shorter than its text, which has
+                cmp     #3              ; spaces and indents: XTYPER's 12K
+                bcs     @roomy          ; is 10K; a collection when there
+                                        ; is room is half a second wasted)
 @gc:            jsr     COLLECT         ; too few: make room first
                 jsr     STRARG0         ; (s may have moved)
 @roomy:         lda     QUIET           ; the caller's: what s parses and
