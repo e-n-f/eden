@@ -425,13 +425,6 @@ COMMA:          lda     #','
                 bcc     PRCHSP
                 jsr     PRCH
                 jmp     LBREAK
-; For MEASURE, from PRLIST: print a dict's key IDX, ": " and its value.
-; (A list's item: MITEM, ops.s.)
-MPAIR:          jsr     PRITEM          ; the key
-                lda     #':'
-                jsr     PRCHSP
-                inc     IDX             ; (even: no carry)
-                jmp     PRITEM          ; the value
 ; Print A and a space.
 PRCHSP:         jsr     PRCH
                 jmp     PRSP
