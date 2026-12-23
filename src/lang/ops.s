@@ -286,7 +286,7 @@ PRVAL:          jsr     PRVCHK          ; (main.s: too complex when
 ; R columns left, the next (R - 8) / 4 after this one have 8 or more
 ; left: QCNT counts them down, and when it is negative they are worked
 ; out again.
-PRQSTR:         jsr     @quote
+PRQSTR:         jsr     QUOTE 
                 stz     QCNT            ; (work them out first)
 @loop:          jsr     CHKBRK          ; (Ctrl-C: stop)
                 dec     QCNT
@@ -301,12 +301,12 @@ PRQSTR:         jsr     @quote
                 bra     @char
 @ask:           jsr     QSPLIT          ; (C set: split here)
                 bcc     @char
-                jsr     @quote          ; '" +'
+                jsr     QUOTE           ; '" +'
                 jsr     PRSP
                 lda     #'+'
                 jsr     PRCH
                 jsr     LBREAK          ; a new row
-                jsr     @quote          ; (QCNT is negative: it works
+                jsr     QUOTE           ; (QCNT is negative: it works
                                         ; them out again)
 @char:          jsr     GETCH0
                 bcs     @end
@@ -336,9 +336,7 @@ PRQSTR:         jsr     @quote
                 pla                     ; \xHH: the hex digits
                 jsr     PRBYTE          ; (the Monitor's)
                 bra     @loop
-@end:
-@quote:         lda     #'"'
-                jmp     PRCH
+@end:           jmp     QUOTE
 
 ; Print the list or dict in R0: [a, b, …] or {k: v, …}.
 ; A dict's entries block is a list of values too, key then value, so the
@@ -382,28 +380,52 @@ PRLIST:         jsr     LISTINFO
                 bne     @comma
                 bcs     @first          ; a list's first: no separator
                 jsr     LBREAK          ; a dict's first key starts a
-                bra     @first          ; row, so a dict with any entries
+                bra     @key            ; row, so a dict with any entries
                                         ; takes rows of its own (and its
                                         ; } one: @end)
 @colon:         lda     #':'
                 jsr     PRCHSP
                 bra     @first
-@comma:         lda     #<MITEM         ; measure the next item (C set
-                ldx     #>MITEM         ; by the CMP: a list's), or a
-                bcs     @meas           ; dict's key and value (C clear,
-                lda     #<MPAIR         ; from the LSR)
-                ldx     #>MPAIR
-@meas:          ldy     #3              ; (and ", " before it, and a "," or
+@comma:         bcc     @dict           ; (C clear, from the LSR: a key)
+                lda     #<MITEM         ; a list's: measure the next item
+                ldx     #>MITEM
+                ldy     #3              ; (and ", " before it, and a "," or
                 jsr     MEASURE         ; a closing bracket after it)
                 jsr     COMMA           ; (C set: break the row first)
 @first:         jsr     PRITEM
-                inc     IDX
+@next:          inc     IDX
                 bne     @item
                 inc     IDX + 1
                 bra     @item
 ; A list or dict that took more than one row (a function in it did, as
 ; LROWS shows) ends with its ] or } on a row of its own, as a block does
 ; (inside one the end of a row reads back as a space: SEMIQ, lex.s).
+; A dict's entry after the first: on a new row if the last asked for one
+; (the bracket's bit 7), else if it doesn't fit (measuring the key and
+; the value).  An entry that starts a new row, or whose key is long (16
+; columns or more, or on rows of its own), asks for the next to start
+; one too, so that it has its row to itself.
+@dict:          pla                     ; the bracket: C = bit 7, a new
+                cmp     #$80            ; row asked for (and cleared)
+                and     #$7F
+                pha
+                bcs     @dsep
+                lda     #<MPAIR
+                ldx     #>MPAIR
+                ldy     #3
+                jsr     MEASURE
+                bcc     @dsep           ; (it fits)
+                pla                     ; it doesn't: the next starts a
+                ora     #$80            ; row too (C is still set)
+                pha
+@dsep:          jsr     COMMA           ; (C set: break the row first)
+@key:           jsr     PRKEY           ; (C set: a long key)
+                bcc     @next
+                pla                     ; the next starts a row
+                ora     #$80
+                pha
+                bra     @next
+; (A dict's bracket may have bit 7 set: PRCH sets it anyway.)
 @end:           dec     LDEP
                 pla                     ; the bracket
                 ply                     ; and the rows before it
@@ -415,6 +437,27 @@ PRLIST:         jsr     LISTINFO
 @close:         inc     a
                 inc     a
                 jmp     PRCH
+
+        .pushseg
+        .segment "LANG"                 ; (for room)
+; Print a dict's key, IDX, for PRLIST.  C set if it is long: 16 columns
+; or more (the room on the row before it less the room after it), or
+; on rows of its own (a lot more room after it).
+; Print a '"' (PRQSTR).
+QUOTE:          lda     #'"'
+                jmp     PRCH
+
+PRKEY:          jsr     ROWROOM
+                pha
+                jsr     PRITEM
+                jsr     ROWROOM
+                sta     T0
+                pla
+                sec
+                sbc     T0
+                cmp     #16
+                rts
+        .popseg
 
 ; Print item IDX of the list or dict at OBJ (PRLIST; and MITEM, for
 ; MEASURE).  The item may be a list too: IDX and OBJ are kept on the

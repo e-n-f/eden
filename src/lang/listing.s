@@ -266,10 +266,10 @@ MEASURE:        bit     LMEAS           ; (measuring: it fits, and MLIM
                 jsr     ROWROOM         ; MLIM = the room left, less Y
                 cmp     #64             ; (64 or more: it fits, if it
                 bcs     MFITQ           ; can't break its own rows)
-                sec
-                sbc     MLIM
-                beq     MEARTS          ; (none: C set)
+                clc                     ; (less 1: C clear if there is
+                sbc     MLIM            ; none)
                 bcc     MFULL
+                inc     a
                 sta     MLIM
                 ldx     #LSAVEN - 1     ; push them, the last first
 @push:          ldy     LSAVES,x
