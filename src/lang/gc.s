@@ -116,8 +116,9 @@ GC:             ldx     #3              ; save T0-T3 on the 6502 stack
                 lda     GR + 1
                 sbc     GV + 1
                 sta     DOFHI,x
-                lda     (GV)            ; the tag: the object's type,
-                and     #$FE            ; without the mark bit
+                lda     (GV)            ; the tag: the object's type
+                                        ; (with the mark bit clear, as it
+                                        ; is between collections)
 @slot:          sta     DSLOT,y
                 lda     GV              ; and its address
                 sta     DSLOT + 1,y
@@ -191,8 +192,9 @@ GC:             ldx     #3              ; save T0-T3 on the 6502 stack
 @next2:         jsr     NEXTGV
                 bra     @p2
 ; Slide it down with the Monitor's MOVE: A1 (GP) = GV, A2 (GE) = its
-; last byte, A4 (GF) = where it goes.  MOVE leaves A1 one past the last
-; byte copied, and A4 one past where it went, so GF is moved on too.
+; last byte, A4 (GF) = where it goes.  MOVE leaves A4 one past where it
+; went, so GF is moved on too.  GV goes on to the next object first
+; (MOVE doesn't use it).
 @slide:         lda     GV              ; MOVE A1 through A2 to A4 (GF)
                 sta     GP
                 clc
@@ -202,7 +204,9 @@ GC:             ldx     #3              ; save T0-T3 on the 6502 stack
                 sta     GP + 1
                 adc     GS + 1
                 tay
-                txa                     ; GE = GV + GS - 1 (YX - 1)
+                stx     GV              ; GV = GV + GS (YX), the next
+                sty     GV + 1
+                txa                     ; GE = YX - 1, its last byte
                 bne     @2
                 dey
 @2:             dex
@@ -210,10 +214,6 @@ GC:             ldx     #3              ; save T0-T3 on the 6502 stack
                 sty     GE + 1
                 ldy     #0
                 jsr     MOVE
-                lda     GP              ; (now past it)
-                sta     GV
-                lda     GP + 1
-                sta     GV + 1
                 bra     @p2
 
 ; The heap now ends at GF; put the raw pointers back.  A DSLOT value
