@@ -502,8 +502,11 @@ NOTAB:          .byte   0               ; (also an empty package table)
 ; with something that can end one (LASTT, as in Go).  Inside (, [ or a
 ; dict's {, or with no bracket open (NESTN zero, or negative after more
 ; closed than opened), the end of a row is only a space.  Clobbers X.
-SEMIQ:          lda     NESTN
-                beq     ENDNO           ; no bracket open
+; (NESTN is never 128 or -128: the parser's check of the 6502 stack,
+; STKCHK, stops it nesting that deep, and it stops at a closing bracket
+; too many.)
+SEMIQ:          ldx     NESTN           ; no bracket open (0, now
+                dex                     ; negative), or negative
                 bmi     ENDNO
                 lda     NEST
                 lsr     a               ; the innermost bracket's bit

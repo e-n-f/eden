@@ -598,6 +598,57 @@ QSPLIT:         jsr     ROWROOM
 
         .segment "LANG2"
 
+; The brackets, for EINDENT (EBRK): the closing ones (0-2), then the
+; opening ones (3-5).
+EBRACK:         .byte   ")]}([{"
+
+; The control keys that aren't arrows, Return or Delete (EDLOOP): Ctrl-X,
+; Ctrl-E and Tab.  Others do nothing.
+ECTRL:          cmp     #$98            ; Ctrl-X
+                beq     ECTRLX
+                cmp     #$85            ; Ctrl-E
+                beq     ECTRLE
+                cmp     #$89            ; Tab: the row's indent again
+                bne     EDLOOPK
+                jsr     EREIND
+                bra     EDLOOPK
+
+; Ctrl-X: abandon the entry.  The next prompt goes below it, or below
+; the message of a syntax error in it (EEND, from EDERR).
+; (EEND - 1 is the message's row, or 0 when EEND is 1: no message.)
+; LOOP's EGETLN then starts the new entry on the next row.
+ECTRLX:         lda     EEND
+                dec     a
+                cmp     ELAST
+                bcs     @below          ; the message is below the entry
+                lda     ELAST
+@below:         sta     CV
+                jmp     LOOP
+
+; Ctrl-E: if the entry is one row with only a name in it (or names with
+; dots between, as d.f), run it, then edit it again (EPRE).  Otherwise
+; beep.
+; (The test is only that the row has nothing but letters, digits, '_'
+; and '.', at least one.  EDITF = $85 marks the run for LOOP.)
+ECTRLE:         lda     ELAST
+                cmp     ETOPR
+                bne     EBEEPX          ; more than one row
+                lda     ENB             ; (none below the screen, which
+                bne     EBEEPX          ; a run doesn't read)
+                jsr     ELASTNS         ; (BASL: its row)
+@c:             lda     (BASL),y        ; (column 0, '>', if it's empty)
+                and     #$7F
+                cmp     #'.'
+                beq     @ok
+                jsr     ISALNUM
+                bcs     EBEEPX
+@ok:            dey                     ; from the last column down to 1
+                bne     @c
+                lda     #$85
+                sta     EDITF
+EKRUN:          jmp     ERUNIT          ; (EKRETX's too)
+EBEEPX:         jmp     EBEEP
+
 ; Return: on the last row with nothing after the cursor, parse and run
 ; the entry.  Otherwise split the row at the cursor: what is after it,
 ; from column EF without the spaces, goes on a new row below (EINDENT).
@@ -612,8 +663,7 @@ EKRETX:         jsr     ELASTNS         ; the end of the text after the
                 cmp     ELAST
                 bne     @none
                 lda     ENB             ; (rows below the screen's: not
-                bne     @none           ; the last)
-                jmp     ERUNIT          ; the last row: run the entry
+                beq     EKRUN           ; the last) the last row: run it
 @none:          ldy     CH              ; (ELEND = CH)
                 dey
 @text:          iny
@@ -677,57 +727,6 @@ EJOIN:          bcc     EBEEPX          ; left arrow
                 beq     ERCH            ; if any, comes back to fill the
                 jsr     EPULLDN         ; screen's rows again
                 bra     ERCH
-EBEEPX:         jmp     EBEEP
-
-; The brackets, for EINDENT (EBRK): the closing ones (0-2), then the
-; opening ones (3-5).
-EBRACK:         .byte   ")]}([{"
-
-; The control keys that aren't arrows, Return or Delete (EDLOOP): Ctrl-X,
-; Ctrl-E and Tab.  Others do nothing.
-ECTRL:          cmp     #$98            ; Ctrl-X
-                beq     ECTRLX
-                cmp     #$85            ; Ctrl-E
-                beq     ECTRLE
-                cmp     #$89            ; Tab: the row's indent again
-                bne     EDLOOPK
-                jsr     EREIND
-                bra     EDLOOPK
-
-; Ctrl-X: abandon the entry.  The next prompt goes below it, or below
-; the message of a syntax error in it (EEND, from EDERR).
-; (EEND - 1 is the message's row, or 0 when EEND is 1: no message.)
-; LOOP's EGETLN then starts the new entry on the next row.
-ECTRLX:         lda     EEND
-                dec     a
-                cmp     ELAST
-                bcs     @below          ; the message is below the entry
-                lda     ELAST
-@below:         sta     CV
-                jmp     LOOP
-
-; Ctrl-E: if the entry is one row with only a name in it (or names with
-; dots between, as d.f), run it, then edit it again (EPRE).  Otherwise
-; beep.
-; (The test is only that the row has nothing but letters, digits, '_'
-; and '.', at least one.  EDITF = $85 marks the run for LOOP.)
-ECTRLE:         lda     ELAST
-                cmp     ETOPR
-                bne     EBEEPX          ; more than one row
-                lda     ENB             ; (none below the screen, which
-                bne     EBEEPX          ; a run doesn't read)
-                jsr     ELASTNS         ; (BASL: its row)
-@c:             lda     (BASL),y        ; (column 0, '>', if it's empty)
-                and     #$7F
-                cmp     #'.'
-                beq     @ok
-                jsr     ISALNUM
-                bcs     EBEEPX
-@ok:            dey                     ; from the last column down to 1
-                bne     @c
-                lda     #$85
-                sta     EDITF
-                jmp     ERUNIT
 
 ; '}' (EDLOOP): typed with only spaces before it in its row, it goes in
 ; the last of them, and the row is indented again (EREIND), with the
