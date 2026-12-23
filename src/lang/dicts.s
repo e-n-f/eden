@@ -236,16 +236,7 @@ SETP2:          ldy     #2
                 bpl     @copy
                 rts
 
-; Find the global variable named R1, in the global dict (ENV): OBJ, LEN
-; and IDX as for DFIND.  An error if there is none.
-LOOKUP:         jsr     ENVFIND
-                bcc     UNDEF
-                rts
-; An unknown name error for R1 (UNKNOWN and GETC, lists.s, too).
-UNDEF:          jsr     R1TOR0          ; say which name, on a row of
-                jsr     PRRAW           ; its own before the message
-                ldx     #ERRUNDEF
-                jmp     ERROR
+; (LOOKUP, which finds a global variable, is in lists.s, with UNDEF.)
 
 ; ---------------------------------------------------------------------------
 ; References.  POSTFIX (expr.s) leaves one of these in R0, and A says

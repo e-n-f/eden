@@ -480,10 +480,20 @@ NOMETH:         ldx     #ERRMETH        ; (SIDXHK's default, pkgs.s)
                 .byte   $2C             ; (skip the LDX)
 ARGSERR:        ldx     #ERRARGS
                 jmp     ERROR
+; Find the global variable named R1, in the global dict (ENV): OBJ, LEN
+; and IDX as for DFIND (dicts.s).  An error if there is none.  (Here,
+; with UNDEF, so that UNKNOWN falls into it.)
+LOOKUP:         jsr     ENVFIND
+                bcc     UNDEF
+                rts
 ; An unknown name error for the method name at MNAME: a package has no
 ; such function, or a dict no such field and no class.
 UNKNOWN:        jsr     MNAMER1
-                jmp     UNDEF
+; An unknown name error for R1 (GETC too).
+UNDEF:          jsr     R1TOR0          ; say which name, on a row of
+                jsr     PRRAW           ; its own before the message
+                ldx     #ERRUNDEF
+                jmp     ERROR
 
 ; Put R0 under the dict and the NARGS arguments on the value stack,
 ; moving them up, and count the dict as an argument (NARGS + 1).
