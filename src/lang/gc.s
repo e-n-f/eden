@@ -508,17 +508,16 @@ DTAB:           .byte   OBJ, SA, SB
         .segment "LANGC8"
 
 ; The roots in memory: value registers and environments, then DSLOT.
-; The address of root X (0 to NROOTS - 1) is ROOTHI,X * 256 + ROOTLO,X:
+; The address of root X (0 to NROOTS - 1) has ROOTLO,X as its low byte:
 ; R0, R1, R2 (the value registers), ENV (the global environment), FENV
-; (the running function's environment, or null), and the three values in
-; DSLOT.  (The two halves are in different blocks of the ROM, for room.)
+; (the running function's environment, or null) and CODEBV (the running
+; code block), which are the first NZROOTS, in zero page, and then the
+; three values in DSLOT, in DSLOT's page (ROOTS works out the high byte).
 ROOTLO:         .byte   R0, R1, R2, ENV, FENV, CODEBV
                 .byte   <DSLOT, <(DSLOT + 3), <(DSLOT + 6)
 NROOTS          = 9
-        .segment "LANGCF"
-ROOTHI:         .byte   0, 0, 0, 0, 0, 0
-                .byte   >DSLOT, >(DSLOT + 3), >(DSLOT + 6)
-        .segment "LANGC8"
+NZROOTS         = 6
+                .assert >DSLOT = >(DSLOT + 8), error, "ROOTS: DSLOT's page"
 
 ; ---------------------------------------------------------------------------
 ; In the internal $C800 ROM, which the internal $Cxxx switch also shows.
@@ -557,7 +556,7 @@ FINDOBJ:        jsr     INHEAP
 ; is left for FIELDS, which calls it too).  The routine may
 ; clobber A, X, Y, GQ, GR and GTAG, but not GV or GT.
 ;
-; First the roots in memory (ROOTLO, ROOTHI).  Then the value stack, from
+; First the roots in memory (ROOTLO).  Then the value stack, from
 ; VSP up to the top (VSTOPH): mostly 3-byte values, but where a function
 ; was called (FRAMEV, and the FRAMEV each frame saved, going up), there
 ; is a call's frame instead, as CALL (funcs.s) makes them:
@@ -577,8 +576,11 @@ ROOTS:          sta     GVEC
                 ldx     #NROOTS - 1
 @mem:           lda     ROOTLO,x
                 sta     GQ
-                lda     ROOTHI,x
-                sta     GQ + 1
+                lda     #0              ; the high byte: zero page for
+                cpx     #NZROOTS        ; the first NZROOTS, then DSLOT's
+                bcc     @hi             ; page
+                lda     #>DSLOT
+@hi:            sta     GQ + 1
                 phx
                 jsr     CALLGV
                 plx
