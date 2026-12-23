@@ -153,15 +153,6 @@ EDLOOPB:        XB      XBRA, EDLOOP    ; (in reach, back in LANGD1)
 ; Return (EKRETX).
 ; (A trampoline: EDLOOP's XB can't reach EKRETX.)
 EKRET:          jmp     EKRETX
-; EMORE2: the end of EMORE (LANGD2), here for room.  A is the column for
-; the new row (two for each bracket open, plus one), cut to 0-31 so that
-; a deep entry starts again from the left.  ENEWR2: a new row below the
-; cursor's, with the cursor on it; beep if there is no room.
-EMORE2:         and     #$1F            ; (EMORE; deep: start again from
-                sta     CH              ; the left)
-ENEWR2:         jsr     ENEWROW
-                bcc     EDLOOPB
-                bra     EBEEP
 
 ; Up and down arrows.
 ; Up beeps on the entry's first row; down on the last row moves to the
@@ -200,6 +191,17 @@ EKLEFT:         cmp     #$FF            ; C set for Delete, clear for left
 EBEEP:          jsr     BELL
                 bra     EDLOOPB
 EKJOIN:         jmp     EJOIN           ; (a trampoline, for reach)
+
+; EMORE2: the end of EMORE (LANGD2), here for room (and at the end, in
+; reach of EMORE's branch).  A is the column for the new row (two for
+; each bracket open, plus one), cut to 0-31 so that a deep entry starts
+; again from the left.  ENEWR2: a new row below the cursor's, with the
+; cursor on it; beep if there is no room.
+EMORE2:         and     #$1F            ; (EMORE; deep: start again from
+                sta     CH              ; the left)
+ENEWR2:         jsr     ENEWROW
+                bcc     EDLOOPB
+                bra     EBEEP
 
 ; (BRK in the Monitor prints the PC with this, the disassembler's.)
 ; The Monitor's BRK handler calls INSDS1 ($F882 before) to print the
