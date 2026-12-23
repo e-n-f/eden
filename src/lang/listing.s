@@ -453,16 +453,15 @@ PRKW:           ldx     #$FF
 @find:          inx                     ; find the token
                 cmp     KWTAB,x
                 bne     @find
-@back:          dex                     ; back to its entry's start: past
-                bmi     @char           ; the token before it, or the
-                lda     KWTAB,x         ; table's start
-                cmp     #'a'
-                bcs     @back
-@char:          inx                     ; print up to the token
-                lda     KWTAB,x
+@back:          dex                     ; back to its entry's start: to
+                lda     KWTAB - 1,x     ; just after the token before it,
+                cmp     #'a'            ; or the table's start (whose
+                bcs     @back           ; KWTAB - 1 is LEXOPS's 0, lex.s)
+@char:          lda     KWTAB,x         ; print up to the token
                 cmp     #'a'
                 bcc     LRTS
                 jsr     PRCH
+                inx
                 bra     @char
 LRTS:           rts
 

@@ -715,9 +715,7 @@ NEXTEL:         ldy     #2
                 lda     IDX + 1
                 sbc     R0 + 2
                 bcs     @done
-                lda     IDX
-                ldx     IDX + 1
-                jmp     SETINT          ; (C clear)
+                jmp     RETIDX          ; R0 = IDX (lists.s; C clear)
 @neg:           cmp     #$FF            ; a negative one: none (C set)
                 beq     @done
                 jsr     STRR0           ; SA, LEN = the string (a type

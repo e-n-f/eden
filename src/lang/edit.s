@@ -581,13 +581,12 @@ ROWROOM:        lda     SAVCSW + 1
 ; left, is to go on on the next row here, as the rest and its closing
 ; quote would take all but one of them, or more (so a string that fits
 ; isn't split).  Never while MEASURE measures (LMEAS), which would print
-; the break into the measuring.
-QSPLIT:         jsr     ROWROOM
-                ldx     SAL + 1         ; C set if SAL is 256 or more
+; the break into the measuring.  A is the room less 8 (ROWROOM - 8, as
+; PRQSTR works it out), with C clear.
+QSPLIT:         ldx     SAL + 1         ; C set if SAL is 256 or more
                 cpx     #1
                 bcs     @meas
-                dec     a               ; room - 2
-                dec     a
+                adc     #6              ; room - 2 (C clear)
                 eor     #$FF            ; C set if SAL >= room - 2
                 sec
                 adc     SAL

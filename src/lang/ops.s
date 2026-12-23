@@ -301,7 +301,7 @@ PRQSTR:         jsr     QUOTE           ; (listing.s)
                 lsr     a
                 sta     QCNT
                 bra     @char
-@ask:           jsr     QSPLIT          ; (C set: split here)
+@ask:           jsr     QSPLIT          ; (A, C as here; C set: split)
                 bcc     @char
                 jsr     QUOTE           ; '" +' (PROPSP: the space and
                 lda     #N_ADD          ; the +, listing.s)

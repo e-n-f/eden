@@ -465,7 +465,7 @@ LEXOPS:          .byte   ".", 0, T_DOT, "(", 0, T_LP, ")", 0, T_RP
                 .byte   "~", 0, N_BNOT
                 .byte   "(", 0, T_FUNC  ; (for PROP only: after "(")
 LEXOPSE:        .byte   0               ; (the end, below 'a': IDENT)
-                .assert KWTAB = LEXOPSE + 1, error, "IDENT: KWTAB after LEXOPS's 0"
+                .assert KWTAB = LEXOPSE + 1, error, "IDENT, PRKW: KWTAB after LEXOPS's 0"
 
 ; The keywords: the characters (small letters, from 'a' up), then the
 ; token (below 'a', and not 0).  A 0 ends the table.  The lister prints
@@ -488,7 +488,6 @@ KWTAB:          .byte   "true", N_TRUE
                 .byte   "continue", T_CONTINUE
                 .byte   "return", T_RETURN
                 .assert T_RETURN < 'a' && T_CONTINUE < 'a' && N_GR < 'a', error, "KWTAB's tokens"
-                .assert NOTAB - KWTAB <= 128, error, "KWTAB: PRKW counts back with BMI"
 ; The 0 that ends KWTAB.  As a table of names, it is an empty one: the
 ; package table of a package that has no functions (PKGTABS, pkgs.s, for
 ; os and gr without EDEN.SYSTEM); and as a name, the empty name that
