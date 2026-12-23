@@ -1148,7 +1148,7 @@ let d = (a, a) => a
 
 check "too complex" "${P}\n{^X}2+2\n" \
 '>((((((((((((((((((((((((((((((((((((((
-                        ^
+                           ^
 ?too complex error
 >2+2
 4'

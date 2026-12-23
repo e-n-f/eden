@@ -429,8 +429,6 @@ PRLIST:         jsr     LISTINFO
         .pushseg
         .segment "LANG"                 ; (for room)
 ; Print a '"' (PRQSTR).
-QUOTE:          lda     #'"'
-                jmp     PRCH
 
 ; For PRLIST: C clear if item IDX of the list at OBJ (C set), or the
 ; value after it, IDX + 1 (C clear: a dict's key), is a list, a dict or
@@ -447,6 +445,13 @@ NESTQ:          ldy     #0
                 cmp     #TG_FUNC - TG_LIST + 1
                 rts
 
+        .popseg
+
+        .pushseg
+        .segment "LANGM1"               ; (for room)
+; Print a '"' (PRQSTR).
+QUOTE:          lda     #'"'
+                jmp     PRCH
         .popseg
 
 ; Print item IDX of the list or dict at OBJ (PRLIST; and MITEM, for

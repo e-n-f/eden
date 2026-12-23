@@ -634,6 +634,35 @@ returned to a stack that was gone. Now `OUTRST`, which every error
 calls, sends the output back to the screen (the Monitor's `SETVID`) if
 it was measuring. 6 bytes.
 
+## Deeper nesting: a smaller reserve while parsing, leaner frames
+
+`os.load` and `to.val` parse on the same 6502 stack as the program that
+calls them. A program with deeply nested functions (BEAGLESORT, at
+about 164 bytes of the stack to parse) then loaded at the prompt but
+not from inside a function with a `for` and an `if` (about 46 bytes):
+`too complex`.
+
+**A smaller reserve while parsing.** `STKCHK` stopped nesting with $40
+left, for the operators, `ERROR` and the firmware below it, and because
+`FOUT` builds a number's text at the bottom of the page. While parsing
+no operator runs (`SKIPN` is 1) and no number is printed: only the
+lexer (`FIN` for a float) and `ERROR` go deeper. So parsing may go down
+to $28. Measured in MAME at the limit: a float lexed there leaves $21,
+and the error message (with the editor's `^`) $13 or more. Above $40,
+`STKCHK` takes the same cycles as before; its slow path sits near
+`CPXERR`, and its RTS is `PENVRTS`'s.
+
+**Leaner frames.** `BLOCK` pushed where its length goes even when
+running, where it isn't used: now only while parsing, 2 bytes less for
+each running block (and a little faster). `LBLOCK` is gone: `RUNBODY`
+and `SKIPBODY` call `BODY` themselves, 2 bytes less for each loop,
+running or parsed.
+
+BEAGLESORT now loads from inside a function, a loop and an `if`. The
+`LBLOCK` bytes paid for the calls; the reserve check took 8 bytes in
+$D000–$DFFF, made room for by moving `QUOTE` to the Monitor's hole at
+$FCC9. 11 bytes are left in $D000–$F7FF.
+
 ## Counting and ranges in `for (x in …)`, `join` in place of `slice`
 
 *Done.* `for (let i = 0; i < n; i += 1)` parses and runs three

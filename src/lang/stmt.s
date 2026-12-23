@@ -342,18 +342,17 @@ FORS:           jsr     SCOPEIN
                 pla
                 jmp     SCOPEOUT
 
-; LBLOCK: a loop body: a block that break and continue may be in, or,
-; for a for in a list or dict literal, an element (BODY).  LOOPD counts
-; how many loop bodies deep we are.
-LBLOCK:         inc     LOOPD
-                jsr     BODY
-                dec     LOOPD
-                rts
-
 ; SKIPBODY: a loop body that isn't run (the loop has ended, or it is
 ; only being checked): read through with SKIPN raised.
+; A loop body is a block that break and continue may be in, or, for a
+; for in a list or dict literal, an element (BODY).  LOOPD counts how
+; many loop bodies deep we are.  (BODY is called with LOOPD raised both
+; here and in RUNBODY, rather than through a routine of its own, to
+; save 2 bytes of the 6502 stack for each loop nested.)
 SKIPBODY:       inc     SKIPN
-                jsr     LBLOCK
+                inc     LOOPD
+                jsr     BODY
+                dec     LOOPD
                 dec     SKIPN
 SKIPRTS:        rts
 
@@ -430,12 +429,12 @@ BODY:           jsr     FIXBLK          ; (a block, not a dict)
 ; before making it slower (docs/implementation.md, "Speed").
 BLOCK:          jsr     SKIPQ           ; (skipping it while running: past
                 beq     @end            ; it at once)
-                ldx     CODEW + 1       ; where the length goes
-                phx                     ; (CODEW: only meaningful while
-                ldx     CODEW           ; parsing; at run time this is
-                phx                     ; pushed and pulled but not used)
-                ldx     PARSING
-                beq     @run
+                ldx     PARSING         ; (only while parsing, to save 2
+                beq     @run            ; bytes of the 6502 stack for each
+                ldx     CODEW + 1       ; block running)
+                phx                     ; where the length goes
+                ldx     CODEW
+                phx
                 jsr     EMIT            ; (room for it)
                 jsr     EMIT
 @run:           jsr     NEXT            ; past T_BLOCK and its 2 bytes
@@ -445,12 +444,12 @@ BLOCK:          jsr     SKIPQ           ; (skipping it while running: past
                 jsr     STMTS
                 pla
                 jsr     SCOPEOUT
+                lda     PARSING
+                beq     @end
                 pla                     ; PTR2 = where the length goes
                 sta     PTR2
                 pla
                 sta     PTR2 + 1
-                lda     PARSING
-                beq     @end
 ; The length: (CODEW - 1) - PTR2, from the 2 bytes to the T_ENDBLK just
 ; written (STMTS made the } T_ENDBLK; it is the last byte, at CODEW - 1).
 ; The CLC makes the SBC take off the extra 1.
@@ -469,7 +468,9 @@ SYN2:           jmp     SYNERR
 ; break and continue are then done with, so stop skipping: SKIPN and
 ; LOOPF are cleared.  First, a Ctrl-C stops the program (CHKBRK).
 RUNBODY:        jsr     CHKBRK
-                jsr     LBLOCK
+                inc     LOOPD           ; a loop body (SKIPBODY)
+                jsr     BODY
+                dec     LOOPD
                 stz     SKIPN
                 lda     LOOPF           ; T_BREAK, T_CONTINUE or 0
                 stz     LOOPF
