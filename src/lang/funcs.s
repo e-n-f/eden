@@ -126,9 +126,7 @@ FUNCDEF:        ldx     #T_LP
 @par:           lda     TOK             ; the parameters
                 cmp     #T_RP
                 beq     @pend
-                cmp     #T_NAME
-                bne     FDSYN
-                jsr     DECLARE         ; (two the same: duplicate name)
+                jsr     DECLN           ; (two the same: duplicate name)
                 jsr     NEXT
                 jsr     COMMAQ
                 beq     @par
@@ -177,7 +175,7 @@ LENAT:          phy
                 txa
                 sta     (PTR2),y
                 rts
-FDSYN:          jmp     SYNERR          ; (FUNCDEF's)
+FDSYN:          jmp     SYNERR          ; (DECLN's)
 CPXERR2:        jmp     CPXERR
 
 ; ADDNAME: add the name whose T_NAME operands are at A (low), Y (high)
@@ -217,6 +215,10 @@ FBODY:          jsr     FIXBLK
 ; are looked at); one in an inner block hides the outer one.  More than
 ; 128 names in SCOPES, or MAXLOC locals in one function, is too complex.
 ; Does nothing at run time.
+; DECLN: first, the current token (A) must be a name: a syntax error if
+; it isn't (for let and the parameters).
+DECLN:          cmp     #T_NAME
+                bne     FDSYN
 DECLARE:        lda     PARSING
                 beq     WHERERTS
                 lda     FDEPTH
