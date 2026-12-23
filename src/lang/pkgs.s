@@ -656,9 +656,9 @@ HNULL:          jmp     ENULL
 HCGO:           jmp     (R1 + 1)
 
 ; ---------------------------------------------------------------------------
-; math (and to.code), in the internal $Cxxx ROM: MCALL, called by
-; DOMCALL, switches it in for handlers in $C000-$CFFF, and ERROR switches
-; it out.
+; math (and to.code and to.chr), in the internal $Cxxx ROM: MCALL,
+; called by DOMCALL, switches it in for handlers in $C000-$CFFF, and
+; ERROR switches it out.
 
         .segment "LANGCX"
 
