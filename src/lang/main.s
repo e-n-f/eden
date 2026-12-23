@@ -460,8 +460,9 @@ PRMSGY:         lda     MSGS,y
 
 ; The messages, each with the high bit set on its last character: the
 ; errors (in the order of their numbers in defs.s), then MSGERROR and
-; MSGBANNER (defs.s too); and, printed with PRMSGY, MSGQ and MSGCARET
-; (for ERROR, above) and MSGCR and MSGCRPLUS (for the lister's LBREAK).
+; MSGBANNER (defs.s too); and, printed with PRMSGY, MSGCARET and MSGQ
+; (for ERROR, above) and MSGCR and MSGCRPLUS (for the lister's LBREAK),
+; some of them the end of another.
 
 ; The same as edasm.inc's DCI: the last character with its high bit set.
 .macro MSG s
@@ -485,16 +486,16 @@ MSGS:           MSG     "syntax"                ; ERRSYN, 0
                 MSG     "unknown name"          ; ERRUNDEF
                 MSG     "dup name"              ; ERRDUP, 12
                 MSG     "break"                 ; ERRBRK, 13
-                .byte   " error", $0D | $80  ; (and a Return)
+                .byte   " error"        ; (and a Return: MSGCR, below)
+MSGCR:          .byte   $0D | $80
                 .byte   $0D, "EDEN", $0D | $80  ; MSGBANNER, on a row of
                                         ; its own
-; "?", which starts an error's message; and "^", a Return and "?",
-; after the spaces up to where a syntax error was found.
+; "^", a Return and "?", after the spaces up to where a syntax error was
+; found; and "?" alone (MSGQ, its end), which starts an error's message.
+MSGCARET:       .byte   "^", $0D
 MSGQ:           .byte   '?' | $80
-MSGCARET:       .byte   "^", $0D, '?' | $80
-; A Return, or a Return and "+", which end a row of a listing (LBREAK,
-; listing.s).
-MSGCR:          .byte   $0D | $80
+; A Return and "+", which end a row of a listing in the editor (LBREAK,
+; listing.s), or a Return alone (MSGCR, the end of " error", above).
 MSGCRPLUS:      .byte   $0D, '+' | $80
                 .assert * - MSGS <= 256, error, "PRMSG indexes MSGS with Y"
                 .assert MSGCR - MSGS <> $C0, error, "LBREAK's BIT of I/O"
