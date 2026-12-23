@@ -19,7 +19,7 @@ A program that uses only the first works in both. In plain Eden, a function of `
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
 what to cut. The ROM language is about 11,800 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 352 bytes are free, in pieces (284 of them in
+ROM and the Monitor's free blocks; about 323 bytes are free, in pieces (255 of them in
 $D000–$F7FF). EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
@@ -286,13 +286,17 @@ not an expression: `a = b = 1` is a syntax error, and so is `let a, b`.
 Variables declared at the prompt are global. They survive errors and Ctrl-Reset;
 only a cold start clears them.
 Declaring one twice is a dup name error. Only a `let` at the top level of an
-entry, outside any block, makes a global. Inside a function, `let` and parameters are
+entry, outside any block, makes a global. At the prompt, outside any function, assigning
+a name that doesn't exist makes it a global too, without a `let`, even in a block:
+`n = 5`. Nothing else does: anything else with a name that doesn't exist (`n += 1`,
+`n.x = 1`, reading it, `for (n in …)`, or assigning it in a function, or in what
+`to.val` and `os.load` read) is still an unknown name error. Inside a function, `let` and parameters are
 local, and a local must be declared before it is used. A `let` in a block, or in a
 `for`'s header, at the prompt or in a function, is only known until the block or loop
 ends, and may hide a variable of the same name outside it; twice in one block is a
 dup name error. So `for (let i = 0; …)` at the prompt leaves no `i` behind, and
-can be typed again; to create a global inside a block, declare it first, outside the
-block (`let g = null`), and assign it there. A closure made in the block keeps it. A
+can be typed again; to create a global inside a block at the prompt, assign it
+there without `let` (in a function, it must be declared first, at the top level of an entry). A closure made in the block keeps it. A
 loop's passes share the one variable (in JavaScript each pass has its own), so closures
 made in a loop all see its last value. Using a name that exists nowhere is an unknown
 name error. A `let` run again by a loop sets the variable again.

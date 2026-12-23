@@ -686,6 +686,29 @@ routine given by address would slow every call. EDEN.SYSTEM's resident
 part grew 19 bytes. `to.val` collects first if there are fewer than 4
 pages free (the frame may take one), not 3.
 
+## Assigning a name at the prompt makes it a global
+
+Having to type `let` before the first assignment of each global at the
+prompt was more annoying than it was worth. So at the prompt, outside
+any function, `name = value` makes the global if there is none, even
+in a block (an `if` or a loop at the prompt). Everything else with a
+name that doesn't exist is still an unknown name error, so that a typo
+anywhere else is still caught:
+
+- reading it, and `name += 1`, `name.x = …` and `name[0] = …`, which
+  read it first;
+- assigning it in a function, even one typed at the prompt: it runs
+  later, perhaps from a program;
+- assigning it in what `to.val`, `os.load` and `os.run` read, so a
+  program on disk declares its globals;
+- a `for`'s variable: a loop's variable is usually a temporary that
+  isn't wanted afterwards, and wanting it kept is the unusual case,
+  which should say so with a `let` before the loop.
+
+The parser decides (`RESOLVE` marks such a name), and only plain
+assignment (`SETNEW`) acts on the mark, so finding a variable that is
+already known costs nothing more.
+
 ## Counting and ranges in `for (x in …)`, `join` in place of `slice`
 
 *Done.* `for (let i = 0; i < n; i += 1)` parses and runs three

@@ -230,15 +230,16 @@ DECLARE:        lda     PARSING
 ; RESOLVE: a name used as a variable, while parsing (from POSTFIX): if it
 ; is a local of this function or one it is in, or of the entry, note its
 ; slot and how many functions out (the entry's are FDEPTH out: FBASE is
-; 0).  Otherwise the bytes after it stay $FF, 0, as the lexer wrote them:
-; a global.  Searching all of SCOPES latest first finds the innermost
+; 0).  Otherwise it is a global: the bytes after it stay $FF, 0, as the
+; lexer wrote them, or become $FF, 1 in an entry from the editor outside
+; any function, where assigning it (SETNEW, dicts.s) may add it.  Searching all of SCOPES latest first finds the innermost
 ; declaration (hidden names, in blocks that have ended, never match).
 ; Does nothing at run time.
 RESOLVE:        lda     PARSING
                 beq     WHERERTS
                 lda     #0              ; all the names
                 jsr     FINDIN
-                bcc     WHERERTS        ; a global
+                bcc     @global
 ; Name X belongs to the innermost function Y whose names start at or
 ; before it.
                 txa                     ; which function has it?
@@ -250,6 +251,13 @@ RESOLVE:        lda     PARSING
                 inx
                 bra     @out
 @found:         sbc     FBASE,y         ; the slot (C is set)
+                bra     SETWHERE
+@global:        lda     FDEPTH          ; in a function: it must exist
+                bne     WHERERTS
+                bit     PARSING         ; to.val's string ($40): likewise
+                bpl     WHERERTS
+                lda     #$FF            ; not a local: $FF, 1
+                ldx     #1
 ; SETWHERE: note slot A, depth X for the name at TOKP, in the two bytes
 ; after its characters (TOKP points at its length byte).
 SETWHERE:       pha
