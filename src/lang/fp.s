@@ -635,8 +635,7 @@ MUL10:          pha
 ADDM1:          clc
 ADDM1C:         adc     M1 + 2
                 sta     M1 + 2
-                bcs     INCM1H
-                rts
+                bcc     INCRTS
 ; ADDM1's carry: add 1 to M1's upper two bytes.
 INCM1H:         inc     M1 + 1
                 bne     INCRTS
