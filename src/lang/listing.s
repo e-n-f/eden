@@ -353,15 +353,19 @@ MNOFIT:         sec                     ; it doesn't fit (also from
 
         .pushseg
         .segment "LANG2"                ; (for room)
-; The opening brackets (@nest): a function's (, ( [ and a dict's {, and
-; last a block's { (in LBLK, a 1).  (T_FUNC + 1 is no token.)
-LOPENS:         .byte   T_FUNC, T_LP, T_LB, T_LBRACE, T_BLOCK
 ; The zero-page bytes that MEASURE saves while measuring (T3: after an
-; operand?  Measuring changes it).
-LSAVES:         .byte   CODEP, CODEP + 1, T2, T3, LDEP, LBLK, CSW, CSW + 1
+; operand?  Measuring changes it).  In any order: CSW is last, for
+; LOPENS.
+LSAVES:         .byte   CODEP, CODEP + 1, T2, T3, LDEP, LBLK, CSW + 1
                 .byte   LHB, LHF, LTOK, TOKP, TOKP + 1
-                .byte   IDX, IDX + 1, OBJ, OBJ + 1
+                .byte   IDX, IDX + 1, OBJ, OBJ + 1, CSW
 LSAVEN          = * - LSAVES
+; The opening brackets (@nest): [, a function's ( and ( (in any order),
+; a dict's {, and last a block's { (in LBLK, a 1).  (T_FUNC + 1 is no
+; token.)  The [ is LSAVES's last byte, CSW, which is T_LB.
+                .assert CSW = T_LB, error, "LOPENS"
+LOPENS          = * - 1
+                .byte   T_FUNC, T_LP, T_LBRACE, T_BLOCK
 
 ; LHF = $80 if keyword A is if or for, whose ( is a header's: its ) is
 ; followed by a space, and what comes after starts an expression
