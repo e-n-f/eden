@@ -76,9 +76,8 @@
 ; DOFHI) are at $1180-$1196, next to the mark stack.
 ;
 ; The code is spread over the free blocks of the internal ROM (lang.cfg):
-; LANGCX ($C4C8), LANGC8A ($C800), LANGC8 ($C9A8), LANGCF ($CF37) and
-; LANGCE ($CED4).  The internal ROM must be switched in (SETCXROM) while
-; any of it runs.
+; LANGCX ($C4C8), LANGC8A ($C800), LANGC8 ($C9A8) and LANGCF ($CF37).
+; The internal ROM must be switched in (SETCXROM) while any of it runs.
 
 ; GC: collect garbage.  It keeps T0-T3 for COLLECT's caller (on the 6502
 ; stack, here rather than in COLLECT, value.s, for room); everything else
@@ -179,9 +178,8 @@ GC:             ldx     #3              ; save T0-T3 on the 6502 stack
                 lda     (GV)            ; (live?)
                 lsr     a
                 bcc     @next2
-                lda     (GV)            ; unmark it
-                and     #$FE
-                sta     (GV)
+                asl     a               ; unmark it (the LSR and ASL
+                sta     (GV)            ; leave bit 0 clear)
                 lda     GF              ; where it is already?
                 cmp     GV
                 bne     @slide
@@ -407,9 +405,19 @@ HEAPV:          lda     (GQ)
                 iny
                 lda     (GQ),y
                 sta     GR + 1
-                jmp     INHEAP
-; Return with C clear (also the end of MARKV and RESCAN when there is
-; nothing to do).
+; C set if GR is in the heap: HEAPLO up to HEAPNX.  (Memory blocks the
+; heap steps over are in this range, but no value points into one.)
+; Clobbers A.
+INHEAP:         lda     GR              ; below HEAPNX?
+                cmp     HEAPNX
+                lda     GR + 1
+                sbc     HEAPNX + 1
+                bcs     NOTIN
+                lda     GR + 1          ; and not below HEAPLO (C set if
+                cmp     #>HEAPLO        ; not: it is a page start)
+                rts
+; Return with C clear (also the end of INHEAP, MARKV and RESCAN when
+; there is nothing to do).
 NOTIN:          clc
                 rts
 
@@ -648,20 +656,4 @@ ATEND2:         lda     GV
                 cmp     HEAPNX
                 lda     GV + 1
                 sbc     HEAPNX + 1
-                rts
-
-        .segment "LANGCE"
-
-; C set if GR is in the heap: HEAPLO up to HEAPNX.  (Memory blocks the
-; heap steps over are in this range, but no value points into one.)
-; Clobbers A.
-INHEAP:         lda     GR              ; below HEAPNX?
-                cmp     HEAPNX
-                lda     GR + 1
-                sbc     HEAPNX + 1
-                bcs     @no
-                lda     GR + 1          ; and not below HEAPLO (C set if
-                cmp     #>HEAPLO        ; not: it is a page start)
-                rts
-@no:            clc
                 rts
