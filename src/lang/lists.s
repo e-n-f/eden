@@ -330,18 +330,6 @@ NULLR0:         lda     R0
                 ora     R0 + 1
                 rts
 
-; Call method MNAME of the class R0 with the object (under the NARGS
-; arguments) as its first argument: R0 goes under the object, and
-; DOMCALL starts again with it as the object, at DOMOBJ: NARGS (which
-; INSERT counts the object in), MNAME and MLEN are already the call's.
-; (DMCALL's class that isn't a dict, and MEMCLS.)
-; A memory block's (EDEN.SYSTEM's) methods are os's functions, with the
-; block first: b.addr() is os.addr(b), b.bsave(name) os.bsave(b, name).
-MEMCLS:         lda     #C_OS           ; R0 = os
-                jsr     ECONST
-CLSCALL:        jsr     INSERT          ; class.f(d, args), from the top
-                bra     DOMOBJ
-
 ; obj.name(args): the object and the arguments, A values in all, are on
 ; the value stack, and MNAME points at the name (a length, then the
 ; characters).  Find the method for the object's type, and call it with
@@ -381,35 +369,48 @@ DOMOBJ:         jsr     PEEKN           ; the object, below the arguments
                 bne     @notlist
                 jsr     LISTINFO        ; OBJ and LEN for the handler
                 ldx     #0
-                bra     @meth
+                bra     DMMETH
 @notlist:       jsr     R0STR           ; SA and LEN for the handler
-                bcc     @str
+                bcc     DMSTR
 ; con.f(args) and the like: the package's table (pkgs.s).
 ; PKGRAM holds a pointer to each package's table, in the order of the
 ; constants C_GR to C_CON (null, false and true come before C_GR).
+; (The labels from here on are not cheap ones, so that MEMCLS can be
+; here, after the packages', where the test for a memory block falls
+; into it.)
                 lda     R0
                 cmp     #TG_CONST
-                beq     @pkgc
-                cmp     #TG_MEM         ; a memory block: as if its class
-                beq     MEMCLS          ; were os
-                bra     NOMETH
-@pkgc:          lda     R0 + 1
+                bne     DMNOTC
+DMPKG:          lda     R0 + 1
                 cmp     #C_GR
-                bcc     @nometh         ; null, false, true
-                asl     a
+                bcc     DMNOTC          ; null, false, true (A, 0 to 2,
+                asl     a               ; isn't TG_MEM: NOMETH)
                 tay
                 stz     COL
                 lda     PKGRAM - 2 * C_GR,y
                 ldx     PKGRAM - 2 * C_GR + 1,y
                 ldy     #5              ; (entries: length + 5 bytes)
-                bra     @find
-@str:           ldx     #2
-@meth:          stx     COL
+                bra     DMFIND
+DMNOTC:         cmp     #TG_MEM         ; a memory block: as if its class
+                bne     NOMETH          ; were os
+; Call method MNAME of the class R0 with the object (under the NARGS
+; arguments) as its first argument: R0 goes under the object, and
+; DOMCALL starts again with it as the object, at DOMOBJ: NARGS (which
+; INSERT counts the object in), MNAME and MLEN are already the call's.
+; (DMCALL's class that isn't a dict, and MEMCLS.)
+; A memory block's (EDEN.SYSTEM's) methods are os's functions, with the
+; block first: b.addr() is os.addr(b), b.bsave(name) os.bsave(b, name).
+MEMCLS:         lda     #C_OS           ; R0 = os
+                jsr     ECONST
+CLSCALL:        jsr     INSERT          ; class.f(d, args), from the top
+                bra     DOMOBJ
+DMSTR:          ldx     #2
+DMMETH:         stx     COL
                 lda     #<METHTAB
                 ldx     #>METHTAB
                 ldy     #7              ; (entries: length + 7 bytes)
 ; Search the table at A (low), X for the name at MNAME, MLEN long.
-@find:          sta     PTR1
+DMFIND:         sta     PTR1
                 stx     PTR1 + 1
                 sty     MSTEP
 @entry:         lda     (PTR1)          ; name length
@@ -433,16 +434,16 @@ DOMOBJ:         jsr     PEEKN           ; the object, below the arguments
                 iny
                 lda     (PTR1),y
                 sta     MH + 1
-                beq     @nometh         ; none for this type
+                beq     NOMETH          ; none for this type
                 ldy     MLEN            ; the number of arguments
                 iny                     ; (after the name, MLEN long)
                 lda     NARGS
                 cmp     (PTR1),y        ; at least the minimum
-                bcc     @args
+                bcc     ARGSERR
                 iny
                 lda     (PTR1),y        ; and at most the maximum
                 cmp     NARGS
-                bcc     @args
+                bcc     ARGSERR
                 jsr     MCALL
                 jsr     NARGY           ; drop the object and arguments
                 iny                     ; (3 * NARGS + 3 bytes)
@@ -459,12 +460,10 @@ DOMOBJ:         jsr     PEEKN           ; the object, below the arguments
 @end:           lda     MSTEP           ; not in a package's table: an
                 cmp     #5              ; unknown name
                 beq     UNKNOWN
-@nometh:        ldx     #ERRMETH
+NOMETH:         ldx     #ERRMETH        ; (SIDXHK's default, pkgs.s)
                 .byte   $2C             ; (skip the LDX)
-@args:
 ARGSERR:        ldx     #ERRARGS
                 jmp     ERROR
-NOMETH          = ARGSERR - 3           ; (@nometh: SIDXHK's default, pkgs.s)
 ; An unknown name error for the method name at MNAME: a package has no
 ; such function, or a dict no such field and no class.
 UNKNOWN:        jsr     MNAMER1
