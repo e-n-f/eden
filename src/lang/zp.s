@@ -9,8 +9,8 @@
 ; Who owns which part of zero page (docs/implementation.md has the map):
 ;
 ;   $00-$01    the collector's mark stack pointer (GSP)
-;   $02-$14    the interpreter: value registers R0-R2, SKIPN, TOKP, IV,
-;              and the collector's GV
+;   $02-$14    the interpreter: value registers R0-R2, SKIPN, RNDS
+;              (math.rnd's state), TOKP, IV, and the collector's GV
 ;   $15-$1F    EDEN.SYSTEM's gr (src/system/gr.s)
 ;   $20-$4F    the Monitor (cursor, prompt, A1-A4 and so on); ProDOS
 ;              uses $3A-$4F as scratch, so nothing kept between calls
@@ -86,6 +86,9 @@ R2      = $08                           ; leave their value there, and the
                                         ; operands in R0 and R1
 SKIPN   = $0B                           ; nonzero: check, don't evaluate
                                         ; (a count: each skip adds one)
+RNDS    = $0C                           ; math.rnd's state (2 bytes:
+                                        ; MRND, pkgs.s, which needs it
+                                        ; just after SKIPN)
 TOKP    = $0E                           ; the current token's operands in
                                         ; the code (2 bytes)
 IV      = $12                           ; a scratch value (3 bytes)

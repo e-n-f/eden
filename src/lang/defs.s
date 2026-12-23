@@ -212,7 +212,7 @@ MSGBANNER = ERRBRK + 2                  ; "EDEN", at a cold start
 
 ; ---------------------------------------------------------------------------
 ; Temporaries for packed floats, and the language's variables in page 3
-; ($0340-$035D; math.rnd's state, RNDS, is $034B-$034C, in pkgs.s).
+; ($0340-$035D; $034A-$034C are free).
 TMPF2    = $6B                          ; a float, for math.pow
                                         ; (zero page, 4 bytes)
 SAVEV    = $0340                        ; string views saved by indexOf

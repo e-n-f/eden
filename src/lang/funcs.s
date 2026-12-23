@@ -110,7 +110,7 @@ FUNCDEF:        ldx     #T_LP
                 bne     @room
                 ldx     FDEPTH          ; a new scope
                 cpx     #MAXFN
-                bcs     @cpx
+                bcs     CPXERR2
                 inx
                 stx     FDEPTH
                 stx     HASFN           ; (nonzero: copy the line to the heap)
@@ -126,9 +126,7 @@ FUNCDEF:        ldx     #T_LP
 @par:           lda     TOK             ; the parameters
                 cmp     #T_RP
                 beq     @pend
-                cmp     #T_NAME
-                bne     @syn
-                jsr     DECLARE         ; (two the same: duplicate name)
+                jsr     DECLN           ; (two the same: duplicate name)
                 jsr     NEXT
                 jsr     COMMAQ
                 beq     @par
@@ -156,20 +154,28 @@ FUNCDEF:        ldx     #T_LP
                 lda     FBASE,x         ; (and forget its names: X is
                 sta     NNAMES          ; FDEPTH)
                 dec     FDEPTH
-                jsr     HERE            ; and the length from here
-                sec                     ; (to the token after the
-                sbc     PTR2            ; function, which is the current
-                pha                     ; one)
+                ldy     #2              ; and the length, to the token
+                                        ; after the function (the current
+                                        ; one), as LENAT writes it
+; LENAT, while parsing: the length from PTR2 to the current token (HERE -
+; PTR2; HERE is the token's address, CODEBLK being 0 while parsing),
+; written at (PTR2),Y (low) and Y + 1 (high).  For a function's length
+; operand (FUNCDEF) and a block's (BLOCK, stmt.s).
+LENAT:          phy
+                jsr     HERE
+                sec
+                sbc     PTR2
+                tax
                 tya
                 sbc     PTR2 + 1
-                ldy     #3
+                ply
+                iny
                 sta     (PTR2),y
                 dey
-                pla
+                txa
                 sta     (PTR2),y
                 rts
-@syn:           jmp     SYNERR
-@cpx:
+FDSYN:          jmp     SYNERR          ; (DECLN's)
 CPXERR2:        jmp     CPXERR
 
 ; ADDNAME: add the name whose T_NAME operands are at A (low), Y (high)
@@ -189,16 +195,6 @@ NLOCAL:         ldx     FDEPTH
                 sbc     FBASE,x
                 rts
 
-; FBODY: a function's body, after =>: a block (R0 = null, which is what
-; falling off its end returns) or an expression (R0 = its value).  Used
-; both while parsing (FUNCDEF) and when the function runs (RUNFN).
-FBODY:          jsr     FIXBLK
-                cmp     #T_BLOCK
-                bne     @expr
-                jsr     BLOCK
-                jmp     ENULL
-@expr:          jmp     EXPR1
-
 ; DECLARE: let name, or a parameter, while parsing.  If it is in a
 ; function, or in a block at the prompt (FDEPTH or SDEPTH nonzero), the
 ; name at TOKP becomes a new local of the function being parsed (or of
@@ -209,6 +205,10 @@ FBODY:          jsr     FIXBLK
 ; are looked at); one in an inner block hides the outer one.  More than
 ; 128 names in SCOPES, or MAXLOC locals in one function, is too complex.
 ; Does nothing at run time.
+; DECLN: first, the current token (A) must be a name: a syntax error if
+; it isn't (for let and the parameters).
+DECLN:          cmp     #T_NAME
+                bne     FDSYN
 DECLARE:        lda     PARSING
                 beq     WHERERTS
                 lda     FDEPTH
@@ -264,7 +264,7 @@ SETWHERE:       pha
 WHERERTS:       rts
 
         .pushseg
-        .segment "LANG"                 ; (FINDIN to DOFTAB, for room)
+        .segment "LANG"                 ; (FINDIN to SLOTOF, for room)
 
 ; FINDIN: look for the name at TOKP among SCOPES from entry A up, latest
 ; first.  C set if it is there, with X its entry; C clear if not.  The
@@ -304,53 +304,10 @@ SLOTOF:         sta     T0
                 adc     #E_SLOTS
                 rts
 
+        .popseg
 
 ; ---------------------------------------------------------------------------
-; Running.
-
-; DOFUNC: T_FUNC at TOKP, when running (from PRIMARY): R0 = a new
-; closure (unless skipping), and go on after the function: the length
-; operand (at TOKP + 2) is added to TOKP, the first operand's address.
-; The closure's offset is the token's offset in the running code block
-; (HERE); the block (CODEBV) is a root, which the collector moves.
-DOFUNC:         ldx     SKIPN
-                bne     @skip
-                jsr     HERE            ; the T_FUNC token: T2, T3 =
-                sta     T2              ; its offset in the block
-                sty     T3
-                lda     #FUNCSIZE
-                sta     T0
-                stz     T1
-                lda     #TG_FUNC
-                jsr     ALLOCR0         ; (keeps T1, 0)
-                ldy     #F_ENV          ; its values, from DOFTAB
-@val:           ldx     DOFTAB - F_ENV,y
-                lda     0,x
-                sta     (PTR1),y
-                iny
-                cpy     #FUNCSIZE
-                bne     @val
-@skip:          ldy     #2              ; skip the function
-                lda     (TOKP),y
-                clc
-                adc     TOKP
-                pha
-                iny
-                lda     (TOKP),y
-                adc     TOKP + 1
-                tay
-                pla
-                jmp     GOTOA
-
-; DOFTAB: where a closure's values come from, the zero-page address of
-; each byte from F_ENV to the end: the environment (FENV), the code block
-; (CODEBV, TG_BYTES, and CODEBLK) and the offset (an integer: T1 is 0,
-; its tag; T2, T3 the offset).
-DOFTAB:         .byte   FENV, FENV + 1, FENV + 2, CODEBV, CODEBLK, CODEBLK + 1
-                .byte   T1, T2, T3
-                .assert * - DOFTAB = FUNCSIZE - F_ENV, error, "DOFTAB"
-
-        .popseg
+; Running.  (DOFUNC, which makes a closure, is in expr.s, by PRIMARY.)
 
 ; CALL: call the function under A - 1 arguments on the value stack (A
 ; counts the function too, as ARGS returns it), from POSTFIX or
@@ -510,13 +467,12 @@ CALL:           jsr     IFRUN
                 jsr     VALLOC
                 lda     T0
                 sta     (VSP)
-                tsx
-                ldy     #0
-@spill:         inx
-                iny
-                lda     $0100,x
+                tay                     ; (the last byte first: $01FF to
+                ldx     #$FF            ; the frame's byte Y, down to Y = 1)
+@spill:         lda     $0100,x
                 sta     (VSP),y
-                cpx     #$FF
+                dex
+                dey
                 bne     @spill
                 lda     VSP
                 sta     FRAMEV
@@ -529,22 +485,16 @@ CALL:           jsr     IFRUN
                 sta     VSP
                 lda     FRAMEV + 1
                 sta     VSP + 1
-                lda     (VSP)           ; put the 6502 stack back
-                eor     #$FF
-                tax
-                ldy     #0
-@unspill:       inx
-                iny
-                lda     (VSP),y
+                lda     (VSP)           ; put the 6502 stack back, the
+                tay                     ; last byte first
+                ldx     #$FF
+@unspill:       lda     (VSP),y
                 sta     $0100,x
-                cpx     #$FF
+                dex
+                dey
                 bne     @unspill
-                lda     (VSP)           ; S as it was
-                tay
-                eor     #$FF
-                tax
-                txs
-                tya                     ; and drop the frame
+                txs                     ; S as it was ($FF - the length)
+                lda     (VSP)           ; and drop the frame
                 inc     a
                 jsr     DROP
                 ldx     #0
@@ -571,19 +521,6 @@ SAVETAB:        .byte   CODEP, CODEP + 1, LOOPD, CODEBV, CODEBLK
 SAVEEND:
                 .assert FR_CODEP = 1 && FR_LOOPD = 3 && FR_CODEB = 4, error, "SAVETAB"
                 .assert FR_FRAMEV = 7 && FR_FENV = 9, error, "SAVETAB"
-
-; RUNFN: run the function whose T_FUNC token is at CODEP, with the 6502
-; stack empty, so return can go back to CALL from anywhere in it (RETURN,
-; stmt.s, sets S to $FD, just under this routine's return address into
-; CALL).
-; The parameters are already in the environment, so their tokens are
-; just read past, up to the =>.  R0 = the body's value.
-RUNFN:          jsr     NEXT            ; T_FUNC
-@par:           jsr     NEXT            ; past the parameters
-                cmp     #T_ARROW
-                bne     @par
-                jsr     NEXT
-                jmp     FBODY
 
 ; LOCAL: if where the variable named R1 is is known (a local, or a global
 ; found before), C clear, with PTR2 pointing at its value.  R1 is a
@@ -656,7 +593,7 @@ NAMEPOS:        ldy     #HDRLEN         ; the length
 
         .pushseg
         .segment "LANG"                 ; (for room)
-; GLOBAL: find the global named R1, as LOOKUP (dicts.s) does (OBJ = the
+; GLOBAL: find the global named R1, as LOOKUP (lists.s) does (OBJ = the
 ; dict it is in, IDX = its key's entry; undeclared name if there is
 ; none), and if it is in the global dict itself, remember the entry in
 ; the code (LOCAL).  Its entry never changes, since nothing is ever
@@ -719,3 +656,24 @@ PRFN:           jsr     HERE
                 ply
                 pla
                 jmp     GOTO
+
+; RUNFN: run the function whose T_FUNC token is at CODEP, with the 6502
+; stack empty, so return can go back to CALL from anywhere in it (RETURN,
+; stmt.s, sets S to $FD, just under this routine's return address into
+; CALL).
+; The parameters are already in the environment, so their tokens are
+; just read past, up to the =>.  R0 = the body's value.
+RUNFN:          jsr     NEXT            ; T_FUNC
+@par:           jsr     NEXT            ; past the parameters
+                cmp     #T_ARROW
+                bne     @par
+                jsr     NEXT            ; (into FBODY)
+
+; FBODY: a function's body, after =>: a block (R0 = null, which is what
+; falling off its end returns) or an expression (R0 = its value).  Used
+; both while parsing (FUNCDEF) and when the function runs (RUNFN).
+FBODY:          jsr     FIXBLK
+                cmp     #T_BLOCK
+                bne     EXPR1           ; (expr.s, which follows)
+                jsr     BLOCK
+                jmp     ENULL

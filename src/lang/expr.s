@@ -108,18 +108,21 @@ EXPR:           pha                     ; the minimum precedence
 ; b is needed if a is C_TRUE for N_AND or C_FALSE for N_OR: just when a
 ; EOR the operator is N_AND ^ C_TRUE.  When skipping, TRUTH gives C_TRUE
 ; without looking at R0, and either way b is only checked.
+; The other two values of a EOR the operator are below that one, so the
+; CMP leaves C set just when b is needed, and the PLA (of the right
+; operand's precedence) can come before the branch.
                 .assert N_AND ^ C_TRUE = N_OR ^ C_FALSE, error, "@short"
+                .assert N_AND ^ C_FALSE < N_AND ^ C_TRUE && N_OR ^ C_TRUE < N_AND ^ C_TRUE, error, "@short"
 @short:         jsr     NEXT            ; past the operator
                 jsr     TRUTH           ; A = a: C_FALSE or C_TRUE
                 tsx
                 eor     $0102,x         ; the operator
                 cmp     #N_AND ^ C_TRUE
-                beq     @right
                 pla
+                bcs     @right
                 jsr     SKIPEXPR        ; a is the result
                 bra     @op
-@right:         pla
-                jsr     EXPR            ; b is the result
+@right:         jsr     EXPR            ; b is the result
                 jsr     TRUTH           ; (a boolean)
 @op:            pla                     ; (the operator)
                 bra     @loop
@@ -159,6 +162,13 @@ IFRUN:          ldx     SKIPN
                 pla
 @run:           rts
 
+; STARTV: R0, for (name in start, coll)'s start (FORIN, stmt.s), must be
+; an integer, taken as 16 bits unsigned (so a negative one is past any
+; end), unless skipping: a float or anything else is a type error.  Then
+; it is pushed, as the loop's position (PUSHV, which follows).
+STARTV:         jsr     IFRUN
+                ldx     #R0
+                jsr     INTX
 ; PUSHV: push R0 on the value stack, if evaluating.
 PUSHV:          jsr     IFRUN
                 jmp     PUSH
@@ -222,24 +232,27 @@ EXPECT:         cmp     TOK
 ; HOT: 2% of the time in a counting loop, and 1% or more in every
 ; benchmark profiled.  Measure before making it slower
 ; (docs/implementation.md, "Speed").
+; The operator is told by the token less N_NOT: 0 for !, 1 for ~ and 3
+; for -; anything else (2 is N_ADD) is no unary operator.  (POSTFIX
+; reads TOK again.)
+                .assert N_BNOT = N_NOT + 1 && N_SUB = N_NOT + 3, error, "UNARY"
 UNARY:          jsr     STKCHK          ; leave room on the 6502 stack
                 lda     TOK
-                cmp     #N_SUB
-                beq     @unary
-                cmp     #N_NOT
-                beq     @unary
-                cmp     #N_BNOT
-                bne     POSTFIX
-@unary:         stz     STMTOK          ; -x = 1 is no assignment
-                pha                     ; the operator
+                sec
+                sbc     #N_NOT
+                cmp     #N_SUB - N_NOT + 1
+                bcs     POSTFIX
+                cmp     #N_ADD - N_NOT
+                beq     POSTFIX
+                stz     STMTOK          ; -x = 1 is no assignment
+                pha                     ; the operator, less N_NOT
                 jsr     NEXT
                 jsr     UNARY           ; R0 = the operand
                 pla
                 jsr     IFRUN
-                cmp     #N_BNOT         ; (N_NOT is below it, N_SUB
-                bcc     NOTR0           ; above)
+                lsr     a               ; 0 (!): C clear; 1 (~): C set and
+                bcc     NOTR0           ; A 0; 3 (-): C set and A 1
                 beq     BNOTR0
-                .assert N_NOT < N_BNOT && N_SUB > N_BNOT, error, "UNARY"
 ; NEGR0: R0 = -R0, as 0 - R0 (OPSUB: integers, floats, or a type error).
 NEGR0:          jsr     R0TOR1          ; 0 - R0
                 stz     R0
@@ -262,6 +275,27 @@ BNOTR0:         lda     #$FF            ; R1 = -1: all three bytes $FF
                 sta     R1 + 2
                 ldx     #(N_BXOR - N_ADD) * 2
                 jmp     OPBIT
+
+; ARGS: (args), at the '(': each argument is evaluated and pushed on the
+; value stack, first first.  A = how many, plus 1 (the count includes
+; the function or object under them, for CALL and DOMCALL).  A trailing
+; comma is allowed.  The count is kept on the 6502 stack meanwhile.
+ARGS:           jsr     NEXT
+                lda     #1
+                pha
+@arg:           lda     TOK
+                cmp     #T_RP
+                beq     @close
+                jsr     EXPR1
+                jsr     PUSHV
+                pla
+                inc     a
+                pha
+                jsr     COMMAQ
+                beq     @arg
+@close:         jsr     EXPRP
+                pla
+                rts
 
 ; POSTFIX: a primary (or a variable's name), then any number of [index],
 ; .name, .name(args) and (args), then an assignment if one may come here.
@@ -358,7 +392,7 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
 ; is a method call; otherwise the name itself (as a TG_NAME value) is the
 ; key.
 @dot:           cmp     #T_NAME         ; a.name, a.name(args)
-                bne     @syn
+                bne     EXSYN
                 lda     TOKP            ; the name, in the code
                 ldy     TOKP + 1
                 jsr     SUBBASE
@@ -390,7 +424,6 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
                 txa
                 jsr     DOMCALL
                 bra     @value
-@syn:           jmp     SYNERR
 
 ; Assignment: = or op=, and the value.  R0 is a reference (kind 1 or 2
 ; at $0101,X).  The name or key is pushed; for op=, the current value is
@@ -431,27 +464,42 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
                 pla                     ; (STMTOK as it was)
                 inc     QUIET
                 rts
+EXSYN:          jmp     SYNERR          ; (POSTFIX's and PRIMARY's)
 
-; ARGS: (args), at the '(': each argument is evaluated and pushed on the
-; value stack, first first.  A = how many, plus 1 (the count includes
-; the function or object under them, for CALL and DOMCALL).  A trailing
-; comma is allowed.  The count is kept on the 6502 stack meanwhile.
-ARGS:           jsr     NEXT
-                lda     #1
-                pha
-@arg:           lda     TOK
-                cmp     #T_RP
-                beq     @close
-                jsr     EXPR1
-                jsr     PUSHV
-                pla
-                inc     a
-                pha
-                jsr     COMMAQ
-                beq     @arg
-@close:         jsr     EXPRP
-                pla
-                rts
+; DOFUNC: T_FUNC at TOKP, when running (from PRIMARY, which follows, so
+; that it can branch here; the rest of the function code is in funcs.s): R0 = a new
+; closure (unless skipping), and go on after the function: the length
+; operand (at TOKP + 2) is added to TOKP, the first operand's address.
+; The closure's offset is the token's offset in the running code block
+; (HERE); the block (CODEBV) is a root, which the collector moves.
+DOFUNC:         ldx     SKIPN
+                bne     @skip
+                jsr     HERE            ; the T_FUNC token: T2, T3 =
+                sta     T2              ; its offset in the block
+                sty     T3
+                lda     #FUNCSIZE
+                sta     T0
+                stz     T1
+                lda     #TG_FUNC
+                jsr     ALLOCR0         ; (keeps T1, 0)
+                ldy     #F_ENV          ; its values, from DOFTAB
+@val:           ldx     DOFTAB - F_ENV,y
+                lda     0,x
+                sta     (PTR1),y
+                iny
+                cpy     #FUNCSIZE
+                bne     @val
+@skip:          ldy     #2              ; skip the function (SKIPY,
+                jmp     SKIPY           ; stmt.s: DOFUNC only runs as code
+                                        ; does, so RDTOK is NEXT here)
+
+; DOFTAB: where a closure's values come from, the zero-page address of
+; each byte from F_ENV to the end: the environment (FENV), the code block
+; (CODEBV, TG_BYTES, and CODEBLK) and the offset (an integer: T1 is 0,
+; its tag; T2, T3 the offset).
+DOFTAB:         .byte   FENV, FENV + 1, FENV + 2, CODEBV, CODEBLK, CODEBLK + 1
+                .byte   T1, T2, T3
+                .assert * - DOFTAB = FUNCSIZE - F_ENV, error, "DOFTAB"
 
 ; PRIMARY: a literal, a list or dict literal, a function, or a
 ; parenthesized expression; R0 = its value (unless skipping), and the
@@ -463,22 +511,19 @@ PRIMARY:        lda     TOK
                 cmp     #T_LP
                 beq     @paren
                 cmp     #T_FUNC         ; (a function at run time: the
-                bne     @nofn           ; parser made its ( T_FUNC)
-                jmp     DOFUNC
-@nofn:
+                beq     DOFUNC          ; parser made its ( T_FUNC)
                 cmp     #T_LB
                 beq     @coll
                 cmp     #T_LBRACE
                 beq     @coll
-                cmp     #N_LITEND       ; literals are N_INT to N_GR
-                bcs     @syn
-                cmp     #N_INT
-                bcc     @syn
+                dec     a               ; literals are N_INT to N_GR (one
+                cmp     #N_GR           ; compare: T_EOF, 0, wraps round
+                bcs     EXSYN           ; to $FF)
+                inc     a
                 ldx     SKIPN
                 bne     @next
                 jsr     @lit
 @next:          jmp     NEXT
-@syn:           jmp     SYNERR
 ; ( while parsing: a function, if the text after it reads as names and
 ; commas, then ) and => (ISARROW, funcs.s).  At run time a function's (
 ; is already T_FUNC, so this is always an expression.
@@ -506,7 +551,7 @@ PRIMARY:        lda     TOK
                 ldx     SKIPN
                 bne     @item
                 cmp     #T_RB           ; a list or a dict with no items
-                bne     @newd           ; (NEWOBJ, dicts.s)
+                bne     @newd           ; (NEWOBJ, lists.s)
                 lda     #TG_LIST
                 .byte   $2C             ; (skip the LDA: a BIT of $B0A9)
                 .assert TG_DICT < $C0, error, "@newd: not the I/O page"
@@ -553,13 +598,13 @@ ESTR:           jsr     ESTRVIEW
 ; N_NULL to C_NULL and the packages to C_CON...C_GR ($0F down to $0A),
 ; all TG_CONST values.  ENULL: R0 = null.  ECONST: R0 = the TG_CONST
 ; value with payload A.  The ".byte $2C" skips ENULL's LDA (a BIT of
-; $00A9).
+; $00A9).  (R0TAG: R0's tag = A, and its high byte 0, for CHR1, lists.s.)
 EKW:            eor     #N_NULL ^ C_NULL ; true, false, null, packages
                 .byte   $2C             ; (skip the LDA)
 ENULL:          lda     #C_NULL
 ECONST:         sta     R0 + 1
                 lda     #TG_CONST
-                sta     R0
+R0TAG:          sta     R0
                 stz     R0 + 2
                 rts
 

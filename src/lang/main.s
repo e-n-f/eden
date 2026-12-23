@@ -5,7 +5,8 @@
 ; error and Ctrl-Reset comes back to.  It also has the routines that
 ; start parsing a line (PSTART), switch from parsing to running it (PEND,
 ; CODERUN, PENV), report errors (ERROR and the xxxERR stubs) and print
-; characters and messages (PRCH, PRSP, PRMSG, STROUT).
+; messages (PRMSG, STROUT; PRCH and PRSP, for characters, are in
+; listing.s).
 ;
 ; How an entry is handled.  An entry is parsed twice over, from the same
 ; routine (LINE, stmt.s), first to check it and then to run it
@@ -291,9 +292,8 @@ PENVRTS:        rts
 ; has them; the lexer wants plain ASCII.  Used by con.input (pkgs.s).
 STRIP:          stz     IN,x            ; the terminator
                 phx
-@loop:          lda     IN,x            ; from the end down to IN[0]
-                and     #$7F
-                sta     IN,x
+@loop:          asl     IN,x            ; from the end down to IN[0]:
+                lsr     IN,x            ; bit 7 out, and a 0 in
                 dex
                 cpx     #$FF            ; (lines can be over 128)
                 bne     @loop           ; (so not BPL)
@@ -433,28 +433,7 @@ R0TOR1:         ldy     #R1
                 ldx     #R0
                 jmp     MOVR
 
-; Print character A (high bit clear), or (PRSP) a space.
-;
-; COUT wants the high bit set for normal text; it goes through CSW, so
-; to.str can capture what is printed.  Keeps X and Y, as COUT and every
-; routine CSW is pointed at must (PRMSG and STROUT count on Y).
-PRSP:           lda     #' '
-; In inverse (INVFLG $3F: con.inverse, pkgs.s), lowercase goes out with
-; INVFLG $7F, which keeps bit 6: the alternate character set's inverse
-; lowercase ($60-$7F).  (The Monitor's COUT1 only masks with INVFLG, and
-; $3F would make it the primary set's inverse symbols.)  Uses ROL and LSR
-; so that A is kept.
-PRCH:           ora     #$80
-                cmp     #$E0            ; lowercase?
-                bcc     @out
-                bit     INVFLG
-                bmi     @out            ; (normal: $FF)
-                rol     INVFLG          ; $3F to $7F (C is still set
-                                        ; from the CMP)
-                jsr     COUT
-                lsr     INVFLG          ; and back
-                rts
-@out:           jmp     COUT
+; (PRCH and PRSP, which print a character, are in listing.s.)
 
 ; Print message X of MSGS.
 ;
@@ -467,10 +446,9 @@ PRCH:           ora     #$80
 PRMSG:          ldy     #0
 @skip:          dex                     ; skipped enough?
                 bmi     PRMSGY
-@find:          lda     MSGS,y          ; skip one message: up to and
-                iny                     ; including the byte with bit 7
-                asl     a               ; set (C = bit 7)
-                bcc     @find
+@find:          iny                     ; skip one message: up to and
+                lda     MSGS - 1,y      ; including the byte with bit 7
+                bpl     @find           ; set
                 bra     @skip
 PRMSGY:         lda     MSGS,y
                 pha                     ; (PRCH sets bit 7: keep the byte
@@ -482,8 +460,9 @@ PRMSGY:         lda     MSGS,y
 
 ; The messages, each with the high bit set on its last character: the
 ; errors (in the order of their numbers in defs.s), then MSGERROR and
-; MSGBANNER (defs.s too); and, printed with PRMSGY, MSGQ and MSGCARET
-; (for ERROR, above) and MSGCR and MSGCRPLUS (for the lister's LBREAK).
+; MSGBANNER (defs.s too); and, printed with PRMSGY, MSGCARET and MSGQ
+; (for ERROR, above) and MSGCR and MSGCRPLUS (for the lister's LBREAK),
+; some of them the end of another.
 
 ; The same as edasm.inc's DCI: the last character with its high bit set.
 .macro MSG s
@@ -507,16 +486,16 @@ MSGS:           MSG     "syntax"                ; ERRSYN, 0
                 MSG     "unknown name"          ; ERRUNDEF
                 MSG     "dup name"              ; ERRDUP, 12
                 MSG     "break"                 ; ERRBRK, 13
-                .byte   " error", $0D | $80  ; (and a Return)
+                .byte   " error"        ; (and a Return: MSGCR, below)
+MSGCR:          .byte   $0D | $80
                 .byte   $0D, "EDEN", $0D | $80  ; MSGBANNER, on a row of
                                         ; its own
-; "?", which starts an error's message; and "^", a Return and "?",
-; after the spaces up to where a syntax error was found.
+; "^", a Return and "?", after the spaces up to where a syntax error was
+; found; and "?" alone (MSGQ, its end), which starts an error's message.
+MSGCARET:       .byte   "^", $0D
 MSGQ:           .byte   '?' | $80
-MSGCARET:       .byte   "^", $0D, '?' | $80
-; A Return, or a Return and "+", which end a row of a listing (LBREAK,
-; listing.s).
-MSGCR:          .byte   $0D | $80
+; A Return and "+", which end a row of a listing in the editor (LBREAK,
+; listing.s), or a Return alone (MSGCR, the end of " error", above).
 MSGCRPLUS:      .byte   $0D, '+' | $80
                 .assert * - MSGS <= 256, error, "PRMSG indexes MSGS with Y"
                 .assert MSGCR - MSGS <> $C0, error, "LBREAK's BIT of I/O"

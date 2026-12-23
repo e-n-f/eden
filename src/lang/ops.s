@@ -159,9 +159,10 @@ CMPLT:          lda     #$FF
 CMPEQ:          rts
 
 ; SA = the string R0 and SB = the string R1.  C set if either isn't one.
+; (VIEWR1B: SB = the string R1 alone, for DFIND, dicts.s.)
 VIEW2:          jsr     VIEWR0
                 bcs     CMPEQ           ; (an RTS)
-                ldx     #R1
+VIEWR1B:        ldx     #R1
                 ldy     #SB - SA
                 jmp     VIEW
 
@@ -254,8 +255,9 @@ PRVAL:          jsr     PRVCHK          ; (main.s: too complex when
                 jmp     LR0OUT          ; a number (listing.s)
 @notnum:        jsr     VIEWR0
                 bcc     PRQSTR          ; a string
-                lda     R0
-                cmp     #TG_CONST
+                cmp     #TG_CONST       ; (VIEW, value.s, leaves A = the
+                                        ; tag when it isn't a string: its
+                                        ; @no; this counts on that)
                 bne     @other
 ; A constant's payload, XORed with N_NULL ^ C_NULL, is its keyword's
 ; token (null, false, true, and the packages gr ... con; see defs.s).
@@ -286,7 +288,7 @@ PRVAL:          jsr     PRVCHK          ; (main.s: too complex when
 ; R columns left, the next (R - 8) / 4 after this one have 8 or more
 ; left: QCNT counts them down, and when it is negative they are worked
 ; out again.
-PRQSTR:         jsr     QUOTE 
+PRQSTR:         jsr     QUOTE           ; (listing.s)
                 stz     QCNT            ; (work them out first)
 @loop:          jsr     CHKBRK          ; (Ctrl-C: stop)
                 dec     QCNT
@@ -299,12 +301,11 @@ PRQSTR:         jsr     QUOTE
                 lsr     a
                 sta     QCNT
                 bra     @char
-@ask:           jsr     QSPLIT          ; (C set: split here)
+@ask:           jsr     QSPLIT          ; (A, C as here; C set: split)
                 bcc     @char
-                jsr     QUOTE           ; '" +'
-                jsr     PRSP
-                lda     #'+'
-                jsr     PRCH
+                jsr     QUOTE           ; '" +' (PROPSP: the space and
+                lda     #N_ADD          ; the +, listing.s)
+                jsr     PROPSP
                 jsr     LBREAK          ; a new row
                 jsr     QUOTE           ; (QCNT is negative: it works
                                         ; them out again)
@@ -340,12 +341,12 @@ PRQSTR:         jsr     QUOTE
 
 ; Print the list or dict in R0: [a, b, …] or {k: v, …}.
 ; A dict's entries block is a list of values too, key then value, so the
-; same loop prints both: in a dict an odd IDX is a value, printed after
-; ": ", and an even one a key, printed after ", ".  The opening bracket
-; stays on the 6502 stack, to tell which it is and to print the closing
-; one.  Each item is printed by PRVAL, recursively, so IDX and OBJ are
-; saved on the 6502 stack around it, and the length is read from the
-; object each time, as LEN is not saved.
+; same loop prints both, an item or a key at a time: in a dict, after
+; the key it prints ": " and the value (PRDVAL), at the odd IDX.  The
+; opening bracket stays on the 6502 stack, to tell which it is and to
+; print the closing one.  Each item is printed by PRVAL, recursively, so
+; IDX and OBJ are saved on the 6502 stack around it, and the length is
+; read from the object each time, as LEN is not saved.
                 .assert TG_DICT = TG_LIST | $10 && (TG_LIST & $10) = 0 && '{' - '[' = $20, error, "PRLIST"
 PRLIST:         jsr     LISTINFO
                 inc     LDEP            ; (a function in it is indented
@@ -367,47 +368,35 @@ PRLIST:         jsr     LISTINFO
                 iny
                 sbc     (OBJ),y
                 bcs     @end
-                pla                     ; a list or a dict?
-                pha
-                cmp     #'['
-                beq     @list           ; (C set by the CMP: a list)
-                lda     IDX             ; a dict: key: value, …
-                lsr     a
-                bcs     @colon          ; (odd: a value; even, C clear:
-                                        ; a key)
 ; A list's item, or a dict's key.  If the item (the key's value, the
-; next element) is a list, a dict or a function, it starts a new row, the first too;
-; else the first follows the bracket, and the others follow a ", ", or
-; a "," and a new row if they don't fit (measuring the item, or the key
-; and the value).
-@list:          jsr     NESTQ           ; (C clear: a list, dict or
-                bcc     @nest           ; function)
-                lda     IDX             ; the first: no separator
+; next element) is a list, a dict or a function, it starts a new row,
+; the first too; else the first follows the bracket, and the others
+; follow a ", ", or a "," and a new row if they don't fit (measuring the
+; item, or the key and the value: MENTRY).
+                pla                     ; a list or a dict? (C set: a
+                pha                     ; dict)
+                cmp     #'{'
+                jsr     NESTQ           ; (C clear: a list, dict or
+                lda     IDX             ; function; Z set: the first)
                 ora     IDX + 1
-                beq     @first
-                pla                     ; a list's item, or a dict's key
-                pha                     ; and value: measure it
-                cmp     #'{'            ; (C clear: a list)
-                lda     #<MITEM
-                ldx     #>MITEM
-                bcc     @meas
-                lda     #<MPAIR
-                ldx     #>MPAIR
-@meas:          ldy     #3              ; (and ", " before it, and a "," or
-                jsr     MEASURE         ; a closing bracket after it)
-                bra     @sep            ; (C set: it doesn't fit)
-@nest:          lda     IDX             ; a list or dict: a new row
-                ora     IDX + 1
-                beq     @row            ; (the first: no ",")
-                sec
+                bcs     @flat
+                sec                     ; a list, dict or function: a
+                bne     @sep            ; "," and a new row,
+                jsr     LBREAK          ; or a new row alone for the first
+                bra     @first
+@flat:          beq     @first          ; the first: no separator
+                lda     #<MENTRY        ; measure it (and ", " before it,
+                ldx     #>MENTRY        ; and a "," or a closing bracket
+                ldy     #3              ; after it)
+                jsr     MEASURE         ; (C set: it doesn't fit)
 @sep:           jsr     COMMA           ; (C set: "," and a new row)
-                bra     @first
-@row:           jsr     LBREAK
-                bra     @first
-@colon:         lda     #':'            ; a dict's value
-                jsr     PRCHSP
-@first:         jsr     PRITEM
-                inc     IDX
+@first:         jsr     PRITEM          ; the item or key
+                pla                     ; a dict: ": " and the value
+                pha
+                cmp     #'{'
+                bne     @next
+                jsr     PRDVAL          ; (IDX is now the value's)
+@next:          inc     IDX
                 bne     @item
                 inc     IDX + 1
                 bra     @item
@@ -428,37 +417,46 @@ PRLIST:         jsr     LISTINFO
 
         .pushseg
         .segment "LANG"                 ; (for room)
-; Print a '"' (PRQSTR).
-
-; For PRLIST: C clear if item IDX of the list at OBJ (C set), or the
-; value after it, IDX + 1 (C clear: a dict's key), is a list, a dict or
+; For PRLIST: C clear if item IDX of the list at OBJ (C clear), or the
+; value after it, IDX + 1 (C set: a dict's key), is a list, a dict or
 ; a function (TG_LIST, TG_DICT and TG_FUNC: $A0, $B0, $C0).
-NESTQ:          ldy     #0
+; Adding $60 and C (whichever it is) takes those to $00-$21, and every
+; other tag (defs.s) to $32 or more, wrapping past $FF; so the CMP sets
+; C for those only.
+                .assert TG_LIST = $A0 && TG_DICT = $B0 && TG_FUNC = $C0, error, "NESTQ"
+                .assert TG_MEM = $D2 && TG_FLOAT = $80 && TG_STR = $90 && TG_LSTR = $92 && TG_BLK = $F0 && TG_BYTES = $F2, error, "NESTQ"
+NESTQ:          ldy     #3              ; (the next element)
                 bcs     @tag
-                ldy     #3              ; (the next element)
+                ldy     #0
 @tag:           phy
                 jsr     ELEMAT
                 ply
                 lda     (PTR2),y        ; its tag
-                sec
-                sbc     #TG_LIST
-                cmp     #TG_FUNC - TG_LIST + 1
+                adc     #$60
+                cmp     #$22
                 rts
 
         .popseg
 
-        .pushseg
-        .segment "LANGM1"               ; (for room)
-; Print a '"' (PRQSTR).
-QUOTE:          lda     #'"'
-                jmp     PRCH
-        .popseg
+; For MEASURE, from PRLIST: print item IDX of the list at OBJ, or if
+; it is a dict, key IDX, ": " and its value (PRDVAL: ": " and the value
+; after the key at IDX, from PRLIST too).  Each is printed as deep in
+; the 6502 stack as PRLIST prints it (PRVCHK checks the depth): a list's
+; item by a branch into PRITEM, a key by a JSR, and the value on into
+; PRITEM.
+MENTRY:         lda     (OBJ)           ; the header's type
+                cmp     #TG_DICT
+                bne     PRITEM          ; a list's item
+                jsr     PRITEM          ; the key
+PRDVAL:         lda     #':'
+                jsr     PRCHSP
+                inc     IDX             ; (even: no carry)
+                                        ; (on into PRITEM: the value)
 
-; Print item IDX of the list or dict at OBJ (PRLIST; and MITEM, for
-; MEASURE).  The item may be a list too: IDX and OBJ are kept on the
-; 6502 stack meanwhile.
+; Print item IDX of the list or dict at OBJ (PRLIST, MENTRY and PRDVAL).
+; The item may be a list too: IDX and OBJ are kept on the 6502 stack
+; meanwhile.
                 .assert OBJ = IDX + 2, error, "PRITEM saves IDX and OBJ as 4 bytes"
-MITEM:
 PRITEM:         jsr     GETELEM         ; R0 = item IDX
                 ldx     #3
 @save:          lda     IDX,x           ; save IDX and OBJ

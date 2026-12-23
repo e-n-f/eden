@@ -103,8 +103,8 @@ STMTS:          pha
                 cmp     $0103,x
                 rts
 
-; let and return, for STMT (below): they come before it, and SYN
-; between, so that all of STMT's branches reach.
+; let, return, break and continue, for STMT (below): they come before
+; it, and SYN between, so that all of STMT's branches reach.
 ;
 ; LET: let name = value, or (in a for's header) let name in ...  The
 ; name is declared (DECLARE: a local if in a function or block) and
@@ -113,9 +113,8 @@ STMTS:          pha
 ; takes one, and FORIN (which STMTOK, set here, lets FOR choose) uses
 ; the other.
 LET:            jsr     NEXT
-                cmp     #T_NAME
-                bne     SYN
-                jsr     DECLARE         ; (parse time: a slot if local)
+                jsr     DECLN           ; a name (parse time: a slot if
+                                        ; local)
                 jsr     NAMER0          ; R0 = the name, as a TG_NAME
                 jsr     PUSHNX          ; push it; past the name
                 jsr     NAMEOFS         ; (as an offset: dicts.s)
@@ -164,6 +163,21 @@ RETURN:         jsr     ENULL           ; (NEXT keeps R0)
                 txs
                 rts
 
+; BRKST: break or continue, from STMT (A is the token): only allowed in
+; a loop body.  Unless skipping, LOOPF = the token, and SKIPN is raised
+; so that the rest of the loop's body is only read through (RUNBODY
+; clears it).
+BRKST:          ldx     LOOPD           ; only in a loop
+                beq     SYN
+                pha
+                jsr     NEXT
+                pla
+                clc                     ; (no block: C clear for STMT)
+                jsr     IFRUN           ; skipping: return from STMT
+                sta     LOOPF
+                inc     SKIPN           ; skip the rest of the body
+                rts
+
 SYN:            jmp     SYNERR
 
 ; STMT: one statement, starting at the current token.  Returns C set if
@@ -180,71 +194,44 @@ STMT:           jsr     STKCHK          ; leave room on the 6502 stack
                 stz     QUIET
                 jsr     FORGET
                 jsr     FIXBLK          ; a block, not a dict
-                cmp     #T_BLOCK
-                beq     @block
-                cmp     #T_IF
-                beq     @if
-                cmp     #T_FOR
-                beq     @for
+; The statements' keywords are T_LET and up, and most expressions start
+; with a token below them (a name, a literal, a ( or [, an operator):
+; one compare sends those straight to @expr.  The commonest statements
+; are tested first: expressions (assignments among them), let, then if
+; and for.
+                .assert T_IF > T_LET && T_FOR > T_LET && T_BLOCK > T_LET, error, "STMT"
+                .assert T_NAME < T_LET && T_LP < T_LET && T_LB < T_LET, error, "STMT"
                 cmp     #T_LET
+                bcc     @expr
                 beq     LET
+                jsr     @comp           ; if, for or a block
+                inc     QUIET           ; a compound statement: nothing to
+                                        ; print, and no ';' needed
+                sec
+                rts
+; A compound statement is run as a subroutine of STMT, which then sets
+; QUIET and C for it.  Anything else drops that return address: break,
+; continue, return, or an expression after all (one that starts with
+; T_FUNC, or a token no statement starts with).
+@comp:          cmp     #T_IF
+                beq     IF
+                cmp     #T_FOR
+                beq     FORS
+                cmp     #T_BLOCK
+                beq     BLOCK
+                plx                     ; (PLX keeps the token in A)
+                plx
                 cmp     #T_BREAK
-                beq     @brk
+                beq     BRKST
                 cmp     #T_CONTINUE
-                beq     @brk
+                beq     BRKST
                 cmp     #T_RETURN
                 beq     RETST
-                lda     #1              ; an expression or assignment:
+@expr:          lda     #1              ; an expression or assignment:
                 sta     STMTOK          ; STMTOK tells POSTFIX that what
                 jsr     EXPR            ; starts it may be assigned to
                 clc                     ; (A = 1: EXPR is EXPR1 here)
                 rts
-@if:            jsr     IF
-                bra     @comp
-@for:           jsr     FORS
-                bra     @comp
-@block:         jsr     BLOCK
-@comp:          inc     QUIET           ; a compound statement: nothing to
-                                        ; print, and no ';' needed
-                sec
-                rts
-; break or continue (A is the token): only allowed in a loop body.
-; Unless skipping, LOOPF = the token, and SKIPN is raised so that the
-; rest of the loop's body is only read through (RUNBODY clears it).
-@brk:           ldx     LOOPD           ; only in a loop
-                beq     SYN
-                pha
-                jsr     NEXT
-                pla
-                clc                     ; (no block: C clear for STMT)
-                jsr     IFRUN           ; skipping: return from STMT
-                sta     LOOPF
-                inc     SKIPN           ; skip the rest of the body
-                rts
-; FIXBLK: if the current token is a '{', it starts a block: make it
-; T_BLOCK.  FIXTOK, the general form: if the current token is X, make it
-; A, in the code too if parsing.  The token must have no operands, so
-; that it is the last byte written to the code: CODEW is moved back one
-; and the new token written over it.  Returns the (new) current token in
-; A.  Used for { (T_BLOCK), } (T_ENDBLK, STMTS) and a function's (
-; (T_FUNC, FUNCDEF in funcs.s).  At run time the code already holds the
-; new token, so nothing changes.
-FIXBLK:         ldx     #T_LBRACE
-                lda     #T_BLOCK
-FIXTOK:         cpx     TOK
-                bne     @done
-                sta     TOK
-                ldx     PARSING
-                beq     @done
-                ldx     CODEW           ; it was the last byte written
-                bne     @1
-                dec     CODEW + 1
-                inc     CODEPG          ; (EMIT crosses the page again)
-@1:             dec     CODEW
-                jsr     EMIT            ; write A over it
-@done:          lda     TOK
-                rts
-
         .segment "LANG"                 ; (for room)
 ; LFOR: a for in a list or dict literal ([for (x in l) x * 2], or
 ; {for (k in l) k: 0}), from PRIMARY (expr.s), at the for.  A is the
@@ -282,22 +269,49 @@ LFOR:           ldx     LISTK
 ; checked, so nothing in it needs looking at.  Otherwise Z clear and
 ; nothing done.  (TOKP points at T_BLOCK's 2 length bytes, and the
 ; length is counted from there.)
-SKIPQ:          lda     PARSING
-                bne     @rts            ; parsing: Z clear
+; SKIPY: go on from the token at TOKP + the 2 bytes at (TOKP),Y (low,
+; high), reading it with RDTOK (so only while code runs); Z set only if
+; Y was 0.  DOFUNC (funcs.s) skips a function's body with it.
+SKIPQ:          ldy     PARSING         ; (Y = 0 if not parsing, for SKIPY)
+                bne     SKIPQR          ; parsing: Z clear
                 ldx     SKIPN
                 dex
-                bmi     @rts            ; (not skipping)
-                lda     (TOKP)          ; to the T_ENDBLK (BLOCK)
+                bmi     SKIPQR          ; (not skipping)
+SKIPY:          lda     (TOKP),y        ; to the T_ENDBLK (BLOCK)
                 clc
                 adc     TOKP
                 sta     CODEP
-                ldy     #1
+                iny
                 lda     (TOKP),y
                 adc     TOKP + 1
                 sta     CODEP + 1
                 jsr     RDTOK           ; (keeps Y)
-                dey                     ; (Z set)
-@rts:           rts
+                dey                     ; (Z set, for SKIPQ: Y was 0)
+SKIPQR:         rts
+
+; FIXBLK: if the current token is a '{', it starts a block: make it
+; T_BLOCK.  FIXTOK, the general form: if the current token is X, make it
+; A, in the code too if parsing.  The token must have no operands, so
+; that it is the last byte written to the code: CODEW is moved back one
+; and the new token written over it.  Returns the (new) current token in
+; A.  Used for { (T_BLOCK), } (T_ENDBLK, STMTS) and a function's (
+; (T_FUNC, FUNCDEF in funcs.s).  At run time the code already holds the
+; new token, so nothing changes.
+FIXBLK:         ldx     #T_LBRACE
+                lda     #T_BLOCK
+FIXTOK:         cpx     TOK
+                bne     @done
+                sta     TOK
+                ldx     PARSING
+                beq     @done
+                ldx     CODEW           ; it was the last byte written
+                bne     @1
+                dec     CODEW + 1
+                inc     CODEPG          ; (EMIT crosses the page again)
+@1:             dec     CODEW
+                jsr     EMIT            ; write A over it
+@done:          lda     TOK
+                rts
 
 ; A block's names (or a for's), while parsing.  SCOPEIN: they start at
 ; the next name: BBASE = NNAMES, and A = the enclosing block's BBASE, to
@@ -342,20 +356,6 @@ FORS:           jsr     SCOPEIN
                 pla
                 jmp     SCOPEOUT
 
-; SKIPBODY: a loop body that isn't run (the loop has ended, or it is
-; only being checked): read through with SKIPN raised.
-; A loop body is a block that break and continue may be in, or, for a
-; for in a list or dict literal, an element (BODY).  LOOPD counts how
-; many loop bodies deep we are.  (BODY is called with LOOPD raised both
-; here and in RUNBODY, rather than through a routine of its own, to
-; save 2 bytes of the 6502 stack for each loop nested.)
-SKIPBODY:       inc     SKIPN
-                inc     LOOPD
-                jsr     BODY
-                dec     LOOPD
-                dec     SKIPN
-SKIPRTS:        rts
-
 ; IF: if (cond) body, perhaps followed by else and another body (a
 ; block, or another if: else if).  The condition must be a boolean; when
 ; skipping, TRUTH gives C_TRUE, so the if side is "run" (only checked,
@@ -370,21 +370,20 @@ IF:             jsr     NEXTLP          ; past "if ("
                 pla
                 ldx     TOK
                 cpx     #T_ELSE
-                bne     SKIPRTS         ; no else
+                bne     MAYRTS          ; no else
                 pha
                 jsr     NEXT
                 pla
                 eor     #C_FALSE ^ C_TRUE ; skip the else if true
 ; MAYBE: run the body (block or if) that is next, but skip it (read it
-; with SKIPN raised) if A is C_FALSE.  Falls into BODY to run it.
+; with SKIPN raised) if A is C_FALSE.  BODY follows, to run it.
                 .assert C_FALSE = 1 && C_TRUE = 2, error, "MAYBE"
 MAYBE:          lsr     a               ; (C set only for C_FALSE)
-                bcc     @run
+                bcc     BODY
                 inc     SKIPN
-                jsr     @run
+                jsr     BODY
                 dec     SKIPN
-                rts
-@run:           ; (into BODY)
+MAYRTS:         rts                     ; (IF's too)
 
 ; BODY: the body of an if, an else or a loop: a block, or an if (so
 ; "else if" works, and so does "if (a) if (b) { }").  In a for in a list
@@ -450,17 +449,10 @@ BLOCK:          jsr     SKIPQ           ; (skipping it while running: past
                 sta     PTR2
                 pla
                 sta     PTR2 + 1
-; The length: (CODEW - 1) - PTR2, from the 2 bytes to the T_ENDBLK just
-; written (STMTS made the } T_ENDBLK; it is the last byte, at CODEW - 1).
-; The CLC makes the SBC take off the extra 1.
-                clc                     ; the T_ENDBLK just written, at
-                lda     CODEW           ; CODEW - 1
-                sbc     PTR2
-                sta     (PTR2)
-                lda     CODEW + 1
-                sbc     PTR2 + 1
-                ldy     #1
-                sta     (PTR2),y
+; The length: from the 2 bytes to the T_ENDBLK, the current token (STMTS
+; made the } T_ENDBLK), with LENAT (funcs.s).
+                ldy     #0
+                jsr     LENAT
 @end:           jmp     NEXT            ; past the T_ENDBLK
 SYN2:           jmp     SYNERR
 
@@ -475,6 +467,20 @@ RUNBODY:        jsr     CHKBRK
                 lda     LOOPF           ; T_BREAK, T_CONTINUE or 0
                 stz     LOOPF
                 cmp     #T_BREAK
+                rts
+
+; SKIPBODY: a loop body that isn't run (the loop has ended, or it is
+; only being checked): read through with SKIPN raised.
+; A loop body is a block that break and continue may be in, or, for a
+; for in a list or dict literal, an element (BODY).  LOOPD counts how
+; many loop bodies deep we are.  (BODY is called with LOOPD raised both
+; here and in RUNBODY, rather than through a routine of its own, to
+; save 2 bytes of the 6502 stack for each loop nested.)
+SKIPBODY:       inc     SKIPN
+                inc     LOOPD
+                jsr     BODY
+                dec     LOOPD
+                dec     SKIPN
                 rts
 
 
@@ -509,7 +515,6 @@ SUBBASE:        sec
 
 ; GOTO: go on from the token at offset A (low), Y (high) in the code:
 ; CODEP = CODEBLK + A, Y, and NEXT reads it as the current token.
-; GOTOA: the same with an address.
 ; GOTOTOP: the same as GOTO, with the offset on top of the caller's 6502
 ; stack, pushed low byte first (so high byte on top): above it is only
 ; the return address to the caller, at $0101-$0102.  It is left there.
@@ -524,9 +529,6 @@ GOTO:           clc                     ; (ADDBASE, inline for speed)
                 tya
                 adc     CODEBLK + 1
                 sta     CODEP + 1
-                jmp     NEXT
-GOTOA:          sta     CODEP
-                sty     CODEP + 1
                 jmp     NEXT
 
 ; A, Y += CODEBLK: an offset in the running code as an address.  Keeps X.
@@ -575,9 +577,9 @@ FOR:            jsr     NEXTLP          ; past "for (" (A = TOK)
                 lda     TOK
                 cmp     #T_IN
                 bne     @semi
-                lda     STMTOK          ; in after something other than a
-                beq     SYN2            ; name or "let name"
-                bra     FORIN
+                lda     STMTOK          ; in after a name or "let name"
+                bne     FORIN           ; (after anything else, SEMIHERE
+                                        ; finds the in a syntax error)
 @semi:          jsr     SEMIHERE        ; the condition
                 pha
                 phy
@@ -642,9 +644,8 @@ FORIN:          jsr     NEXT            ; past in
                 jsr     PUSHV
                 jsr     R1TOR0
                 bra     @coll
-@from:          jsr     STARTV          ; the start: the position
-                jsr     PUSHV           ; (NEXT kept R0)
-                jsr     EXPR1
+@from:          jsr     STARTV          ; the start: the position, pushed
+                jsr     EXPR1           ; (NEXT kept R0)
 @coll:          jsr     PUSHV           ; the collection
                 jsr     EXPRP           ; past the ")"
                 jsr     HERE            ; where the body starts
@@ -714,22 +715,13 @@ NEXTEL:         ldy     #2
                 lda     IDX + 1
                 sbc     R0 + 2
                 bcs     @done
-                lda     IDX
-                ldx     IDX + 1
-                jmp     SETINT          ; (C clear)
+                jmp     RETIDX          ; R0 = IDX (lists.s; C clear)
 @neg:           cmp     #$FF            ; a negative one: none (C set)
                 beq     @done
                 jsr     STRR0           ; SA, LEN = the string (a type
                 jsr     IDXGE           ; error if it isn't one)
                 bcs     @done
                 jmp     STRCHAR         ; R0 = character IDX (C clear)
-
-; STARTV: R0, for (name in start, coll)'s start, must be an integer,
-; taken as 16 bits unsigned (so a negative one is past any end), unless
-; skipping: a float or anything else is a type error.
-STARTV:         jsr     IFRUN
-                ldx     #R0
-                jmp     INTX
 
 ; IDXGE: C set if IDX >= LEN (unsigned 16-bit).
 IDXGE:          lda     IDX
