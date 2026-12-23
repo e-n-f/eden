@@ -930,7 +930,7 @@ The routines that took the most:
 | `DOMCALL` | 5% | method calls |
 | `VIEW`, `GETCH`, `STRCMP` (comparing a name with a dict's keys) | 4%, 3%, 2% | dict fields |
 | `VIEW`, `GETCH`, `GETP2`, `LFIND` | 9%, 7%, 6%, 5% | XTYPER's Ctrl-E, which finds fields by name for each dot it probes |
-| `ALLOCH`, `APPEND`, `ROOM` | 2–4% | making garbage |
+| `ALLOCH`, `APPEND`, `ROOM` (now part of `APPEND`) | 2–4% | making garbage |
 | `DIGITS` (the digits of the number in M1) | 14% | `to.str(i)` |
 | `NORME` (normalizing), `DIV3` and `DIV1` (dividing), `WFMUL`, `WSWAP` | 12%, 6%, 5%, 3%, 3% | `(i * 7) / 3` |
 | `PUSH`, `PEEKY`, `MOVR`, `IFRUN`, `GETP2` | 1–4% | every program |

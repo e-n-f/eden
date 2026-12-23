@@ -48,7 +48,7 @@ SETLEN:         ldy     #L_LEN + 1
 
 ; PTR2 = 3 * IDX: the offset of value IDX in a block (after its header),
 ; or the bytes of IDX values.  Bits past 16 are lost.  A = PTR2's high
-; byte (GROW uses that).
+; byte (APPEND uses that, growing a block).
 ; HOT: 3% of the time in making garbage (3% in dict fields).  Measure
 ; before making it slower (docs/implementation.md, "Speed").
 TIMES3:         lda     IDX + 1         ; PTR2 = IDX * 2
@@ -76,7 +76,7 @@ BLKPTR:         ldy     #L_BLK + 1
                 rts
 
 ; The same, and SA = its first value (PTR1 + HDRLEN; meaningless too
-; with no block).  (GROW, and to.keys: TKEYS, pkgs.s.)
+; with no block).  (APPEND, and to.keys: TKEYS, pkgs.s.)
 BLKSA:          jsr     BLKPTR
                 ldx     #PTR1 - 1       ; (PAYLD reads PTR1 + 1 and PTR1)
                 jsr     PAYLD
@@ -584,66 +584,48 @@ MLENGTH:        lda     LEN
         .segment "LANG2"
 
 ; Add R0 at the end of the list at OBJ, LEN long (or of a dict's entries).
-; LEN and the list's length go up by one.  May allocate (GROW), which may
-; collect: R0 and OBJ are moved with their objects.
+; LEN and the list's length go up by one.  May allocate (making a new
+; block), which may collect: R0 and OBJ are moved with their objects.
+;
+; First, IDX = LEN, and whether the block has room for element IDX: its
+; size is at least HDRLEN + 3 * (IDX + 1).  A list with no block (null:
+; TG_CONST, below TG_BLK) has none.
+;
+; If not, the list gets a block twice the size (or room for 4), with the
+; LEN values from the old one.  The new size is 2 * size - 3, the header
+; and twice the values, worked out as 2 * (size - 2) + 1.  The old values
+; are copied through the view SA, which the collector moves if ALLOCH
+; collects.  A block of 64K or more is out of memory; in practice ALLOCH
+; runs out first, as a block must fit in one region.
 ; HOT: 3% of the time in making garbage (2% in collecting with live
-; data).  Measure before making it slower (docs/implementation.md,
-; "Speed").
+; data), and the test for room 2% (2%).  Measure before making it
+; slower (docs/implementation.md, "Speed").
+                .assert TG_CONST < TG_BLK, error, "APPEND"
 APPEND:         jsr     LENIDX
-                jsr     ROOM
-                bcs     @store
-                jsr     GROW
-@store:         jsr     ELEMAT
-                ldy     #2
-@copy:          lda     R0,y
-                sta     (PTR2),y
-                dey
-                bpl     @copy
-                inc     LEN
-                bne     @1
-                inc     LEN + 1
-@1:             jmp     SETLEN
-
-; C set if the block of the list at OBJ has room for element IDX: its
-; size is at least HDRLEN + 3 * (IDX + 1).  C clear if it has no block.
-; HOT: 2% of the time in making garbage (2% in collecting with live
-; data).  Measure before making it slower (docs/implementation.md,
-; "Speed").
-                .assert TG_CONST < TG_BLK, error, "ROOM"
-ROOM:           ldy     #L_BLK
+                ldy     #L_BLK
                 lda     (OBJ),y
-                cmp     #TG_BLK         ; (null, TG_CONST, is below it:
-                bcc     @rts            ; C clear, no block)
+                cmp     #TG_BLK         ; no block: no room (and Y is
+                bcc     @grow           ; still L_BLK)
                 jsr     TIMES3          ; it needs 3 * IDX + 6 bytes
                 lda     #HDRLEN + 3
                 jsr     ADDP2
                 jsr     BLKPTR
-                ldy     #1              ; the block's size
-                lda     (PTR1),y
+                ldy     #1              ; the block's size (and Y isn't
+                lda     (PTR1),y        ; L_BLK after)
                 cmp     PTR2
                 iny
                 lda     (PTR1),y
                 sbc     PTR2 + 1
-@rts:           rts
-
-; Give the list at OBJ a block twice the size (or room for 4), with the
-; LEN values from the old one.  (IDX = LEN, from APPEND.)
-; The new size is 2 * size - 3, the header and twice the values, worked
-; out as 2 * (size - 2) + 1.  The old values are copied through the view
-; SA, which the collector moves if ALLOCH collects.  A block of 64K or
-; more is out of memory; in practice ALLOCH runs out first, as a block
-; must fit in one region.
-GROW:           jsr     TIMES3          ; SAL = the bytes to copy (IDX =
+                bcs     @store          ; room
+@grow:          jsr     TIMES3          ; SAL = the bytes to copy (IDX =
                 sta     SAL + 1         ; LEN; A = PTR2's high byte)
                 lda     PTR2
                 sta     SAL
                 lda     #HDRLEN + 4 * 3 ; no block yet: room for 4
                 sta     T0
                 stz     T1
-                ldy     #L_BLK
-                lda     (OBJ),y
-                cmp     #TG_BLK
-                bne     @alloc
+                cpy     #L_BLK          ; (TIMES3 keeps Y)
+                beq     @alloc
                 jsr     BLKSA           ; copy from its values
                 ldy     #1              ; size - 2
                 lda     (PTR1),y
@@ -659,7 +641,17 @@ GROW:           jsr     TIMES3          ; SAL = the bytes to copy (IDX =
                 rol     T1
                 bcs     @mem
 @alloc:         jsr     NEWBLK
-                jmp     COPYV0          ; SAL bytes from SA to PTR2
+                jsr     COPYV0          ; SAL bytes from SA to PTR2
+@store:         jsr     ELEMAT
+                ldy     #2
+@copy:          lda     R0,y
+                sta     (PTR2),y
+                dey
+                bpl     @copy
+                inc     LEN
+                bne     @1
+                inc     LEN + 1
+@1:             jmp     SETLEN
 @mem:           jmp     MEMERR
 
 
