@@ -322,6 +322,17 @@ the name it is, with nothing in the lexer, the evaluator or the lister.
 The parameters are slots 1 on. It costs 3 bytes an environment, and 34
 bytes of ROM; a keyword, the first try, would have cost 59.
 
+**A global made by assigning it** at the prompt: when `RESOLVE` finds
+no local for a name in an entry from the editor (`PARSING` bit 7)
+outside any function (`FDEPTH` 0), it writes $FF, 1 after the name in
+place of the lexer's $FF, 0. `LOCAL` reads that as it reads $FF, 0 (not
+known: search), leaving the 1 in X, so `name = value` (`SETNEW`, from
+`STORE`) adds the name to the global dict, as `let` does, when it
+isn't there. Everything else goes through `GLOBAL`, which gives the
+unknown name error: reading a name, `op=` (which reads first), and a
+`for`'s variable (`SETVAR`). 29 bytes, and nothing on the paths that
+find a variable already known.
+
 **Block scope** costs nothing at run time. A block, or a `for` with its
 header, notes where its names start in `SCOPES` (`BBASE`, `SCOPEIN`) and
 at its end points them at an empty name (`SCOPEOUT`), so they can't be

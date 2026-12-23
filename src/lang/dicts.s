@@ -118,7 +118,7 @@ DOLET:          jsr     IFRUN
                 jsr     LOCAL           ; a local: just set it
                 bcc     SETP2
                 jsr     ENVFIND         ; a global
-                bcc     DADD            ; not there: add it
+                bcc     NEWADD          ; not there: add it
                 lda     IDX             ; added by this line (in a loop):
                 cmp     LETBASE         ; set it again
                 lda     IDX + 1
@@ -131,9 +131,21 @@ DUPERR:         ldx     #ERRDUP
 ; the name already remembers) is set where LOCAL says it is; otherwise
 ; GLOBAL finds it in the global dict, an undeclared name error if it
 ; isn't there.
+; SETNEW (name = value, from STORE): the same, except that a name typed
+; at the prompt outside any function (RESOLVE marks it: the byte after
+; its slot is 1, which LOCAL leaves in X) is added to the global dict if
+; it isn't there, as let does.  (for's variable goes through SETVAR, so
+; it must be declared.)
+SETNEW:         jsr     LOCAL
+                bcc     SETP2
+                dex                     ; (X = 1: marked)
+                bne     SETGLOB
+                jsr     ENVFIND
+NEWADD:         bcc     DADD            ; not there: add it (DOLET too)
+                bra     SETGLOB         ; (GLOBAL remembers its entry)
 SETVAR:         jsr     LOCAL
                 bcc     SETP2
-                jsr     GLOBAL
+SETGLOB:        jsr     GLOBAL
 ; Element IDX + 1 (the value after key IDX), or IDX, of the list or dict
 ; at OBJ = R2.
 SETVAL:         inc     IDX             ; (IDX is even: no carry)
@@ -184,7 +196,7 @@ STORE:          jsr     IFRUN
                 jsr     POPREF
                 pla
                 lsr     a               ; (C set for 1, clear for 2)
-                bcs     SETVAR
+                bcs     SETNEW
                 jsr     POP             ; R0 = what it is in
                 lda     R0
                 cmp     #TG_DICT

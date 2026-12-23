@@ -328,8 +328,8 @@ true
     ^
 ?syntax error' 4
 
-check "assignment errors" 'y = 2\n-x = 1\n{^X}x = y = 1\n{^X}let true = 1\n{^X}(x) = 1\n{^X}"ab"[0] = "c"\n' \
-'>y = 2
+check "assignment errors" 'y += 2\n-x = 1\n{^X}x = y = 1\n{^X}let true = 1\n{^X}(x) = 1\n{^X}"ab"[0] = "c"\n' \
+'>y += 2
 y
 ?unknown name error
 >-x = 1
@@ -346,6 +346,31 @@ y
 ?syntax error
 >"ab"[0] = "c"
 ?type error'
+
+# At the prompt, outside any function, assigning a name that isn't
+# declared makes it a global (SETNEW, RESOLVE); anything else with it
+# is still an unknown name, as is assigning it in a function or as
+# for's variable.
+check "assigning at the prompt makes a global" 'n = 5\nn\nif (true) {LBRACE} w = n + 2 {RBRACE}\nw\nlet g = () => q\nq = 3; g()\nlet h = () => {LBRACE} z = 1 {RBRACE}\nh()\nlet k = () => {LBRACE} n = 9 {RBRACE}\nk(); n\nfor (i in 3) {LBRACE} i {RBRACE}\n' \
+'>n = 5
+>n
+5
+>if (true) { w = n + 2 }
+>w
+7
+>let g = () => q
+>q = 3; g()
+3
+>let h = () => { z = 1 }
+>h()
+z
+?unknown name error
+>let k = () => { n = 9 }
+>k(); n
+9
+>for (i in 3) { i }
+i
+?unknown name error' 12
 
 check "dicts" 'let d = {LBRACE}"a": 1, "b c": [2], 7: true,{RBRACE}\nd\n[d.z, d.a + d["a"]]\nd.n = 1; d.n *= 4; d[7] = false; d\nlet e = {LBRACE}"x": d, "y": true ? 2 : 3{RBRACE}\ne.x.n += e.y; d.n\n' \
 '>let d = {"a": 1, "b c": [2], 7: true,}
