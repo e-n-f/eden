@@ -72,10 +72,10 @@ EXPR:           pha                     ; the minimum precedence
                 bcc     @done
                 inc     a               ; the right operand binds tighter
                 ldx     TOK             ; (left associative)
-                phx                     ; the operator
-                pha                     ; and the right operand's precedence
                 cpx     #T_QUEST
                 beq     @cond
+                phx                     ; the operator
+                pha                     ; and the right operand's precedence
                 cpx     #N_AND
                 bcs     @short          ; && or ||
                 jsr     PUSHNX          ; the left operand
@@ -90,9 +90,7 @@ EXPR:           pha                     ; the minimum precedence
 ; c ? a : b (right associative: b is a whole expression, so a ?: in it
 ; belongs to it).  c, in R0, must be a boolean.  The side not chosen is
 ; only checked (SKIP1, through @side); when skipping, both are checked.
-@cond:          pla                     ; (the operator and precedence
-                pla                     ; aren't needed)
-                jsr     NEXT            ; past the ?
+@cond:          jsr     NEXT            ; past the ?
                 jsr     TRUTH
                 pha
                 jsr     @side           ; a, checked only if c is false
@@ -119,12 +117,11 @@ EXPR:           pha                     ; the minimum precedence
                 beq     @right
                 pla
                 jsr     SKIPEXPR        ; a is the result
-                pla
-                bra     @loop
+                bra     @op
 @right:         pla
                 jsr     EXPR            ; b is the result
-                pla
                 jsr     TRUTH           ; (a boolean)
+@op:            pla                     ; (the operator)
                 bra     @loop
 ; One side of a ?:: R0 = an expression (EXPR1), but if A is C_FALSE
 ; only check it (SKIP1, which follows).
@@ -239,10 +236,10 @@ UNARY:          jsr     STKCHK          ; leave room on the 6502 stack
                 jsr     UNARY           ; R0 = the operand
                 pla
                 jsr     IFRUN
-                cmp     #N_NOT
-                beq     NOTR0
-                cmp     #N_BNOT
+                cmp     #N_BNOT         ; (N_NOT is below it, N_SUB
+                bcc     NOTR0           ; above)
                 beq     BNOTR0
+                .assert N_NOT < N_BNOT && N_SUB > N_BNOT, error, "UNARY"
 ; NEGR0: R0 = -R0, as 0 - R0 (OPSUB: integers, floats, or a type error).
 NEGR0:          jsr     R0TOR1          ; 0 - R0
                 stz     R0
@@ -346,11 +343,11 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
 @sub:           pla                     ; the value, on the value stack
                 jsr     FETCH
                 jsr     PUSHV
-                lda     TOK             ; [ or .
-                pha
-                jsr     NEXT
-                pla
-                cmp     #T_DOT
+                ldx     TOK             ; [ or .
+                phx
+                jsr     NEXT            ; (A = TOK, for @dot)
+                plx
+                cpx     #T_DOT
                 beq     @dot
                 jsr     EXPR1           ; a[i]
                 lda     #T_RB
@@ -360,8 +357,7 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
 ; offset: the arguments may collect) is kept on the 6502 stack in case it
 ; is a method call; otherwise the name itself (as a TG_NAME value) is the
 ; key.
-@dot:           lda     TOK             ; a.name, a.name(args)
-                cmp     #T_NAME
+@dot:           cmp     #T_NAME         ; a.name, a.name(args)
                 bne     @syn
                 lda     TOKP            ; the name, in the code
                 ldy     TOKP + 1
@@ -415,8 +411,8 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
                 bne     @rhs
                 jsr     R0TOR1          ; R1 = the name or key
                 tsx
-                lda     $0102,x         ; the kind
-                cmp     #1
+                lda     $0102,x         ; the kind: 1, a variable
+                dec     a
                 beq     @var
                 ldy     #5
                 jsr     PEEKY           ; what it is in
@@ -457,23 +453,6 @@ ARGS:           jsr     NEXT
                 pla
                 rts
 
-; EKW: R0 = the constant for a keyword literal token (TOK, N_TRUE to
-; N_GR): true, false, null, and the packages (con, hw, to, math, os, gr).
-; XOR with N_NULL ^ C_NULL maps N_TRUE to C_TRUE, N_FALSE to C_FALSE,
-; N_NULL to C_NULL and the packages to C_CON...C_GR ($0F down to $0A),
-; all TG_CONST values.  ENULL: R0 = null.  ECONST: R0 = the TG_CONST
-; value with payload A.  The ".byte $2C" skips ENULL's LDA (a BIT of
-; $00A9).
-EKW:            lda     TOK             ; true, false, null, packages
-                eor     #N_NULL ^ C_NULL
-                .byte   $2C             ; (skip the LDA)
-ENULL:          lda     #C_NULL
-ECONST:         sta     R0 + 1
-                lda     #TG_CONST
-                sta     R0
-                stz     R0 + 2
-                rts
-
 ; PRIMARY: a literal, a list or dict literal, a function, or a
 ; parenthesized expression; R0 = its value (unless skipping), and the
 ; current token is the one after it.  (A name is handled by POSTFIX.)
@@ -488,9 +467,9 @@ PRIMARY:        lda     TOK
                 jmp     DOFUNC
 @nofn:
                 cmp     #T_LB
-                beq     @list
+                beq     @coll
                 cmp     #T_LBRACE
-                beq     @dict
+                beq     @coll
                 cmp     #N_LITEND       ; literals are N_INT to N_GR
                 bcs     @syn
                 cmp     #N_INT
@@ -499,14 +478,6 @@ PRIMARY:        lda     TOK
                 bne     @next
                 jsr     @lit
 @next:          jmp     NEXT
-; A literal's value: keywords from EKW; numbers and strings from the
-; token's operands, through LITTAB (indexed by 2 * token; N_INT is 1, so
-; the table starts 2 bytes on).
-@lit:           cmp     #N_TRUE         ; keywords
-                bcs     EKW
-                asl     a
-                tax
-                jmp     (LITTAB - 2,x)
 @syn:           jmp     SYNERR
 ; ( while parsing: a function, if the text after it reads as names and
 ; commas, then ) and => (ISARROW, funcs.s).  At run time a function's (
@@ -519,30 +490,29 @@ PRIMARY:        lda     TOK
 @expr:          jsr     NEXT
                 jsr     EXPR1
                 jmp     EXPRP
-@list:          lda     #T_RB
-                bra     @coll
-@dict:          lda     #T_RBRACE
-; [a, b, …] or {k: v, …}: A is the closing token, kept on the 6502 stack
-; ($0101,X after TSX).  An empty list or dict goes on the value stack,
-; and each item is added to it as it comes (ADDITEM); at the end it is
-; popped into R0.  An item may also be a for (LFOR, stmt.s), which adds
+; [a, b, …] or {k: v, …}: A is the opening token, and the closing one
+; (one more) is kept on the 6502 stack ($0101,X after TSX).  An empty
+; list or dict goes on the value stack, and each item is added to it as
+; it comes (ADDITEM); at the end it is popped into R0.  An item may also be a for (LFOR, stmt.s), which adds
 ; an item on each pass.  A dict's key is read at precedence 2, above
 ; ?:, so that the ':' after it isn't taken for part of a ?:.  A trailing
 ; comma is allowed.  When skipping, nothing is made or pushed.
-@coll:          pha
+                .assert T_RB = T_LB + 1 && T_RBRACE = T_LBRACE + 1, error, "@coll"
+@coll:          inc     a               ; the closing token
+                pha
                 jsr     NEXT
                 pla
                 pha
                 ldx     SKIPN
                 bne     @item
-                cmp     #T_RB
-                bne     @newd
-                stz     CNT             ; a list with no elements
-                stz     CNT + 1
-                jsr     NEWLIST
-                bra     @push
-@newd:          jsr     NEWDICT
-@push:          jsr     PUSH
+                cmp     #T_RB           ; a list or a dict with no items
+                bne     @newd           ; (NEWOBJ, dicts.s)
+                lda     #TG_LIST
+                .byte   $2C             ; (skip the LDA: a BIT of $B0A9)
+                .assert TG_DICT < $C0, error, "@newd: not the I/O page"
+@newd:          lda     #TG_DICT
+                jsr     NEWOBJ
+                jsr     PUSH
 @item:          tsx
                 lda     $0101,x         ; A = the closing token
                 cmp     TOK             ; (at it: the end)
@@ -562,10 +532,36 @@ PRIMARY:        lda     TOK
                 jsr     EXPECT          ; past the closing token
                 jsr     IFRUN
                 bra     POP             ; R0 = the list or dict
+; A literal's value, for its token A (N_INT to N_GR): keywords from EKW,
+; numbers and strings from the token's operands (TOKP points at them).
+@lit:           cmp     #N_TRUE         ; keywords
+                bcs     EKW
+                cmp     #N_FLOAT
+                bcc     EINT            ; (N_HEX, below N_FLOAT, is unused)
+                beq     EFLOAT          ; (N_STR: into ESTR)
+                .assert N_STR = N_FLOAT + 1 && N_TRUE = N_STR + 1, error, "@lit"
 
-; LITTAB: how to make each literal's value, by token (N_INT to N_STR), at
-; @lit in PRIMARY.  TOKP points at their operands.
-LITTAB:         .word   EINT, EINT, EFLOAT, ESTR ; (N_HEX is unused)
+; ESTR: N_STR's operands are the length and the characters (escapes
+; already decoded): R0 = that string (MKSTR: inline if short, otherwise
+; copied to the heap).
+ESTR:           jsr     ESTRVIEW
+                jmp     MKSTR
+
+; EKW: R0 = the constant for a keyword literal token (A, N_TRUE to
+; N_GR): true, false, null, and the packages (con, hw, to, math, os, gr).
+; XOR with N_NULL ^ C_NULL maps N_TRUE to C_TRUE, N_FALSE to C_FALSE,
+; N_NULL to C_NULL and the packages to C_CON...C_GR ($0F down to $0A),
+; all TG_CONST values.  ENULL: R0 = null.  ECONST: R0 = the TG_CONST
+; value with payload A.  The ".byte $2C" skips ENULL's LDA (a BIT of
+; $00A9).
+EKW:            eor     #N_NULL ^ C_NULL ; true, false, null, packages
+                .byte   $2C             ; (skip the LDA)
+ENULL:          lda     #C_NULL
+ECONST:         sta     R0 + 1
+                lda     #TG_CONST
+                sta     R0
+                stz     R0 + 2
+                rts
 
 ; EINT: N_INT's operands are the integer, low byte then high (0-65535).
 EINT:           ldy     #1
@@ -580,14 +576,6 @@ EFLOAT:         lda     TOKP
                 ldy     TOKP + 1
                 jsr     MOVFM
                 jmp     FAC2VAL
-
-        .segment "LANG"                 ; (for room)
-; ESTR: N_STR's operands are the length and the characters (escapes
-; already decoded): R0 = that string (MKSTR: inline if short, otherwise
-; copied to the heap).
-ESTR:           jsr     ESTRVIEW
-                jmp     MKSTR
-        .segment "LANG2"
 
 ; ESTRVIEW: SA, SAL = the string literal at TOKP, as a view: SA points
 ; at its characters (TOKP + 1), SAL is its length (at TOKP).  The lister

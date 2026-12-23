@@ -80,19 +80,21 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                 bcc     @closer         ; ) ]
                 beq     @rbrace
                 jsr     LBRK            ; a block's }
-@rb:            lda     #T_RBRACE
-                bra     @closer
+                lda     #T_RBRACE
+                .byte   $2C             ; (skip the LSR: a BIT of $xx46,
+                .assert T2 >= $D0, error, "BIT of I/O" ; xx = T2: the ROM)
 @rbrace:        lsr     T2              ; pop the dict's 0
 @closer:        jsr     PROP            ; ) ] }: then as after an operand
                 bra     @operand
 @hdr:           jmp     @comma
+; An empty block's }: " }", popped as a dict's } is, as @close does
+; with X under 3 and T_LBRACE (+ 1 is T_RBRACE), but with no new row.
 @empty:         jsr     RDTOK           ; (its }, here: no new row)
                 sta     LTOK
-                lsr     LBLK
-                lsr     LHB
-                dec     LDEP
                 jsr     PRSP
-                bra     @rb
+                lda     #T_LBRACE
+                ldx     #0
+                bra     @close
 ; An opener: push its bit (C set for a block's {).
 @open:          cpx     #4
                 rol     LBLK
@@ -190,8 +192,8 @@ LISTFROM:       stz     T3              ; nonzero after an operand
                                         ; space after it, mostly
 ; T2 has a 1 for each ? waiting for its :, and a 0 for each open {, so
 ; a : in a dict is "a: b" and one after ? is "a ? b : c".
-@quest:         sec
-                rol     T2              ; push a 1
+@quest:         rol     T2              ; push a 1 (C is set: the CMP
+                                        ; matched)
                 bra     @spaced
 @colon:         lsr     T2              ; pop: 1, the ? one
                 bcs     @spaced
@@ -238,6 +240,7 @@ LISTFROM:       stz     T3              ; nonzero after an operand
 ; spaces for each bracket open (up to 30, as the editor cuts its indents).
 ; What follows starts the row (T3 = 0: no space before it), and is listed
 ; without measuring again (LTOK = T_EOF, which can end a statement).
+; Clobbers A, X and Y.
 LBREAK:         inc     LROWS           ; (one more: PRLIST)
                 stz     T3
                 stz     LTOK
@@ -248,12 +251,11 @@ LBREAK:         inc     LROWS           ; (one more: PRLIST)
                 cmp     #23
                 bcc     @plus
                 jsr     ESTASH
-@plus:          jsr     CROUT
-                lda     #'+'
-                jsr     PRCH
-                bra     @ind
-@cr:            jsr     CROUT
-@ind:           lda     LDEP
+@plus:          ldy     #MSGCRPLUS - MSGS ; a Return and the '+'
+                .byte   $2C             ; (skip the LDY: a BIT of RAM)
+@cr:            ldy     #MSGCR - MSGS   ; or a Return alone (main.s)
+                jsr     PRMSGY
+                lda     LDEP
                 asl     a
                 and     #$1E
                 beq     LBRTS
@@ -324,26 +326,47 @@ LWORD:          ldx     T3
                 jsr     PRSP
                 pla
 @1:             cmp     #T_NAME
-                beq     @name
-                cmp     #N_TRUE
+                bne     @lit
+                jsr     ESTRVIEW        ; a name: its text (a length,
+                jmp     PRSA            ; then the characters)
+@lit:           cmp     #N_TRUE
                 bcs     PRKW            ; keywords, true, false, null,
                                         ; packages
-; N_INT, N_HEX, N_FLOAT, N_STR: through LLITTAB (entry A - 1, as a word
-; index: LLITTAB - 2 + 2A).
-                asl     a
-                tax
-                jmp     (LLITTAB - 2,x)
-@name:          jsr     ESTRVIEW        ; a name: its text (a length,
-                jmp     PRSA            ; then the characters)
+; N_INT, N_HEX, N_FLOAT, N_STR, by value: N_FLOAT, then the string
+; above it, then the integers below it (N_HEX is unused) on into LINT.
+        .assert N_INT < N_FLOAT && N_HEX < N_FLOAT && N_STR = N_FLOAT + 1, error, "LWORD"
+                cmp     #N_FLOAT
+                beq     LFLOAT
+                bcs     LSTR
+
+; An integer literal: its value as a number, printed as FOUT writes it.
+LINT:           jsr     EINT            ; (R0 is free: the lister's
+                                        ; callers are done with it)
+; Print the number in R0 (also PRVAL's, ops.s, for numbers).
+LR0OUT:         ldx     #R0
+                jsr     VAL2FAC
+                bra     LFOUT
+
+; A float literal: the 4 bytes at TOKP into the FAC.
+LFLOAT:         lda     TOKP
+                ldy     TOKP + 1
+                jsr     MOVFM
+; Print the FAC.
+LFOUT:          jsr     FOUT
+                jmp     STROUT
+
+; A string literal: in quotes, with escapes for the characters that need
+; them (PRQSTR, ops.s).
+LSTR:           jsr     ESTRVIEW
+                jmp     PRQSTR
 
 ; Print keyword token A, from the lexer's table.
 ; KWTAB (lex.s) has entries of the characters, then the token (below
-; the characters).  The token must be there.  Clobbers T0, X.
-PRKW:           sta     T0
-                ldx     #$FF
+; the characters, so no character matches it).  The token must be
+; there.  Clobbers X.
+PRKW:           ldx     #$FF
 @find:          inx                     ; find the token
-                lda     KWTAB,x
-                cmp     T0
+                cmp     KWTAB,x
                 bne     @find
 @back:          dex                     ; back to its entry's start: past
                 bmi     @char           ; the token before it, or the
@@ -357,34 +380,6 @@ PRKW:           sta     T0
                 jsr     PRCH
                 bra     @char
 LRTS:           rts
-
-; The literals with operands, by token - 1 (see LWORD above).
-        .pushseg
-        .segment "LANG2"                ; (for room)
-LLITTAB:        .word   LINT, LINT, LFLOAT, LSTR ; (N_HEX is unused)
-        .popseg
-
-; An integer literal: its value as a number, printed as FOUT writes it.
-LINT:           jsr     EINT            ; (R0 is free: the lister's
-                ldx     #R0             ; callers are done with it)
-                jsr     INT2FAC
-                bra     LFOUT
-
-; A float literal: the 4 bytes at TOKP into the FAC.
-LFLOAT:         lda     TOKP
-                ldy     TOKP + 1
-                jsr     MOVFM
-; Print the FAC (also PRVAL's, ops.s, for numbers).
-LFOUT:          jsr     FOUT
-                jmp     STROUT
-
-; A string literal: in quotes, with escapes for the characters that need
-; them (PRQSTR, ops.s).
-        .pushseg
-        .segment "LANG2"                ; (for room)
-LSTR:           jsr     ESTRVIEW
-                jmp     PRQSTR
-        .popseg
 
 ; Print ", ", for PRLIST (ops.s); or, while to.str captures a row of
 ; 128 characters or more (CAPCOL, pkgs.s), "," and a Return, so that

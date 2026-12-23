@@ -194,7 +194,7 @@ FENV    = $80                           ; the running function's environment
                                         ; a block for an entry's locals)
 TOKF    = $50                           ; a float literal from the lexer
                                         ; (4 bytes, packed: fp.s)
-TMPF    = $55                           ; left operand of a float operation
+TMPF    = $55                           ; a float: x, in math.sqrt (pkgs.s)
                                         ; (4 bytes)
 CODEPG  = $5B                           ; EMIT: pages the code may still
                                         ; start (LOOP, TVAL)

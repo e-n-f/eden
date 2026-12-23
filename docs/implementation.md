@@ -63,8 +63,8 @@ Eden takes over:
   mini-assembler, the cassette routines and the self-test are gone:
   $C34A, $C4C8–$C7FF, $C800, $C84A, $C9A8, $CE1F, $CED4 and
   $CF37–$CFFE. They hold the collector, most of `math`, the
-  `length` and `pop` methods, and the `indexOf`, `to.str`, `join` and
-  `con.home` handlers and what only `join` uses (`LINDEXOF`, `TSTRP`,
+  `length` and `pop` methods, and the `to.str`, `join` and
+  `con.home` handlers and what only `join` uses (`TSTRP`,
   `LJOIN`, `CHOME`, `PRJOIN`): their output only ever goes to the capture, never
   to a card's ROM, which this one hides while it is in. This ROM is visible at $C100–$CFFF only
   while it is switched in (`SETCXROM`), so code there runs only with it
@@ -905,12 +905,13 @@ The routines that took the most:
 | The collector (`FIELDS`, `GSIZE`, `UNTHR`, `GC`, `FINDOBJ`, `ADDGS`), and the Monitor's `MOVE` it slides objects with | about 12% together | with 300 lists live; 3% with nothing live |
 
 Every routine that took 1.5% or more of any of these programs has a
-`HOT:` comment above it in the source, saying how much and where: 51 of
+`HOT:` comment above it in the source, saying how much and where: 50 of
 them. Check with `scripts/profile.sh` before making one slower, even by
 a cycle or two, and say what it costs in the pull request. Some hot
 paths already have code copied in for speed rather than shared:
-`RDTOK` has its own copy of `GETB`, `GOTO` of `ADDBASE`, `LOCAL` of
-`SLOTOF`, `NAMEABS` of `ONEBASE` and `INTCHK` of `ISINT`.
+`RDTOK` reads its bytes and moves `CODEP` on by itself, and `GOTO` has
+its own copy of `ADDBASE`, `LOCAL` of `SLOTOF`, `NAMEABS` of `ONEBASE`
+and `INTCHK` of `ISINT`.
 
 ## Known problems
 

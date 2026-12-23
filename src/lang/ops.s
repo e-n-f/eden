@@ -20,9 +20,9 @@ OPADD:          jsr     BOTHINT
                 bcs     ADDSTR
 ; R0 = R0 + R1, both integers: a 24-bit add, low byte, high byte, then
 ; the tag (the top byte).  It can't overflow 24 bits, as both are in
-; -65536..65535.
+; -65536..65535.  (ADDC: R0 + R1 + C, for OPSUB.)
 ADDINT:         clc
-                lda     R0 + 1
+ADDC:           lda     R0 + 1
                 adc     R1 + 1
                 sta     R0 + 1
                 lda     R0 + 2
@@ -39,40 +39,31 @@ ADDSTR:         jsr     VIEW2           ; two strings?
                 bcs     NUMOP
                 jmp     CONCAT
 
-; a - b: integers as a + -b, anything else in floating point.
+; a - b: integers as a + ~b + 1 (in 24 bits, as two's complement: R1
+; is complemented in place, all 3 bytes, from X = 2 down), anything else
+; in floating point.
 OPSUB:          jsr     BOTHINT
                 ldx     #2              ; (if not, FLOATOP's -)
                 bcs     NUMOP
-                ldx     #R1             ; a + -b (in 24 bits, -b fits)
-                jsr     NEG24
-                bra     ADDINT
+@not:           lda     R1,x            ; ~b
+                eor     #$FF
+                sta     R1,x
+                dex
+                bpl     @not
+                sec                     ; a + ~b + 1
+                bra     ADDC
 
 ; a * b and a / b: always in floating point (FAC2VAL makes a whole
-; result an integer again, so 6 / 2 is 3).
+; result an integer again, so 6 / 2 is 3).  APPLY comes to each with X
+; already FLOATOP's 4 or 6 (its OPTAB offset); OPMUL sets it, for
+; math.floor's call (pkgs.s), but OPDIV has only APPLY's.
 OPMUL:          ldx     #4
-                .byte   $2C             ; (skip the LDX: a BIT of $06A2)
-OPDIV:          ldx     #6
+OPDIV:
 
-; A floating-point operation (X as for FLOATOP), if both are numbers.
-NUMOP:          jsr     BOTHNUM         ; (keeps X)
-                bcs     @bad
-                jmp     FLOATOP
-@bad:
+; A floating-point operation (X as for FLOATOP).  FLOATOP checks that
+; both are numbers itself: anything else is a type error there (VAL2FAC).
+NUMOP:          jmp     FLOATOP
 TYPERR3:        jmp     TYPERR
-
-; Negate the 24-bit integer in the register at X: 0 - it, low byte,
-; high byte, then the tag.
-NEG24:          sec
-                lda     #0
-                sbc     1,x
-                sta     1,x
-                lda     #0
-                sbc     2,x
-                sta     2,x
-                lda     #0
-                sbc     0,x
-                sta     0,x
-                rts
 
 ; ---------------------------------------------------------------------------
 ; Bitwise operators: on integers, as the 24-bit two's complement they
@@ -130,8 +121,8 @@ COMPARE:        jsr     BOTHINT
                 sbc     R1
                 bmi     CMPLT
                 ora     T0
-                beq     CMPEQ           ; all zero: equal
                 bne     CMPGT
+                rts                     ; all zero: equal (A = 0)
 @notint:        jsr     BOTHNUM
                 bcs     @strings
                 jsr     LEFTRIGHT       ; floats
@@ -142,17 +133,8 @@ COMPARE:        jsr     BOTHINT
                 bmi     CMPLT
                 bpl     CMPGT
 @strings:       jsr     VIEW2
-                bcc     STRCMP
-                bra     TYPERR3
-
-; SA = the string R0 and SB = the string R1.  C set if either isn't one.
-VIEW2:          jsr     VIEWR0
-                bcs     @rts
-                ldx     #R1
-                ldy     #SB - SA
-                jmp     VIEW
-@rts:           rts
-
+                bcs     TYPERR3
+                                        ; (on into STRCMP)
 ; Compare the strings at SA and SB, giving A as for COMPARE.  Uses up
 ; the views (and T0).  (COMPARE shares its endings: CMPGT, CMPLT and
 ; CMPEQ give A = 1, $FF and A as it is.)
@@ -171,17 +153,25 @@ CMPGT:          lda     #1
                 rts
 STRAEND:        ldx     #SB - SA        ; a ended: equal if b did too,
                 jsr     GETCH           ; else a < b
-                lda     #0
+CMPZ:           lda     #0              ; (EQUAL's too, with C set)
                 bcs     CMPEQ           ; both ended: equal
 CMPLT:          lda     #$FF
 CMPEQ:          rts
 
-; Z set if R0 equals R1 for == and !=.  Numbers and strings compare by
-; value.  Anything else is equal only to itself.  Values of different
-; types are never equal; an integer and a float never are either, since
-; numbers are canonical.
-; (COMPARE and STRCMP set Z from A.)  A string is only ever equal to
-; another string, so if R0 is one and R1 isn't, their tags differ.
+; SA = the string R0 and SB = the string R1.  C set if either isn't one.
+VIEW2:          jsr     VIEWR0
+                bcs     CMPEQ           ; (an RTS)
+                ldx     #R1
+                ldy     #SB - SA
+                jmp     VIEW
+
+; For == and !=: A is 0 if R0 equals R1, else 1 or $FF, as COMPARE
+; gives (so that the operators share its ending), with Z set from A.
+; Numbers and strings compare by value.  Anything else is equal only to
+; itself.  Values of different types are never equal; an integer and a
+; float never are either, since numbers are canonical.
+; (COMPARE and STRCMP set A, and Z from it.)  A string is only ever equal
+; to another string, so if R0 is one and R1 isn't, their tags differ.
 ; A name (TG_NAME) counts as a string here, as VIEW reads it as one:
 ; that is how DFIND finds a name in the code among a dict's string keys.
 ; Never an error.  Uses SA, SB, T0, PTR2, and the FAC and ARG.
@@ -189,54 +179,54 @@ EQUAL:          lda     R0
                 cmp     #TG_FLOAT
                 bne     @notfloat
                 cmp     R1              ; a float and anything else
-                bne     @done           ; (Z clear)
+                bne     CMPGT           ; (A = 1)
                 bra     COMPARE         ; two floats
 @notfloat:      jsr     VIEW2
                 bcc     STRCMP          ; two strings
                 ldx     #2              ; otherwise all 3 bytes must be
 @same:          lda     R0,x            ; the same: the same integer or
                 cmp     R1,x            ; constant, or the same object
-                bne     @done
+                bne     CMPGT           ; (A = 1)
                 dex
                 bpl     @same
-                inx                     ; (X 0: Z set)
-@done:          rts
+                bra     CMPZ            ; (A = 0: the last CMP set C)
 
-; a == b and a != b: R0 = true or false.
-OPEQ:           jsr     EQUAL
-                beq     TRUE
-; R0 = false (FALSE) or true (TRUE).
-FALSE:          lda     #C_FALSE
-                .byte   $2C             ; (skip the LDA)
-TRUE:           lda     #C_TRUE
-                jmp     ECONST
-
-OPNE:           jsr     EQUAL
-                beq     FALSE
-                bra     TRUE
-
-; <, >, <= and >=: a bit for each result of COMPARE that makes them true
-; (1: less, 2: equal, 4: greater).
-; Each entry loads its mask and skips the other LDAs (the $2C swallows
-; the next 2-byte LDA #).  COMPARE's $FF, 0 or 1, plus 1, is X = 0, 1
-; or 2, and shifting the mask right X + 1 times leaves bit X in C.
-OPLT:           lda     #1
-                .byte   $2C             ; (each skips the next LDA)
-OPGT:           lda     #4
-                .byte   $2C
-OPLE:           lda     #3
-                .byte   $2C
-OPGE:           lda     #6
-                pha
+; ==, !=, <, >, <= and >=: R0 = true or false.  X is the operator's
+; offset in OPTAB (APPLY), 14 to 24 in that order, and EQUAL or COMPARE
+; gives $FF, 0 or 1 (less, equal, greater: EQUAL's "not equal" is 1 or
+; $FF, either of which makes != true and == false).  That, plus 1, picks
+; a byte of CMPTAB, with a bit for each operator that it makes true, the
+; operator at X in bit (X - 14) / 2; shifting the byte right that many
+; times and once more leaves that bit in C, which makes C_FALSE (1) or
+; C_TRUE (2).  (A 0 to 5 count, so that DEX and BPL end the loop and
+; leave C alone.)
+                .assert (N_EQ - N_ADD) * 2 = 14 && N_NE = N_EQ + 1 && N_LT = N_EQ + 2 && N_GE = N_EQ + 5, error, "CMPTAB"
+                .assert C_FALSE = 1 && C_TRUE = 2, error, "CMPBIT"
+OPEQ:
+OPNE:           phx                     ; (the operator)
+                jsr     EQUAL           ; 0 if equal, else 1 or $FF
+                bra     CMPBIT
+OPLT:
+OPGT:
+OPLE:
+OPGE:           phx
                 jsr     COMPARE         ; $FF, 0 or 1
+CMPBIT:         tay                     ; Y = 0, 1 or 2
+                iny
+                pla                     ; X = (the operator - 14) / 2
+                lsr     a               ; (C clear: it is even, so the
+                sbc     #6              ; SBC takes 7)
                 tax
-                inx
-                pla
+                lda     CMPTAB,y
 @bit:           lsr     a               ; shift out bit X
                 dex
                 bpl     @bit
-                bcs     TRUE
-                bra     FALSE
+                lda     #0              ; C_FALSE + C
+                adc     #C_FALSE
+                jmp     ECONST
+; Bits 0 to 5: == != < > <= >=, true if R0 is less than R1, equal to it,
+; or greater.
+CMPTAB:         .byte   %010110, %110001, %101010
 
 ; ---------------------------------------------------------------------------
 ; Printing values.
@@ -247,17 +237,14 @@ OPGE:           lda     #6
 ; Printing allocates nothing.  The prompt, con.print, to.str (which
 ; captures the output) and Ctrl-E all come here.  Ctrl-C stops it (a
 ; break error), at each value and each character of a string.
-PRVAL:          tsx                     ; lists in lists
-                cpx     #$50            ; (it recurses for each level:
-                bcs     @room           ; too complex when under $50 of
-                jmp     CPXERR          ; the 6502 stack is left)
-@room:          jsr     CHKBRK          ; (Ctrl-C: stop)
+PRVAL:          jsr     PRVCHK          ; (main.s: too complex when
+                                        ; under $50 of the 6502 stack is
+                                        ; left, as it recurses for lists
+                                        ; in lists; then Ctrl-C: stop)
                 lda     R0
                 jsr     ISNUM
                 bcs     @notnum
-                ldx     #R0
-                jsr     VAL2FAC
-                jmp     LFOUT
+                jmp     LR0OUT          ; a number (listing.s)
 @notnum:        jsr     VIEWR0
                 bcc     PRQSTR          ; a string
                 lda     R0
@@ -346,21 +333,23 @@ PRLIST:         jsr     LISTINFO
                 bcs     @end
                 pla                     ; a list or a dict?
                 pha
-                cmp     #'{'
-                bne     @list
+                cmp     #'['
+                beq     @list           ; (C set by the CMP: a list)
                 lda     IDX             ; a dict: key: value, …
                 lsr     a
-                bcs     @colon          ; (odd: a value)
-                ora     IDX + 1         ; the first key starts a row, so
-                bne     @comma          ; a dict with any entries takes
-                jsr     LBREAK          ; rows of its own (and its }
-                bra     @first          ; one: @end)
+                bcs     @colon          ; (odd: a value; even, C clear:
+                                        ; a key)
+@list:          lda     IDX             ; not the first: ", "
+                ora     IDX + 1
+                bne     @comma
+                bcs     @first          ; a list's first: no separator
+                jsr     LBREAK          ; a dict's first key starts a
+                bra     @first          ; row, so a dict with any entries
+                                        ; takes rows of its own (and its
+                                        ; } one: @end)
 @colon:         lda     #':'
                 jsr     PRCHSP
                 bra     @first
-@list:          lda     IDX             ; the first item: no separator
-                ora     IDX + 1
-                beq     @first
 @comma:         jsr     COMMA
 @first:         jsr     GETELEM         ; R0 = item IDX
                 .assert OBJ = IDX + 2, error, "PRLIST saves IDX and OBJ as 4 bytes"

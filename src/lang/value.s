@@ -122,36 +122,6 @@ PEEKY:          ldx     #2              ; copy the high byte first, down
                 bpl     @copy
                 rts
 
-; Copy a register to R0 (ENVTOR0, IVTOR0, R2TOR0, R1TOR0), or the register
-; at X to the one at Y (MOVR: X and Y are zero-page addresses, and any
-; 3 bytes can be copied this way).
-; Each entry loads X and then skips the following LDX instructions: the
-; $2C is the opcode of BIT absolute, which swallows the next LDX # (2
-; bytes) as its operand and only reads memory, changing nothing but the
-; flags.  (Each $2C reads an address $xxA2, where xx is the next register:
-; not the I/O page.)
-                .assert IV < $C0 && R2 < $C0 && R1 < $C0, error, "BIT of I/O"
-ENVTOR0:        ldx     #ENV            ; R0 = the global environment
-                .byte   $2C             ; (each skips the next LDX)
-IVTOR0:         ldx     #IV             ; R0 = IV (a value built there)
-                .byte   $2C
-R2TOR0:         ldx     #R2
-                .byte   $2C
-R1TOR0:         ldx     #R1
-                ldy     #R0
-; There is no STA zp,Y, so the stores use absolute,Y addressing ("a:")
-; on the zero-page address.
-; HOT: 4% of the time in making garbage, and 1% or more in every
-; benchmark profiled.  Measure before making it slower
-; (docs/implementation.md, "Speed").
-MOVR:           lda     0,x
-                sta     a:0,y
-                lda     1,x
-                sta     a:1,y
-                lda     2,x
-                sta     a:2,y
-                rts
-
 ; ---------------------------------------------------------------------------
 ; The heap: allocation moves HEAPNX up (past any memory block in the
 ; way), and when there is no room, the collector (gc.s) runs.  Anything that can allocate can move objects: see
@@ -249,29 +219,18 @@ FITS:           lda     HEAPNX
 ; may move, the running code's block too: CODEP and TOKP, which point
 ; into it, are offsets in it while the collector runs (UNBASE), and
 ; addresses in it again after (REBASE), from CODEBV's new address.
-; Keeps T0-T3.
+; Keeps T0-T3 (GC saves them, in the internal ROM, where there is room).
 ; GC itself is in the internal $Cxxx ROM (segment LANGCX), which is only
 ; visible while SETCXROM is on; CXCALL (pkgs.s) puts the switch back as
 ; it was, since a caller (a math handler, through MCALL) may already be
 ; running there.  (It calls through MH, the method handler, which nothing
 ; reads once the handler has been called.)
-COLLECT:        ldx     #3              ; save T0-T3 on the 6502 stack
-@save:          lda     T0,x            ; (T3 first: T0 is on top)
-                pha
-                dex
-                bpl     @save
-                jsr     UNBASE
+COLLECT:        jsr     UNBASE
                 lda     #<GC
                 sta     MH
                 lda     #>GC
                 sta     MH + 1
                 jsr     CXCALL
-                .assert T0 + 4 < $100, error, "COLLECT: T0 + 4,x in page 0"
-                ldx     #<-4            ; restore T0-T3: X = $FC up to
-@rest:          pla                     ; $FF, and T0 + 4 + X wraps round
-                sta     T0 + 4,x        ; page 0 to T0 up to T3
-                inx
-                bne     @rest
                 jsr     REBASE
                 jmp     (GCHOOK)        ; (an RTS, or EDEN.SYSTEM's
                                         ; MEMHOOK: it must keep T0-T3)
@@ -367,6 +326,25 @@ INTCHK:         lda     R0              ; (not ISINT: this is on every
                 jsr     INT2FAC         ; (any 24-bit integer is exact)
                 bra     FAC2VAL
 
+; A (low), Y = where the payload of the object that the register at X
+; points to starts, after its header.  (X may be any zero-page address
+; whose next two bytes are the pointer: GROW passes PTR1 - 1.)  Keeps X.
+PAYLD:          ldy     2,x
+                lda     1,x
+                clc
+                adc     #HDRLEN
+                bcc     @1
+                iny
+@1:             rts
+
+; Left operand (R0) in the ARG, right operand (R1) in the FAC.
+; (The FAC is the only register a number can be loaded into, so the left
+; one is loaded there and swapped into the ARG: loading the right one
+; then leaves the ARG alone.)
+LEFTRIGHT:      ldx     #R0
+                jsr     VAL2FAC
+                jsr     WSWAP
+                ldx     #R1             ; (falling into VAL2FAC)
 ; Load the number in the register at X (R0 or R1) into the FAC.  A type
 ; error if it isn't a number.
 VAL2FAC:        lda     0,x
@@ -379,24 +357,23 @@ VAL2FAC:        lda     0,x
                 jmp     MOVFM           ; (A low, Y high)
 @int:           jmp     INT2FAC
 
-; A (low), Y = where the payload of the object that the register at X
-; points to starts, after its header.  (X may be any zero-page address
-; whose next two bytes are the pointer: GROW passes PTR1 - 1.)  Keeps X.
-PAYLD:          ldy     2,x
-                lda     1,x
-                clc
-                adc     #HDRLEN
-                bcc     @1
-                iny
-@1:             rts
+; The routines of fp.s, each FAC = ARG op FAC, indexed by X in FLOATOP.
+FOPTAB:         .word   WFADD, WFSUB, WFMUL, DIVIDE
+FOPJMP:         jmp     (FOPTAB,x)
 
+; Do a floating-point operation on R0 and R1: X is 0 (+), 2 (-), 4 (*)
+; or 6 (/).  The result goes in R0 (FAC2VAL, which it falls into).  (Both
+; must be numbers: VAL2FAC gives a type error otherwise.)
+FLOATOP:        phx
+                jsr     LEFTRIGHT
+                plx
+                jsr     FOPJMP
 ; Make the FAC a value in R0: an integer if it is a whole number in the
 ; integer range, otherwise a new float on the heap (which may collect:
 ; the FAC is not touched by the collector).
 FAC2VAL:        jsr     FACINT          ; C set: the integer is in IV
-                bcc     @float
-                jmp     IVTOR0
-@float:         lda     #HDRLEN + 4     ; header and a 4-byte float
+                bcs     IVTOR0
+                lda     #HDRLEN + 4     ; header and a 4-byte float
                 sta     T0
                 stz     T1
                 lda     #TG_FLOAT
@@ -406,29 +383,37 @@ FAC2VAL:        jsr     FACINT          ; C set: the integer is in IV
                 tax                     ; MOVMF wants X low, Y high
                 jmp     MOVMF
 
-; Do a floating-point operation on R0 and R1: X is 0 (+), 2 (-), 4 (*)
-; or 6 (/).  The result goes in R0.  (Both must be numbers: VAL2FAC
-; gives a type error otherwise.)
-FLOATOP:        phx
-                jsr     LEFTRIGHT
-                plx
-                jsr     @call
-                bra     FAC2VAL
-@call:          jmp     (FOPTAB,x)
-; The routines of fp.s, each FAC = ARG op FAC, indexed by X above.
-FOPTAB:         .word   WFADD, WFSUB, WFMUL, DIVIDE
-
-; Left operand (R0) in the ARG and in TMPF, right operand (R1) in the FAC.
-; (The FAC is the only register a number can be loaded into, so the left
-; one goes through TMPF to the ARG.)
-LEFTRIGHT:      ldx     #R0
-                jsr     VAL2FAC
-                ldx     #TMPF
-                jsr     MOVMFZ
-                ldx     #R1
-                jsr     VAL2FAC
-                lda     #TMPF
-                jmp     LOADZ
+; (Here, after FAC2VAL, so that it can branch to IVTOR0.)
+;
+; Copy a register to R0 (ENVTOR0, IVTOR0, R2TOR0, R1TOR0), or the register
+; at X to the one at Y (MOVR: X and Y are zero-page addresses, and any
+; 3 bytes can be copied this way).
+; Each entry loads X and then skips the following LDX instructions: the
+; $2C is the opcode of BIT absolute, which swallows the next LDX # (2
+; bytes) as its operand and only reads memory, changing nothing but the
+; flags.  (Each $2C reads an address $xxA2, where xx is the next register:
+; not the I/O page.)
+                .assert IV < $C0 && R2 < $C0 && R1 < $C0, error, "BIT of I/O"
+ENVTOR0:        ldx     #ENV            ; R0 = the global environment
+                .byte   $2C             ; (each skips the next LDX)
+IVTOR0:         ldx     #IV             ; R0 = IV (a value built there)
+                .byte   $2C
+R2TOR0:         ldx     #R2
+                .byte   $2C
+R1TOR0:         ldx     #R1
+                ldy     #R0
+; There is no STA zp,Y, so the stores use absolute,Y addressing ("a:")
+; on the zero-page address.
+; HOT: 4% of the time in making garbage, and 1% or more in every
+; benchmark profiled.  Measure before making it slower
+; (docs/implementation.md, "Speed").
+MOVR:           lda     0,x
+                sta     a:0,y
+                lda     1,x
+                sta     a:1,y
+                lda     2,x
+                sta     a:2,y
+                rts
 
 ; ---------------------------------------------------------------------------
 ; Strings.  A view of a string is a pointer and a 16-bit length: SA and
@@ -582,8 +567,7 @@ NEWSTR:         ldy     #TG_STR
                 beq     @short
                 ldy     #TG_LSTR        ; 256 or more: a 2-byte length
                 inx
-@short:         phx                     ; (the offset, and under it the
-                phy                     ; tag)
+@short:         phx                     ; (the offset; Y keeps the tag)
                 txa                     ; T0, T1 = the size: the offset
                 clc                     ; of the characters plus CNT
                 adc     CNT
@@ -593,7 +577,7 @@ NEWSTR:         ldy     #TG_STR
                 sta     T1
                 bcc     @fits
                 jmp     MEMERR          ; (over 64K)
-@fits:          pla                     ; the tag
+@fits:          tya                     ; the tag
                 jsr     ALLOCH
                 ldy     #HDRLEN         ; the length, after the header
                 lda     CNT
