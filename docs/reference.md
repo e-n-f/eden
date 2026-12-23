@@ -19,7 +19,7 @@ A program that uses only the first works in both. In plain Eden, a function of `
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
 what to cut. The ROM language is about 11,800 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 127 bytes are free, in pieces (57 of them in
+ROM and the Monitor's free blocks; about 84 bytes are free, in pieces (14 of them in
 $D000–$F7FF). EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
@@ -127,7 +127,7 @@ At the prompt:
 | boolean | `true`, `false` | `true`, `false` |
 | null | `null` | `null` |
 | list | `[1, "a", [2]]` | `[1, "a", [2]]` |
-| dict | `{"a": 1, "b c": 2, 7: true}` | on rows of its own, `{`, then its entries indented, then `}` (`{}` if empty) |
+| dict | `{"a": 1, "b c": 2, 7: true}` | as written (`{}` if empty); on rows of its own as a list is (below) |
 | function | `(x) => x * 2` | its own text: `(x) => x * 2`, with rows broken to fit (below) |
 
 **Numbers.** Integers run from -65536 to 65535. A result outside that range, or a
@@ -179,14 +179,17 @@ statement: `let d = {for …}` works, a bare `{for …}` at the prompt doesn't.
 Dict keys may be any value, and a key is an expression like any other, so a string
 key needs its quotes: `{"a": 1}`, while `{k: 1}` uses the value of `k`. Dicts keep
 their keys in the order added, except that removing a key moves the last key into its
-place. A dict with entries prints on rows of its own, indented inside any brackets
-around it, and a list that takes more than one row ends with its `]` on a row of its
-own too:
+place. Lists and dicts print by the same rules. An item of a list, or an entry of a
+dict, whose value is itself a list, a dict or a function starts a new row (the first too, right
+after the `[` or `{`), indented two spaces for each bracket open; other items stay on
+the row. A list or dict that takes more than one row ends with its `]` or `}` on a row
+of its own:
 
 ```
 >[1, {"a": 2, "b": [3]}]
-[1, {
-    "a": 2, "b": [3]
+[1,
+  {"a": 2,
+    "b": [3]
   }
 ]
 ```

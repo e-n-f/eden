@@ -266,10 +266,10 @@ MEASURE:        bit     LMEAS           ; (measuring: it fits, and MLIM
                 jsr     ROWROOM         ; MLIM = the room left, less Y
                 cmp     #64             ; (64 or more: it fits, if it
                 bcs     MFITQ           ; can't break its own rows)
-                sec
-                sbc     MLIM
-                beq     MEARTS          ; (none: C set)
+                clc                     ; (less 1: C clear if there is
+                sbc     MLIM            ; none)
                 bcc     MFULL
+                inc     a
                 sta     MLIM
                 ldx     #LSAVEN - 1     ; push them, the last first
 @push:          ldy     LSAVES,x
@@ -304,10 +304,9 @@ MGO:            jmp     (T0)
 ; COUT while MEASURE measures: CSW points here.  It prints nothing, and
 ; counts down the room left; at none, the text doesn't fit.
 LCOUNT:         dec     MLIM
-                bne     MGORTS
-                sec                     ; it doesn't fit
-                bcs     MEND
-MGORTS:         rts
+                bne     MEARTS
+MNOFIT:         sec                     ; it doesn't fit (also from
+                bcs     MEND            ; PRVCHK, main.s)
 
         .pushseg
         .segment "LANG2"                ; (for room)

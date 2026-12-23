@@ -515,9 +515,10 @@ the row then ends the statement, as the lexer reads it back), indenting each row
 spaces for each bracket open (the lister counts them in `LDEP` as it lists each bracket, with a bit
 for each in `LBLK`: 1 for a block). A function inside a list or dict
 is indented inside it too: `PRLIST` counts its brackets in `LDEP`, which
-the lister starts from. A dict with entries starts a row (`LBREAK`) before
-its first key, and a list or dict that took more than one row (`LBREAK`
-counts them in `LROWS`) ends with its `]` or `}` on a row of its own. The `)` of an `if`'s or a `for`'s header (a
+the lister starts from. An item (in a dict, a key) whose value is a list,
+a dict or a function (`NESTQ`: tags $A0–$C0) starts a row (`LBREAK`, or `COMMA` with C set), and
+a list or dict that took more than one row (`LBREAK` counts them in
+`LROWS`) ends with its `]` or `}` on a row of its own. The `)` of an `if`'s or a `for`'s header (a
 bit for each bracket in `LHB`, 1 for those; `LHF` marks the keyword
 before) is followed by a space, and what follows starts an expression,
 so `[for (x in l) -x]` doesn't list as `(x in l) - x`. Otherwise it breaks rows only after
@@ -526,7 +527,7 @@ that what it prints reads back as the same code: at each such place it
 measures what comes before the next one, and starts a new row if that
 doesn't fit. `PRLIST` likewise measures each item after the first (in
 a dict, a key and its value) before its `, `, and puts `,` and a new row
-in its place if it doesn't fit; `PRQSTR` splits a string that doesn't
+in its place if it doesn't fit. `PRQSTR` splits a string that doesn't
 (`QSPLIT`), asking only for the characters printed with fewer than 8
 columns left: a character is at most 4 columns (`\xHH`), so it counts
 down how many surely have more (`QCNT`). The room on a row is the same question everywhere
@@ -543,7 +544,10 @@ the printing moves (`LSAVES`: the lister's state, `PRLIST`'s `IDX` and
 saved on the stack and put back. So measuring a long item costs no more
 than a row of it. When `LBREAK` would start a new row, what comes
 before fits, and it returns the same way. Measuring is never nested:
-while it measures, `MEASURE` says it fits. Nor does it measure with 64
+while it measures, `MEASURE` says it fits. An error while it measures
+(Ctrl-C, or "too complex") finds the output going to the counter:
+`OUTRST`, which every error calls, sends it back to the screen
+(`SETVID`). Nor does it measure with 64
 columns or more left, which happens only in `to.str`'s rows: what can't
 break its own rows is shorter than that, and measuring every item there
 made `to.str` of a list about a third slower.

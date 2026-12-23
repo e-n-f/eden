@@ -48,6 +48,7 @@ IN      = $0200                         ; GETLN's input buffer: the row
                                         ; being lexed, zero-terminated
 
 HOME    = $FC58                         ; clear the screen, cursor top left
+SETVID  = $FE93                         ; output to the screen (CSW)
 SETTXT  = $FB39                         ; text, the whole screen as the
                                         ; window, the cursor on the bottom
 LOWSCR  = $C054                         ; text or graphics page 1

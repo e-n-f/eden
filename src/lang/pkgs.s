@@ -455,9 +455,14 @@ NORMAL:         lda     #$FF
 ; Put output back where it was, if to.str was capturing it (and an error
 ; may have stopped it).  SAVCSW's high byte is 0 when nothing is captured
 ; (no output routine is in page 0).  CAPCOL goes back to 0.  Keeps X
-; and Y.
+; and Y, but after an error while MEASURE measured (listing.s): then
+; the output goes to its counter, so it goes back to the screen
+; (SETVID), and LMEAS's bit 7 is cleared (LOOP clears the rest).
 OUTRST:         stz     CAPCOL          ; (no row is being captured)
-                lda     SAVCSW + 1
+                lsr     LMEAS           ; (C set: measuring)
+                bcc     @cap
+                jsr     SETVID
+@cap:           lda     SAVCSW + 1
                 beq     @rts
                 sta     CSW + 1
                 lda     SAVCSW
