@@ -526,7 +526,10 @@ that what it prints reads back as the same code: at each such place it
 measures what comes before the next one, and starts a new row if that
 doesn't fit. `PRLIST` likewise measures each item after the first (in
 a dict, a key and its value) before its `, `, and puts `,` and a new row
-in its place if it doesn't fit; `PRQSTR` splits a string that doesn't
+in its place if it doesn't fit. A dict's entry that starts a new row,
+or whose value is long (`PRWIDE`: the room on the row before it less
+the room after it, 16 or more), sets bit 7 of the bracket `PRLIST`
+keeps on the stack, and then the next entry starts a new row too; `PRQSTR` splits a string that doesn't
 (`QSPLIT`), asking only for the characters printed with fewer than 8
 columns left: a character is at most 4 columns (`\xHH`), so it counts
 down how many surely have more (`QCNT`). The room on a row is the same question everywhere

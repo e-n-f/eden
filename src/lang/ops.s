@@ -380,12 +380,17 @@ PRLIST:         jsr     LISTINFO
                 bne     @comma
                 bcs     @first          ; a list's first: no separator
                 jsr     LBREAK          ; a dict's first key starts a
-                bra     @key            ; row, so a dict with any entries
+                bra     @first          ; row, so a dict with any entries
                                         ; takes rows of its own (and its
                                         ; } one: @end)
-@colon:         lda     #':'
+@colon:         lda     #':'            ; a dict's value
                 jsr     PRCHSP
-                bra     @first
+                jsr     PRWIDE          ; (C set: a long one)
+                bcc     @next
+                pla                     ; the next starts a row
+                ora     #$80
+                pha
+                bra     @next
 @comma:         bcc     @dict           ; (C clear, from the LSR: a key)
                 lda     #<MITEM         ; a list's: measure the next item
                 ldx     #>MITEM
@@ -402,9 +407,9 @@ PRLIST:         jsr     LISTINFO
 ; (inside one the end of a row reads back as a space: SEMIQ, lex.s).
 ; A dict's entry after the first: on a new row if the last asked for one
 ; (the bracket's bit 7), else if it doesn't fit (measuring the key and
-; the value).  An entry that starts a new row, or whose key is long (16
-; columns or more, or on rows of its own), asks for the next to start
-; one too, so that it has its row to itself.
+; the value).  An entry that starts a new row, or whose value is long
+; (16 columns or more, or on rows of its own: @colon), asks for the next
+; to start one too, so that it has its row to itself.
 @dict:          pla                     ; the bracket: C = bit 7, a new
                 cmp     #$80            ; row asked for (and cleared)
                 and     #$7F
@@ -419,12 +424,7 @@ PRLIST:         jsr     LISTINFO
                 ora     #$80            ; row too (C is still set)
                 pha
 @dsep:          jsr     COMMA           ; (C set: break the row first)
-@key:           jsr     PRKEY           ; (C set: a long key)
-                bcc     @next
-                pla                     ; the next starts a row
-                ora     #$80
-                pha
-                bra     @next
+                bra     @first
 ; (A dict's bracket may have bit 7 set: PRCH sets it anyway.)
 @end:           dec     LDEP
                 pla                     ; the bracket
@@ -440,14 +440,14 @@ PRLIST:         jsr     LISTINFO
 
         .pushseg
         .segment "LANG"                 ; (for room)
-; Print a dict's key, IDX, for PRLIST.  C set if it is long: 16 columns
-; or more (the room on the row before it less the room after it), or
-; on rows of its own (a lot more room after it).
 ; Print a '"' (PRQSTR).
 QUOTE:          lda     #'"'
                 jmp     PRCH
 
-PRKEY:          jsr     ROWROOM
+; Print a dict's value, IDX, for PRLIST.  C set if it is long: 16
+; columns or more (the room on the row before it less the room after
+; it), or on rows of its own (a lot more room after it).
+PRWIDE:          jsr     ROWROOM
                 pha
                 jsr     PRITEM
                 jsr     ROWROOM

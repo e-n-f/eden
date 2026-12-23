@@ -614,6 +614,17 @@ too, after a `,` instead of the screen wrapping it mid-number. And as
 the lister breaks `to.str`'s rows, `os.save`'s breaking routine and
 its state went from EDEN.SYSTEM's resident part, 61 bytes.
 
+**A dict's long entries on rows of their own.** In a dict, an entry
+that had to start a new row, or whose value is long (a list that broke
+into rows, say), now has its row to itself: the next entry starts a
+new row too, so that what follows a long entry isn't lost at the end of
+its last row. "Long" is cheap to find: the room on the row before the
+value less the room after it, 16 or more (a value that broke into rows
+leaves more room after it, and so counts too). The flag for the next
+entry is bit 7 of the bracket `PRLIST` keeps on the stack, which `PRCH`
+sets anyway when it prints the closing one. 54 bytes, leaving 3 in
+$D000–$F7FF; the width check is 28 of them.
+
 ## Counting and ranges in `for (x in …)`, `join` in place of `slice`
 
 *Done.* `for (let i = 0; i < n; i += 1)` parses and runs three
