@@ -19,7 +19,7 @@ A program that uses only the first works in both. In plain Eden, a function of `
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
 what to cut. The ROM language is about 11,800 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 323 bytes are free, in pieces (255 of them in
+ROM and the Monitor's free blocks; about 293 bytes are free, in pieces (225 of them in
 $D000–$F7FF). EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
@@ -264,6 +264,7 @@ string gives a one-character string.
 | `for (x in n) { … }` | counts: `x` is 0, 1, … up to `n - 1` (`n` a whole number) |
 | `for (x in b, n) { … }` | counts from `b`: `x` is `b`, `b + 1`, … up to `n - 1` |
 | `for (x in b, c) { … }` | as `for (x in c)`, but from position `b` to the end: it skips the first `b` values, characters or keys |
+| `for (n) { … }` | any of the four above without `x in`: `for (10)` runs the body 10 times, `for (2, 10)` 8 times, `for (l)` once for each of `l`'s values |
 | `break`, `continue` | in a loop |
 | `return expr` | in a function; `return` alone returns null |
 | `{ … }` | a block |

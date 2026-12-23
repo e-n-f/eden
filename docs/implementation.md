@@ -333,6 +333,14 @@ unknown name error: reading a name, `op=` (which reads first), and a
 `for`'s variable (`SETVAR`). 29 bytes, and nothing on the paths that
 find a variable already known.
 
+**`for (c)`**, with no variable: when `FOR`'s init statement is an
+expression (`QUIET` 0) followed by `)` or `,`, its value is the
+collection or the start. `FOR` pushes null under it, where `FORIN`
+expects the name, and goes on into `FORIN` after its `EXPR1`
+(`FORVAL`). `FORIN` sets the variable only when there is a name there
+(a `CMP`/`BNE` on the tag `PEEKY` leaves in A: 4 cycles a pass in the
+other loops). 30 bytes.
+
 **Block scope** costs nothing at run time. A block, or a `for` with its
 header, notes where its names start in `SCOPES` (`BBASE`, `SCOPEIN`) and
 at its end points them at an empty name (`SCOPEOUT`), so they can't be

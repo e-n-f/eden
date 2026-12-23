@@ -754,6 +754,42 @@ g(["p"])
                                       ^
 ?syntax error'
 
+# for (coll) and for (start, coll): no variable (FOR pushes null in the
+# name's place, and FORIN sets nothing).  An assignment, or a boolean,
+# isn't a count.
+check "for without a name" 'let c = 0\nfor (10) {LBRACE} c += 1 {RBRACE}\nc\n[for (2, 5) "x"]\nfor ("ab") {LBRACE}\nfor (let i in 3) {LBRACE} c += i {RBRACE}{RBRACE}\nc\nfor (9) {LBRACE}\nc += 5; if (c > 20) {LBRACE} break {RBRACE}{RBRACE}\nc\n' \
+'>let c = 0
+>for (10) { c += 1 }
+>c
+10
+>[for (2, 5) "x"]
+["x", "x", "x"]
+>for ("ab") {
++  for (let i in 3) { c += i }}
+>c
+16
+>for (9) {
++  c += 5; if (c > 20) { break }}
+>c
+21' 12
+
+check "for without a name, listed" 'let c = 5\nlet f = () => {LBRACE} for (2) {LBRACE} c = 0 {RBRACE} {RBRACE}\nf\nf(); c\nfor (c = 3) 1\n{^X}for (true) {LBRACE} 1 {RBRACE}\n' \
+'>let c = 5
+>let f = () => { for (2) { c = 0 } }
+>f
+() => {
+  for (2) {
+    c = 0
+  }
+}
+>f(); c
+0
+>for (c = 3) 1
+           ^
+?syntax error
+>for (true) { 1 }
+?type error' 12
+
 check "for in" 'let l = []\nfor (let x in [1, 2, 3]) {LBRACE}\nl.push(x * x) {RBRACE}\nl
 {WAIT}let d = {LBRACE}"a": 1, "b": 2{RBRACE}\nfor (let k in d) {LBRACE} l.push(k) {RBRACE}\nl
 {WAIT}let x = 0\nfor (x in "hi") {LBRACE} l.push(x) {RBRACE}\nl.length()

@@ -15,14 +15,14 @@
       x.menu()
     },
     "dashes": (x) => {
-      for (let i in 40) {
+      for (40) {
         con.write("-")
       }
     },
     "blank": (x, row) => {
       "Clear a row of the text screen, and go to its start."
       con.at(0, row)
-      for (let i in 39) {
+      for (39) {
         con.write(" ")
       }
       con.at(0, row)
@@ -353,7 +353,7 @@
       }
       for (let f in l) {
         con.write(f)
-        for (let i in f.length(), 20) {
+        for (f.length(), 20) {
           con.write(" ")
         }
       }
