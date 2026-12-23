@@ -318,8 +318,8 @@ TSTRP:          stz     JOINF           ; (to.str, not a.join)
 ; ["a", 1].join() is "a1" ("" for none).  It is to.str's capture, two
 ; passes and all (TSTR), printing each element (JALL) in place of one
 ; value.  (Here, to share TSTRP's JMP TSTR.)
-LJOIN:          lda     #$80
-                sta     JOINF
+LJOIN:          sec                     ; (JOINF's bit 7: a.join)
+                ror     JOINF
 TSTRJ:          jmp     TSTR
         .popseg
 
