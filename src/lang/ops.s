@@ -376,12 +376,12 @@ PRLIST:         jsr     LISTINFO
                 bcs     @colon          ; (odd: a value; even, C clear:
                                         ; a key)
 ; A list's item, or a dict's key.  If the item (the key's value, the
-; next element) is a list or dict, it starts a new row, the first too;
+; next element) is a list, a dict or a function, it starts a new row, the first too;
 ; else the first follows the bracket, and the others follow a ", ", or
 ; a "," and a new row if they don't fit (measuring the item, or the key
 ; and the value).
-@list:          jsr     NESTQ           ; (Z set: a list or dict)
-                beq     @nest
+@list:          jsr     NESTQ           ; (C clear: a list, dict or
+                bcc     @nest           ; function)
                 lda     IDX             ; the first: no separator
                 ora     IDX + 1
                 beq     @first
@@ -432,8 +432,9 @@ PRLIST:         jsr     LISTINFO
 QUOTE:          lda     #'"'
                 jmp     PRCH
 
-; For PRLIST: Z set if item IDX of the list at OBJ (C set), or the value
-; after it, IDX + 1 (C clear: a dict's key), is a list or a dict.
+; For PRLIST: C clear if item IDX of the list at OBJ (C set), or the
+; value after it, IDX + 1 (C clear: a dict's key), is a list, a dict or
+; a function (TG_LIST, TG_DICT and TG_FUNC: $A0, $B0, $C0).
 NESTQ:          ldy     #0
                 bcs     @tag
                 ldy     #3              ; (the next element)
@@ -441,8 +442,9 @@ NESTQ:          ldy     #0
                 jsr     ELEMAT
                 ply
                 lda     (PTR2),y        ; its tag
-                and     #<~(TG_LIST ^ TG_DICT)
-                cmp     #TG_LIST
+                sec
+                sbc     #TG_LIST
+                cmp     #TG_FUNC - TG_LIST + 1
                 rts
 
         .popseg

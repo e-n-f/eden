@@ -19,7 +19,7 @@ A program that uses only the first works in both. In plain Eden, a function of `
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
 what to cut. The ROM language is about 11,800 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 85 bytes are free, in pieces (15 of them in
+ROM and the Monitor's free blocks; about 84 bytes are free, in pieces (14 of them in
 $D000–$F7FF). EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
@@ -180,7 +180,7 @@ Dict keys may be any value, and a key is an expression like any other, so a stri
 key needs its quotes: `{"a": 1}`, while `{k: 1}` uses the value of `k`. Dicts keep
 their keys in the order added, except that removing a key moves the last key into its
 place. Lists and dicts print by the same rules. An item of a list, or an entry of a
-dict, whose value is itself a list or a dict starts a new row (the first too, right
+dict, whose value is itself a list, a dict or a function starts a new row (the first too, right
 after the `[` or `{`), indented two spaces for each bracket open; other items stay on
 the row. A list or dict that takes more than one row ends with its `]` or `}` on a row
 of its own:

@@ -515,8 +515,8 @@ the row then ends the statement, as the lexer reads it back), indenting each row
 spaces for each bracket open (the lister counts them in `LDEP` as it lists each bracket, with a bit
 for each in `LBLK`: 1 for a block). A function inside a list or dict
 is indented inside it too: `PRLIST` counts its brackets in `LDEP`, which
-the lister starts from. An item (in a dict, a key) whose value is a list
-or a dict (`NESTQ`) starts a row (`LBREAK`, or `COMMA` with C set), and
+the lister starts from. An item (in a dict, a key) whose value is a list,
+a dict or a function (`NESTQ`: tags $A0–$C0) starts a row (`LBREAK`, or `COMMA` with C set), and
 a list or dict that took more than one row (`LBREAK` counts them in
 `LROWS`) ends with its `]` or `}` on a row of its own. The `)` of an `if`'s or a `for`'s header (a
 bit for each bracket in `LHB`, 1 for those; `LHF` marks the keyword

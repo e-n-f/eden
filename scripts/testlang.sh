@@ -892,7 +892,9 @@ let nb = () => {LBRACE} 1 {RBRACE}; [nb()]
 +  for (let x in l) { s += x }
 +  return s }
 >sum([1, 2, 3]); [sq, sum([])]
-[(x) => x * x, 0]
+[
+  (x) => x * x, 0
+]
 >let o = {"i": (k) => k + 1}; o.i(4)
 5
 >let nb = () => { 1 }; [nb()]
@@ -1567,7 +1569,8 @@ k
 '>let d = [(a) => {
 +    return a }, 3]
 >d
-[(a) => {
+[
+  (a) => {
     return a
   }, 3
 ]
@@ -1589,14 +1592,16 @@ c[0].w(0)
 '>let c = [{"w": (s) => {
 +      return 1 }, "v": 2}]
 >c = [
-+  {"w": (s) => {
++  {
++    "w": (s) => {
 +      return 1
 +    }, "v": 2
 +  }
 +]
 >c
 [
-  {"w": (s) => {
+  {
+    "w": (s) => {
       return 1
     }, "v": 2
   }

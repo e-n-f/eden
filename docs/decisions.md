@@ -616,14 +616,16 @@ its state went from EDEN.SYSTEM's resident part, 61 bytes.
 
 **A list or a dict in a list or a dict starts a row.** Lists and dicts
 break by one rule, from the same code: an item (in a dict, a key) whose
-value is a list or a dict starts a new row, the first too, and other
+value is a list, a dict or a function starts a new row, the first too, and other
 items stay on the row as long as they fit. A list or dict that took
 more than one row ends with its bracket on a row of its own. So a short
 dict prints on one row, as a list does, and nesting shows at a glance.
 Looking at the value's tag is cheaper than measuring the item's width,
 which was tried first (a new row after an item of 16 columns or more):
 that kept a flag in the bracket's bit 7 and needed the room before and
-after each item. 11 bytes fewer than that, leaving 15 in $D000–$F7FF.
+after each item. 10 bytes fewer than that, leaving 14 in $D000–$F7FF.
+A new row after every `[` and `{` would save only a few bytes more,
+but `[1, 2]` would then take three rows.
 
 As each item is now measured, a Ctrl-C (or a "too complex" error) was
 likely to come while `MEASURE` measured, with the output going to its
