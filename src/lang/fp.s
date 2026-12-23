@@ -377,12 +377,11 @@ MD2:            stx     M1 + 2
                 pla                     ; underflow: zero
                 pla
                 bcc     NORMX
+OVCHK:          bmi     OVFL            ; (C set)
 MD3:            eor     #$80
                 sta     X1
                 ldy     #$17
                 rts
-OVCHK:          bpl     MD3
-                bra     OVFL
 ; FAC = ARG * FAC
 ; Shift and add, 24 times: the product builds up in M1 (MD2 clears it),
 ; and the multiplier, |FAC|'s mantissa, is in E.  Each RTLOG1 shifts the
