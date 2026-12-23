@@ -572,18 +572,23 @@ FOR:            jsr     NEXTLP          ; past "for (" (A = TOK)
                 stz     STMTOK          ; set if init is "name" before in
                 cmp     #T_SEMI
                 beq     @semi           ; no init
-                cmp     #T_IN           ; for (in coll): no variable, so
-                bne     @init           ; null in the name's place
-                jsr     ENULL
-                jsr     PUSHV
-                bra     FORIN
-@init:
                 jsr     STMT            ; the init (not a block)
                 bcs     SYN2
                 lda     TOK
                 cmp     #T_IN
+                beq     @in
+                cmp     #T_RP           ; for (coll) or for (start, coll):
+                beq     @bare           ; an expression alone, then ) or ,
+                cmp     #T_COMMA
                 bne     @semi
-                lda     STMTOK          ; in after a name or "let name"
+@bare:          lda     QUIET           ; (not an assignment: SEMIHERE
+                bne     @semi           ; finds the ) or , a syntax error)
+                jsr     R0TOR1          ; null in the name's place, under
+                jsr     ENULL           ; the value, and on in FORIN
+                jsr     PUSHV           ; (with the value in R0, as after
+                jsr     R1TOR0          ; its EXPR1)
+                bra     FORVAL
+@in:            lda     STMTOK          ; in after a name or "let name"
                 bne     FORIN           ; (after anything else, SEMIHERE
                                         ; finds the in a syntax error)
 @semi:          jsr     SEMIHERE        ; the condition
@@ -629,8 +634,9 @@ FOR:            jsr     NEXTLP          ; past "for (" (A = TOK)
                 pla
                 rts
 
-; FORIN: for (name in coll) block, or for (name in start, coll) block,
-; or either without the name (FOR pushes null in its place).
+; FORIN: for (name in coll) block, or for (name in start, coll) block;
+; or (FORVAL, with the collection or start in R0) for (coll) block or
+; for (start, coll) block, with no name: FOR pushes null in its place.
 ; The name is on the value stack (as a TG_NAME value, pushed by POSTFIX
 ; or by STMT's let), and the current token is in.  The position in the
 ; collection (an integer: start, or 0) and the collection are pushed
@@ -642,7 +648,7 @@ FOR:            jsr     NEXTLP          ; past "for (" (A = TOK)
 ; read through.
 FORIN:          jsr     NEXT            ; past in
                 jsr     EXPR1           ; the collection, or the start
-                jsr     COMMAQ          ; (past a ,)
+FORVAL:         jsr     COMMAQ          ; (past a ,)
                 beq     @from
                 jsr     R0TOR1          ; (the collection)
                 stz     R0              ; position 0
@@ -666,7 +672,7 @@ FORIN:          jsr     NEXT            ; past in
                 ldy     #8              ; (R1 = the name, the value
                 jsr     PEEKY           ; whose last byte is 8 from the
                 cmp     #TG_NAME        ; top; A = its tag; null: there
-                bne     @run            ; is none, for (in coll))
+                bne     @run            ; is none, for (coll))
                 jsr     R0TOR1
                 jsr     NAMEABS         ; (an address again: dicts.s)
                 jsr     SETVAR

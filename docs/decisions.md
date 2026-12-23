@@ -709,16 +709,22 @@ The parser decides (`RESOLVE` marks such a name), and only plain
 assignment (`SETNEW`) acts on the mark, so finding a variable that is
 already known costs nothing more.
 
-## `for (in n)`: a loop with no variable
+## `for (n)`: a loop with no variable
 
 To run something `n` times, a counter had to be named, declared and then
-never used: `for (let i in 10) { … }`. Now the name can be left out:
-`for (in 10) { … }`, and likewise with a start (`for (in 2, 10)`) and
-over a collection (`for (in l)`, once for each element). It is
+never used: `for (let i in 10) { … }`. Now `x in` can be left out:
+`for (10) { … }`, and likewise with a start (`for (2, 10)`) and
+over a collection (`for (l)`, once for each element). It is
 listed as typed. A loop's variable is usually a temporary; with no name
 there is nothing to make up, and nothing to declare or leave behind.
 
-The cost is 16 bytes and 4 cycles a pass in loops with a variable, which
+`for (in 10)` was tried first, and dropped for this: the `in` says
+nothing once there is no name before it. `for (x < 10)` reads like Go's
+while loop, but a boolean isn't a count or a collection, so it is a
+type error rather than a surprise; `for (; cond;)` is the while loop.
+An assignment there (`for (x = 3)`) is a syntax error.
+
+The cost is 30 bytes and 4 cycles a pass in loops with a variable, which
 check for one.
 
 ## Counting and ranges in `for (x in …)`, `join` in place of `slice`
