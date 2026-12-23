@@ -253,9 +253,8 @@ STRCHAR:        jsr     SAIDX
 ; R0 = the 1-character string with code A.
 CHR1:           sta     R0 + 1
                 lda     #TG_STR0 + 1
-                sta     R0
-                stz     R0 + 2          ; (unused payload byte: 0)
-                rts
+                jmp     R0TAG           ; (and the unused payload byte: 0;
+                                        ; ECONST's tail, expr.s)
 NOTSTR:         jmp     TYPERR
 
 ; Move SA on by IDX.  C clear.

@@ -553,13 +553,13 @@ ESTR:           jsr     ESTRVIEW
 ; N_NULL to C_NULL and the packages to C_CON...C_GR ($0F down to $0A),
 ; all TG_CONST values.  ENULL: R0 = null.  ECONST: R0 = the TG_CONST
 ; value with payload A.  The ".byte $2C" skips ENULL's LDA (a BIT of
-; $00A9).
+; $00A9).  (R0TAG: R0's tag = A, and its high byte 0, for CHR1, lists.s.)
 EKW:            eor     #N_NULL ^ C_NULL ; true, false, null, packages
                 .byte   $2C             ; (skip the LDA)
 ENULL:          lda     #C_NULL
 ECONST:         sta     R0 + 1
                 lda     #TG_CONST
-                sta     R0
+R0TAG:          sta     R0
                 stz     R0 + 2
                 rts
 
