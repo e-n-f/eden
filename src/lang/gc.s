@@ -292,8 +292,8 @@ UNTHR:          jsr     PLACEHK
                 sta     GQ
                 iny
                 lda     (GV),y
-                sta     GQ + 1
-                ldy     #2              ; the next link goes in the header
+                sta     GQ + 1          ; the next link goes in the header
+                                        ; (Y = 2: 3 bytes)
 @link:          lda     (GQ),y
                 sta     (GV),y
                 dey
@@ -356,26 +356,23 @@ FIELDS:         lda     (GP)
                 bcc     @rts            ; hold none,
                 and     #TG_BYTES ^ TG_BLK
                 bne     @rts            ; nor do blocks of bytes ($F2)
-                lda     GP              ; GQ = the first value, after the
-                clc                     ; header
-                adc     #HDRLEN
-                sta     GQ
-                lda     GP + 1
-                adc     #0
+                .assert HDRLEN = 3, error, "FIELDS: HDRLEN"
+                lda     GP              ; GQ = GP, the header, which is
+                sta     GQ              ; the size of a value: the first
+                lda     GP + 1          ; value is the next one
                 sta     GQ + 1
-@loop:          lda     GQ              ; until GQ reaches GE
-                cmp     GE
-                lda     GQ + 1
-                sbc     GE + 1
-                bcs     @rts
-                jsr     CALLGV
-                lda     GQ              ; the next value
+                bra     @next
+@loop:          jsr     CALLGV
+@next:          lda     GQ              ; the next value
                 clc
                 adc     #3
                 sta     GQ
-                bcc     @loop
+                bcc     @1
                 inc     GQ + 1
-                bra     @loop
+@1:             cmp     GE              ; until GQ reaches GE (A is GQ's
+                lda     GQ + 1          ; low byte)
+                sbc     GE + 1
+                bcc     @loop
 @rts:           rts
 
 ; GE = the end of the object at GP (one past its last byte), from its
