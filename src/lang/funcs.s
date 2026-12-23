@@ -593,7 +593,7 @@ NAMEPOS:        ldy     #HDRLEN         ; the length
 
         .pushseg
         .segment "LANG"                 ; (for room)
-; GLOBAL: find the global named R1, as LOOKUP (dicts.s) does (OBJ = the
+; GLOBAL: find the global named R1, as LOOKUP (lists.s) does (OBJ = the
 ; dict it is in, IDX = its key's entry; undeclared name if there is
 ; none), and if it is in the global dict itself, remember the entry in
 ; the code (LOCAL).  Its entry never changes, since nothing is ever

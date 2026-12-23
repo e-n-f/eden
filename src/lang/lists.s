@@ -22,6 +22,23 @@
 ; a new block).  A dict is laid out the same way for its first two
 ; fields (dicts.s), so everything here works on a dict's entries too.
 
+; R0 = a new, empty dict (dicts.s).  (Here, to fall into LISTINFO.)
+NEWDICT:        lda     #TG_DICT
+; R0 = a new list or dict (type A; both are LISTSIZE bytes): no values,
+; and no block.  OBJ points at it too, and LEN = 0 (LISTINFO).  ALLOCH
+; zeroes it, so the count is the integer 0 already; the block is made
+; null (TG_CONST, C_NULL = 0).
+                .assert DICTSIZE = LISTSIZE, error, "NEWOBJ: one size"
+                .assert C_NULL = 0, error, "NEWOBJ: null"
+NEWOBJ:         ldx     #LISTSIZE
+                stx     T0
+                stz     T1
+                jsr     ALLOCR0         ; R0 = it
+                lda     #TG_CONST       ; no block: null
+                ldy     #L_BLK
+                sta     (PTR1),y        ; (then LISTINFO, just after: OBJ
+                                        ; = it, and LEN = 0)
+
 ; R0 is a list: OBJ points at it, LEN is its length.
 ; HOT: 1.5% of the time in making garbage.  Measure before making it
 ; slower (docs/implementation.md, "Speed").
@@ -48,7 +65,7 @@ SETLEN:         ldy     #L_LEN + 1
 
 ; PTR2 = 3 * IDX: the offset of value IDX in a block (after its header),
 ; or the bytes of IDX values.  Bits past 16 are lost.  A = PTR2's high
-; byte (GROW uses that).
+; byte (APPEND, dicts.s, uses that, growing a block).
 ; HOT: 3% of the time in making garbage (3% in dict fields).  Measure
 ; before making it slower (docs/implementation.md, "Speed").
 TIMES3:         lda     IDX + 1         ; PTR2 = IDX * 2
@@ -76,7 +93,7 @@ BLKPTR:         ldy     #L_BLK + 1
                 rts
 
 ; The same, and SA = its first value (PTR1 + HDRLEN; meaningless too
-; with no block).  (GROW, and to.keys: TKEYS, pkgs.s.)
+; with no block).  (APPEND, dicts.s, and to.keys: TKEYS, pkgs.s.)
 BLKSA:          jsr     BLKPTR
                 ldx     #PTR1 - 1       ; (PAYLD reads PTR1 + 1 and PTR1)
                 jsr     PAYLD
@@ -253,9 +270,8 @@ STRCHAR:        jsr     SAIDX
 ; R0 = the 1-character string with code A.
 CHR1:           sta     R0 + 1
                 lda     #TG_STR0 + 1
-                sta     R0
-                stz     R0 + 2          ; (unused payload byte: 0)
-                rts
+                jmp     R0TAG           ; (and the unused payload byte: 0;
+                                        ; ECONST's tail, expr.s)
 NOTSTR:         jmp     TYPERR
 
 ; Move SA on by IDX.  C clear.
@@ -330,18 +346,6 @@ NULLR0:         lda     R0
                 ora     R0 + 1
                 rts
 
-; Call method MNAME of the class R0 with the object (under the NARGS
-; arguments) as its first argument: R0 goes under the object, and
-; DOMCALL starts again with it as the object, at DOMOBJ: NARGS (which
-; INSERT counts the object in), MNAME and MLEN are already the call's.
-; (DMCALL's class that isn't a dict, and MEMCLS.)
-; A memory block's (EDEN.SYSTEM's) methods are os's functions, with the
-; block first: b.addr() is os.addr(b), b.bsave(name) os.bsave(b, name).
-MEMCLS:         lda     #C_OS           ; R0 = os
-                jsr     ECONST
-CLSCALL:        jsr     INSERT          ; class.f(d, args), from the top
-                bra     DOMOBJ
-
 ; obj.name(args): the object and the arguments, A values in all, are on
 ; the value stack, and MNAME points at the name (a length, then the
 ; characters).  Find the method for the object's type, and call it with
@@ -381,35 +385,48 @@ DOMOBJ:         jsr     PEEKN           ; the object, below the arguments
                 bne     @notlist
                 jsr     LISTINFO        ; OBJ and LEN for the handler
                 ldx     #0
-                bra     @meth
+                bra     DMMETH
 @notlist:       jsr     R0STR           ; SA and LEN for the handler
-                bcc     @str
+                bcc     DMSTR
 ; con.f(args) and the like: the package's table (pkgs.s).
 ; PKGRAM holds a pointer to each package's table, in the order of the
 ; constants C_GR to C_CON (null, false and true come before C_GR).
+; (The labels from here on are not cheap ones, so that MEMCLS can be
+; here, after the packages', where the test for a memory block falls
+; into it.)
                 lda     R0
                 cmp     #TG_CONST
-                beq     @pkgc
-                cmp     #TG_MEM         ; a memory block: as if its class
-                beq     MEMCLS          ; were os
-                bra     NOMETH
-@pkgc:          lda     R0 + 1
+                bne     DMNOTC
+DMPKG:          lda     R0 + 1
                 cmp     #C_GR
-                bcc     @nometh         ; null, false, true
-                asl     a
+                bcc     DMNOTC          ; null, false, true (A, 0 to 2,
+                asl     a               ; isn't TG_MEM: NOMETH)
                 tay
                 stz     COL
                 lda     PKGRAM - 2 * C_GR,y
                 ldx     PKGRAM - 2 * C_GR + 1,y
                 ldy     #5              ; (entries: length + 5 bytes)
-                bra     @find
-@str:           ldx     #2
-@meth:          stx     COL
+                bra     DMFIND
+DMNOTC:         cmp     #TG_MEM         ; a memory block: as if its class
+                bne     NOMETH          ; were os
+; Call method MNAME of the class R0 with the object (under the NARGS
+; arguments) as its first argument: R0 goes under the object, and
+; DOMCALL starts again with it as the object, at DOMOBJ: NARGS (which
+; INSERT counts the object in), MNAME and MLEN are already the call's.
+; (DMCALL's class that isn't a dict, and MEMCLS.)
+; A memory block's (EDEN.SYSTEM's) methods are os's functions, with the
+; block first: b.addr() is os.addr(b), b.bsave(name) os.bsave(b, name).
+MEMCLS:         lda     #C_OS           ; R0 = os
+                jsr     ECONST
+CLSCALL:        jsr     INSERT          ; class.f(d, args), from the top
+                bra     DOMOBJ
+DMSTR:          ldx     #2
+DMMETH:         stx     COL
                 lda     #<METHTAB
                 ldx     #>METHTAB
                 ldy     #7              ; (entries: length + 7 bytes)
 ; Search the table at A (low), X for the name at MNAME, MLEN long.
-@find:          sta     PTR1
+DMFIND:         sta     PTR1
                 stx     PTR1 + 1
                 sty     MSTEP
 @entry:         lda     (PTR1)          ; name length
@@ -433,16 +450,16 @@ DOMOBJ:         jsr     PEEKN           ; the object, below the arguments
                 iny
                 lda     (PTR1),y
                 sta     MH + 1
-                beq     @nometh         ; none for this type
+                beq     NOMETH          ; none for this type
                 ldy     MLEN            ; the number of arguments
                 iny                     ; (after the name, MLEN long)
                 lda     NARGS
                 cmp     (PTR1),y        ; at least the minimum
-                bcc     @args
+                bcc     ARGSERR
                 iny
                 lda     (PTR1),y        ; and at most the maximum
                 cmp     NARGS
-                bcc     @args
+                bcc     ARGSERR
                 jsr     MCALL
                 jsr     NARGY           ; drop the object and arguments
                 iny                     ; (3 * NARGS + 3 bytes)
@@ -459,16 +476,24 @@ DOMOBJ:         jsr     PEEKN           ; the object, below the arguments
 @end:           lda     MSTEP           ; not in a package's table: an
                 cmp     #5              ; unknown name
                 beq     UNKNOWN
-@nometh:        ldx     #ERRMETH
+NOMETH:         ldx     #ERRMETH        ; (SIDXHK's default, pkgs.s)
                 .byte   $2C             ; (skip the LDX)
-@args:
 ARGSERR:        ldx     #ERRARGS
                 jmp     ERROR
-NOMETH          = ARGSERR - 3           ; (@nometh: SIDXHK's default, pkgs.s)
+; Find the global variable named R1, in the global dict (ENV): OBJ, LEN
+; and IDX as for DFIND (dicts.s).  An error if there is none.  (Here,
+; with UNDEF, so that UNKNOWN falls into it.)
+LOOKUP:         jsr     ENVFIND
+                bcc     UNDEF
+                rts
 ; An unknown name error for the method name at MNAME: a package has no
 ; such function, or a dict no such field and no class.
 UNKNOWN:        jsr     MNAMER1
-                jmp     UNDEF
+; An unknown name error for R1 (GETC too).
+UNDEF:          jsr     R1TOR0          ; say which name, on a row of
+                jsr     PRRAW           ; its own before the message
+                ldx     #ERRUNDEF
+                jmp     ERROR
 
 ; Put R0 under the dict and the NARGS arguments on the value stack,
 ; moving them up, and count the dict as an argument (NARGS + 1).
@@ -557,9 +582,9 @@ METHTAB:        .byte   6, "length", 0, 0
 
         .segment "LANGC3"               ; (for room: DOMCALL switches in
                                         ; the $Cxxx ROM for these)
-; (MCALL, which DOMCALL calls, does the switching.  LPOP lives in free
-; bytes of the internal $Cxxx ROM at $C34A, and LPUSH and MLENGTH at
-; $C9A8.)
+; (MCALL, which DOMCALL calls, does the switching.  LPOP and LINDEXOF
+; live in free bytes of the internal $Cxxx ROM at $C34A, and LPUSH and
+; MLENGTH at $C9A8.)
 
 ; a.pop(): the last element, removed; null if there are none.  (The
 ; value stays in the block, past the new length.)
@@ -573,6 +598,13 @@ LPOP:           lda     LEN             ; LEN - 1, if it isn't 0
                 jmp     GETELEM
 @empty:         jmp     ENULL
 
+; a.indexOf(x): the index of the first element equal to x, or -1.
+; (Equal as for ==.)  Here for room: nothing LFIND does reads the
+; slots' ROMs or soft switches, which the internal ROM would hide.
+LINDEXOF:       jsr     GETARG0         ; R1 = x
+                jsr     LFIND
+                jmp     CIDX            ; (LANG2)
+
         .segment "LANGC8"               ; (for room)
 
 ; a.push(x): returns the new length (falling into MLENGTH).
@@ -585,94 +617,16 @@ MLENGTH:        lda     LEN
 
         .segment "LANG2"
 
-; Add R0 at the end of the list at OBJ, LEN long (or of a dict's entries).
-; LEN and the list's length go up by one.  May allocate (GROW), which may
-; collect: R0 and OBJ are moved with their objects.
-; HOT: 3% of the time in making garbage (2% in collecting with live
-; data).  Measure before making it slower (docs/implementation.md,
-; "Speed").
-APPEND:         jsr     LENIDX
-                jsr     ROOM
-                bcs     @store
-                jsr     GROW
-@store:         jsr     ELEMAT
-                ldy     #2
-@copy:          lda     R0,y
-                sta     (PTR2),y
-                dey
-                bpl     @copy
-                inc     LEN
-                bne     @1
-                inc     LEN + 1
-@1:             jmp     SETLEN
-
-; C set if the block of the list at OBJ has room for element IDX: its
-; size is at least HDRLEN + 3 * (IDX + 1).  C clear if it has no block.
-; HOT: 2% of the time in making garbage (2% in collecting with live
-; data).  Measure before making it slower (docs/implementation.md,
-; "Speed").
-ROOM:           ldy     #L_BLK
-                lda     (OBJ),y
-                cmp     #TG_BLK
-                bne     @no
-                jsr     TIMES3          ; it needs 3 * IDX + 6 bytes
-                lda     #HDRLEN + 3
-                jsr     ADDP2
-                jsr     BLKPTR
-                ldy     #1              ; the block's size
-                lda     (PTR1),y
-                cmp     PTR2
-                iny
-                lda     (PTR1),y
-                sbc     PTR2 + 1
-                rts
-@no:            clc
-                rts
-
-; Give the list at OBJ a block twice the size (or room for 4), with the
-; LEN values from the old one.  (IDX = LEN, from APPEND.)
-; The new size is 2 * size - 3, the header and twice the values, worked
-; out as 2 * (size - 2) + 1.  The old values are copied through the view
-; SA, which the collector moves if ALLOCH collects.  A block of 64K or
-; more is out of memory; in practice ALLOCH runs out first, as a block
-; must fit in one region.
-GROW:           jsr     TIMES3          ; SAL = the bytes to copy (IDX =
-                sta     SAL + 1         ; LEN; A = PTR2's high byte)
-                lda     PTR2
-                sta     SAL
-                lda     #HDRLEN + 4 * 3 ; no block yet: room for 4
-                sta     T0
-                stz     T1
-                ldy     #L_BLK
-                lda     (OBJ),y
-                cmp     #TG_BLK
-                bne     @alloc
-                jsr     BLKSA           ; copy from its values
-                ldy     #1              ; size - 2
-                lda     (PTR1),y
-                sec
-                sbc     #2
-                sta     T0
-                iny
-                lda     (PTR1),y
-                sbc     #0
-                sta     T1
-                sec                     ; * 2 + 1
-                rol     T0
-                rol     T1
-                bcs     @mem
-@alloc:         jsr     NEWBLK
-                jmp     COPYV0          ; SAL bytes from SA to PTR2
-@mem:           jmp     MEMERR
+; (APPEND, which adds R0 at the end of a list, is in dicts.s, after
+; APPR2, which falls into it.)
 
 
 
-; a.indexOf(x): the index of the first element equal to x, or -1.
-; (Equal as for ==.)  With RETIDX and MINUS1 (EDEN.SYSTEM's s.indexOf
-; uses them too), which it falls and branches into.
-LINDEXOF:       jsr     GETARG0         ; R1 = x
-                jsr     LFIND
-                bcc     MINUS1          ; (C set: found at IDX)
+
+; R0 = IDX if C is set, else -1 (a.indexOf's ending: LINDEXOF, which is
+; in the $Cxxx ROM, jumps here).  With RETIDX and MINUS1 (EDEN.SYSTEM's
+; s.indexOf uses them too), which it falls and branches into.
+CIDX:           bcc     MINUS1          ; (C set: found at IDX)
 ; R0 = IDX.
 RETIDX:         lda     IDX
                 ldx     IDX + 1

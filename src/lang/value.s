@@ -325,7 +325,8 @@ INTCHK:         lda     R0              ; (not ISINT: this is on every
 
 ; A (low), Y = where the payload of the object that the register at X
 ; points to starts, after its header.  (X may be any zero-page address
-; whose next two bytes are the pointer: GROW passes PTR1 - 1.)  Keeps X.
+; whose next two bytes are the pointer: BLKSA, lists.s, passes
+; PTR1 - 1.)  Keeps X.
 PAYLD:          ldy     2,x
                 lda     1,x
                 clc
