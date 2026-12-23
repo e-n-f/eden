@@ -367,64 +367,53 @@ PRLIST:         jsr     LISTINFO
                 iny
                 sbc     (OBJ),y
                 bcs     @end
-                pla                     ; a list or a dict? (bit 7 is
-                pha                     ; @comma's)
-                and     #'{' ^ '['      ; ('{' for a dict)
-                sec
-                beq     @list           ; (C set: a list)
+                pla                     ; a list or a dict?
+                pha
+                cmp     #'['
+                beq     @list           ; (C set by the CMP: a list)
                 lda     IDX             ; a dict: key: value, …
                 lsr     a
                 bcs     @colon          ; (odd: a value; even, C clear:
                                         ; a key)
-@list:          lda     IDX             ; not the first: ", "
+; A list's item, or a dict's key.  If the item (the key's value, the
+; next element) is a list or dict, it starts a new row, the first too;
+; else the first follows the bracket, and the others follow a ", ", or
+; a "," and a new row if they don't fit (measuring the item, or the key
+; and the value).
+@list:          jsr     NESTQ           ; (Z set: a list or dict)
+                beq     @nest
+                lda     IDX             ; the first: no separator
                 ora     IDX + 1
-                bne     @comma
-                bcs     @wide           ; a list's first: no separator
-                jsr     LBREAK          ; a dict's first key starts a
-                bra     @first          ; row, so a dict with any entries
-                                        ; takes rows of its own (and its
-                                        ; } one: @end)
-@colon:         lda     #':'            ; a dict's value
-                jsr     PRCHSP
-; A list's item or a dict's value.  If it is long (16 columns or more,
-; or on rows of its own: PRWIDE), the next item or entry starts a new
-; row, so that this one has its row to itself.
-@wide:          jsr     PRWIDE          ; (C set: a long one)
-                bcc     @next
-                pla                     ; the next starts a row
-                ora     #$80
-                pha
-                bra     @next
-; A list's item or a dict's entry after the first: on a new row if the
-; last asked for one (the bracket's bit 7: it was long), else if it
-; doesn't fit (measuring the item, or the key and the value).
-@comma:         pla                     ; the bracket: C = bit 7, a new
-                cmp     #$80            ; row asked for (and cleared)
-                and     #$7F
-                pha
-                bcs     @sep
+                beq     @first
+                pla                     ; a list's item, or a dict's key
+                pha                     ; and value: measure it
                 cmp     #'{'            ; (C clear: a list)
-                lda     #<MITEM         ; a list's item
+                lda     #<MITEM
                 ldx     #>MITEM
                 bcc     @meas
-                lda     #<MPAIR         ; a dict's key and value
+                lda     #<MPAIR
                 ldx     #>MPAIR
 @meas:          ldy     #3              ; (and ", " before it, and a "," or
                 jsr     MEASURE         ; a closing bracket after it)
-@sep:           jsr     COMMA           ; (C set: break the row first)
-                pla                     ; a list's item, or a dict's key
-                pha
-                and     #'{' ^ '['
-                beq     @wide
+                bra     @sep            ; (C set: it doesn't fit)
+@nest:          lda     IDX             ; a list or dict: a new row
+                ora     IDX + 1
+                beq     @row            ; (the first: no ",")
+                sec
+@sep:           jsr     COMMA           ; (C set: "," and a new row)
+                bra     @first
+@row:           jsr     LBREAK
+                bra     @first
+@colon:         lda     #':'            ; a dict's value
+                jsr     PRCHSP
 @first:         jsr     PRITEM
-@next:          inc     IDX
+                inc     IDX
                 bne     @item
                 inc     IDX + 1
                 bra     @item
-; A list or dict that took more than one row (a function in it did, as
-; LROWS shows) ends with its ] or } on a row of its own, as a block does
+; A list or dict that took more than one row (one in it did, as LROWS
+; shows) ends with its ] or } on a row of its own, as a block does
 ; (inside one the end of a row reads back as a space: SEMIQ, lex.s).
-; (The bracket may have bit 7 set: PRCH sets it anyway.)
 @end:           dec     LDEP
                 pla                     ; the bracket
                 ply                     ; and the rows before it
@@ -443,19 +432,19 @@ PRLIST:         jsr     LISTINFO
 QUOTE:          lda     #'"'
                 jmp     PRCH
 
-; Print a list's item or a dict's value, IDX, for PRLIST.  C set if it
-; is long: 16 columns or more (the room on the row before it less the
-; room after it), or on rows of its own (a lot more room after it).
-PRWIDE:          jsr     ROWROOM
-                pha
-                jsr     PRITEM
-                jsr     ROWROOM
-                sta     T0
-                pla
-                sec
-                sbc     T0
-                cmp     #16
+; For PRLIST: Z set if item IDX of the list at OBJ (C set), or the value
+; after it, IDX + 1 (C clear: a dict's key), is a list or a dict.
+NESTQ:          ldy     #0
+                bcs     @tag
+                ldy     #3              ; (the next element)
+@tag:           phy
+                jsr     ELEMAT
+                ply
+                lda     (PTR2),y        ; its tag
+                and     #<~(TG_LIST ^ TG_DICT)
+                cmp     #TG_LIST
                 rts
+
         .popseg
 
 ; Print item IDX of the list or dict at OBJ (PRLIST; and MITEM, for

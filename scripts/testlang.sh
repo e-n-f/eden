@@ -185,7 +185,9 @@ check "lists" '[1,2,3]\n[]\n[1,[2,"abc"],3.5,null]\n[1,2,]\n[1,2]==[1,2]\nfalse 
 >[]
 []
 >[1,[2,"abc"],3.5,null]
-[1, [2, "abc"], 3.5, null]
+[1,
+  [2, "abc"], 3.5, null
+]
 >[1,2,]
 [1, 2]
 >[1,2]==[1,2]
@@ -348,14 +350,14 @@ y
 check "dicts" 'let d = {LBRACE}"a": 1, "b c": [2], 7: true,{RBRACE}\nd\n[d.z, d.a + d["a"]]\nd.n = 1; d.n *= 4; d[7] = false; d\nlet e = {LBRACE}"x": d, "y": true ? 2 : 3{RBRACE}\ne.x.n += e.y; d.n\n' \
 '>let d = {"a": 1, "b c": [2], 7: true,}
 >d
-{
-  "a": 1, "b c": [2], 7: true
+{"a": 1,
+  "b c": [2], 7: true
 }
 >[d.z, d.a + d["a"]]
 [null, 2]
 >d.n = 1; d.n *= 4; d[7] = false; d
-{
-  "a": 1, "b c": [2], 7: false, "n": 4
+{"a": 1,
+  "b c": [2], 7: false, "n": 4
 }
 >let e = {"x": d, "y": true ? 2 : 3}
 >e.x.n += e.y; d.n
@@ -400,7 +402,9 @@ a
 []
 >let a = 2; let f = 3
 >[a, f, to.keys()]
-[2, 3, ["a", "f"]]'
+[2, 3,
+  ["a", "f"]
+]'
 
 # to.keys(d): a dict's keys, in the order they were added (a removed
 # key's place is taken by the last); not a dict is a type error.  The
@@ -432,7 +436,9 @@ k = [to.keys(d), to.str(d), i] {RBRACE}
 >for (let i = 0; i < 1000; i += 1) {
 +  k = [to.keys(d), to.str(d), i] }
 >[k[0], k[2]]
-[["w", "y", "z"], 999]'
+[
+  ["w", "y", "z"], 999
+]'
 
 # Classes: a missing field's call goes to the dict's "class", with the
 # dict first; a class's class is tried next; a package can be a class.
@@ -602,9 +608,7 @@ let x
 >i--1
 7
 >let k = "z"; ({"a": 1, k: 2})
-{
-  "a": 1, "z": 2
-}
+{"a": 1, "z": 2}
 >({a: 1})
 a
 ?unknown name error
@@ -647,7 +651,10 @@ f
 '>let m = [[1, 2], [3]]
 >[for (let x in m)
 +  [for (let y in x) y * 10]]
-[[10, 20], [30]]
+[
+  [10, 20],
+  [30]
+]
 >[for (let c in "abc") c, "d"]
 ["a", "b", "c", "d"]
 >[0, for (let i = 1; i < 4; i += 1) i]
@@ -670,9 +677,8 @@ check "for in a list, if and errors" 'let m = [[1, 2], [3]]
 >[for (let x in m) if (false) x]
 []
 >[for (let x in [1]) ({"a": x})]
-[{
-    "a": 1
-  }
+[
+  {"a": 1}
 ]
 >[for (let x in [1]) {"a": x}]
                          ^
@@ -690,23 +696,20 @@ e
 ' \
 '>let d = {for (let k in "ab") k: k}
 >d
-{
-  "a": "a", "b": "b"
-}
+{"a": "a", "b": "b"}
 >let e = {"z": 0,
 +  for (let i = 0; i < 4; i += 1)
 +  if ((i & 1) == 0) i: [i, -i]}
 >e
-{
-  "z": 0, 0: [0, 0], 2: [2, -2]
+{"z": 0,
+  0: [0, 0],
+  2: [2, -2]
 }
 >[for (let x in [1, 2])
 +  ({for (let y in [x]) y: x})]
-[{
-    1: 1
-  }, {
-    2: 2
-  }
+[
+  {1: 1},
+  {2: 2}
 ]'
 
 check "for in a dict, in a function and errors" 'let g = (l) => {LBRACE}\nreturn {LBRACE}for (let x in l) x: 1{RBRACE} {RBRACE}
@@ -721,9 +724,7 @@ g(["p"])
   return {for (let x in l) x: 1}
 }
 >g(["p"])
-{
-  "p": 1
-}
+{"p": 1}
 >let h = {"a": 1, for (let x in [1]) x}
                                       ^
 ?syntax error'
@@ -794,7 +795,11 @@ let d = {LBRACE}"a": 1, "b": 2, "c": 3{RBRACE}
 >f
 (l) => [for (let i in 1, l) i]
 >[f(3), f("ab"), f(0)]
-[[1, 2], ["b"], []]
+[
+  [1, 2],
+  ["b"],
+  []
+]
 >let d = {"a": 1, "b": 2, "c": 3}
 >[for (let k in 1, d) k]
 ["b", "c"]'
@@ -1031,7 +1036,11 @@ let g = 0\nfor (let j = 0; j < 1600; j += 1) {LBRACE}\ng = [j, j] {RBRACE}\n{WAI
 >for (let j = 0; j < 1600; j += 1) {
 +  g = [j, j] }
 >[g, keep[0], keep[299], keep.length()]
-[[1599, 1599], [0], [299], 300]' 5
+[
+  [1599, 1599],
+  [0],
+  [299], 300
+]' 5
 
 check "collector and functions" 'let mk = () => {LBRACE}\nlet n = 0\nreturn () => {LBRACE} n += 1; return n {RBRACE} {RBRACE}\nlet c = mk(); c()
 let junk = (k) => {LBRACE}\nlet t = 0\nfor (let q = 0; q < k; q += 1) {LBRACE}\nt = [q, q] {RBRACE}\nreturn t {RBRACE}\nlet deep = (n) => (n == 0 ?\njunk(1600)[0] : 1 + deep(n - 1))\ndeep(20)
@@ -1107,7 +1116,10 @@ check "collector, more than 24K" 'let b2 = []\nfor (let j = 0; j < 1000; j += 1)
 >for (let j = 0; j < 1000; j += 1) {
 +  b2.push([j, "str" + "ing"]) }
 >[b2.length(), b2[999], b2[0]]
-[1000, [999, "string"], [0, "string"]]' 5
+[1000,
+  [999, "string"],
+  [0, "string"]
+]' 5
 
 check "function errors" 'return 5
 {^X}let h = (a) => a; h(1, 2)
@@ -1287,11 +1299,11 @@ d[7] = null; d.a = null; d
 ' \
 '>let d = {"a": 1, "b c": [2], 7: true}
 >[d.a, d.z, d["b c"], d[7]]
-[1, null, [2], true]
+[1, null,
+  [2], true
+]
 >d["b c"] = null; d.z = null; d
-{
-  "a": 1, 7: true
-}
+{"a": 1, 7: true}
 >d[7] = null; d.a = null; d
 {}'
 
@@ -1306,14 +1318,10 @@ for (let k in ks) {LBRACE} e[k] = null {RBRACE}
 ' \
 '>let e = {"x": null, "y": 2, "z": 3}
 >e
-{
-  "y": 2, "z": 3
-}
+{"y": 2, "z": 3}
 >for (let k in e) { e[k] = null }
 >e
-{
-  "z": 3
-}
+{"z": 3}
 >let ks = []
 >for (let k in e) { ks.push(k) }
 >for (let k in ks) { e[k] = null }
@@ -1354,9 +1362,7 @@ f.a = null; f
 }
 >let f = {"a": 1, "b": 2, "c": 3}
 >f.a = null; f
-{
-  "c": 3, "b": 2
-}'
+{"c": 3, "b": 2}'
 
 check "math" '[math.floor(2.5), math.ceil(2.5),\nmath.floor(-2.5), math.ceil(-2.5)]
 [math.floor(-70000.5),\nmath.floor(-1e10), math.sqrt(16),\nmath.sqrt(2)]
@@ -1437,7 +1443,10 @@ $W9${W9}[s, l[1849], l[5]]
 >let s = 0
 >for (let x in l) { s += x[0] }
 >[s, l[1849], l[5]]
-[1710325, [1849], [5]]'
+[1710325,
+  [1849],
+  [5]
+]'
 
 checktail "multi-line" 'let sum = (l) => {LBRACE}
 "adds up l"
@@ -1579,19 +1588,17 @@ c[0].w(0)
 ' \
 '>let c = [{"w": (s) => {
 +      return 1 }, "v": 2}]
->c = [{
-+    "w": (s) => {
+>c = [
++  {"w": (s) => {
 +      return 1
-+    },
-+    "v": 2
++    }, "v": 2
 +  }
 +]
 >c
-[{
-    "w": (s) => {
+[
+  {"w": (s) => {
       return 1
-    },
-    "v": 2
+    }, "v": 2
   }
 ]
 >c[0].w(0)
@@ -1731,9 +1738,7 @@ let d = {LBRACE}
 +  "a": 1
 +}
 >d
-{
-  "a": 1
-}'
+{"a": 1}'
 
 # (The list m is broken into rows, after a "," where the next item won't
 # fit, and Return runs it back as the same list.  The first rows scroll
@@ -1753,8 +1758,8 @@ m{^E}{WAIT1}{RET}{WAIT1}m[5]\n' \
 +  }
 +}
 >[g(1), g(256).a]
-[[1, -1, "a long string", 0],
-  1
+[
+  [1, -1, "a long string", 0], 1
 ]
 >let l = [1, "two", 3]
 >l = [1, "two", 3, 4]
@@ -1811,8 +1816,7 @@ checktail "editor, ctrl-e of long lists and dicts" 'let m = [for (let i in 12) i
 {WAIT}n{^E}{WAIT}{RET}{WAIT}n[1][11]
 ' \
 '>d.cccc = m
->d = {
-+  "aaaa": 11111,
+>d = {"aaaa": 11111,
 +  "cccc": [0, 1111, 2222, 3333, 4444,
 +    5555, 6666, 7777, 8888, 9999,
 +    11110, 12221
@@ -1821,7 +1825,8 @@ checktail "editor, ctrl-e of long lists and dicts" 'let m = [for (let i in 12) i
 >d.cccc[11]
 12221
 >let n = [m, m]
->n = [[0, 1111, 2222, 3333, 4444, 5555,
+>n = [
++  [0, 1111, 2222, 3333, 4444, 5555,
 +    6666, 7777, 8888, 9999, 11110,
 +    12221
 +  ],
@@ -2098,7 +2103,7 @@ check "to.str rows of long items" 'let s = "0123456789"
 >s += s
 >let t = to.str([s, s, s])
 >[t.length(), t.indexOf("\n")]
-[377, 124]
+[375, 248]
 >to.val(t)[2] == s
 true' 6
 
@@ -2145,7 +2150,9 @@ to.val("to.val(\"[3]\")")
 >let d = {"a": [1], "f": (n) => n * 2}
 >let e = to.val(to.str(d))
 >[e.a, e.f(21)]
-[[1], 42]
+[
+  [1], 42
+]
 >let r = to.chr(13)
 >to.val("{" + r + "7: [1," + r + "2]}")
 {
@@ -2174,12 +2181,16 @@ k
 ' \
 '>let s = "[for (let i in 3) i]"
 >[to.val(s), 4]
-[[0, 1, 2], 4]
+[
+  [0, 1, 2], 4
+]
 >let f = (n) => {
 +  let q = 7
 +  return [q, to.val(s), n] }
 >f(9)
-[7, [0, 1, 2], 9]
+[7,
+  [0, 1, 2], 9
+]
 >let k = 0
 >for (let j in 200) {
 +  k = to.val(s) }
@@ -2355,7 +2366,9 @@ l.push(i * 1000) {RBRACE}
 true
 >let d = os.load("D")
 >[d.a, d.f(4)]
-[[1, "x,y"], 8]
+[
+  [1, "x,y"], 8
+]
 >let l = []
 >for (let i = 0; i < 100; i += 1) {
 +  l.push(i * 1000) }
@@ -2385,7 +2398,7 @@ true
 >[m.length(), m[2] == s]
 [3, true]
 >os.readfile("S").indexOf("\n")
-94' 6
+251' 6
 
 # A string that won't fit on its row goes on on the next (" +), as with
 # to.str: here a row of 98 and a string printed as
@@ -2407,7 +2420,7 @@ true
 >os.load("S")[1] == s
 true
 >os.readfile("S").indexOf("\n")
-94' 6
+251' 6
 
 # A statement of 400 characters, with no ", ", in a function: os.save
 # breaks its row after an operator, as the lister does on the screen (a
@@ -2736,8 +2749,9 @@ for (let i = 0; i < 6; i += 1) {LBRACE}
 ' \
 '>let t = os.readfile("T1")
 >[k[0], k[149], k.length(), t]
-[[0, "abc0"], [149, "abc149"], 150,
-  "hello"
+[
+  [0, "abc0"],
+  [149, "abc149"], 150, "hello"
 ]' 20
 
 # A close that fails (the disk taken out, so the last of the file can't
@@ -2933,7 +2947,7 @@ let t = os.bload("p", 8192)
 let s2 = 0
 for (let i = 0; i < 8192; i += 16) {LBRACE}
 s2 += hw.peek(8192 + i) {RBRACE}
-{WAIT9}[s1 == s2, s1, k[299], hw.peek(134)]
+{WAIT9}[s1==s2, s1, k[299][1], hw.peek(134)]
 os.open("P").read(2).length()
 {WAIT6}' \
 '>hw.peek(243)
@@ -2944,8 +2958,8 @@ os.open("P").read(2).length()
 >let s2 = 0
 >for (let i = 0; i < 8192; i += 16) {
 +  s2 += hw.peek(8192 + i) }
->[s1 == s2, s1, k[299], hw.peek(134)]
-[true, 258, [299, "s299"], 64]
+>[s1==s2, s1, k[299][1], hw.peek(134)]
+[true, 258, "s299", 64]
 >os.open("P").read(2).length()
 2' 6
 
@@ -3212,7 +3226,7 @@ check "shapes at the last point" 'let g=gr.page(1)
 {WAIT6}let d="\x02\x00\x06\x00\x08\x00"
 d+="\x12\x00\x09\x00"
 let f=(x,y,n)=>{LBRACE}gr.draw(g,d,n,x,y)
-{WAIT}return [g.x,g.y]{RBRACE}
+{WAIT}return to.str(g.x)+","+to.str(g.y){RBRACE}
 [f(6,7,1),f(6,63,2),f(13,189,1)]
 [f(275,127,2),f(278,0,2),f(0,190,1)]
 gr.hplot(g,20,30)
@@ -3225,11 +3239,11 @@ gr.draw(g,d,1,5)
 >let d="\x02\x00\x06\x00\x08\x00"
 >d+="\x12\x00\x09\x00"
 >let f=(x,y,n)=>{gr.draw(g,d,n,x,y)
-+  return [g.x,g.y]}
++  return to.str(g.x)+","+to.str(g.y)}
 >[f(6,7,1),f(6,63,2),f(13,189,1)]
-[[6, 9], [8, 63], [13, 191]]
+["6,9", "8,63", "13,191"]
 >[f(275,127,2),f(278,0,2),f(0,190,1)]
-[[277, 127], [0, 0], [0, 0]]
+["277,127", "0,0", "0,0"]
 >gr.hplot(g,20,30)
 >gr.draw(g,d,2)
 0
@@ -3293,36 +3307,36 @@ let g = gr.page(1)
 let k = []
 for (let i = 0; i < 200; i += 1) {LBRACE}
 k.push([i, "t" + to.str(i)]) {RBRACE}
-{WAIT9}{WAIT9}[k[199], p(243)]
+{WAIT9}{WAIT9}[k[199][1], p(243)]
 gr.page(2)
 {WAIT9}k = [for (let x in 150, k) x]
 {WAIT6}let j = 0
 for (let i = 0; i < 400; i += 1) {LBRACE}
 j = [i, i, i, i, i] {RBRACE}
-{WAIT9}{WAIT9}[k[49], p(243), k.length()]
+{WAIT9}{WAIT9}[k[49][1], p(243), k.length()]
 g = null; t = null
 let h = gr.page(2)
-{WAIT9}[p(133), p(134), p(243), k[0]]
+{WAIT9}[p(133), p(134), p(243), k[0][1]]
 ' \
 '>[p(133), p(134), p(243)]
 [79, 112, 69]
 >let k = []
 >for (let i = 0; i < 200; i += 1) {
 +  k.push([i, "t" + to.str(i)]) }
->[k[199], p(243)]
-[[199, "t199"], 136]
+>[k[199][1], p(243)]
+["t199", 136]
 >gr.page(2)
 ?memory in use error
 >k = [for (let x in 150, k) x]
 >let j = 0
 >for (let i = 0; i < 400; i += 1) {
 +  j = [i, i, i, i, i] }
->[k[49], p(243), k.length()]
-[[199, "t199"], 152, 50]
+>[k[49][1], p(243), k.length()]
+["t199", 152, 50]
 >g = null; t = null
 >let h = gr.page(2)
->[p(133), p(134), p(243), k[0]]
-[63, 96, 39, [150, "t150"]]' 6
+>[p(133), p(134), p(243), k[0][1]]
+[63, 96, 39, "t150"]' 6
 
 # Objects in the way of a block move up past it, and everything that
 # points to them with them: lists, strings, closures and their code.
