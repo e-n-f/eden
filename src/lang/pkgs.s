@@ -21,7 +21,8 @@
 ; in $E000-$F7FF (LANG2), floor, ceil and rnd in the internal $Cxxx ROM,
 ; and a few small routines in the Monitor's free blocks.
 
-RNDS    = $034B                         ; math.rnd's state (2 bytes)
+                                        ; (math.rnd's state is RNDS, in
+                                        ; zero page: zp.s)
 RNDL    = $4E                           ; counted by the Monitor's KEYIN
                                         ; (RNDL, RNDH: it counts up while
                                         ; it waits for a key)
@@ -91,9 +92,10 @@ MATHTAB:        .byte   5, "floor", 1, 1
 ;
 ; It is a 16-bit xorshift (x ^= x << 7, x ^= x >> 9, x ^= x << 8), which
 ; goes through every number from 1 to 65535 before it repeats.  A state
-; of 0 would stay 0, so it means "not seeded yet" (as page 3 may be at a
-; cold start): then the state starts from the Monitor's count of the
-; time spent waiting for keys, made odd so that it isn't 0.  Keeps X and
+; of 0 would stay 0, so it means "not seeded yet" (as zero page may be at
+; a cold start): then the state starts from the Monitor's count of the
+; time spent waiting for keys, made odd so that it isn't 0.  (Any other
+; state at power-on is as good a seed.)  Keeps X and
 ; Y.
 RNDNEXT:        lda     RNDS
                 ora     RNDS + 1
