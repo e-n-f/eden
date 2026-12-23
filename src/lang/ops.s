@@ -182,8 +182,15 @@ EQUAL:          lda     R0
                 bne     CMPGT           ; (A = 1)
                 bra     COMPARE         ; two floats
 @notfloat:      jsr     VIEW2
-                bcc     STRCMP          ; two strings
-                ldx     #2              ; otherwise all 3 bytes must be
+                bcs     @other
+                lda     SAL             ; two strings: of different
+                cmp     SBL             ; lengths, they differ (most of
+                bne     CMPGT           ; a dict's keys, as DFIND looks
+                lda     SAL + 1         ; for one, are; A = 1)
+                cmp     SBL + 1
+                bne     CMPGT
+                bra     STRCMP          ; the same length: compare them
+@other:         ldx     #2              ; otherwise all 3 bytes must be
 @same:          lda     R0,x            ; the same: the same integer or
                 cmp     R1,x            ; constant, or the same object
                 bne     CMPGT           ; (A = 1)

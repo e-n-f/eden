@@ -898,6 +898,7 @@ The routines that took the most:
 | `LOCAL`, `EXPR` | 2–6% | every program |
 | `DOMCALL` | 5% | method calls |
 | `VIEW`, `GETCH`, `STRCMP` (comparing a name with a dict's keys) | 4%, 3%, 2% | dict fields |
+| `VIEW`, `GETCH`, `GETP2`, `LFIND` | 9%, 7%, 6%, 5% | XTYPER's Ctrl-E, which finds fields by name for each dot it probes |
 | `ALLOCH`, `APPEND`, `ROOM` | 2–4% | making garbage |
 | `DIGITS` (the digits of the number in M1) | 14% | `to.str(i)` |
 | `NORME` (normalizing), `DIV3` and `DIV1` (dividing), `WFMUL`, `WSWAP` | 12%, 6%, 5%, 3%, 3% | `(i * 7) / 3` |
@@ -912,6 +913,17 @@ paths already have code copied in for speed rather than shared:
 `RDTOK` reads its bytes and moves `CODEP` on by itself, and `GOTO` has
 its own copy of `ADDBASE`, `LOCAL` of `SLOTOF`, `NAMEABS` of `ONEBASE`
 and `INTCHK` of `ISINT`.
+
+Finding a key in a dict (`LFIND`, `dicts.s`) has a path of its own for
+a string or name key, the usual case: it views the key once, steps a
+pointer through the entries rather than finding each from its index,
+and compares the characters only of keys of the same length. Most keys
+differ in length from the one looked for, so most cost a view and two
+compares. With it, `d.dd += 1` with four keys takes 13% less time, a
+method found through a class 5% less, and XTYPER's Ctrl-E 17% less
+(3.55 to 2.96 seconds; the original, in Applesoft, takes 2.0). It costs
+86 bytes; `==` on two strings compares their lengths first too (14
+bytes).
 
 ## Known problems
 

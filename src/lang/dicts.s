@@ -53,22 +53,70 @@ LFIND:          lda     #1
                 sta     T3
                 stz     IDX
                 stz     IDX + 1
+; A string (or a name) is looked for apart: its view SB is made once, and
+; each value's only, to compare their lengths, the characters only if
+; those are the same (and the view made again after, which STRCMP uses
+; up).  Most of a dict's keys differ in length from the one looked for.
+; The values are read through PTR1, moved on 3 * T3 bytes each time,
+; rather than found from IDX each time.  (SB and PTR1 stay put: nothing
+; here allocates, R1 doesn't change, and only a heap string's view uses
+; PTR2, while it is made.)
+                ldx     #R1
+                ldy     #SB - SA
+                jsr     VIEW
+                bcs     @loop           ; not a string: EQUAL for each
+                jsr     ELEMAT          ; PTR1 = value 0
+                lda     PTR2
+                sta     PTR1
+                lda     PTR2 + 1
+                sta     PTR1 + 1
+@str:           jsr     IDXGE
+                bcs     @no
+                ldy     #2              ; R0 = the value at PTR1
+@get:           lda     (PTR1),y
+                sta     R0,y
+                dey
+                bpl     @get
+                jsr     VIEWR0
+                bcs     @snext          ; not a string: not it
+                lda     SAL
+                cmp     SBL
+                bne     @snext
+                lda     SAL + 1
+                cmp     SBL + 1
+                bne     @snext
+                jsr     STRCMP          ; the same length: A = 0 if the
+                beq     @yes            ; same characters
+                ldx     #R1             ; (SB again)
+                ldy     #SB - SA
+                jsr     VIEW
+@snext:         jsr     @step
+                lda     T3              ; PTR1 += 3 * T3 (3 or 6)
+                asl     a
+                adc     T3              ; (C clear from the ASL)
+                adc     PTR1            ; (and from that ADC)
+                sta     PTR1
+                bcc     @str
+                inc     PTR1 + 1
+                bra     @str
 @loop:          jsr     IDXGE           ; past the end: not there
                 bcs     @no
                 jsr     GETELEM         ; R0 = key or element IDX
                 jsr     EQUAL
                 beq     @yes
-                lda     IDX             ; IDX += T3
-                clc
-                adc     T3
-                sta     IDX
-                bcc     @loop
-                inc     IDX + 1
+                jsr     @step
                 bra     @loop
 @no:            clc
                 rts
 @yes:           sec
                 rts
+@step:          lda     IDX             ; IDX += T3
+                clc
+                adc     T3
+                sta     IDX
+                bcc     @rts
+                inc     IDX + 1
+@rts:           rts
 
 ; Remove the entry (key IDX) from the dict at OBJ (LEN values): the last
 ; entry takes its place.  So the order the keys were added in is kept
