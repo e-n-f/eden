@@ -237,6 +237,7 @@ LBREAK:         bit     LMEAS           ; measuring: it fits, as what
                 beq     LBRTS
                 tax
                 jmp     PRBL2           ; (the Monitor's: X spaces)
+MFITQ:          clc                     ; (MEASURE: it fits)
 LBRTS:          rts
 
 ; MEASURE: C clear if what the routine at A (low), X (high) prints fits
@@ -266,8 +267,8 @@ MEASURE:        bit     LMEAS           ; (measuring: it fits, and MLIM
                 jsr     ROWROOM         ; MLIM = the room left, less Y
                 cmp     #64             ; (64 or more: it fits, if it
                 bcs     MFITQ           ; can't break its own rows)
-                clc                     ; (less 1: C clear if there is
-                sbc     MLIM            ; none)
+                sbc     MLIM            ; (C clear, so less 1: C clear if
+                                        ; there is none)
                 bcc     MFULL
                 inc     a
                 sta     MLIM
@@ -296,8 +297,6 @@ MEND:           ldx     MSP             ; the stack as it was
                 inx
                 bne     @pull
 MEARTS:         rts
-MFITQ:          clc
-                rts
 MFULL:          sec
                 rts
 MGO:            jmp     (T0)

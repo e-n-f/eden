@@ -467,10 +467,9 @@ PRCH:           ora     #$80
 PRMSG:          ldy     #0
 @skip:          dex                     ; skipped enough?
                 bmi     PRMSGY
-@find:          lda     MSGS,y          ; skip one message: up to and
-                iny                     ; including the byte with bit 7
-                asl     a               ; set (C = bit 7)
-                bcc     @find
+@find:          iny                     ; skip one message: up to and
+                lda     MSGS - 1,y      ; including the byte with bit 7
+                bpl     @find           ; set
                 bra     @skip
 PRMSGY:         lda     MSGS,y
                 pha                     ; (PRCH sets bit 7: keep the byte
