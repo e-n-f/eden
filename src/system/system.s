@@ -663,11 +663,12 @@ OSAVE:          jsr     OBASE2
                 lda     #1
                 jsr     ARGR0           ; R0 = x
                 stz     OSERR           ; (0: no write has failed)
-                ldx     #3              ; IN is empty (WPOS), at the
-@zero:          stz     WPOS,x          ; start of a row (OCOL), in code
-                dex                     ; (STATE), after no character
-                bpl     @zero           ; (PREV)
-                .assert OCOL = WPOS + 1 && STATE = WPOS + 2 && PREV = WPOS + 3, error, "WPOS"
+                ldx     #2              ; IN is empty (WPOS), in code
+@zero:          stz     WPOS,x          ; (STATE), after no character
+                dex                     ; (PREV), at the start of a row
+                bpl     @zero           ; (OCOL)
+                stz     OCOL
+                .assert STATE = WPOS + 1 && PREV = WPOS + 2, error, "WPOS"
                 lda     #<SAVOUT        ; print into the file
                 ldx     #>SAVOUT
                 jsr     SETCSW
@@ -2875,6 +2876,9 @@ CLOSE1:         ldx     ONEREF
 ; is at most 127, a space, one item and a , long: none of those can end a statement, so the parser
 ; reads the rows back as one (and to.val can't read a row of 256
 ; characters or more, which a function's code could easily make).
+; OCOL is the ROM's CAPCOL, as to.str's, so a string that reaches 240
+; on its row goes on on the next (PRQSTR, ops.s), and a list's , breaks
+; there too (COMMA, listing.s).  OUTRST sets it back to 0.
 SAVOUT:         pha
                 phx
                 phy
@@ -2949,9 +2953,11 @@ LOWV    = $1110
 OSERR   = LOWV + 0                      ; the last error (os.error)
 OBASE   = LOWV + 1                      ; the fallback's argument (FAIL)
 WPOS    = LOWV + 2                      ; os.save: bytes in IN,
-OCOL    = LOWV + 3                      ; the row's length so far,
-STATE   = LOWV + 4                      ; 0 code, 1 string, 2 escape,
-PREV    = LOWV + 5                      ; and the last character
+STATE   = LOWV + 3                      ; 0 code, 1 string, 2 escape,
+PREV    = LOWV + 4                      ; and the last character
+OCOL    = CAPCOL                        ; (the row's length so far: the
+                                        ; ROM's, so that its PRQSTR breaks
+                                        ; a long string's rows here too)
 ELEN    = LOWV + 6                      ; os.cat: a directory's entry
 EPB     = LOWV + 7                      ; length and entries per block,
 ECNT    = LOWV + 8                      ; entries left in the block,

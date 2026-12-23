@@ -275,9 +275,24 @@ PRVAL:          jsr     PRVCHK          ; (main.s: too complex when
 ; \xHH; the rest as themselves.  (X is negative after searching ESCTAB
 ; in vain, and PRCH keeps it: so after the \ and the letter, the x of
 ; \xHH, it says the two hex digits are to follow.)
+; While to.str captures a row (CAPCOL, pkgs.s) that has reached 240
+; characters, the string goes on on the next row: '" +', a Return, and
+; '"'.  So to.val can read any string back, as rows of at most 255 (an
+; escape is at most 4 characters, and '" +' 3), with the pieces joined
+; by + (a Return after a + doesn't end a statement).  Outside to.str,
+; CAPCOL stays 0.
 PRQSTR:         jsr     @quote
 @loop:          jsr     CHKBRK          ; (Ctrl-C: stop)
-                jsr     GETCH0
+                lda     CAPCOL
+                cmp     #240
+                bcc     @char
+                jsr     @quote          ; " +, a Return, and "
+                jsr     PRSP
+                lda     #'+'
+                jsr     PRCH
+                jsr     CROUT
+                jsr     @quote
+@char:          jsr     GETCH0
                 bcs     @end
                 ldx     #ESCEND - ESCTAB - 2 ; the last pair
 @esc:           cmp     ESCTAB + 1,x    ; what it stands for

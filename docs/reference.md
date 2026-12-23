@@ -19,7 +19,7 @@ A program that uses only the first works in both. In plain Eden, a function of `
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
 what to cut. The ROM language is about 11,800 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 291 bytes are free, in pieces (224 of them in
+ROM and the Monitor's free blocks; about 267 bytes are free, in pieces (200 of them in
 $D000–$F7FF). EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
@@ -412,10 +412,11 @@ variables (a copy of `mk(2)` from `let mk = (n) => (x) => x + n` has no `n`), sh
 structure (a list in two places becomes two lists), cycles (`too complex`), and float
 digits past the sixth. `to.val` reads rows of at most 255 characters, so `to.str`
 breaks a list's or a dict's row after a `,` once the row is 128 characters long (a
-Return in place of the space); what it writes reads back unless one item, such as a
-string, is longer than 125 characters. `os.save` breaks rows at 128 too, and inside
-functions as well (after a `, `, `; ` or `{ `), and `os.load` reads them back on the
-same terms. A typed entry's code must fit in 2K, but `to.val`'s and `os.load`'s goes
+Return in place of the space). A string that reaches 240 characters on its row goes on
+on the next: `"…" +`, a Return, and `"…"`, which reads back as the same string. So what
+it writes reads back, unless some other single item is longer than 125 characters.
+`os.save` breaks rows the same way, and inside functions as well (after a `, `, `; ` or
+`{ `), and `os.load` reads them back on the same terms. A typed entry's code must fit in 2K, but `to.val`'s and `os.load`'s goes
 in the heap: it can be as long as there is memory for it beside the text (past that,
 `too complex`). A file of 10K reads back with about 30K free, as EDEN.SYSTEM's heap is.
 
