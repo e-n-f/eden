@@ -2249,6 +2249,82 @@ w.push("{RBRACE}"); let t = w.join()
 >a
 4800'
 
+# to.val parses and runs with the 6502 stack moved to the value stack,
+# as a call runs (a frame), so it nests as deeply wherever it is called
+# from: a deeply nested program loads from deep in blocks and loops, and
+# a list as deep as one at the prompt reads back from there.
+check "to.val from deep in a program" 'let s = ""
+for (let i in 15) {LBRACE} s += "[" {RBRACE}
+s += "7"
+for (let i in 15) {LBRACE} s += "]" {RBRACE}
+let dig = (v) => {LBRACE}
+for (let j in 15) {LBRACE} v = v[0] {RBRACE}
+return v {RBRACE}
+let r = (f) => {LBRACE}
+for (let x in [1]) {LBRACE} if (x > 0) {LBRACE}
+if (x > 0) {LBRACE} if (x > 0) {LBRACE}
+let v = dig(to.val(s))
+let b = os.load(f).class
+return [v, b != null]
+{RBRACE}{RBRACE}{RBRACE}{RBRACE}{RBRACE}
+{WAIT9}r("BEAGLESORT")
+{WAIT9}[1, 2]
+' \
+'>let s = ""
+>for (let i in 15) { s += "[" }
+>s += "7"
+>for (let i in 15) { s += "]" }
+>let dig = (v) => {
++  for (let j in 15) { v = v[0] }
++  return v }
+>let r = (f) => {
++  for (let x in [1]) { if (x > 0) {
++      if (x > 0) { if (x > 0) {
++          let v = dig(to.val(s))
++          let b = os.load(f).class
++          return [v, b != null]
++        }}}}}
+>r("BEAGLESORT")
+[7, true]
+>[1, 2]
+[1, 2]' 20
+
+# The collector moves the caller's code block and environment in
+# to.val's frame, and the caller goes on with them; an error in to.val
+# drops the frame, as any error drops the stacks; a to.val in to.val, or
+# in a function that to.val made, has a frame of its own.
+checktail "to.val frames" 'let s = "[for (let i in 300) "
+s += "[i, to.str(i)]]"
+let f = (k) => {LBRACE} let a = [k, "x"]
+let v = to.val(s)
+return [a, v.length(), v[299][1]] {RBRACE}
+for (let i in 5) {LBRACE} f(i) {RBRACE}
+{WAIT9}{WAIT9}{WAIT9}f(7)
+{WAIT9}let e = () => {LBRACE} if (true) {LBRACE}
+return to.val("1 +") {RBRACE} {RBRACE}
+e()
+to.val("[2, [3]]")
+let q = "to.val(to.str(x) + \"1\")"
+let h = to.val("(x) => " + q)
+h(41)
+' \
+'>f(7)
+[
+  [7, "x"], 300, "299"
+]
+>let e = () => { if (true) {
++    return to.val("1 +") } }
+>e()
+?syntax error
+>to.val("[2, [3]]")
+[2,
+  [3]
+]
+>let q = "to.val(to.str(x) + \"1\")"
+>let h = to.val("(x) => " + q)
+>h(41)
+411' 30
+
 checktail "code moves while it runs, to.val" 'let z = "0123456789"
 z = z + z + z + z; z = z + z + z
 let t = []
@@ -3088,7 +3164,7 @@ gr.hplot(g,0,0)
 hw.peek(16384)
 gr.page(2, 0)
 os.bsave(g.mem, "PIC")
-{WAIT9}gr.clear(g)
+{WAIT9}{WAIT9}gr.clear(g)
 os.bload_into(g.mem, "pic")
 {WAIT9}hw.peek(16384)
 os.bload("pic")
@@ -3307,7 +3383,7 @@ os.write(8,"x")
 checktail "memory blocks in the heap" 'let p = (a) => hw.peek(a)
 let g = gr.page(1)
 {WAIT9}os.bsave(g.mem, "PIC")
-{WAIT9}let t = os.bload("pic", 20480)
+{WAIT9}{WAIT9}let t = os.bload("pic", 20480)
 {WAIT9}[p(133), p(134), p(243)]
 let k = []
 for (let i = 0; i < 200; i += 1) {LBRACE}

@@ -1346,19 +1346,22 @@ HSLEEP:         jsr     NUMARG          ; FAC = n
 ; with every name global.  PARSING is $40 while it is parsed: no ^ under
 ; an error, and the rows come from s (NEXTL), not the editor.
 ;
-; It runs in the middle of the expression that called it, so it saves
-; what that still needs on the 6502 stack (VALTAB, funcs.s: CODEW, TOK,
-; TOKP, NARGS, CODEP and the code block, and QUIET) and puts it back
-; after; the code
-; it parsed at CODEW is then forgotten.  The code block is also pushed on
-; the value stack, and taken back from there, since a collection while
-; to.val's code runs may move it; so TOKP and CODEP are saved as offsets
-; in it (UNBASE), and made addresses again after (REBASE).  The caller's
-; FENV waits on the value stack too, for the same reason: s's code gets
+; It runs in the middle of the expression that called it, and may be
+; called from deep in a program, so it does what a call does (CALL,
+; funcs.s): it saves what the caller still needs on the 6502 stack
+; (TVTAB: the state a call saves, then CODEW, TOK, TOKP, NARGS, NNAMES
+; and CODEPG), moves the 6502 stack in use to the value stack as a
+; frame, laid out as a call's, and parses and runs s with the 6502 stack
+; empty; then it puts the 6502 stack and the caller's state back.  So s
+; may nest as deeply as an entry at the prompt, wherever to.val is
+; called from.  The collector sees the caller's code block and FENV in
+; the frame, and moves them there, so CODEP and TOKP are saved as
+; offsets in the code block (UNBASE), and made addresses again after
+; (REBASE); the code it parsed at CODEW is then forgotten.  s's code gets
 ; an environment of its own for its locals (PENV), as an entry does, so
 ; that a let in it (as a comprehension's for has) doesn't write over the
-; caller's.  While it is
-; parsed there is no code block (CODEBV and CODEBLK 0), as for an entry.
+; caller's.  While it is parsed there is no code block (CODEBV and
+; CODEBLK 0), as for an entry.
 ; The expression is gone through
 ; twice, as an entry is: parsed (and checked) with PSTART ... PEND, then
 ; run from the tokens.  Each time it must be one expression and then the
@@ -1370,49 +1373,87 @@ TVAL:           jsr     STRARG0
                 bcc     @gc
                 sbc     SAL + 1         ; less s's (its code is usually
                 bcc     @gc             ; shorter than its text, which has
-                cmp     #3              ; spaces and indents: XTYPER's 12K
+                cmp     #4              ; spaces and indents: XTYPER's 12K
                 bcs     @roomy          ; is 10K; a collection when there
-                                        ; is room is half a second wasted)
+                                        ; is room is half a second wasted;
+                                        ; and a page for the frame, below)
 @gc:            jsr     COLLECT         ; too few: make room first
                 jsr     STRARG0         ; (s may have moved)
-@roomy:         lda     QUIET           ; the caller's: what s parses and
-                pha                     ; runs may set it (an assignment
-                                        ; in a function in s), and then
-                                        ; the prompt would print nothing
-                lda     NNAMES          ; s's locals count from 0, as an
-                pha                     ; entry's do (LOOP clears it)
-                stz     NNAMES
-                ldx     #3              ; the rest of it: VSRC, VLEN
+@roomy:         ldx     #3              ; s's view: VSRC, VLEN
 @src:           lda     SA,x
                 sta     VSRC,x
                 dex
                 bpl     @src
                 jsr     UNBASE          ; CODEP and TOKP as offsets
-                ldx     #VALEND - VALTAB - 1
-@save:          ldy     VALTAB,x        ; save what the caller still needs
+; The frame, as CALL (funcs.s) makes it: TVTAB's bytes, last first, so
+; that its first ones, the state a call saves (SAVETAB), end on top in
+; the same order, which the collector relies on (FR_CODEP... in defs.s).
+; Nothing may collect until the frame is on the value stack.
+                ldx     #TVEND - TVTAB - 1
+@save:          ldy     TVTAB,x         ; save what the caller still needs
                 lda     a:0,y
                 pha
                 dex
                 bpl     @save
-                lda     #3              ; the code block again, as a value
-                jsr     VALLOC          ; on the value stack, where the
-                ldy     #2              ; collector moves it (a raw copy
-@blk:           lda     CODEBV,y        ; on the 6502 stack wouldn't be;
-                sta     (VSP),y         ; and not through R0, which SA
-                dey                     ; may point into: a short string
-                bpl     @blk            ; is in the value itself)
-                lda     #3              ; and FENV, the caller's locals,
-                jsr     VALLOC          ; there too (s gets its own, as an
-                ldy     #2              ; entry does: PENV)
-@env:           lda     FENV,y
+                tsx                     ; move the 6502 stack in use to
+                txa                     ; the value stack: $FF - S bytes,
+                eor     #$FF            ; and a length byte before them
+                sta     T0
+                inc     a
+                jsr     VALLOC
+                lda     T0
+                sta     (VSP)
+                tsx
+                ldy     #0
+@spill:         inx
+                iny
+                lda     $0100,x
                 sta     (VSP),y
-                dey
-                bpl     @env
+                cpx     #$FF
+                bne     @spill
+                lda     VSP
+                sta     FRAMEV
+                lda     VSP + 1
+                sta     FRAMEV + 1
+                ldx     #$FF            ; and parse and run s on an empty
+                txs                     ; one
+                jsr     @run
+                lda     FRAMEV          ; (anything left above the frame
+                sta     VSP             ; is dropped)
+                lda     FRAMEV + 1
+                sta     VSP + 1
+                lda     (VSP)           ; put the 6502 stack back
+                eor     #$FF
+                tax
+                ldy     #0
+@unspill:       inx
+                iny
+                lda     (VSP),y
+                sta     $0100,x
+                cpx     #$FF
+                bne     @unspill
+                lda     (VSP)           ; S as it was
+                tay
+                eor     #$FF
+                tax
+                txs
+                tya                     ; and drop the frame
+                inc     a
+                jsr     DROP
+                ldx     #0
+@rest:          ldy     TVTAB,x         ; the caller's state again (the
+                pla                     ; code block and FENV as the
+                sta     a:0,y           ; collector may have moved them)
+                inx
+                cpx     #TVEND - TVTAB
+                bne     @rest
+                jmp     REBASE          ; CODEP and TOKP in it again
+; Parse s at the end of the heap, as a block of bytes, and run it.
+@run:           stz     NNAMES          ; s's locals count from 0, as an
+                                        ; entry's do (LOOP clears it)
                 stz     CODEBV          ; no code block while parsing
                 stz     CODEBLK
                 stz     CODEBLK + 1
-                lda     CODEPG          ; (the caller's: EMIT)
-                pha
 ; The code goes in the heap, past its end, as a block of bytes made
 ; there once it is parsed: nothing is allocated while it is parsed, so
 ; it is still the end then.  It may fill what is free up to the next
@@ -1470,42 +1511,28 @@ TVAL:           jsr     STRARG0
                 lda     HEAPNX + 1
                 adc     T1
                 sta     HEAPNX + 1
-                pla                     ; (the caller's)
-                sta     CODEPG
                 jsr     NEXT            ; its first token (CODEP is at
                                         ; its start, from PSTART)
                 jsr     PENV            ; its locals (a for's let in a
                                         ; comprehension), not the caller's
-                jsr     @expr
-                ldy     #2              ; the caller's FENV back
-@fenv:          lda     (VSP),y
-                sta     FENV,y
-                dey
-                bpl     @fenv
-                lda     #3
-                jsr     DROP
-                ldx     #0
-@rest:          ldy     VALTAB,x
-                pla
-                sta     a:0,y
-                inx
-                cpx     #VALEND - VALTAB
-                bne     @rest
-                pla
-                sta     NNAMES
-                pla
-                sta     QUIET
-                ldy     #2              ; the code block, as it is now
-@back:          lda     (VSP),y
-                sta     CODEBV,y
-                dey
-                bpl     @back
-                jsr     REBASE          ; CODEP and TOKP in it again
-                lda     #3
-                jmp     DROP
 @expr:          jsr     EXPR1           ; one expression, then the end
                 lda     #T_EOF
                 jmp     EXPECT
+
+; TVTAB: what to.val saves in its frame, each a zero-page address.  It
+; starts as SAVETAB (funcs.s) does, the state a call saves, in the same
+; order, so that the frame looks like a call's to the collector (ROOTS,
+; gc.s), which finds the caller's code block, FRAMEV and FENV at their
+; places (FR_CODEB... in defs.s); then the rest that the caller still
+; needs: CODEW, TOK, TOKP, NARGS, NNAMES and CODEPG.
+TVTAB:          .byte   CODEP, CODEP + 1, LOOPD, CODEBV, CODEBLK
+                .byte   CODEBLK + 1, FRAMEV, FRAMEV + 1, FENV, FENV + 1
+                .byte   FENV + 2, QUIET
+                .byte   CODEW, CODEW + 1, TOK, TOKP, TOKP + 1, NARGS
+                .byte   NNAMES, CODEPG
+TVEND:
+                .assert FR_CODEP = 1 && FR_LOOPD = 3 && FR_CODEB = 4, error, "TVTAB"
+                .assert FR_FRAMEV = 7 && FR_FENV = 9, error, "TVTAB"
 
 ; A = the page to.val's code must end below: the next memory block's
 ; (HEAPLIM), or a page below the value stack's (the heap's RESERVE), if

@@ -19,7 +19,7 @@ A program that uses only the first works in both. In plain Eden, a function of `
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
 what to cut. The ROM language is about 11,800 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 76 bytes are free, in pieces (11 of them in
+ROM and the Monitor's free blocks; about 82 bytes are free, in pieces (17 of them in
 $D000–$F7FF). EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
@@ -441,9 +441,10 @@ digits past the sixth. `to.val` reads rows of at most 255 characters, so `to.str
 with rows of 255, and `to.val` and `os.load` read them back as they were. A typed entry's code must fit in 2K, but `to.val`'s and `os.load`'s goes
 in the heap: it can be as long as there is memory for it beside the text (past that,
 `too complex`). A file of 10K reads back with about 30K free, as EDEN.SYSTEM's heap is.
-Parsing may nest more deeply than running (it needs less room left on the 6502 stack),
-so a program whose functions nest deeply can still be loaded from inside a function,
-a loop and an `if`.
+`to.val` and `os.load` parse and run with the 6502 stack to themselves, as a function
+call runs, so what they read may nest as deeply as an entry at the prompt, wherever
+they are called from. Parsing may nest more deeply than running (it needs less room left
+on the 6502 stack), so a program whose functions nest deeply can still be loaded.
 
 ## Errors
 
