@@ -566,9 +566,8 @@ TOINT:          stz     E
 ; counts on that.  -1.0 is never a value, as FACINT makes it -1.)
 ; (ABSWAP makes it positive and swaps it into the ARG, and WSWAP swaps
 ; it back, so the ARG is kept.)
-TRUNC:          lda     X1
-                cmp     #$80
-                bcc     ZEROF
+TRUNC:          lda     X1              ; (under $80: under 1)
+                bpl     ZEROF
                 stz     WSIGN
                 jsr     ABSWAP
                 jsr     WSWAP

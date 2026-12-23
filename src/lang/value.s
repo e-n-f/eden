@@ -345,11 +345,11 @@ LEFTRIGHT:      ldx     #R0
                 ldx     #R1             ; (falling into VAL2FAC)
 ; Load the number in the register at X (R0 or R1) into the FAC.  A type
 ; error if it isn't a number.
-VAL2FAC:        lda     0,x
-                beq     @int
-                cmp     #$FF
-                beq     @int
-                cmp     #TG_FLOAT
+VAL2FAC:        lda     0,x             ; the tag plus 1: 1 or 0 for an
+                inc     a               ; integer
+                cmp     #2
+                bcc     @int
+                cmp     #TG_FLOAT + 1
                 bne     TYPERR2
                 jsr     PAYLD           ; the float is after the header
                 jmp     MOVFM           ; (A low, Y high)
