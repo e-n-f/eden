@@ -453,17 +453,10 @@ BLOCK:          jsr     SKIPQ           ; (skipping it while running: past
                 sta     PTR2
                 pla
                 sta     PTR2 + 1
-; The length: (CODEW - 1) - PTR2, from the 2 bytes to the T_ENDBLK just
-; written (STMTS made the } T_ENDBLK; it is the last byte, at CODEW - 1).
-; The CLC makes the SBC take off the extra 1.
-                clc                     ; the T_ENDBLK just written, at
-                lda     CODEW           ; CODEW - 1
-                sbc     PTR2
-                sta     (PTR2)
-                lda     CODEW + 1
-                sbc     PTR2 + 1
-                ldy     #1
-                sta     (PTR2),y
+; The length: from the 2 bytes to the T_ENDBLK, the current token (STMTS
+; made the } T_ENDBLK), with LENAT (funcs.s).
+                ldy     #0
+                jsr     LENAT
 @end:           jmp     NEXT            ; past the T_ENDBLK
 SYN2:           jmp     SYNERR
 

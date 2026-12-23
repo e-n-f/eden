@@ -110,7 +110,7 @@ FUNCDEF:        ldx     #T_LP
                 bne     @room
                 ldx     FDEPTH          ; a new scope
                 cpx     #MAXFN
-                bcs     @cpx
+                bcs     CPXERR2
                 inx
                 stx     FDEPTH
                 stx     HASFN           ; (nonzero: copy the line to the heap)
@@ -127,7 +127,7 @@ FUNCDEF:        ldx     #T_LP
                 cmp     #T_RP
                 beq     @pend
                 cmp     #T_NAME
-                bne     @syn
+                bne     FDSYN
                 jsr     DECLARE         ; (two the same: duplicate name)
                 jsr     NEXT
                 jsr     COMMAQ
@@ -156,20 +156,28 @@ FUNCDEF:        ldx     #T_LP
                 lda     FBASE,x         ; (and forget its names: X is
                 sta     NNAMES          ; FDEPTH)
                 dec     FDEPTH
-                jsr     HERE            ; and the length from here
-                sec                     ; (to the token after the
-                sbc     PTR2            ; function, which is the current
-                pha                     ; one)
+                ldy     #2              ; and the length, to the token
+                                        ; after the function (the current
+                                        ; one), as LENAT writes it
+; LENAT, while parsing: the length from PTR2 to the current token (HERE -
+; PTR2; HERE is the token's address, CODEBLK being 0 while parsing),
+; written at (PTR2),Y (low) and Y + 1 (high).  For a function's length
+; operand (FUNCDEF) and a block's (BLOCK, stmt.s).
+LENAT:          phy
+                jsr     HERE
+                sec
+                sbc     PTR2
+                tax
                 tya
                 sbc     PTR2 + 1
-                ldy     #3
+                ply
+                iny
                 sta     (PTR2),y
                 dey
-                pla
+                txa
                 sta     (PTR2),y
                 rts
-@syn:           jmp     SYNERR
-@cpx:
+FDSYN:          jmp     SYNERR          ; (FUNCDEF's)
 CPXERR2:        jmp     CPXERR
 
 ; ADDNAME: add the name whose T_NAME operands are at A (low), Y (high)
