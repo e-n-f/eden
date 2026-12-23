@@ -270,6 +270,27 @@ BNOTR0:         lda     #$FF            ; R1 = -1: all three bytes $FF
                 ldx     #(N_BXOR - N_ADD) * 2
                 jmp     OPBIT
 
+; ARGS: (args), at the '(': each argument is evaluated and pushed on the
+; value stack, first first.  A = how many, plus 1 (the count includes
+; the function or object under them, for CALL and DOMCALL).  A trailing
+; comma is allowed.  The count is kept on the 6502 stack meanwhile.
+ARGS:           jsr     NEXT
+                lda     #1
+                pha
+@arg:           lda     TOK
+                cmp     #T_RP
+                beq     @close
+                jsr     EXPR1
+                jsr     PUSHV
+                pla
+                inc     a
+                pha
+                jsr     COMMAQ
+                beq     @arg
+@close:         jsr     EXPRP
+                pla
+                rts
+
 ; POSTFIX: a primary (or a variable's name), then any number of [index],
 ; .name, .name(args) and (args), then an assignment if one may come here.
 ; R0 = the value (unless skipping).
@@ -365,7 +386,7 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
 ; is a method call; otherwise the name itself (as a TG_NAME value) is the
 ; key.
 @dot:           cmp     #T_NAME         ; a.name, a.name(args)
-                bne     @syn
+                bne     EXSYN
                 lda     TOKP            ; the name, in the code
                 ldy     TOKP + 1
                 jsr     SUBBASE
@@ -397,7 +418,6 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
                 txa
                 jsr     DOMCALL
                 bra     @value
-@syn:           jmp     SYNERR
 
 ; Assignment: = or op=, and the value.  R0 is a reference (kind 1 or 2
 ; at $0101,X).  The name or key is pushed; for op=, the current value is
@@ -438,27 +458,7 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
                 pla                     ; (STMTOK as it was)
                 inc     QUIET
                 rts
-
-; ARGS: (args), at the '(': each argument is evaluated and pushed on the
-; value stack, first first.  A = how many, plus 1 (the count includes
-; the function or object under them, for CALL and DOMCALL).  A trailing
-; comma is allowed.  The count is kept on the 6502 stack meanwhile.
-ARGS:           jsr     NEXT
-                lda     #1
-                pha
-@arg:           lda     TOK
-                cmp     #T_RP
-                beq     @close
-                jsr     EXPR1
-                jsr     PUSHV
-                pla
-                inc     a
-                pha
-                jsr     COMMAQ
-                beq     @arg
-@close:         jsr     EXPRP
-                pla
-                rts
+EXSYN:          jmp     SYNERR          ; (POSTFIX's and PRIMARY's)
 
 ; PRIMARY: a literal, a list or dict literal, a function, or a
 ; parenthesized expression; R0 = its value (unless skipping), and the
@@ -477,15 +477,14 @@ PRIMARY:        lda     TOK
                 beq     @coll
                 cmp     #T_LBRACE
                 beq     @coll
-                cmp     #N_LITEND       ; literals are N_INT to N_GR
-                bcs     @syn
-                cmp     #N_INT
-                bcc     @syn
+                dec     a               ; literals are N_INT to N_GR (one
+                cmp     #N_GR           ; compare: T_EOF, 0, wraps round
+                bcs     EXSYN           ; to $FF)
+                inc     a
                 ldx     SKIPN
                 bne     @next
                 jsr     @lit
 @next:          jmp     NEXT
-@syn:           jmp     SYNERR
 ; ( while parsing: a function, if the text after it reads as names and
 ; commas, then ) and => (ISARROW, funcs.s).  At run time a function's (
 ; is already T_FUNC, so this is always an expression.
