@@ -288,6 +288,12 @@ BOTHINT:        lda     R0
                 lda     R1
                 bra     ISINT
 
+; C clear if both R0 and R1 are numbers.  (R1's is checked by falling
+; into ISNUM.)
+BOTHNUM:        lda     R0
+                jsr     ISNUM
+                bcs     ISRTS
+                lda     R1
 ; C clear if the tag in A is a number (ISINT: an integer, 0 or $FF).
 ; Keeps X and Y.
 ISNUM:          cmp     #TG_FLOAT
@@ -299,13 +305,6 @@ ISINT:          cmp     #$FF            ; ($FF + C is 0)
                 adc     #0
                 cmp     #1              ; C clear only for 0
 ISRTS:          rts
-
-; C clear if both R0 and R1 are numbers.
-BOTHNUM:        lda     R0
-                jsr     ISNUM
-                bcs     ISRTS
-                lda     R1
-                bra     ISNUM
 
 ; ---------------------------------------------------------------------------
 ; Numbers.  Integers are inline; floats are 4-byte Wozniak floats (fp.s),
