@@ -558,16 +558,14 @@ CALL:           jsr     IFRUN
                 ldy     CODEP + 1       ; offset in the caller's block
                 jmp     GOTO            ; (then the token after it)
 
-; VALTAB: what to.val saves (TVAL, pkgs.s), VALTAB to VALEND; then
 ; SAVETAB: what a call saves of the caller's state, SAVETAB to SAVEEND.
-; The two overlap.  Each entry is a zero-page address.  The collector
+; Each entry is a zero-page address.  (to.val's frame starts the same:
+; TVTAB, system.s.)  The collector
 ; (ROOTS, gc.s) finds the caller's code block, FENV and FRAMEV in a
 ; call's frame by their places here (FR_CODEB... in defs.s), so
 ; SAVETAB's order matters.
-VALTAB:         .byte   CODEW, CODEW + 1, TOK, TOKP, TOKP + 1, NARGS
 SAVETAB:        .byte   CODEP, CODEP + 1, LOOPD, CODEBV, CODEBLK
                 .byte   CODEBLK + 1
-VALEND:
                 .byte   FRAMEV, FRAMEV + 1, FENV, FENV + 1, FENV + 2
                 .byte   QUIET
 SAVEEND:

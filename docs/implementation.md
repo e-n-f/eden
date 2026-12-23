@@ -390,7 +390,7 @@ block moves:
 - **A method's name** waits on the 6502 stack as an offset while its
   arguments are worked out (`POSTFIX`).
 - **`to.val`** saves `CODEP` and `TOKP` as offsets, and the code block
-  on the value stack.
+  in its frame on the value stack, as a call does.
 - **`CODEP` and `TOKP`** themselves are offsets while the collector runs
   (`COLLECT` calls `UNBASE` before it and `REBASE` after, from
   `CODEBV`'s new address), and while EDEN.SYSTEM moves objects out of a
@@ -494,10 +494,16 @@ the 6502 stack, and the list found afresh from the value stack each
 time, as `to.str` may collect between its passes. `to.val` parses its string as an entry is
 parsed, but into the heap rather than `CODEBUF`: into the free memory
 past `HEAPNX`, up to the next memory block or a page below the value
-stack (`TVROOM`), collecting first if that is less than the string's length and 3 pages more (its code is usually shorter than its text). Nothing is
+stack (`TVROOM`), collecting first if that is less than the string's length and 4 pages more (its code is usually shorter than its text, and its frame may take a page). Nothing is
 allocated while it parses, so once it has, `TVAL` makes that memory a
 block of bytes there, as long as the code, and runs it as a code block,
-as a function's code runs. `EMIT` counts the pages the code may still
+as a function's code runs. It parses and runs it as a call runs a
+function: `TVAL` saves the caller's state (`TVTAB`, which starts as
+`CALL`'s `SAVETAB` does, so that the collector reads the frame as a
+call's), moves the 6502 stack in use to the value stack as a frame, and
+parses and runs with the 6502 stack empty. So a string nests as deeply
+as an entry at the prompt, wherever `to.val` or `os.load` is called
+from. as a function's code runs. `EMIT` counts the pages the code may still
 start in `CODEPG` (8 for `CODEBUF`, set by `LOOP`). The caller's place in
 the code is saved on the 6502 stack, and its environment on the value
 stack: the string's code gets its own (`PENV`), for its locals. Names in

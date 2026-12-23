@@ -663,6 +663,29 @@ BEAGLESORT now loads from inside a function, a loop and an `if`. The
 $D000–$DFFF, made room for by moving `QUOTE` to the Monitor's hole at
 $FCC9. 11 bytes are left in $D000–$F7FF.
 
+## `to.val` runs in a frame, as a call does
+
+A call already moves the 6502 stack in use to the value stack (a frame)
+and runs the function with the 6502 stack empty, so that recursion
+doesn't fill it. `to.val` (and `os.load`, which goes into it) now does
+the same: what it reads nests as deeply as an entry at the prompt,
+wherever it is called from, rather than in what the caller left.
+
+The frame is laid out as a call's: `TVTAB` (EDEN.SYSTEM) starts with
+the bytes of `CALL`'s `SAVETAB` in the same order, so the collector
+(`ROOTS`), which finds frames by `FRAMEV` and the code block and
+`FENV` at fixed places in each, moves the caller's code block and
+environment there; then the rest the caller still needs (`CODEW`,
+`TOK`, `TOKP`, `NARGS`, `NNAMES`, `CODEPG`). So `to.val` no longer
+keeps its own copies of the code block and `FENV` on the value stack,
+and the ROM's `VALTAB` went (6 bytes, leaving 17 in $D000–$F7FF).
+
+The copy is `CALL`'s, in EDEN.SYSTEM, rather than shared with it:
+`CALL` is the hottest path in calls (22% of `fib(15)`), and running a
+routine given by address would slow every call. EDEN.SYSTEM's resident
+part grew 19 bytes. `to.val` collects first if there are fewer than 4
+pages free (the frame may take one), not 3.
+
 ## Counting and ranges in `for (x in …)`, `join` in place of `slice`
 
 *Done.* `for (let i = 0; i < n; i += 1)` parses and runs three
