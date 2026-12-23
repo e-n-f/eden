@@ -103,8 +103,8 @@ STMTS:          pha
                 cmp     $0103,x
                 rts
 
-; let and return, for STMT (below): they come before it, and SYN
-; between, so that all of STMT's branches reach.
+; let, return, break and continue, for STMT (below): they come before
+; it, and SYN between, so that all of STMT's branches reach.
 ;
 ; LET: let name = value, or (in a for's header) let name in ...  The
 ; name is declared (DECLARE: a local if in a function or block) and
@@ -164,6 +164,21 @@ RETURN:         jsr     ENULL           ; (NEXT keeps R0)
                 txs
                 rts
 
+; BRKST: break or continue, from STMT (A is the token): only allowed in
+; a loop body.  Unless skipping, LOOPF = the token, and SKIPN is raised
+; so that the rest of the loop's body is only read through (RUNBODY
+; clears it).
+BRKST:          ldx     LOOPD           ; only in a loop
+                beq     SYN
+                pha
+                jsr     NEXT
+                pla
+                clc                     ; (no block: C clear for STMT)
+                jsr     IFRUN           ; skipping: return from STMT
+                sta     LOOPF
+                inc     SKIPN           ; skip the rest of the body
+                rts
+
 SYN:            jmp     SYNERR
 
 ; STMT: one statement, starting at the current token.  Returns C set if
@@ -180,71 +195,44 @@ STMT:           jsr     STKCHK          ; leave room on the 6502 stack
                 stz     QUIET
                 jsr     FORGET
                 jsr     FIXBLK          ; a block, not a dict
-                cmp     #T_BLOCK
-                beq     @block
-                cmp     #T_IF
-                beq     @if
-                cmp     #T_FOR
-                beq     @for
+; The statements' keywords are T_LET and up, and most expressions start
+; with a token below them (a name, a literal, a ( or [, an operator):
+; one compare sends those straight to @expr.  The commonest statements
+; are tested first: expressions (assignments among them), let, then if
+; and for.
+                .assert T_IF > T_LET && T_FOR > T_LET && T_BLOCK > T_LET, error, "STMT"
+                .assert T_NAME < T_LET && T_LP < T_LET && T_LB < T_LET, error, "STMT"
                 cmp     #T_LET
+                bcc     @expr
                 beq     LET
+                jsr     @comp           ; if, for or a block
+                inc     QUIET           ; a compound statement: nothing to
+                                        ; print, and no ';' needed
+                sec
+                rts
+; A compound statement is run as a subroutine of STMT, which then sets
+; QUIET and C for it.  Anything else drops that return address: break,
+; continue, return, or an expression after all (one that starts with
+; T_FUNC, or a token no statement starts with).
+@comp:          cmp     #T_IF
+                beq     IF
+                cmp     #T_FOR
+                beq     FORS
+                cmp     #T_BLOCK
+                beq     BLOCK
+                plx                     ; (PLX keeps the token in A)
+                plx
                 cmp     #T_BREAK
-                beq     @brk
+                beq     BRKST
                 cmp     #T_CONTINUE
-                beq     @brk
+                beq     BRKST
                 cmp     #T_RETURN
                 beq     RETST
-                lda     #1              ; an expression or assignment:
+@expr:          lda     #1              ; an expression or assignment:
                 sta     STMTOK          ; STMTOK tells POSTFIX that what
                 jsr     EXPR            ; starts it may be assigned to
                 clc                     ; (A = 1: EXPR is EXPR1 here)
                 rts
-@if:            jsr     IF
-                bra     @comp
-@for:           jsr     FORS
-                bra     @comp
-@block:         jsr     BLOCK
-@comp:          inc     QUIET           ; a compound statement: nothing to
-                                        ; print, and no ';' needed
-                sec
-                rts
-; break or continue (A is the token): only allowed in a loop body.
-; Unless skipping, LOOPF = the token, and SKIPN is raised so that the
-; rest of the loop's body is only read through (RUNBODY clears it).
-@brk:           ldx     LOOPD           ; only in a loop
-                beq     SYN
-                pha
-                jsr     NEXT
-                pla
-                clc                     ; (no block: C clear for STMT)
-                jsr     IFRUN           ; skipping: return from STMT
-                sta     LOOPF
-                inc     SKIPN           ; skip the rest of the body
-                rts
-; FIXBLK: if the current token is a '{', it starts a block: make it
-; T_BLOCK.  FIXTOK, the general form: if the current token is X, make it
-; A, in the code too if parsing.  The token must have no operands, so
-; that it is the last byte written to the code: CODEW is moved back one
-; and the new token written over it.  Returns the (new) current token in
-; A.  Used for { (T_BLOCK), } (T_ENDBLK, STMTS) and a function's (
-; (T_FUNC, FUNCDEF in funcs.s).  At run time the code already holds the
-; new token, so nothing changes.
-FIXBLK:         ldx     #T_LBRACE
-                lda     #T_BLOCK
-FIXTOK:         cpx     TOK
-                bne     @done
-                sta     TOK
-                ldx     PARSING
-                beq     @done
-                ldx     CODEW           ; it was the last byte written
-                bne     @1
-                dec     CODEW + 1
-                inc     CODEPG          ; (EMIT crosses the page again)
-@1:             dec     CODEW
-                jsr     EMIT            ; write A over it
-@done:          lda     TOK
-                rts
-
         .segment "LANG"                 ; (for room)
 ; LFOR: a for in a list or dict literal ([for (x in l) x * 2], or
 ; {for (k in l) k: 0}), from PRIMARY (expr.s), at the for.  A is the
@@ -302,36 +290,29 @@ SKIPY:          lda     (TOKP),y        ; to the T_ENDBLK (BLOCK)
                 dey                     ; (Z set, for SKIPQ: Y was 0)
 SKIPQR:         rts
 
-; A block's names (or a for's), while parsing.  SCOPEIN: they start at
-; the next name: BBASE = NNAMES, and A = the enclosing block's BBASE, to
-; be pushed and handed back to SCOPEOUT.  DECLARE (funcs.s) only looks
-; for duplicates from BBASE up, so an inner let may hide an outer one.
-; SDEPTH counts the blocks we are in: at the prompt, a let in a block is
-; a local of the entry rather than a global.
-; SCOPEOUT, with that A: the names declared since SCOPEIN can't be found
-; any more (each SCOPES entry is pointed at NOTAB, an empty name, which
-; never matches), but each keeps its slot, which a closure made in the
-; block may still use.  BBASE goes back to the enclosing block's.
-; (At run time there are no new names, so this does nothing but move
-; BBASE and SDEPTH; SDEPTH may drift, as a return leaves blocks without
-; SCOPEOUT: LOOP clears it.)
-SCOPEIN:        inc     SDEPTH
-                lda     BBASE
-                ldx     NNAMES
-                stx     BBASE
+; FIXBLK: if the current token is a '{', it starts a block: make it
+; T_BLOCK.  FIXTOK, the general form: if the current token is X, make it
+; A, in the code too if parsing.  The token must have no operands, so
+; that it is the last byte written to the code: CODEW is moved back one
+; and the new token written over it.  Returns the (new) current token in
+; A.  Used for { (T_BLOCK), } (T_ENDBLK, STMTS) and a function's (
+; (T_FUNC, FUNCDEF in funcs.s).  At run time the code already holds the
+; new token, so nothing changes.
+FIXBLK:         ldx     #T_LBRACE
+                lda     #T_BLOCK
+FIXTOK:         cpx     TOK
+                bne     @done
+                sta     TOK
+                ldx     PARSING
+                beq     @done
+                ldx     CODEW           ; it was the last byte written
+                bne     @1
+                dec     CODEW + 1
+                inc     CODEPG          ; (EMIT crosses the page again)
+@1:             dec     CODEW
+                jsr     EMIT            ; write A over it
+@done:          lda     TOK
                 rts
-SCOPEOUT:       dec     SDEPTH
-                ldx     BBASE           ; X = this block's first name
-                sta     BBASE
-@hide:          cpx     NNAMES
-                bcs     @rts
-                lda     #<NOTAB
-                sta     SCOPES,x        ; (low bytes, then high at +$80)
-                lda     #>NOTAB
-                sta     SCOPES + $80,x
-                inx
-                bra     @hide
-@rts:           rts
         .segment "LANG2"
 
 ; ---------------------------------------------------------------------------
@@ -344,20 +325,6 @@ FORS:           jsr     SCOPEIN
                 jsr     FOR
                 pla
                 jmp     SCOPEOUT
-
-; SKIPBODY: a loop body that isn't run (the loop has ended, or it is
-; only being checked): read through with SKIPN raised.
-; A loop body is a block that break and continue may be in, or, for a
-; for in a list or dict literal, an element (BODY).  LOOPD counts how
-; many loop bodies deep we are.  (BODY is called with LOOPD raised both
-; here and in RUNBODY, rather than through a routine of its own, to
-; save 2 bytes of the 6502 stack for each loop nested.)
-SKIPBODY:       inc     SKIPN
-                inc     LOOPD
-                jsr     BODY
-                dec     LOOPD
-                dec     SKIPN
-SKIPRTS:        rts
 
 ; IF: if (cond) body, perhaps followed by else and another body (a
 ; block, or another if: else if).  The condition must be a boolean; when
@@ -373,21 +340,20 @@ IF:             jsr     NEXTLP          ; past "if ("
                 pla
                 ldx     TOK
                 cpx     #T_ELSE
-                bne     SKIPRTS         ; no else
+                bne     MAYRTS          ; no else
                 pha
                 jsr     NEXT
                 pla
                 eor     #C_FALSE ^ C_TRUE ; skip the else if true
 ; MAYBE: run the body (block or if) that is next, but skip it (read it
-; with SKIPN raised) if A is C_FALSE.  Falls into BODY to run it.
+; with SKIPN raised) if A is C_FALSE.  BODY follows, to run it.
                 .assert C_FALSE = 1 && C_TRUE = 2, error, "MAYBE"
 MAYBE:          lsr     a               ; (C set only for C_FALSE)
-                bcc     @run
+                bcc     BODY
                 inc     SKIPN
-                jsr     @run
+                jsr     BODY
                 dec     SKIPN
-                rts
-@run:           ; (into BODY)
+MAYRTS:         rts                     ; (IF's too)
 
 ; BODY: the body of an if, an else or a loop: a block, or an if (so
 ; "else if" works, and so does "if (a) if (b) { }").  In a for in a list
@@ -471,6 +437,20 @@ RUNBODY:        jsr     CHKBRK
                 lda     LOOPF           ; T_BREAK, T_CONTINUE or 0
                 stz     LOOPF
                 cmp     #T_BREAK
+                rts
+
+; SKIPBODY: a loop body that isn't run (the loop has ended, or it is
+; only being checked): read through with SKIPN raised.
+; A loop body is a block that break and continue may be in, or, for a
+; for in a list or dict literal, an element (BODY).  LOOPD counts how
+; many loop bodies deep we are.  (BODY is called with LOOPD raised both
+; here and in RUNBODY, rather than through a routine of its own, to
+; save 2 bytes of the 6502 stack for each loop nested.)
+SKIPBODY:       inc     SKIPN
+                inc     LOOPD
+                jsr     BODY
+                dec     LOOPD
+                dec     SKIPN
                 rts
 
 
@@ -721,3 +701,34 @@ IDXGE:          lda     IDX
                 lda     IDX + 1
                 sbc     LEN + 1
                 rts
+
+; A block's names (or a for's), while parsing.  SCOPEIN: they start at
+; the next name: BBASE = NNAMES, and A = the enclosing block's BBASE, to
+; be pushed and handed back to SCOPEOUT.  DECLARE (funcs.s) only looks
+; for duplicates from BBASE up, so an inner let may hide an outer one.
+; SDEPTH counts the blocks we are in: at the prompt, a let in a block is
+; a local of the entry rather than a global.
+; SCOPEOUT, with that A: the names declared since SCOPEIN can't be found
+; any more (each SCOPES entry is pointed at NOTAB, an empty name, which
+; never matches), but each keeps its slot, which a closure made in the
+; block may still use.  BBASE goes back to the enclosing block's.
+; (At run time there are no new names, so this does nothing but move
+; BBASE and SDEPTH; SDEPTH may drift, as a return leaves blocks without
+; SCOPEOUT: LOOP clears it.)
+SCOPEIN:        inc     SDEPTH
+                lda     BBASE
+                ldx     NNAMES
+                stx     BBASE
+                rts
+SCOPEOUT:       dec     SDEPTH
+                ldx     BBASE           ; X = this block's first name
+                sta     BBASE
+@hide:          cpx     NNAMES
+                bcs     @rts
+                lda     #<NOTAB
+                sta     SCOPES,x        ; (low bytes, then high at +$80)
+                lda     #>NOTAB
+                sta     SCOPES + $80,x
+                inx
+                bra     @hide
+@rts:           rts
