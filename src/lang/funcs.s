@@ -467,13 +467,12 @@ CALL:           jsr     IFRUN
                 jsr     VALLOC
                 lda     T0
                 sta     (VSP)
-                tsx
-                ldy     #0
-@spill:         inx
-                iny
-                lda     $0100,x
+                tay                     ; (the last byte first: $01FF to
+                ldx     #$FF            ; the frame's byte Y, down to Y = 1)
+@spill:         lda     $0100,x
                 sta     (VSP),y
-                cpx     #$FF
+                dex
+                dey
                 bne     @spill
                 lda     VSP
                 sta     FRAMEV
@@ -486,22 +485,16 @@ CALL:           jsr     IFRUN
                 sta     VSP
                 lda     FRAMEV + 1
                 sta     VSP + 1
-                lda     (VSP)           ; put the 6502 stack back
-                eor     #$FF
-                tax
-                ldy     #0
-@unspill:       inx
-                iny
-                lda     (VSP),y
+                lda     (VSP)           ; put the 6502 stack back, the
+                tay                     ; last byte first
+                ldx     #$FF
+@unspill:       lda     (VSP),y
                 sta     $0100,x
-                cpx     #$FF
+                dex
+                dey
                 bne     @unspill
-                lda     (VSP)           ; S as it was
-                tay
-                eor     #$FF
-                tax
-                txs
-                tya                     ; and drop the frame
+                txs                     ; S as it was ($FF - the length)
+                lda     (VSP)           ; and drop the frame
                 inc     a
                 jsr     DROP
                 ldx     #0
