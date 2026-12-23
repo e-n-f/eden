@@ -611,10 +611,11 @@ APPEND:         jsr     LENIDX
 ; HOT: 2% of the time in making garbage (2% in collecting with live
 ; data).  Measure before making it slower (docs/implementation.md,
 ; "Speed").
+                .assert TG_CONST < TG_BLK, error, "ROOM"
 ROOM:           ldy     #L_BLK
                 lda     (OBJ),y
-                cmp     #TG_BLK
-                bne     @no
+                cmp     #TG_BLK         ; (null, TG_CONST, is below it:
+                bcc     @rts            ; C clear, no block)
                 jsr     TIMES3          ; it needs 3 * IDX + 6 bytes
                 lda     #HDRLEN + 3
                 jsr     ADDP2
@@ -625,9 +626,7 @@ ROOM:           ldy     #L_BLK
                 iny
                 lda     (PTR1),y
                 sbc     PTR2 + 1
-                rts
-@no:            clc
-                rts
+@rts:           rts
 
 ; Give the list at OBJ a block twice the size (or room for 4), with the
 ; LEN values from the old one.  (IDX = LEN, from APPEND.)
