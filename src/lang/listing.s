@@ -319,9 +319,14 @@ MEASURE:        bit     LMEAS           ; (measuring: it fits, and MLIM
                 pha
                 dex
                 bpl     @push
-                lda     #<LCOUNT        ; output only counts
+.ifdef RAMBUILD
+CNTOUT          = MCOUNT                ; (LCOUNT, reachable from the
+.else                                   ; ROM: ramio.s)
+CNTOUT          = LCOUNT
+.endif
+                lda     #<CNTOUT        ; output only counts
                 sta     CSW
-                lda     #>LCOUNT
+                lda     #>CNTOUT
                 sta     CSW + 1
                 dec     LMEAS           ; ($FF: measuring)
                 tsx

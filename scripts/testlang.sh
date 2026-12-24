@@ -10,8 +10,26 @@
 set -e
 cd "$(dirname "$0")/.."
 
+# EDEN_TESTROMS: the ROM set to run (default build/mame, Eden's ROM; the
+# RAM build, make ram, runs on roms/stock, the stock ROMs).  EDEN_TESTDISK:
+# the disk the disk tests boot (default build/eden.po).
+ROMS=${EDEN_TESTROMS:-build/mame}
+# EDEN_TESTBOOT: seconds to let the disk boot before typing (default 10;
+# the RAM build's EDEN.SYSTEM is bigger and takes longer).
+BOOT=${EDEN_TESTBOOT:-10}
+# EDEN_TESTRAM: set when testing the RAM build (make testram), whose heap
+# is 2 pages shorter (a few results that show the heap's layout differ).
+RAMB=${EDEN_TESTRAM:-}
+if [ -n "$RAMB" ]; then HEAPEND=71; else HEAPEND=152; fi
+# The tests of the ROM alone, without EDEN.SYSTEM (or its memory use):
+# not for the RAM build, which is always on its disk.
+NODISK="string methods|collector, more than 24K|the mark stack overflows|os without a disk|gr without a disk"
+
 screen() {
-    EDEN_MAMEDIR=build/mame EDEN_WAIT=3 EDEN_AFTER=${2:-2} \
+    if [ -n "$RAMB" ]; then             # (the RAM build: only on its disk)
+        diskscreen "$@"; return
+    fi
+    EDEN_MAMEDIR=$ROMS EDEN_WAIT=3 EDEN_AFTER=${2:-2} \
     EDEN_TYPE="$1" scripts/mame.sh -sl6 "" -video none -sound none \
         -nothrottle -autoboot_script scripts/screen.lua 2>/dev/null
 }
@@ -19,10 +37,10 @@ screen() {
 fail=0
 
 # The same, booting a copy of the language's ProDOS disk (make disk).
-DISK=build/eden.po
+DISK=${EDEN_TESTDISK:-build/eden.po}
 diskscreen() {
     cp "$DISK" build/test.po
-    EDEN_MAMEDIR=build/mame EDEN_WAIT=10 EDEN_AFTER=${2:-2} \
+    EDEN_MAMEDIR=$ROMS EDEN_WAIT=$BOOT EDEN_AFTER=${2:-2} \
     EDEN_TYPE="$1" scripts/mame.sh -flop1 build/test.po -video none \
         -sound none -nothrottle -autoboot_script scripts/screen.lua 2>/dev/null
 }
@@ -30,6 +48,9 @@ diskscreen() {
 # check NAME TYPED EXPECTED [SECONDS]: EXPECTED is the screen between the
 # banner and the final prompt, SECONDS (default 2) after the typing ends.
 check() {
+    if [ -n "$RAMB" ] && printf "%s\n" "$NODISK" | tr '|' '\n' | grep -qxF "$1"; then
+        echo "SKIP: $1 (the ROM without a disk)"; return
+    fi
     out=$(${SCREEN:-screen} "$2" "$4" | sed -n '/^----- screen/,/^-\{18\}$/p' | grep -v '^-----' |
           sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')
     got=$(printf "%s\n" "$out" | sed '1,/^EDEN$/d' | sed '$d')
@@ -1290,7 +1311,7 @@ let s = "0123456789"
 for (let i = 0; i < 10; i += 1) {LBRACE}
 {WAIT}s += s {RBRACE}
 {WAIT9}to.str([s, s, s, s, s, s, s])
-{WAIT9}{WAIT9}let u = to.str([s, s])
+{WAIT9}{WAIT9}let u = to.str([s, t])
 {WAIT9}{WAIT9}{WAIT9}{WAIT9}u.length()
 let b = 246
 [for (let i in b, b + 6) u[i]].join()
@@ -1308,9 +1329,9 @@ let b = 246
 +  s += s }
 >to.str([s, s, s, s, s, s, s])
 ?too long error
->let u = to.str([s, s])
+>let u = to.str([s, t])
 >u.length()
-21065
+10940
 >let b = 246
 >[for (let i in b, b + 6) u[i]].join()
 "45\" +\n"' 10
@@ -1927,6 +1948,9 @@ checktail "editor, long entries, ctrl-e" 'let f = () => {LBRACE}\n{WAIT}let s = 
 '>f()
 120820' 4
 
+# The cursor on an empty row reads as nothing with the ROM's flashing
+# cursor, but as the stock ROM's checkerboard ($7F) in the RAM build.
+if [ -n "$RAMB" ]; then CURSOR="+  $(printf '\177')"; else CURSOR="+"; fi
 # Return in the middle of a full screen: the rows below move down (the
 # last goes below the screen), and the cursor's row stays where it is.
 # (Then Up, onto the empty row: the flashing cursor shows as a space, so
@@ -1944,7 +1968,7 @@ checktail "editor, long entries, splitting" 'let s = 0\n{WAIT}{LBRACE} s += 100\
 +  s += 13
 +  s += 14
 +  s += 15
-+
+'"$CURSOR"'
 +  s += 16
 +  s += 17
 +  s += 18
@@ -2954,7 +2978,7 @@ for (let i = 0; i < 6; i += 1) {LBRACE}
 for (let i = 0; i < 200; i += 1) {LBRACE}
 {WAIT}g.push([i]) {RBRACE}
 {WAIT6}os.writefile("T9", s)
-{WAIT6}let h = os.open("T9")
+{WAIT9}{WAIT9}let h = os.open("T9")
 {WAIT6}let w = os.creat("T8")
 {WAIT6}let a = h.read(100)
 {WAIT6}w.write(a)
@@ -3079,7 +3103,7 @@ checktail "os.bload moves its own file's buffer" 'let g = gr.page(1)
 for (let i = 0; i < 8192; i += 16) {LBRACE}
 s1 += hw.peek(8192 + i) {RBRACE}
 {WAIT9}os.bsave(g.mem, "P")
-{WAIT9}g = null
+{WAIT9}{WAIT9}g = null
 let k = []
 for (let i = 0; i < 300; i += 1) {LBRACE}
 k.push([i, "s" + to.str(i)]) {RBRACE}
@@ -3286,6 +3310,22 @@ true
 >os.bload("T", null)
 ?type error' 6
 
+# The ROM's $D000-$FFFF, for hw.peek and hw.call, in the RAM build too:
+# the enhanced //e's ID byte at $FBC0 ($E0), the IRQ vector's high byte
+# ($C3), and the Monitor's CROUT (a Return).
+check "hw and the ROM" 'let p = (a) => hw.peek(a)
+[p(64448), p(65535)]
+hw.call(64910)
+1
+' \
+'>let p = (a) => hw.peek(a)
+>[p(64448), p(65535)]
+[224, 195]
+>hw.call(64910)
+
+>1
+1'
+
 # Ctrl-C stops printing: a list, item by item (ten copies of a 200-item
 # list), and a long string, character by character.
 checktail "Ctrl-C while printing a list" 'let a = []
@@ -3455,8 +3495,8 @@ gr.page(2)
 {WAIT6}let j = 0
 for (let i = 0; i < 400; i += 1) {LBRACE}
 j = [i, i, i, i, i] {RBRACE}
-{WAIT9}{WAIT9}[k[49][1], p(243), k.length()]
-g = null; t = null
+{WAIT9}{WAIT9}{WAIT9}[k[49][1], p(243), k.length()]
+{WAIT9}g = null; t = null
 let h = gr.page(2)
 {WAIT9}[p(133), p(134), p(243), k[0][1]]
 ' \
@@ -3474,7 +3514,7 @@ let h = gr.page(2)
 >for (let i = 0; i < 400; i += 1) {
 +  j = [i, i, i, i, i] }
 >[k[49][1], p(243), k.length()]
-["t199", 152, 50]
+["t199", '"$HEAPEND"', 50]
 >g = null; t = null
 >let h = gr.page(2)
 >[p(133), p(134), p(243), k[0][1]]
@@ -3505,7 +3545,7 @@ for (let x in k) {LBRACE} s += f(x) {RBRACE}
 # a move that doesn't fit leaves everything where it was.
 check "memory blocks step over blocks" 'let g = gr.page(1)
 {WAIT9}os.bsave(g.mem, "PIC")
-{WAIT9}g = null
+{WAIT9}{WAIT9}g = null
 let t = os.bload("pic", 16384)
 {WAIT9}let k = []
 for (let i = 0; i < 560; i += 1) {LBRACE}
@@ -3568,7 +3608,7 @@ if [ -f roms/apple2ee/341-0065-a.bin ]; then
 sscscreen() {
     cp "$DISK" build/test.po
     rm -f build/ssc.out
-    EDEN_MAMEDIR=build/mame EDEN_WAIT=10 EDEN_AFTER=${2:-2} \
+    EDEN_MAMEDIR=$ROMS EDEN_WAIT=$BOOT EDEN_AFTER=${2:-2} \
     EDEN_TYPE="$1" scripts/mame.sh -flop1 build/test.po -sl2 ssc \
         -sl2:ssc:rs232 null_modem -bitb build/ssc.out -video none \
         -sound none -nothrottle -autoboot_script scripts/screen.lua 2>/dev/null
@@ -3596,7 +3636,9 @@ else
     echo "SKIP: os on a disk ($DISK not built: make disk)"
 fi
 
-if python3 tools/romsum.py --check build/eden.rom; then
+if [ -n "$RAMB" ]; then
+    echo "SKIP: checksums (the RAM build changes no ROM)"
+elif python3 tools/romsum.py --check build/eden.rom; then
     echo "PASS: checksums"
 else
     echo "FAIL: checksums"; fail=1

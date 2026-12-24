@@ -52,13 +52,25 @@
         .include "defs.s"
         .include "rom.inc"
 
+.ifdef RAMBUILD
+MLI     = MLIX                          ; ProDOS, through main zero page
+                                        ; and stack (ramio.s)
+.else
 MLI     = $BF00                         ; ProDOS's entry point
+.endif
 MP      = $88                           ; a memory block, or the heap walk
 HP      = $8A                           ; the heap's hooks' pointer
 
+.ifdef RAMBUILD
+RUN     = $9C00
+RUNEND  = FWT                           ; (the RAM build's main memory
+                                        ; part, ramio.s, then ProDOS's
+                                        ; global page)
+.else
 RUN     = $9E00
-                .assert <IN = 0, error, "IN"
 RUNEND  = $BF00                         ; (ProDOS's global page)
+.endif
+                .assert <IN = 0, error, "IN"
 
 ; MLI call numbers
 M_QUIT     = $65
@@ -129,6 +141,9 @@ E_TOOBIG   = $E1                        ; a file too long for its block
 LOADER:          bit     $C082           ; (the ROM)
                                         ; (read the ROM, not the language
                                         ; card's RAM, which holds ProDOS)
+.ifdef RAMBUILD
+                jsr     RAMCHK          ; a machine the RAM build runs on?
+.else
                 lda     $E001           ; the ROM this was built for?
                                         ; ($E000 is JMP COLD: its address
                                         ; must be the COLD of rom.inc)
@@ -137,13 +152,14 @@ LOADER:          bit     $C082           ; (the ROM)
                 lda     $E002
                 cmp     #>COLD
                 bne     WRONG
+.endif
                 ldx     #MOVELEN - 1    ; the resident part, to RUN
 @mv:            lda     MOVEP,x         ; (MOVE: A1 the first byte, A2
                 sta     A1L,x           ; the last, A4 the destination)
                 dex
                 bpl     @mv
                 ldy     #0
-                jsr     MOVE
+                jsr     FW_MOVE         ; (the Monitor's own)
                 ldx     #PKGLEN - 1     ; the package tables, VSTOPH
 @tab:           lda     PKGINIT,x       ; and the hooks
                 sta     PKGRAM,x
@@ -153,7 +169,12 @@ LOADER:          bit     $C082           ; (the ROM)
 @low:           stz     LOWV,x
                 dex
                 bpl     @low
+.ifdef RAMBUILD
+                jmp     RAMGO           ; the language into the aux
+                                        ; language card, and start it
+.else
                 jmp     COLDOS
+.endif
 
 ; Not the ROM this file was assembled against: say so, and quit to
 ; ProDOS's launcher.
@@ -161,10 +182,12 @@ WRONG:          ldx     #0
 @msg:           lda     WRONGMSG,x
                 beq     @quit           ; (the 0 at its end)
                 ora     #$80            ; (COUT wants the high bit set)
-                jsr     COUT
+                jsr     $FDED           ; (the Monitor's COUT)
                 inx
                 bne     @msg
-@quit:          MLICALL M_QUIT, QUITP0
+@quit:          jsr     $BF00           ; (ProDOS itself: in the RAM
+                .byte   M_QUIT          ; build, MLIX isn't there yet)
+                .word   QUITP0
                                         ; (QUIT doesn't come back)
 ; QUIT's parameters: 4 of them, the standard quit (0) and three unused.
 QUITP0:         .byte   4, 0, 0, 0, 0, 0, 0
@@ -174,7 +197,13 @@ MOVEP:          .word   RESSRC, RESSRC + RESLEN - 1, 0, RUN
 MOVELEN         = * - MOVEP
                 .assert A4L = A1L + 6, error, "MOVEP"
 
+.ifdef RAMBUILD
+WRONGMSG:       .byte   $0D, "EDEN NEEDS AN ENHANCED //E OR A //C,"
+                .byte   $0D, "WITH 128K", $0D, 0
+                .include "ramload.s"
+.else
 WRONGMSG:       .byte   $0D, "EDEN.SYSTEM WAS BUILT FOR ANOTHER ROM", $0D, 0
+.endif
 
 ; For PKGRAM (defs.s): the tables, gr to con, then the value stack's top,
 ; and the hooks: the collector's and printer's, s.indexOf's, and the
@@ -1318,7 +1347,7 @@ HWTAB2:         .byte   4, "peek", 1, 1
 ; Each hundredth is the Monitor's WAIT with A = 61, (26 + 27 A + 5 A^2)
 ; / 2 = 10,139 cycles, and the loop's 45 or so: 10,184 cycles, 9.98 ms
 ; at the //e's 1.0205 MHz (on average, with its long cycles).
-WAIT    = $FCA8                         ; the Monitor's delay
+; (WAIT: the Monitor's delay, zp.s)
 HSLEEP:         jsr     NUMARG          ; FAC = n
                 lda     M1
                 bmi     @fcerr          ; (negative)
@@ -2867,8 +2896,26 @@ READBUF:        MLICALL M_READ, RWP
 
 ; Write RWCNT bytes from RWBUF to the open file.  C set, with ProDOS
 ; error A, if it can't.
-WRITEBUF:       MLICALL M_WRITE, RWP
+WRITEBUF:
+.ifdef RAMBUILD
+                lda     RWBUF + 1       ; a 1- or 2-character string, in
+                bne     @write          ; the value itself (R0), is in
+                ldx     RWBUF           ; aux zero page in the RAM build,
+                lda     0,x             ; where ProDOS can't see it: copy
+                sta     ZPCOPY          ; it to main memory
+                lda     1,x
+                sta     ZPCOPY + 1
+                lda     #<ZPCOPY
+                sta     RWBUF
+                lda     #>ZPCOPY
+                sta     RWBUF + 1
+@write:
+.endif
+                MLICALL M_WRITE, RWP
                 rts
+.ifdef RAMBUILD
+ZPCOPY:         .word   0
+.endif
 
 ; Close the one-shot file, if one is open (OKEND: and os.error() is 0,
 ; as after a success).  Handles' files stay open.  Its handle is no

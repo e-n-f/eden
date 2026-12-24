@@ -417,6 +417,10 @@ SETCSW:         ldy     CSW
                 sty     SAVCSW
                 ldy     CSW + 1
                 sty     SAVCSW + 1
+.ifdef RAMBUILD
+                jsr     CSWWRAP         ; (what CSW points at for it:
+                                        ; ramio.s)
+.endif
                 sta     CSW
                 stx     CSW + 1
                 rts
@@ -601,7 +605,9 @@ MCALL:          lda     MH + 1
                 bne     MHJMP
 ; Call the routine at MH with the internal $Cxxx ROM switched in (and
 ; out again after, if it wasn't in before).  (COLLECT, value.s, too.)
-CXCALL:         lda     RDCXROM
+CXCALL:
+.ifndef RAMBUILD
+                lda     RDCXROM
                 pha
                 sta     SETCXROM
                 jsr     MHJMP
@@ -609,7 +615,13 @@ CXCALL:         lda     RDCXROM
                 bmi     @in
                 sta     CLRCXROM
 @in:            rts
-MHJMP:          jmp     (MH)
+.endif                                  ; (RAMBUILD: no $Cxxx ROM of
+MHJMP:          jmp     (MH)            ; ours to switch in)
+.ifdef RAMBUILD
+; COUT: print A through CSW, as the Monitor's COUT does.  (The Monitor's
+; is in the ROM, and CSW is reachable from either: ramio.s.)
+COUT:           jmp     (CSW)
+.endif
 
 ; ---------------------------------------------------------------------------
 ; hw
@@ -618,7 +630,12 @@ MHJMP:          jmp     (MH)
 ; 16 bits unsigned, so -1 is $FFFF; it is in R1 + 1, a pointer in zero
 ; page.)
 HPEEK:          jsr     ARGINT0
+.ifdef RAMBUILD
+                jsr     ROMPEEK         ; (the ROM's $D000-$FFFF, not the
+                                        ; language: ramio.s)
+.else
                 lda     (R1 + 1)
+.endif
 BYTER0:         ldx     #0              ; R0 = the byte A
                 jmp     SETINT
 
@@ -651,9 +668,14 @@ HPDL:           ldx     #4
 ; (HCGO jumps through the address in R1 + 1, so the machine code's RTS
 ; comes back after the JSR HCGO.)
 HCALL:          jsr     ARGINT0
+.ifdef RAMBUILD
+                jsr     ROMCALL         ; (with the ROM in, as under
+HNULL:          jmp     ENULL           ; Applesoft: ramio.s)
+.else
                 jsr     HCGO
 HNULL:          jmp     ENULL
 HCGO:           jmp     (R1 + 1)
+.endif
 
 ; ---------------------------------------------------------------------------
 ; math (and to.code and to.chr), in the internal $Cxxx ROM: MCALL,

@@ -91,4 +91,9 @@
 ; free blocks, and LANG/LANG2), and patches.s has one segment a patch.
         .include "edit.s"
 
-        .include "patches.s"
+.ifndef RAMBUILD
+        .include "patches.s"            ; (the RAM build changes no ROM)
+.else
+        .segment "RAMMAIN"
+        .include "ramio.s"              ; (its code in main memory)
+.endif

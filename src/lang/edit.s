@@ -52,14 +52,8 @@ BASL    = $28                           ; the Monitor's pointer to the
 BASH    = $29                           ; cursor's row in screen memory
 BAS2L   = $2A                           ; (a second row pointer, the
 BAS2H   = $2B                           ; Monitor's, for scrolling)
-BASCALC = $FBC1                         ; BASL for row A
-VTAB    = $FC22                         ; BASL for row CV
-SCROLL  = $FC70                         ; scroll the screen up a row
-CLREOP  = $FC42                         ; clear to the end of the screen
-BELL    = $FF3A
 PCL     = $3A                           ; the Monitor's PC (for INSDS1)
 PCH     = $3B
-PRYX2   = $FD96                         ; a Return, then Y X in hex, '-'
 
 ; A branch to another segment (the segments here are next to each other
 ; in the ROM, but ca65 can't tell): the opcode, then the offset, which the
