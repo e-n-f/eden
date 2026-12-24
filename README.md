@@ -18,6 +18,11 @@ print, read lines, reach the hardware and convert values.
 Eden's disk, which adds `os` (files), `gr` (lo-res and hi-res graphics) and
 the rest of `math`.
 
+**The RAM build** is Extended Eden for a stock Enhanced //e or //c with
+128K, or a IIgs, with no new ROM: its EDEN.SYSTEM loads the whole language into the
+aux language card and keeps the heap in aux memory, about 37K of it, with
+main memory left for graphics pages, loaded files and file buffers.
+
 The documentation:
 
 | File | What it says |
@@ -25,7 +30,7 @@ The documentation:
 | `docs/reference.md` | The language as it is now, with what each feature costs in ROM |
 | `docs/syntax.md` | Why the language is the way it is |
 | `docs/decisions.md` | Changes weighed, with their costs and what was decided: `if` as an expression, `//` comments, faster locals |
-| `docs/implementation.md` | How the interpreter works: the ROM and memory layout, an entry from the keyboard to its result, variables and calls, the collector, EDEN.SYSTEM, known problems |
+| `docs/implementation.md` | How the interpreter works: the ROM and memory layout, an entry from the keyboard to its result, variables and calls, the collector, EDEN.SYSTEM, the RAM build, known problems |
 | `docs/values.md` | How values and heap objects are laid out, and how the garbage collector works |
 | `docs/programs.md` | The tokenized code the interpreter stores and runs |
 | `docs/history.md` | The log kept while Eden was built, step by step, and the plans it started from |
@@ -56,6 +61,10 @@ make            # build/eden.rom, the MAME chip images, and build/eden.po
 make run        # MAME with Eden's ROM, no disk
 make rundisk    # MAME, booting Eden's disk (Extended Eden)
 make test       # headless MAME tests
+make ram        # the RAM build's disk, build/ram/eden.po
+make runram     # MAME with the stock ROMs, booting the RAM build's disk
+make testram    # the headless tests on the RAM build
+make testramc   # the same on a //c, and testramgs on a IIgs
 ```
 
 ## How the ROM is made
@@ -103,6 +112,11 @@ carried over.
 | `src/include/`   | Assembler macros |
 | `lang.cfg`       | ld65 layout of Eden's parts of the ROM |
 | `system.cfg`     | ld65 layout of EDEN.SYSTEM |
+| `ram.cfg`        | ld65 layout of the RAM build's language, in the aux language card |
+| `systemram.cfg`  | ld65 layout of the RAM build's EDEN.SYSTEM |
+| `src/lang/ramio.s` | The RAM build's code in main memory: firmware trampolines, output, ProDOS calls |
+| `src/system/ramload.s` | The RAM build's loader |
+| `src/system/auxcalls.s` | The RAM build's calls from EDEN.SYSTEM into the language |
 | `disk/`          | Eden code put on Eden's disk as text files, for `os.load` (`qsort.eden` is `QSORT`) |
 | `tools/overlay.py` | Lays Eden's parts over the stock ROM |
 | `tools/romsum.py` | Fills in the two ROM checksum bytes |

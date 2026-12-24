@@ -105,8 +105,9 @@ The floating point is about 2,400 bytes of it. `docs/reference.md`
 
 ## Memory
 
-Only main memory is used; aux memory and the language card's RAM are
-not. `src/lang/zp.s` has every address, with comments.
+In the ROM, only main memory is used; aux memory and the language
+card's RAM are not. (The RAM build uses them: see "The RAM build".)
+`src/lang/zp.s` has every address, with comments.
 
 | Range | What |
 |---|---|
@@ -134,10 +135,11 @@ not. `src/lang/zp.s` has every address, with comments.
 
 So the heap is about 40K in Eden and 31.75K in Extended Eden, less
 8K for each hi-res page `gr` has and about 1.25K for each open file
-(a one-shot function's too, while it runs). Aux
-memory (another 46K or so) would need the bank switched around the
-roughly 130 places that read or write heap objects, which there has
-not been room for.
+(a one-shot function's too, while it runs). In the ROM, aux memory
+(another 46K or so) would need the bank switched around the roughly
+130 places that read or write heap objects, which there has not been
+room for; the RAM build gets it by running the whole language with aux
+memory switched in.
 
 ## Values and the heap
 
@@ -849,6 +851,123 @@ of text. A shape is found in its table in place, a string or a block,
 after the arguments that could allocate (and so move a string) are
 read.
 
+## The RAM build
+
+The RAM build (`make ram`, into `build/ram`) is the language and
+EDEN.SYSTEM for a stock Enhanced //e or //c with 128K, or a IIgs: no
+new ROM. The
+sources are the same, assembled with `RAMBUILD`; what differs is in
+`ram.cfg`, `systemram.cfg`, `src/lang/ramio.s`,
+`src/system/ramload.s` and `src/system/auxcalls.s`, and in the
+`.ifdef RAMBUILD` pieces elsewhere.
+
+**Where things are.** The language runs from the aux language card,
+with the aux zero page and stack (`ALTZP` on) and with aux memory
+switched in for both reading and writing (`RAMRD` and `RAMWRT` on), so
+its data, heap and value stack are all aux memory. `80STORE` is off, so
+`PAGE2` shows page 2 (`gr`'s second page) and the screen is main
+memory's. EDEN.SYSTEM runs with main memory in, next to ProDOS and the
+screen; the two share zero page and the 6502 stack, which `ALTZP`
+keeps aux's either way.
+
+| Range | Aux memory | Main memory |
+|---|---|---|
+| $0000–$01FF | Zero page and the stack, as in the ROM | ProDOS's, while it runs (`MLIX`) |
+| $0200–$03FF | `IN`, page 3 and `PKGRAM`, as in the ROM | `IN` for `GETLN` and ProDOS; page 3's memory blocks ($0300–$033F) |
+| $0400–$07FF | Unused | The screen |
+| $0800–$1EFF | `CODEBUF`, the parser's tables and the collector's, as in the ROM | `RAMSAVE` ($0800–$09FF: /RAM's driver's aux part, kept); EDEN.SYSTEM's variables (`LOWV`, $1110); `BOUNCE` ($1400–$1FFF) |
+| $1F00–$B3FF | The heap, and the value stack down from $B400 | Memory blocks and file buffers ($2000–$99FF), EDEN.SYSTEM's resident code ($9A00–$B3FF) |
+| $B400–$BBFF | `MIRROR` | `MIRROR` (the same) |
+| $BC00–$BEFF | `ramio.s` | `ramio.s` (the same) |
+| $BF00–$BFFF | | ProDOS's global page |
+| $D000–$FFFF | The language (bank 1) | ProDOS |
+
+`ram.cfg` links `LANG` into the card's $D000–$DFFF as in the ROM, and
+everything else, the parts the ROM build puts in the $Cxxx ROM and the
+Monitor's free blocks too, into $E000–$FFF9; `RAMMAIN`, `ramio.s`, is
+linked at $BC00–$BEFF. So the heap and stack have $1F00–$B3FF, 37.25K,
+and blocks and file buffers never meet them.
+
+**Loading.** EDEN.SYSTEM carries the language (`part.lc1`, `part.lce`
+and `part.main`, `ramio.s`) as well as its own code. Its loader
+(`ramload.s`) refuses a machine without 128K (ProDOS's `MACHID`) or an
+unenhanced //e (the 6502); keeps a copy of aux memory's $0200–$03FF, where /RAM's
+driver has the part of it that runs in aux memory, at $0800 in main
+memory (`RAMSAVE`, through the firmware's `AUXMOVE`); disconnects /RAM,
+whose memory the language takes, as the ProDOS Technical Reference
+Manual says to, keeping its driver's address and its place in the
+device list; copies
+`ramio.s` to $BC00 and `MIRROR` to $B400, in both memories; copies the
+language into the aux card (reading the ROM while writing the card's
+RAM); points Reset (`SOFTEV`, in main memory's page 3) at `RESETV`; and
+starts the language at `COLDOS` with aux memory in (`AUXGO`).
+`os.quit` puts it all back before it quits (`RAMQUIT`): main memory's
+zero page, stack and language card, Reset, and /RAM, its driver's aux
+part copied back and the disk formatted afresh through the driver.
+
+**The firmware.** With the card's RAM in, $D000–$FFFF is the language,
+not the Monitor. Each firmware routine the language calls (`zp.s`,
+`FWENTRY`) is a 13-byte trampoline at $BC00 + 13 × its number:
+`JSR FWMAIN`, which switches to main memory (for the screen) and
+leaves under the return address which memory was in and `FWBACK`'s
+address; `STA ROMIN`; the routine; `STA LCBANK1`; `RTS`, to `FWBACK`,
+which switches back. (`MOVE`'s skips `FWMAIN`: it moves the language's
+own memory.) `FW_name` is always the routine's own address. ProDOS
+calls go through `MLIX`, which switches `ALTZP` off and makes the call
+on main memory's zero page and stack (`MAINSP`, kept between calls).
+
+**Output.** `CSW` may be called with the language in or with the ROM in
+(the Monitor's `CROUT`, `PRBYTE` and `PRBL2`, and `GETLN`'s echo), and
+with either memory in. So it always points at a routine in `ramio.s`,
+in both memories, that works either way, and `CSWWRAP` turns what
+`SETCSW` is given into one of them: `SCREEN` (the Monitor's `COUT1`,
+with the ROM and main memory in), `LCWRAP` (a routine in the language
+card: `to.str`'s capture), `SLOTW` (a card's firmware, with main memory
+in, as the card may use the screen's holes) and `MAINW` (one of
+EDEN.SYSTEM's, such as `os.save`'s `SAVOUT`, with main memory in).
+`MEASURE` (`listing.s`) uses `MCOUNT`. The targets they jump through
+are kept in both memories (`SETTGT`).
+
+**EDEN.SYSTEM and the language.** EDEN.SYSTEM is linked with
+`systemram.cfg`. What the language reads or runs of it is in `MIRROR`,
+$B400–$BBFF, in both memories: the package tables, the floats `math`'s
+routines name (`MIRFLT`, first, so they start a page), `s.indexOf`, the
+hooks, and the thunks below. `romsyms.py --prefix L_` gives the
+language's routines `L_` names, and each that EDEN.SYSTEM calls has a
+thunk with its plain name (`auxcalls.s`): `TOAUX`, the routine, `TOMAIN`.
+The language's `MCALL` calls a handler from $0400 to $BFFF (EDEN.SYSTEM's)
+with main memory in, and switches back after. EDEN.SYSTEM reads the heap
+and the value stack through helpers in `MIRROR` (`AUXLDA`: `RDMP`,
+`RDSA`, `RDVSP` and the like, which switch `RAMRD` on for one `LDA`) and
+writes them with `RAMWRT` on around each `STA` (`AUXSTA`). Strings made
+from main memory go to aux memory's `IN` first (`INSTR`), and the heap's
+bytes go to and from ProDOS through `BOUNCE`, 3K of main memory, 3K at
+a time. A string's shape table stays where it is: `draw` and `xdraw`
+copy the one shape to be drawn to `BOUNCE` (`SHCOPY`), as a table of one
+shape, so a table of any length works, and only a shape of 3K or more
+doesn't. `os.save`'s row count is main memory's,
+copied to the language's `CAPCOL` as it goes, as the printer breaks
+rows by it.
+
+**Memory blocks and files.** Blocks are in main memory, from $2000 up
+to `RUN`, or in page 3, so the heap never steps over them and its hooks
+are the ROM's own (`HOLEHK` and `PLACEHK`); `STEPBLK`, `SHIFT` and their
+kind aren't assembled. After each collection `MEMHOOK` walks the heap
+for the live blocks and file handles, marks the blocks' pages in
+`USED`, and closes the files of handles no longer kept. A handle is
+only its 8 bytes in the heap; ProDOS's 1K buffer is 4 free pages of
+main memory (`BUFFIND`, marked $40 in `USED`) until the file is closed
+(`HFREE`). `os.open` collects and tries again once if no 4 pages are
+free.
+
+**The rest.** The editor reads and writes the screen through `SLDA` and
+`SSTA` (`edit.s`), which switch main memory in for one access.
+`hw.peek` and `hw.call` (`ROMPEEK`, `ROMCALL`) run with the ROM and main
+memory in, as under Applesoft, and `hw.poke` writes main memory.
+`con.input` copies its line from main memory's `IN`, where `GETLN` put
+it. Reset comes to `RESETV`, in both memories, which switches the card
+and aux memory back in and goes to `WARM`.
+
 ## The build
 
 `make` assembles `src/lang/lang.s` (ca65, `--ignore-case`), links it with
@@ -856,14 +975,26 @@ read.
 over the stock ROM (`tools/overlay.py`), fixes the checksums
 (`tools/romsum.py`) and splits the result into the two 8K chip images
 MAME wants (`build/mame/apple2ee/`). `make disk` builds EDEN.SYSTEM
-(`system.cfg`) and the disk. `scripts/fetch-support-roms.sh` downloads
+(`system.cfg`) and the disk. `make ram` builds the RAM build into
+`build/ram` ("The RAM build"). `scripts/fetch-support-roms.sh` downloads
 the stock ROM and the ProDOS disk into `roms/`, which is not committed.
 
 ## Testing
 
 `make test` (`scripts/testlang.sh`) runs MAME headless with a Lua script
 (`scripts/screen.lua`) that types entries at the prompt and checks what
-appears on the screen, in plain Eden and booted from the disk.
+appears on the screen, in plain Eden and booted from the disk. `make
+testram` runs the same tests on the RAM build's disk, on the stock
+Enhanced //e: it skips the tests of the ROM without a disk, and those of
+memory blocks making room in the heap, which they never share in the
+RAM build. `make testramc` runs them on a //c (MAME's `apple2c`, with
+its ROMs in `roms/apple2c`), and `make testramgs` on a IIgs (`apple2gs`,
+ROM 3, in `roms/apple2gs`). On those the test of a slot is skipped (it
+uses the //e's), and paddle 0 and the ROM's ID bytes may read
+differently. On the IIgs the keys are typed more slowly, as its ADB
+keyboard loses a key pressed again within about 0.2 seconds, and MAME
+draws the screen to a dummy video driver, as it crashes there going
+from graphics back to text with `-video none`.
 
 ## Speed
 
@@ -997,7 +1128,8 @@ or 2-character string writing the path's bytes; and `math.pow(x,
 Planned, but not built for want of room or time (`docs/history.md` has
 the plans):
 
-* **Aux memory** as more heap (see "Memory").
+* **Aux memory** as more heap in the ROM (see "Memory"; the RAM build
+  has it).
 * **Moving objects out of a block's way:** the collector only slides
   objects down within their region, so a block over the hi-res
   region's live objects is refused rather than made room for.
