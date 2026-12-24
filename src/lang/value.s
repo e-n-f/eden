@@ -122,36 +122,6 @@ PEEKY:          ldx     #2              ; copy the high byte first, down
                 bpl     @copy
                 rts
 
-; Copy a register to R0 (ENVTOR0, IVTOR0, R2TOR0, R1TOR0), or the register
-; at X to the one at Y (MOVR: X and Y are zero-page addresses, and any
-; 3 bytes can be copied this way).
-; Each entry loads X and then skips the following LDX instructions: the
-; $2C is the opcode of BIT absolute, which swallows the next LDX # (2
-; bytes) as its operand and only reads memory, changing nothing but the
-; flags.  (Each $2C reads an address $xxA2, where xx is the next register:
-; not the I/O page.)
-                .assert IV < $C0 && R2 < $C0 && R1 < $C0, error, "BIT of I/O"
-ENVTOR0:        ldx     #ENV            ; R0 = the global environment
-                .byte   $2C             ; (each skips the next LDX)
-IVTOR0:         ldx     #IV             ; R0 = IV (a value built there)
-                .byte   $2C
-R2TOR0:         ldx     #R2
-                .byte   $2C
-R1TOR0:         ldx     #R1
-                ldy     #R0
-; There is no STA zp,Y, so the stores use absolute,Y addressing ("a:")
-; on the zero-page address.
-; HOT: 4% of the time in making garbage, and 1% or more in every
-; benchmark profiled.  Measure before making it slower
-; (docs/implementation.md, "Speed").
-MOVR:           lda     0,x
-                sta     a:0,y
-                lda     1,x
-                sta     a:1,y
-                lda     2,x
-                sta     a:2,y
-                rts
-
 ; ---------------------------------------------------------------------------
 ; The heap: allocation moves HEAPNX up (past any memory block in the
 ; way), and when there is no room, the collector (gc.s) runs.  Anything that can allocate can move objects: see
@@ -204,16 +174,14 @@ ALLOCH:         pha                     ; save the type
                 lda     T1
                 adc     HEAPNX + 1
                 sta     HEAPNX + 1
-                pla                     ; the type: write the header at
-                sta     (PTR1)          ; PTR1: type A, size T0 (low), T1
-                tax                     ; (high)
-                ldy     #1
-                lda     T0
+                ldy     #1              ; write the header at PTR1: size
+                lda     T0              ; T0 (low), T1 (high),
                 sta     (PTR1),y
                 iny
                 lda     T1
                 sta     (PTR1),y
-                txa                     ; (and return the type)
+                pla                     ; and the type (which is returned
+                sta     (PTR1)          ; in A)
                 rts
 @here:          lda     HEAPNX          ; PTR1 = where it goes
                 sta     PTR1
@@ -249,29 +217,18 @@ FITS:           lda     HEAPNX
 ; may move, the running code's block too: CODEP and TOKP, which point
 ; into it, are offsets in it while the collector runs (UNBASE), and
 ; addresses in it again after (REBASE), from CODEBV's new address.
-; Keeps T0-T3.
+; Keeps T0-T3 (GC saves them, in the internal ROM, where there is room).
 ; GC itself is in the internal $Cxxx ROM (segment LANGCX), which is only
 ; visible while SETCXROM is on; CXCALL (pkgs.s) puts the switch back as
 ; it was, since a caller (a math handler, through MCALL) may already be
 ; running there.  (It calls through MH, the method handler, which nothing
 ; reads once the handler has been called.)
-COLLECT:        ldx     #3              ; save T0-T3 on the 6502 stack
-@save:          lda     T0,x            ; (T3 first: T0 is on top)
-                pha
-                dex
-                bpl     @save
-                jsr     UNBASE
+COLLECT:        jsr     UNBASE
                 lda     #<GC
                 sta     MH
                 lda     #>GC
                 sta     MH + 1
                 jsr     CXCALL
-                .assert T0 + 4 < $100, error, "COLLECT: T0 + 4,x in page 0"
-                ldx     #<-4            ; restore T0-T3: X = $FC up to
-@rest:          pla                     ; $FF, and T0 + 4 + X wraps round
-                sta     T0 + 4,x        ; page 0 to T0 up to T3
-                inx
-                bne     @rest
                 jsr     REBASE
                 jmp     (GCHOOK)        ; (an RTS, or EDEN.SYSTEM's
                                         ; MEMHOOK: it must keep T0-T3)
@@ -331,6 +288,12 @@ BOTHINT:        lda     R0
                 lda     R1
                 bra     ISINT
 
+; C clear if both R0 and R1 are numbers.  (R1's is checked by falling
+; into ISNUM.)
+BOTHNUM:        lda     R0
+                jsr     ISNUM
+                bcs     ISRTS
+                lda     R1
 ; C clear if the tag in A is a number (ISINT: an integer, 0 or $FF).
 ; Keeps X and Y.
 ISNUM:          cmp     #TG_FLOAT
@@ -342,13 +305,6 @@ ISINT:          cmp     #$FF            ; ($FF + C is 0)
                 adc     #0
                 cmp     #1              ; C clear only for 0
 ISRTS:          rts
-
-; C clear if both R0 and R1 are numbers.
-BOTHNUM:        lda     R0
-                jsr     ISNUM
-                bcs     ISRTS
-                lda     R1
-                bra     ISNUM
 
 ; ---------------------------------------------------------------------------
 ; Numbers.  Integers are inline; floats are 4-byte Wozniak floats (fp.s),
@@ -367,21 +323,10 @@ INTCHK:         lda     R0              ; (not ISINT: this is on every
                 jsr     INT2FAC         ; (any 24-bit integer is exact)
                 bra     FAC2VAL
 
-; Load the number in the register at X (R0 or R1) into the FAC.  A type
-; error if it isn't a number.
-VAL2FAC:        lda     0,x
-                beq     @int
-                cmp     #$FF
-                beq     @int
-                cmp     #TG_FLOAT
-                bne     TYPERR2
-                jsr     PAYLD           ; the float is after the header
-                jmp     MOVFM           ; (A low, Y high)
-@int:           jmp     INT2FAC
-
 ; A (low), Y = where the payload of the object that the register at X
 ; points to starts, after its header.  (X may be any zero-page address
-; whose next two bytes are the pointer: GROW passes PTR1 - 1.)  Keeps X.
+; whose next two bytes are the pointer: BLKSA, lists.s, passes
+; PTR1 - 1.)  Keeps X.
 PAYLD:          ldy     2,x
                 lda     1,x
                 clc
@@ -390,13 +335,45 @@ PAYLD:          ldy     2,x
                 iny
 @1:             rts
 
+; Left operand (R0) in the ARG, right operand (R1) in the FAC.
+; (The FAC is the only register a number can be loaded into, so the left
+; one is loaded there and swapped into the ARG: loading the right one
+; then leaves the ARG alone.)
+LEFTRIGHT:      ldx     #R0
+                jsr     VAL2FAC
+                jsr     WSWAP
+                ldx     #R1             ; (falling into VAL2FAC)
+; Load the number in the register at X (R0 or R1) into the FAC.  A type
+; error if it isn't a number.
+VAL2FAC:        lda     0,x             ; the tag plus 1: 1 or 0 for an
+                inc     a               ; integer
+                cmp     #2
+                bcc     @int
+                cmp     #TG_FLOAT + 1
+                bne     TYPERR2
+                jsr     PAYLD           ; the float is after the header
+                jmp     MOVFM           ; (A low, Y high)
+@int:           jmp     INT2FAC
+
+; The routines of fp.s, each FAC = ARG op FAC, indexed by X in FLOATOP.
+; (SCALE, fp.s, calls WFMUL and DIVIDE through FOPJMP too, with X = 4
+; and 6.)
+FOPTAB:         .word   WFADD, WFSUB, WFMUL, DIVIDE
+FOPJMP:         jmp     (FOPTAB,x)
+
+; Do a floating-point operation on R0 and R1: X is 0 (+), 2 (-), 4 (*)
+; or 6 (/).  The result goes in R0 (FAC2VAL, which it falls into).  (Both
+; must be numbers: VAL2FAC gives a type error otherwise.)
+FLOATOP:        phx
+                jsr     LEFTRIGHT
+                plx
+                jsr     FOPJMP
 ; Make the FAC a value in R0: an integer if it is a whole number in the
 ; integer range, otherwise a new float on the heap (which may collect:
 ; the FAC is not touched by the collector).
 FAC2VAL:        jsr     FACINT          ; C set: the integer is in IV
-                bcc     @float
-                jmp     IVTOR0
-@float:         lda     #HDRLEN + 4     ; header and a 4-byte float
+                bcs     IVTOR0
+                lda     #HDRLEN + 4     ; header and a 4-byte float
                 sta     T0
                 stz     T1
                 lda     #TG_FLOAT
@@ -406,29 +383,37 @@ FAC2VAL:        jsr     FACINT          ; C set: the integer is in IV
                 tax                     ; MOVMF wants X low, Y high
                 jmp     MOVMF
 
-; Do a floating-point operation on R0 and R1: X is 0 (+), 2 (-), 4 (*)
-; or 6 (/).  The result goes in R0.  (Both must be numbers: VAL2FAC
-; gives a type error otherwise.)
-FLOATOP:        phx
-                jsr     LEFTRIGHT
-                plx
-                jsr     @call
-                bra     FAC2VAL
-@call:          jmp     (FOPTAB,x)
-; The routines of fp.s, each FAC = ARG op FAC, indexed by X above.
-FOPTAB:         .word   WFADD, WFSUB, WFMUL, DIVIDE
-
-; Left operand (R0) in the ARG and in TMPF, right operand (R1) in the FAC.
-; (The FAC is the only register a number can be loaded into, so the left
-; one goes through TMPF to the ARG.)
-LEFTRIGHT:      ldx     #R0
-                jsr     VAL2FAC
-                ldx     #TMPF
-                jsr     MOVMFZ
-                ldx     #R1
-                jsr     VAL2FAC
-                lda     #TMPF
-                jmp     LOADZ
+; (Here, after FAC2VAL, so that it can branch to IVTOR0.)
+;
+; Copy a register to R0 (ENVTOR0, IVTOR0, R2TOR0, R1TOR0), or the register
+; at X to the one at Y (MOVR: X and Y are zero-page addresses, and any
+; 3 bytes can be copied this way).
+; Each entry loads X and then skips the following LDX instructions: the
+; $2C is the opcode of BIT absolute, which swallows the next LDX # (2
+; bytes) as its operand and only reads memory, changing nothing but the
+; flags.  (Each $2C reads an address $xxA2, where xx is the next register:
+; not the I/O page.)
+                .assert IV < $C0 && R2 < $C0 && R1 < $C0, error, "BIT of I/O"
+ENVTOR0:        ldx     #ENV            ; R0 = the global environment
+                .byte   $2C             ; (each skips the next LDX)
+IVTOR0:         ldx     #IV             ; R0 = IV (a value built there)
+                .byte   $2C
+R2TOR0:         ldx     #R2
+                .byte   $2C
+R1TOR0:         ldx     #R1
+                ldy     #R0
+; There is no STA zp,Y, so the stores use absolute,Y addressing ("a:")
+; on the zero-page address.
+; HOT: 4% of the time in making garbage, and 1% or more in every
+; benchmark profiled.  Measure before making it slower
+; (docs/implementation.md, "Speed").
+MOVR:           lda     0,x
+                sta     a:0,y
+                lda     1,x
+                sta     a:1,y
+                lda     2,x
+                sta     a:2,y
+                rts
 
 ; ---------------------------------------------------------------------------
 ; Strings.  A view of a string is a pointer and a 16-bit length: SA and
@@ -456,15 +441,15 @@ VIEW:           lda     0,x
                 bcc     @no
                 cmp     #TG_CONST       ; $04-$06: inline
                 bcs     @heap
-                sbc     #TG_STR0 - 1    ; (C clear) inline: length
-                sta     SAL,y
+                .assert TG_STR0 & 3 = 0, error, "VIEW: TG_STR0"
+                eor     #TG_STR0        ; inline: the length, 0-2 (C
+                sta     SAL,y           ; stays clear, for the return)
                 lda     #0
                 sta     SAL + 1,y
                 sta     SA + 1,y        ; (in zero page)
                 inx                     ; characters are in the register
                 txa
                 sta     SA,y
-                clc
                 rts
 @heap:          cmp     #TG_STR
                 beq     @str
@@ -493,10 +478,9 @@ VIEW:           lda     0,x
                 clc
                 adc     PTR2
                 sta     SA,x
-                lda     PTR2 + 1
-                adc     #0
-                sta     SA + 1,x
-                clc
+                lda     PTR2 + 1        ; (no carry out: a string is
+                adc     #0              ; never in page $FF, so C is
+                sta     SA + 1,x        ; clear, for the return)
                 rts
 @no:            sec
                 rts
@@ -506,12 +490,11 @@ VIEW:           lda     0,x
 GETCH0:         ldx     #0
 ; HOT: 3% of the time in dict fields (2% in making garbage).  Measure
 ; before making it slower (docs/implementation.md, "Speed").
-GETCH:          lda     SAL,x           ; length 0: the end
-                ora     SAL + 1,x
-                sec
-                beq     @end
-                lda     SAL,x           ; one fewer left
-                bne     @1
+GETCH:          lda     SAL,x           ; one fewer left: the low byte
+                bne     @1              ; is enough unless it is 0, and
+                lda     SAL + 1,x       ; then the length is 0 (the end)
+                sec                     ; if the high byte is 0 too
+                beq     GETEND
                 dec     SAL + 1,x
 @1:             dec     SAL,x
                 lda     (SA,x)          ; the character
@@ -519,18 +502,21 @@ GETCH:          lda     SAL,x           ; length 0: the end
                 bne     @2
                 inc     SA + 1,x
 @2:             clc
-@end:           rts
+GETEND:         rts                     ; (COPYV's end too)
 
+; Copy view SA, then view SB, to PTR2.
+COPYAB:         jsr     COPYV0
+                ldx     #SB - SA
+                .byte   $2C             ; (skip the LDX: a BIT of $00A2)
 ; Copy the rest of view X (COPYV0: SA) to PTR2, moving PTR2 on.
 COPYV0:         ldx     #0
 COPYV:          jsr     GETCH
-                bcs     @done
+                bcs     GETEND
                 sta     (PTR2)
                 inc     PTR2
                 bne     COPYV
                 inc     PTR2 + 1
                 bra     COPYV
-@done:          rts
 
 ; Make a string value in R0 from the view SA.
 MKSTR:          stz     SBL             ; (SB empty: nothing to add)
@@ -567,11 +553,6 @@ CONCAT:         lda     SAL             ; CNT = the total length
                 bra     SETR0
 @long:          jmp     LONGERR
 
-; Copy view SA, then view SB, to PTR2.
-COPYAB:         jsr     COPYV0
-                ldx     #SB - SA
-                bra     COPYV
-
 ; Allocate a heap string of CNT characters (3 or more).  PTR1 is the
 ; object, and PTR2 is where the characters go.
 ; A short string has a 1-byte length and a long one 2; the high byte
@@ -582,8 +563,7 @@ NEWSTR:         ldy     #TG_STR
                 beq     @short
                 ldy     #TG_LSTR        ; 256 or more: a 2-byte length
                 inx
-@short:         phx                     ; (the offset, and under it the
-                phy                     ; tag)
+@short:         phx                     ; (the offset; Y keeps the tag)
                 txa                     ; T0, T1 = the size: the offset
                 clc                     ; of the characters plus CNT
                 adc     CNT
@@ -593,7 +573,7 @@ NEWSTR:         ldy     #TG_STR
                 sta     T1
                 bcc     @fits
                 jmp     MEMERR          ; (over 64K)
-@fits:          pla                     ; the tag
+@fits:          tya                     ; the tag
                 jsr     ALLOCH
                 ldy     #HDRLEN         ; the length, after the header
                 lda     CNT

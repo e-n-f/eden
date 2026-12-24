@@ -47,6 +47,7 @@
         THUNK   COLLECT
         THUNK   DIVIDE
         THUNK   DROP
+        THUNK   ECONST
         THUNK   EDERR
         THUNK   ENULL
         THUNK   EXPECT
@@ -67,6 +68,7 @@
         THUNK   LFOUT
         THUNK   LOADF
         THUNK   LONGERR
+        THUNK   MEMERR
         THUNK   MKSTR
         THUNK   MOVFM
         THUNK   MOVMF
@@ -76,12 +78,14 @@
         THUNK   NEWDICT
         THUNK   NEWLIST
         THUNK   NEWSTR
+        THUNK   NEXT
         THUNK   NEXTLS
         THUNK   NUMARG
         THUNK   OUTRST
         THUNK   OVFL
         THUNK   PEEK
         THUNK   PEND
+        THUNK   PENV
         THUNK   POP
         THUNK   PRCH
         THUNK   PRFN
@@ -105,7 +109,6 @@
         THUNK   STRCMP
         THUNK   STROUT
         THUNK   TOINT
-        THUNK   TRUE
         THUNK   TRUNC
         THUNK   TYPERR
         THUNK   UNBASE
@@ -140,8 +143,6 @@
         ALIAS   TCODE
         ALIAS   TKEYS
         ALIAS   TSTRP
-        ALIAS   VALEND
-        ALIAS   VALTAB
 
 ; Reading the heap (aux memory) from main memory: A = (P),Y for each
 ; pointer P, with the flags LDA gives.  (Writing it needs no help: RAMWRT

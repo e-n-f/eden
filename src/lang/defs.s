@@ -85,7 +85,8 @@ DICTSIZE = LISTSIZE
 ; in, the code block and the offset of its T_FUNC token there (an integer
 ; value, so that the collector can see a closure as three values).  A call's
 ; environment is a block of values: the parent environment, then the
-; local variables, parameters first.
+; local variables: me (the closure called), then the parameters, then
+; the rest.
 ;
 ;   closure:      +0 TG_FUNC, size  +3 env  +6 code block  +9 0, offset
 ;   environment:  +0 TG_BLK, size   +3 parent env  +6 slot 0, slot 1...
@@ -114,8 +115,8 @@ FR_FENV  = 9                            ; and FENV (a value)
 ; the token's operands.  The numbering matters: literals are a range
 ; (N_INT to N_GR), binary operators are a range in precedence-table
 ; order (N_ADD to N_OR, indexed from N_ADD), and keywords are a range
-; (T_LET to T_CONTINUE).  Tables such as PRECTAB (expr.s), LITTAB
-; (expr.s) and LLITTAB (listing.s) are indexed by these numbers.
+; (T_LET to T_CONTINUE).  Tables such as PRECTAB (expr.s) are indexed
+; by these numbers.
 
 N_INT    = $01                          ; lo hi: decimal integer 0-65535
 N_HEX    = $02                          ; (was $hex literals: unused)
@@ -211,7 +212,7 @@ MSGBANNER = ERRBRK + 2                  ; "EDEN", at a cold start
 
 ; ---------------------------------------------------------------------------
 ; Temporaries for packed floats, and the language's variables in page 3
-; ($0340-$035D; math.rnd's state, RNDS, is $034B-$034C, in pkgs.s).
+; ($0340-$035D; $034A-$034C are free).
 TMPF2    = $6B                          ; a float, for math.pow
                                         ; (zero page, 4 bytes)
 SAVEV    = $0340                        ; string views saved by indexOf

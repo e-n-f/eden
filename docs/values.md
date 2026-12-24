@@ -210,7 +210,7 @@ these, always null, until they were taken out for 30 bytes of ROM and
 
 ```
 closure:       header | environment | code block (TG_BYTES value) | 0, offset
-environment:   header | parent environment | slot 0 | slot 1 | …
+environment:   header | parent environment | slot 0 (me) | slot 1 | …
 ```
 
 A function's code stays in the tokens of the line it was typed in (a
@@ -218,8 +218,8 @@ block of bytes, copied to the heap before the line runs), and a closure
 records that block, the offset of the function's `T_FUNC` token in it
 (an integer value, so that the closure scans as three values) and the
 environment it was made in. A call makes an environment, a block of
-values: the closure's environment, then a slot for each local variable,
-parameters first. The slots are found when the code is parsed
+values: the closure's environment, then a slot for each local variable:
+`me` (the closure called), then the parameters, then the rest. The slots are found when the code is parsed
 (`docs/implementation.md`, "Variables and functions"), so locals are
 never looked up by name. The global environment is the dict `ENV`.
 

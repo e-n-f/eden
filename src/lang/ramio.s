@@ -121,6 +121,24 @@ FWBACK:         php
                 rts
 .endif
 
+; CSW while MEASURE measures (listing.s), in place of LCOUNT: the
+; Monitor's routines (PRBYTE for a string's \xHH, PRBL2 for an indent)
+; reach it with the ROM in.  It counts down MLIM, in zero page, which
+; both share, as LCOUNT does; at none, the text doesn't fit: MNOFIT, with
+; the language card's RAM (and with AUXHEAP, aux memory) in, as the
+; language needs, goes back to MEASURE with the 6502 stack reset.  (This
+; code is in both memories, so switching RAMRD here is safe.)  Keeps A, X
+; and Y.
+MCOUNT:         dec     MLIM
+                bne     @rts
+.ifdef AUXHEAP
+                sta     RAMRDON
+                sta     RAMWRTON
+.endif
+                sta     LCBANK1
+                jmp     MNOFIT
+@rts:           rts
+
 ; CSW for the screen: the Monitor's COUT1, in the ROM.  (AUXHEAP: with
 ; main memory in, as the screen is main memory's.)
 SCREEN:

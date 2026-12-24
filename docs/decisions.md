@@ -119,7 +119,7 @@ The speed and the bytes for each version are in "Speed" in
 
 ## Where Ctrl-C is checked
 
-*Done: on each loop pass and each call.*
+*Done: on each loop pass and each call, and while printing.*
 
 A program that never ends has to loop or recurse, so checking in
 `RUNBODY` and `CALL` catches every such program. That costs 19 cycles a
@@ -131,6 +131,11 @@ Two other places were weighed:
 - **Each token read (`NEXT`).** That is far more often again.
 
 Neither stops a single long built-in, such as `join` of a big list.
+
+Printing is checked too, at each value and each character of a string:
+a value printed by mistake (`[for (let i in 10) a]` where `a[i]` was
+meant, a big list ten times over) can take minutes to scroll past, all
+in one built-in. The check is small beside printing a character.
 
 ## Fixed memory blocks
 
@@ -541,6 +546,186 @@ made its routine 7 bytes shorter. Short results are unchanged, and the
 prompt's own printing never breaks (`CAPCOL` stays 0 outside
 `to.str`). In all, `to.str` of any length with the breaking cost about
 130 bytes of ROM, leaving 20 in $D000–$F7FF.
+
+**Long strings, later.** That left a string longer than about 125
+printed characters unreadable whenever it started late in a row, and
+one longer than 255 (a 64-character string of `\xHH` escapes is) always.
+XTYPER, saved again with `os.save`, came back as a `too long` error:
+its cursor shapes, a string printed as 160 characters, followed 98 on
+their row. Rows can't simply be longer: the lexer indexes a row with
+one byte, in the 256 bytes of `IN`. Breaking rows later in the reader
+would need to follow strings and escapes there, and still couldn't
+split one string. So the printer splits it: `PRQSTR`, while `CAPCOL`
+is 240 or more, ends the string, prints ` +` and a Return, and starts
+it again. A Return after a `+` ends no statement, and a dict's key is
+an expression too, so the pieces read back as the same string, in a
+list, a dict or a function's code. 240 leaves room for one more
+escape (4 characters) and the ` " +` (3). `os.save` now keeps its row
+length in `CAPCOL` too, so the same code serves it, and its `, ` breaks
+come from `COMMA` as well as from its own. 24 bytes of ROM.
+
+Ctrl-E had the same trouble on the screen: XTYPER's `xt.cur` printed as
+one string of 160 characters, which the screen wrapped by itself, so
+Ctrl-E beeped instead of editing it. `PRQSTR` now splits a string for
+Ctrl-E too (`EDITF` $43), once the cursor is at column 33, with
+`LBREAK`'s Return, `+` and indent, so a string in a function's code
+lines up with its statement. 33 leaves room for one escape and the
+` " +` before column 39. It splits only if the rest of the string
+can't end by column 37, so a string that fits stays whole, and never
+while the lister measures a statement, which would print the break
+into the measuring (`EQSPLIT`, `edit.s`). 47 bytes more.
+
+A list had the same trouble, and a dict's entries, and `os.save` could
+still write a statement of a function's code as a row too long to read
+back, when it had no `, `, `; ` or `{ ` for 255 characters (a long sum,
+say); `to.str` didn't break a function's code at all.
+
+**One rule for every row.** By then there were four sets of rules: the
+lister's for a function on the screen (measure what comes before the
+next place to break), Ctrl-E's (split a string at column 33, break a
+list at column 25), `to.str`'s (at 128 and 240 in `CAPCOL`), and
+`os.save`'s own, in EDEN.SYSTEM, which followed strings and escapes in
+its output to break after `, `, `; ` and `{ `. They differed in only two
+things, how wide a row is and how a new row starts, and `LBREAK`
+already knew the second. So now one question, the room left on the row
+(`ROWROOM`: 40 less the cursor's column on the screen, 255 less
+`CAPCOL` while the output is captured), serves them all, and the
+lister's measuring serves lists as well as code: `MEASURE` prints the
+next item with the output counting, and `PRLIST` breaks the row before
+it if it doesn't fit. A dict's key is measured with its value, so a
+key never ends a row. Measuring stops as soon as the room runs out
+(the counter returns straight to `MEASURE`, through a kept stack
+pointer), so a long item costs no more than a row of it, however deep
+the nesting.
+
+A fixed rule (break when fewer than 16 columns are left, room for the
+longest number) was tried first, and was 28 bytes smaller than the
+rules it replaced; but it broke lists that fit, such as four of
+`math`'s results on one row, and a fixed margin can't be right for a
+dict entry, whose key and value may each be long. Measuring costs 78
+bytes more than that. Measuring every item printed it twice, which
+made `to.str` of a list or dict about a third slower; so it measures
+only with fewer than 64 columns left, which on the screen is always,
+and `to.str` is as fast as before. Asking whether to split a string at
+each character was slower too, by about a third for a long string, so
+`PRQSTR` counts down the characters that surely fit (`QCNT`), 20 bytes
+more: 70 bytes more than the separate rules in all. Now the prompt and `con.print` break a long list
+too, after a `,` instead of the screen wrapping it mid-number. And as
+the lister breaks `to.str`'s rows, `os.save`'s breaking routine and
+its state went from EDEN.SYSTEM's resident part, 61 bytes.
+
+**A list or a dict in a list or a dict starts a row.** Lists and dicts
+break by one rule, from the same code: an item (in a dict, a key) whose
+value is a list, a dict or a function starts a new row, the first too, and other
+items stay on the row as long as they fit. A list or dict that took
+more than one row ends with its bracket on a row of its own. So a short
+dict prints on one row, as a list does, and nesting shows at a glance.
+Looking at the value's tag is cheaper than measuring the item's width,
+which was tried first (a new row after an item of 16 columns or more):
+that kept a flag in the bracket's bit 7 and needed the room before and
+after each item. 10 bytes fewer than that, leaving 14 in $D000–$F7FF.
+A new row after every `[` and `{` would save only a few bytes more,
+but `[1, 2]` would then take three rows.
+
+As each item is now measured, a Ctrl-C (or a "too complex" error) was
+likely to come while `MEASURE` measured, with the output going to its
+counter: the error message went there too, and the counter then
+returned to a stack that was gone. Now `OUTRST`, which every error
+calls, sends the output back to the screen (the Monitor's `SETVID`) if
+it was measuring. 6 bytes.
+
+## Deeper nesting: a smaller reserve while parsing, leaner frames
+
+`os.load` and `to.val` parse on the same 6502 stack as the program that
+calls them. A program with deeply nested functions (BEAGLESORT, at
+about 164 bytes of the stack to parse) then loaded at the prompt but
+not from inside a function with a `for` and an `if` (about 46 bytes):
+`too complex`.
+
+**A smaller reserve while parsing.** `STKCHK` stopped nesting with $40
+left, for the operators, `ERROR` and the firmware below it, and because
+`FOUT` builds a number's text at the bottom of the page. While parsing
+no operator runs (`SKIPN` is 1) and no number is printed: only the
+lexer (`FIN` for a float) and `ERROR` go deeper. So parsing may go down
+to $28. Measured in MAME at the limit: a float lexed there leaves $21,
+and the error message (with the editor's `^`) $13 or more. Above $40,
+`STKCHK` takes the same cycles as before; its slow path sits near
+`CPXERR`, and its RTS is `PENVRTS`'s.
+
+**Leaner frames.** `BLOCK` pushed where its length goes even when
+running, where it isn't used: now only while parsing, 2 bytes less for
+each running block (and a little faster). `LBLOCK` is gone: `RUNBODY`
+and `SKIPBODY` call `BODY` themselves, 2 bytes less for each loop,
+running or parsed.
+
+BEAGLESORT now loads from inside a function, a loop and an `if`. The
+`LBLOCK` bytes paid for the calls; the reserve check took 8 bytes in
+$D000–$DFFF, made room for by moving `QUOTE` to the Monitor's hole at
+$FCC9. 11 bytes are left in $D000–$F7FF.
+
+## `to.val` runs in a frame, as a call does
+
+A call already moves the 6502 stack in use to the value stack (a frame)
+and runs the function with the 6502 stack empty, so that recursion
+doesn't fill it. `to.val` (and `os.load`, which goes into it) now does
+the same: what it reads nests as deeply as an entry at the prompt,
+wherever it is called from, rather than in what the caller left.
+
+The frame is laid out as a call's: `TVTAB` (EDEN.SYSTEM) starts with
+the bytes of `CALL`'s `SAVETAB` in the same order, so the collector
+(`ROOTS`), which finds frames by `FRAMEV` and the code block and
+`FENV` at fixed places in each, moves the caller's code block and
+environment there; then the rest the caller still needs (`CODEW`,
+`TOK`, `TOKP`, `NARGS`, `NNAMES`, `CODEPG`). So `to.val` no longer
+keeps its own copies of the code block and `FENV` on the value stack,
+and the ROM's `VALTAB` went (6 bytes, leaving 17 in $D000–$F7FF).
+
+The copy is `CALL`'s, in EDEN.SYSTEM, rather than shared with it:
+`CALL` is the hottest path in calls (22% of `fib(15)`), and running a
+routine given by address would slow every call. EDEN.SYSTEM's resident
+part grew 19 bytes. `to.val` collects first if there are fewer than 4
+pages free (the frame may take one), not 3.
+
+## Assigning a name at the prompt makes it a global
+
+Having to type `let` before the first assignment of each global at the
+prompt was more annoying than it was worth. So at the prompt, outside
+any function, `name = value` makes the global if there is none, even
+in a block (an `if` or a loop at the prompt). Everything else with a
+name that doesn't exist is still an unknown name error, so that a typo
+anywhere else is still caught:
+
+- reading it, and `name += 1`, `name.x = …` and `name[0] = …`, which
+  read it first;
+- assigning it in a function, even one typed at the prompt: it runs
+  later, perhaps from a program;
+- assigning it in what `to.val`, `os.load` and `os.run` read, so a
+  program on disk declares its globals;
+- a `for`'s variable: a loop's variable is usually a temporary that
+  isn't wanted afterwards, and wanting it kept is the unusual case,
+  which should say so with a `let` before the loop.
+
+The parser decides (`RESOLVE` marks such a name), and only plain
+assignment (`SETNEW`) acts on the mark, so finding a variable that is
+already known costs nothing more.
+
+## `for (n)`: a loop with no variable
+
+To run something `n` times, a counter had to be named, declared and then
+never used: `for (let i in 10) { … }`. Now `x in` can be left out:
+`for (10) { … }`, and likewise with a start (`for (2, 10)`) and
+over a collection (`for (l)`, once for each element). It is
+listed as typed. A loop's variable is usually a temporary; with no name
+there is nothing to make up, and nothing to declare or leave behind.
+
+`for (in 10)` was tried first, and dropped for this: the `in` says
+nothing once there is no name before it. `for (x < 10)` reads like Go's
+while loop, but a boolean isn't a count or a collection, so it is a
+type error rather than a surprise; `for (; cond;)` is the while loop.
+An assignment there (`for (x = 3)`) is a syntax error.
+
+The cost is 30 bytes and 4 cycles a pass in loops with a variable, which
+check for one.
 
 ## Counting and ranges in `for (x in …)`, `join` in place of `slice`
 
