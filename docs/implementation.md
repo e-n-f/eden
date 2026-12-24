@@ -854,7 +854,8 @@ read.
 ## The RAM build
 
 The RAM build (`make ram`, into `build/ram`) is the language and
-EDEN.SYSTEM for a stock Enhanced //e or //c with 128K: no new ROM. The
+EDEN.SYSTEM for a stock Enhanced //e or //c with 128K, or a IIgs: no
+new ROM. The
 sources are the same, assembled with `RAMBUILD`; what differs is in
 `ram.cfg`, `systemram.cfg`, `src/lang/ramio.s`,
 `src/system/ramload.s` and `src/system/auxcalls.s`, and in the
@@ -964,9 +965,6 @@ memory in, as under Applesoft, and `hw.poke` writes main memory.
 it. Reset comes to `RESETV`, in both memories, which switches the card
 and aux memory back in and goes to `WARM`.
 
-Known problems: only a few things (strings, files, graphics on page 2)
-have been tried on the //c, in MAME, not the whole test suite.
-
 ## The build
 
 `make` assembles `src/lang/lang.s` (ca65, `--ignore-case`), links it with
@@ -986,7 +984,14 @@ appears on the screen, in plain Eden and booted from the disk. `make
 testram` runs the same tests on the RAM build's disk, on the stock
 Enhanced //e: it skips the tests of the ROM without a disk, and those of
 memory blocks making room in the heap, which they never share in the
-RAM build.
+RAM build. `make testramc` runs them on a //c (MAME's `apple2c`, with
+its ROMs in `roms/apple2c`), and `make testramgs` on a IIgs (`apple2gs`,
+ROM 3, in `roms/apple2gs`). On those the test of a slot is skipped (it
+uses the //e's), and paddle 0 and the ROM's ID bytes may read
+differently. On the IIgs the keys are typed more slowly, as its ADB
+keyboard loses a key pressed again within about 0.2 seconds, and MAME
+draws the screen to a dummy video driver, as it crashes there going
+from graphics back to text with `-video none`.
 
 ## Speed
 

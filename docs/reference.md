@@ -13,8 +13,8 @@ Eden comes in three forms:
   disk`), which adds the packages `os` (files) and `gr` (graphics), and the rest of
   `math`. It takes about 8K of the heap for itself and ProDOS, and a hi-res page that
   `gr` draws on takes 8K more while it is in use. See "Extended Eden" below.
-- **The RAM build** is Extended Eden for a stock Enhanced //e or //c with 128K, with
-  no new ROM: its disk (`make ram`) loads the whole language into the aux language
+- **The RAM build** is Extended Eden for a stock Enhanced //e or //c with 128K, or a
+  IIgs, with no new ROM: its disk (`make ram`) loads the whole language into the aux language
   card, and keeps the heap in aux memory. It has the same language and packages as
   Extended Eden, and more room: about 37K of heap, which hi-res pages and open files
   don't take from. See "The RAM build" below.
@@ -721,8 +721,9 @@ Lo-res and text share memory: text typed or printed on the top 20 rows (after
 ## The RAM build
 
 The RAM build is Eden and EDEN.SYSTEM together on one ProDOS disk, for a stock
-Enhanced //e or //c with 128K: `make ram` builds it as `build/ram/eden.po`, and `make
-runram` boots it in MAME with the stock ROMs. Its EDEN.SYSTEM carries the language,
+Enhanced //e or //c with 128K, or a IIgs (in its 8-bit mode, as ProDOS 8 programs
+run): `make ram` builds it as `build/ram/eden.po`, and `make runram` boots it in MAME
+with the stock ROMs. Its EDEN.SYSTEM carries the language,
 loads it into the aux language card (where the //e's ROM can't get in the way), and
 starts it with the same banner and prompt. It refuses a machine without 128K, or an
 unenhanced //e (whose 6502 can't run the 65C02's instructions), and says so.

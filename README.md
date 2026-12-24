@@ -19,7 +19,7 @@ Eden's disk, which adds `os` (files), `gr` (lo-res and hi-res graphics) and
 the rest of `math`.
 
 **The RAM build** is Extended Eden for a stock Enhanced //e or //c with
-128K, with no new ROM: its EDEN.SYSTEM loads the whole language into the
+128K, or a IIgs, with no new ROM: its EDEN.SYSTEM loads the whole language into the
 aux language card and keeps the heap in aux memory, about 37K of it, with
 main memory left for graphics pages, loaded files and file buffers.
 
@@ -64,6 +64,7 @@ make test       # headless MAME tests
 make ram        # the RAM build's disk, build/ram/eden.po
 make runram     # MAME with the stock ROMs, booting the RAM build's disk
 make testram    # the headless tests on the RAM build
+make testramc   # the same on a //c, and testramgs on a IIgs
 ```
 
 ## How the ROM is made

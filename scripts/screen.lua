@@ -17,6 +17,9 @@
 --   EDEN_AFTER  seconds to run after typing finishes (default 2)
 --   EDEN_PEEK   optional hex range (e.g. 6000-603F) to dump after the
 --                 screen
+--   EDEN_KEYTIME optional seconds a key is held, and then up, for
+--                 the keys typed as keys ({LEFT}, letters...; default
+--                 0.05)
 --   EDEN_TRACE  optional file: trace every instruction the CPU runs from
 --                 the last key to the end into it (MAME must be run with
 --                 -debug; scripts/profile.sh does this)
@@ -26,6 +29,7 @@ local text  = os.getenv("EDEN_TYPE") or ""
 local after = tonumber(os.getenv("EDEN_AFTER") or "2")
 local peek  = os.getenv("EDEN_PEEK")
 local trace = os.getenv("EDEN_TRACE")
+local keyt  = tonumber(os.getenv("EDEN_KEYTIME") or "0.05")
 
 local machine = manager.machine
 local mem = machine.devices[":maincpu"].spaces["program"]
@@ -36,14 +40,28 @@ local fields = {}
 for _, port in pairs(machine.ioport.ports) do
     for name, f in pairs(port.fields) do fields[name] = f end
 end
+-- The first of the names a machine's keyboard has: the //e's and //c's
+-- names, or the IIgs's (its ADB keyboard's: its Delete is "Backspace",
+-- and its "Delete" deletes forward).
+local function field(...)
+    for _, name in ipairs({...}) do
+        if fields[name] then return fields[name] end
+    end
+end
 local named = {
-    LEFT = "←", RIGHT = "→", UP = "↑", DOWN = "↓", ESC = "Esc",
-    DEL = "Delete", TAB = "Tab", RET = "Return", CAPS = "Caps Lock",
+    LEFT = { "←", "Left Arrow" }, RIGHT = { "→", "Right Arrow" },
+    UP = { "↑", "Up Arrow" }, DOWN = { "↓", "Down Arrow" }, ESC = { "Esc" },
+    DEL = { "Backspace", "Delete" }, TAB = { "Tab" }, RET = { "Return" },
+    CAPS = { "Caps Lock" },
 }
+local shift = field("Left Shift", "Shift")
+local control = field("Control")
+local openapple = field("Open Apple", "Command / Open Apple")
+local solidapple = field("Solid Apple", "Option / Solid Apple")
 local function keyfield(k)
-    if named[k] then return fields[named[k]] end
+    if named[k] then return field(table.unpack(named[k])) end
     if #k == 1 and k:match("%a") then
-        return fields[k:upper() .. "  " .. k:lower()]
+        return field(k:upper() .. "  " .. k:lower(), k:lower() .. "  " .. k:upper())
     end
     error("unknown key {" .. k .. "}")
 end
@@ -73,7 +91,7 @@ while pos <= #text do
         end
         local c = plain:sub(a, a)
         actions[#actions + 1] = { kind = "key", key = keyfield(c),
-            mods = c:match("%u") and { fields["Left Shift"] } or {} }
+            mods = c:match("%u") and { shift } or {} }
         plain = plain:sub(a + 1)
     end
     if not s then break end
@@ -89,11 +107,11 @@ while pos <= #text do
         local mods = {}
         while true do
             if code:sub(1, 1) == "^" then
-                mods[#mods + 1] = fields["Control"]; code = code:sub(2)
+                mods[#mods + 1] = control; code = code:sub(2)
             elseif code:sub(1, 3) == "OA-" then
-                mods[#mods + 1] = fields["Open Apple"]; code = code:sub(4)
+                mods[#mods + 1] = openapple; code = code:sub(4)
             elseif code:sub(1, 3) == "SA-" then
-                mods[#mods + 1] = fields["Solid Apple"]; code = code:sub(4)
+                mods[#mods + 1] = solidapple; code = code:sub(4)
             else
                 break
             end
@@ -170,13 +188,13 @@ local function tick()
         else
             for _, m in ipairs(a.mods) do m:set_value(1) end
             a.key:set_value(1)
-            state = "release"; t_next = t + 0.05
+            state = "release"; t_next = t + keyt
         end
     elseif state == "release" then
         local a = actions[i]
         a.key:clear_value()
         for _, m in ipairs(a.mods) do m:clear_value() end
-        state = "next"; t_next = t + 0.05
+        state = "next"; t_next = t + keyt
     elseif state == "after" then
         done = true
         if trace then machine.debugger:command("trace off") end

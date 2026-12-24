@@ -27,6 +27,20 @@ NODISK="string methods|collector, more than 24K|the mark stack overflows|os with
 # Nor, in the RAM build, whose memory blocks and file buffers are never
 # in its heap (which is aux memory), the tests of how the heap makes room
 # for them.
+# EDEN_MACHINE (scripts/mame.sh): MAME's driver, apple2ee by default; on
+# apple2c (the RAM build on a //c) paddle 0 reads 0 with no joystick, and
+# the ROM's version byte ($FBC0) and IRQ vector ($FFFF) differ.
+# On apple2gs (a IIgs, ROM 3) the IRQ vector differs too; and MAME crashes
+# there when the screen goes from graphics back to text with -video none
+# (so it gets a video driver that draws nowhere), and its ADB keyboard
+# loses a key pressed again within about 0.2 seconds (so keys are slower).
+VIDEO="-video none"
+case "${EDEN_MACHINE:-apple2ee}" in
+apple2c)  PDL0=0; ROMID="0, 200" ;;
+apple2gs) PDL0=255; ROMID="224, 192"; VIDEO="-video soft"
+          export SDL_VIDEODRIVER=dummy EDEN_KEYTIME=${EDEN_KEYTIME:-0.2} ;;
+*)        PDL0=255; ROMID="224, 195" ;;
+esac
 INHEAP="os.bload moves its own file's buffer|memory blocks in the heap|memory blocks move objects|memory blocks step over blocks"
 
 screen() {
@@ -45,7 +59,7 @@ DISK=${EDEN_TESTDISK:-build/eden.po}
 diskscreen() {
     cp "$DISK" build/test.po
     EDEN_MAMEDIR=$ROMS EDEN_WAIT=$BOOT EDEN_AFTER=${2:-2} \
-    EDEN_TYPE="$1" scripts/mame.sh -flop1 build/test.po -video none \
+    EDEN_TYPE="$1" scripts/mame.sh -flop1 build/test.po $VIDEO \
         -sound none -nothrottle -autoboot_script scripts/screen.lua 2>/dev/null
 }
 
@@ -2070,7 +2084,7 @@ hw.pdl(4)
 ?break error
 >
 >[hw.pdl(0), hw.pdl(3) < 256]
-[255, true]
+['"$PDL0"', true]
 >hw.pdl(4)
 ?bad quantity error'
 
@@ -3322,8 +3336,9 @@ true
 ?type error' 6
 
 # The ROM's $D000-$FFFF, for hw.peek and hw.call, in the RAM build too:
-# the enhanced //e's ID byte at $FBC0 ($E0), the IRQ vector's high byte
-# ($C3), and the Monitor's CROUT (a Return).
+# the enhanced //e's ID byte at $FBC0 ($E0; a //c's is 0), the IRQ
+# vector's high byte ($C3; a //c's $C8, a IIgs's $C0), and the Monitor's
+# CROUT (a Return).
 check "hw and the ROM" 'let p = (a) => hw.peek(a)
 [p(64448), p(65535)]
 hw.call(64910)
@@ -3331,7 +3346,7 @@ hw.call(64910)
 ' \
 '>let p = (a) => hw.peek(a)
 >[p(64448), p(65535)]
-[224, 195]
+['"$ROMID"']
 >hw.call(64910)
 
 >1
@@ -3615,7 +3630,9 @@ true
 # bit 7 set, as PR#2 sends them, and echoes them on the screen (in
 # capitals, as its firmware does); the screen is the editor's again
 # after.
-if [ -f roms/apple2ee/341-0065-a.bin ]; then
+if [ "${EDEN_MACHINE:-apple2ee}" != apple2ee ]; then
+    echo "SKIP: os.write to a slot (only on the //e)"
+elif [ -f roms/apple2ee/341-0065-a.bin ]; then
 sscscreen() {
     cp "$DISK" build/test.po
     rm -f build/ssc.out

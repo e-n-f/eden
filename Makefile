@@ -16,7 +16,7 @@ ROM   := $(BUILD)/eden.rom
 CD    := $(BUILD)/mame/apple2ee/342-0304-a.e10
 EF    := $(BUILD)/mame/apple2ee/342-0303-a.e8
 
-.PHONY: all rom disk ram runram testram clean run run-nodisk rundisk test
+.PHONY: all rom disk ram runram testram testramc testramgs clean run run-nodisk rundisk test
 
 all: rom disk
 
@@ -127,6 +127,16 @@ ram: $(RAMB)/eden.po
 testram: ram
 	EDEN_TESTROMS=roms/stock EDEN_TESTDISK=$(RAMB)/eden.po EDEN_TESTBOOT=14 \
 	    EDEN_TESTRAM=1 scripts/testlang.sh
+
+# The same on a //c (MAME's apple2c, whose ROMs go in roms/apple2c).
+testramc: ram
+	EDEN_MACHINE=apple2c $(MAKE) testram
+
+# And on a IIgs (MAME's apple2gs, ROM 3, whose ROMs go in roms/apple2gs),
+# which takes longer to boot.
+testramgs: ram
+	EDEN_MACHINE=apple2gs EDEN_TESTROMS=roms/stock EDEN_TESTDISK=$(RAMB)/eden.po \
+	    EDEN_TESTBOOT=30 EDEN_TESTRAM=1 scripts/testlang.sh
 
 # The RAM build's disk on a stock Enhanced //e (MAME with only the stock
 # ROMs).
