@@ -3,7 +3,7 @@
 This describes the language as it is built now. `docs/syntax.md` gives the reasons for
 its choices, and `docs/implementation.md` how it works inside.
 
-Eden comes in two forms:
+Eden comes in three forms:
 
 - **Eden** is in the ROM, in place of Applesoft, and is there whenever the machine
   starts without booting a disk: the language, its editor, and the packages `con`,
@@ -13,8 +13,14 @@ Eden comes in two forms:
   disk`), which adds the packages `os` (files) and `gr` (graphics), and the rest of
   `math`. It takes about 8K of the heap for itself and ProDOS, and a hi-res page that
   `gr` draws on takes 8K more while it is in use. See "Extended Eden" below.
+- **The RAM build** is Extended Eden for a stock Enhanced //e or //c with 128K, with
+  no new ROM: its disk (`make ram`) loads the whole language into the aux language
+  card, and keeps the heap in aux memory. It has the same language and packages as
+  Extended Eden, and more room: about 37K of heap, which hi-res pages and open files
+  don't take from. See "The RAM build" below.
 
-A program that uses only the first works in both. In plain Eden, a function of `os` or
+A program that uses only the first works in all three, and one that uses Extended
+Eden's packages works in the RAM build too. In plain Eden, a function of `os` or
 `gr`, or of `math` beyond the ROM's, is an unknown name error.
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
@@ -473,6 +479,9 @@ pause of about 2 seconds:
   less any memory blocks (below), and about 1.25K for each open file (a file an `os`
   function opens and closes in one call too, while it runs). EDEN.SYSTEM takes
   $9E00–$BEFF and ProDOS $BF00 up.
+- **The RAM build:** 37.25K: $1F00 up to the value stack, which grows down from $B400,
+  in aux memory. Memory blocks and open files' buffers are in main memory, so they
+  don't take from it.
 
 **Memory blocks** (Extended Eden). A memory block is memory at a fixed address that a
 value stands for: a hi-res page from `gr.page`, or a file loaded by `os.bload`. It
@@ -708,6 +717,35 @@ con.text()
 
 Lo-res and text share memory: text typed or printed on the top 20 rows (after
 `con.text()`) draws over the lo-res picture, and plotting rows 40–47 over the text.
+
+## The RAM build
+
+The RAM build is Eden and EDEN.SYSTEM together on one ProDOS disk, for a stock
+Enhanced //e or //c with 128K: `make ram` builds it as `build/ram/eden.po`, and `make
+runram` boots it in MAME with the stock ROMs. Its EDEN.SYSTEM carries the language,
+loads it into the aux language card (where the //e's ROM can't get in the way), and
+starts it with the same banner and prompt. It refuses a machine without 128K, or an
+unenhanced //e (whose 6502 can't run the 65C02's instructions), and says so.
+
+Everything above, Extended Eden's packages included, works the same, except:
+
+- **More memory.** The heap is in aux memory, 37.25K of it ("Memory"), and the 64K of
+  main memory is left for the screen, ProDOS, EDEN.SYSTEM, memory blocks and file
+  buffers. So a hi-res page that `gr` draws on, or a file loaded by `os.bload`, takes
+  nothing from the heap, and the heap never has to make room for a block.
+- **Memory blocks** are in main memory, from $2000 up to $99FF, or in page 3's free
+  bytes, $0300–$033F. A block outside those is a `?memory in use error`.
+- **Open files.** Each open file's 1K buffer is 4 pages of main memory's free pages,
+  outside the heap. If no 4 pages are free, opening a file collects garbage (which
+  closes the files nothing refers to any more) and tries again.
+- **`hw`** reaches main memory, with the ROM switched in, as under Applesoft:
+  `hw.peek` and `hw.poke` read and write main memory (and the ROM and I/O at $C000
+  up), and `hw.call` runs machine code with main memory and the ROM in, so it can
+  call the Monitor and use memory blocks as it would without Eden. The language's own
+  memory (the heap, in aux memory, and the language card) isn't reachable.
+- **/RAM.** The language takes the aux memory that ProDOS's /RAM disk uses, so
+  EDEN.SYSTEM disconnects /RAM when it starts. It stays disconnected after `os.quit`,
+  until the machine restarts.
 
 ## What each feature costs
 
