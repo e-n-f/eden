@@ -19,7 +19,7 @@ A program that uses only the first works in both. In plain Eden, a function of `
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
 what to cut. The ROM language is about 11,800 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 142 bytes are free, in pieces (44 of them in
+ROM and the Monitor's free blocks; about 293 bytes are free, in pieces (225 of them in
 $D000–$F7FF). EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
@@ -72,8 +72,10 @@ In the editor:
   the function's code on as many rows as it needs. The code is listed the way the
   prompt prints a function (below): a statement to a row, indented. A function longer
   than the screen scrolls,
-  with its first rows above the screen. If a row doesn't fit even so (a value
-  that isn't a function, such as a long list, isn't broken into rows), or the code is
+  with its first rows above the screen. Its rows are broken as the prompt breaks them
+  (a long list after a `,`, a long string into pieces joined by `+`: "Values", above),
+  each starting with `+`, and Return runs them back as they were. If a row
+  doesn't fit even so (a name too long for what is left), or the code is
   too long (below), Ctrl-E beeps and leaves it printed, with a new prompt below.
   In any other entry, Ctrl-E only beeps.
 - Ctrl-X abandons the entry, as Ctrl-Reset does. After a syntax error, the message
@@ -125,7 +127,7 @@ At the prompt:
 | boolean | `true`, `false` | `true`, `false` |
 | null | `null` | `null` |
 | list | `[1, "a", [2]]` | `[1, "a", [2]]` |
-| dict | `{"a": 1, "b c": 2, 7: true}` | `{"a": 1, "b c": 2, 7: true}` |
+| dict | `{"a": 1, "b c": 2, 7: true}` | as written (`{}` if empty); on rows of its own as a list is (below) |
 | function | `(x) => x * 2` | its own text: `(x) => x * 2`, with rows broken to fit (below) |
 
 **Numbers.** Integers run from -65536 to 65535. A result outside that range, or a
@@ -177,8 +179,45 @@ statement: `let d = {for …}` works, a bare `{for …}` at the prompt doesn't.
 Dict keys may be any value, and a key is an expression like any other, so a string
 key needs its quotes: `{"a": 1}`, while `{k: 1}` uses the value of `k`. Dicts keep
 their keys in the order added, except that removing a key moves the last key into its
-place. A `{` at the start of a statement opens a block, so
+place. Lists and dicts print by the same rules. An item of a list, or an entry of a
+dict, whose value is itself a list, a dict or a function starts a new row (the first too, right
+after the `[` or `{`), indented two spaces for each bracket open; other items stay on
+the row. A list or dict that takes more than one row ends with its `]` or `}` on a row
+of its own:
+
+```
+>[1, {"a": 2, "b": [3]}]
+[1,
+  {"a": 2,
+    "b": [3]
+  }
+]
+```
+
+ A `{` at the start of a statement opens a block, so
 write `({"a": 1})` to show a dict literal there.
+
+The same rules break every printed row that would be too long: at the prompt, by
+`con.print`, for Ctrl-E's editing, and in what `to.str` and `os.save` write. A row is 40
+columns on the screen, and 255 characters in `to.str`'s and `os.save`'s text, as
+`to.val` reads rows of up to 255. A list's or a dict's row breaks after a `,` when its
+next item (in a dict, the key and its value) doesn't fit on the row, onto a row indented
+two spaces for each bracket open; and then the `]` goes on a row of its own. A long
+string goes on onto the next row as `"…" +` and `"…"` when fewer than 8 columns are
+left, if the rest of it doesn't fit, which reads back as the same string. A function's
+code breaks the same way as a list, where what comes before the next place to break
+doesn't fit (below). (In `to.str`'s rows of 255, an item with 64 columns or more left
+isn't measured, for speed: if it is longer, it breaks its own rows, as only a list, a
+dict, a string or code can be that long.) The end of a row inside brackets, or after a `+`, reads back as a space, so
+everything printed reads back as it was:
+
+```
+>[for (let i in 12) i * 1111]
+[0, 1111, 2222, 3333, 4444,
+  5555, 6666, 7777, 8888, 9999,
+  11110, 12221
+]
+```
 
 ## Operators
 
@@ -225,6 +264,7 @@ string gives a one-character string.
 | `for (x in n) { … }` | counts: `x` is 0, 1, … up to `n - 1` (`n` a whole number) |
 | `for (x in b, n) { … }` | counts from `b`: `x` is `b`, `b + 1`, … up to `n - 1` |
 | `for (x in b, c) { … }` | as `for (x in c)`, but from position `b` to the end: it skips the first `b` values, characters or keys |
+| `for (n) { … }` | any of the four above without `x in`: `for (10)` runs the body 10 times, `for (2, 10)` 8 times, `for (l)` once for each of `l`'s values |
 | `break`, `continue` | in a loop |
 | `return expr` | in a function; `return` alone returns null |
 | `{ … }` | a block |
@@ -247,13 +287,17 @@ not an expression: `a = b = 1` is a syntax error, and so is `let a, b`.
 Variables declared at the prompt are global. They survive errors and Ctrl-Reset;
 only a cold start clears them.
 Declaring one twice is a dup name error. Only a `let` at the top level of an
-entry, outside any block, makes a global. Inside a function, `let` and parameters are
+entry, outside any block, makes a global. At the prompt, outside any function, assigning
+a name that doesn't exist makes it a global too, without a `let`, even in a block:
+`n = 5`. Nothing else does: anything else with a name that doesn't exist (`n += 1`,
+`n.x = 1`, reading it, `for (n in …)`, or assigning it in a function, or in what
+`to.val` and `os.load` read) is still an unknown name error. Inside a function, `let` and parameters are
 local, and a local must be declared before it is used. A `let` in a block, or in a
 `for`'s header, at the prompt or in a function, is only known until the block or loop
 ends, and may hide a variable of the same name outside it; twice in one block is a
 dup name error. So `for (let i = 0; …)` at the prompt leaves no `i` behind, and
-can be typed again; to create a global inside a block, declare it first, outside the
-block (`let g = null`), and assign it there. A closure made in the block keeps it. A
+can be typed again; to create a global inside a block at the prompt, assign it
+there without `let` (in a function, it must be declared first, at the top level of an entry). A closure made in the block keeps it. A
 loop's passes share the one variable (in JavaScript each pass has its own), so closures
 made in a loop all see its last value. Using a name that exists nowhere is an unknown
 name error. A `let` run again by a loop sets the variable again.
@@ -265,6 +309,13 @@ returns what `return` gives, or null. A one-parameter function still needs the
 parentheses: `x => x` is a syntax error. Functions are values: store them in variables, lists or dict fields. They
 are closures: they keep the variables of the functions they were made in. They may be
 recursive. Calling with the wrong number of arguments is an arg count error.
+
+**`me`** is the function running, whatever it is called, or if it has no name:
+`(n) => n < 2 ? 1 : n * me(n - 1)` works under any name it is given, and can pass
+itself on as a value. In a function made inside another, `me` is the inner one. It is
+a local of every function, declared before the parameters, so a parameter can't be
+called `me` (a dup name error); a `let me` in the body hides it. Outside any function
+it is an ordinary name.
 `d.f(x)` calls the function in field `f` of `d`, which isn't told about `d`.
 
 **Classes.** If `d` has no field `f` but has a field `"class"`, `d.f(x)` is
@@ -288,11 +339,10 @@ of their own: a new row starts after a block's `{` and in place of the `;` betwe
 statements, and its `}` is on a row of its own, lined up with the row its `{` is on,
 with what follows it (`} else {`, `}, 3)`). An empty block stays `{ }`, and a `;` just
 before a `}` is left out: a block has no value, so `return s; }` is `return s }`. Each
-row is indented two spaces for each bracket still open, as the editor indents. A row too long for the screen is broken, up to 39
-columns, only after something that can't end a statement (an operator, `,`, `=>`,
-`else`, an opening bracket), so that the rows read back as the same code. A part with
-no such place in it that is longer than a row (a long string, say) is wrapped by the
-screen.
+row is indented two spaces for each bracket still open, as the editor indents. A row too
+long (39 columns on the screen, 254 in `to.str`'s text) is broken only after something
+that can't end a statement (an operator, `,`, `=>`, `else`, an opening bracket), so
+that the rows read back as the same code; a long string in it is split as above.
 
 ```
 >let f = (n) => { let s = 0
@@ -391,12 +441,15 @@ editor can't read inverse capitals back if you move up into them.
 numbers, constants and functions. What the text can't hold: a function's captured
 variables (a copy of `mk(2)` from `let mk = (n) => (x) => x + n` has no `n`), shared
 structure (a list in two places becomes two lists), cycles (`too complex`), and float
-digits past the sixth. `to.val` reads rows of at most 255 characters, so `to.str`
-breaks a list's or a dict's row after a `,` once the row is 128 characters long (a
-Return in place of the space); what it writes reads back unless one item, such as a
-string, is longer than 125 characters. `os.save` breaks rows at 128 too, and inside
-functions as well (after a `, `, `; ` or `{ `), and `os.load` reads them back on the
-same terms.
+digits past the sixth. `to.val` reads rows of at most 255 characters, so `to.str` and
+`os.save` break their rows to fit, by the same rules as the screen's ("Values", above)
+with rows of 255, and `to.val` and `os.load` read them back as they were. A typed entry's code must fit in 2K, but `to.val`'s and `os.load`'s goes
+in the heap: it can be as long as there is memory for it beside the text (past that,
+`too complex`). A file of 10K reads back with about 30K free, as EDEN.SYSTEM's heap is.
+`to.val` and `os.load` parse and run with the 6502 stack to themselves, as a function
+call runs, so what they read may nest as deeply as an entry at the prompt, wherever
+they are called from. Parsing may nest more deeply than running (it needs less room left
+on the 6502 stack), so a program whose functions nest deeply can still be loaded.
 
 ## Errors
 
@@ -458,16 +511,17 @@ is smaller (see "Memory").
 
 The disk also holds Eden code, as text files that `os.load` reads: each is one value,
 usually a function. They come from `disk/*.eden` in the source (`disk/qsort.eden` is
-the file `QSORT`). A function that calls itself by a global name needs to be loaded
-into that name. Binary data comes from `disk/*.bin`, as binary files without a load
+the file `QSORT`). A function that calls itself as `me` can be loaded into any name;
+one that calls itself by a global name needs to be loaded into that name. Binary data comes from `disk/*.bin`, as binary files without a load
 address: read one with `os.readfile`, or load it with `os.bload(name, address)`.
 
 | File | Load it with | Is |
 |---|---|---|
-| `QSORT` | `let qsort = os.load("QSORT")` | `qsort(a, lo, hi)`: sorts list `a` from `lo` up to but not including `hi` in place, by quicksort; numbers or strings. `qsort(a, 0, a.length())` sorts it all |
+| `QSORT` | `let qsort = os.load("QSORT")`, or any name | `qsort(a, lo, hi)`: sorts list `a` from `lo` up to but not including `hi` in place, by quicksort; numbers or strings. `qsort(a, 0, a.length())` sorts it all |
 | `GARAMOND` | `let font = os.readfile("GARAMOND")` | a shape-table font, Garamond, of 100 characters: shape `to.code(c) - 31` is character `c`, from space (shape 1) through all of printable ASCII, each in a cell 7 dots high from the pen down. A character leaves the pen 7 dots below the line, at its right edge; shape 99, which draws nothing, moves it 1 right and 7 up, to where the next character starts (97 and 98 are the same shape). So `g.xdraw(font, to.code(c) - 31)` then `g.xdraw(font, 99)` for each character writes a line, and the next line is 8 dots down. Shape 100 draws nothing and ends where it starts: Applesoft's `XDRAW 100 AT X,Y` put the pen at X,Y, which is `g.x = x; g.y = y` here |
 | `DRAW.TEXT` | `os.load("DRAW.TEXT")()` | a demonstration: writes "Hello world" in `GARAMOND` on hi-res page 1, which it clears and shows, and waits 2 seconds (`con.text()` for text again) |
 | `WALKING.LINES` | `os.load("WALKING.LINES")()` | a demonstration: 40 lines on hi-res page 1, which it clears and shows, each drawn with `gr.xplot` a step on from the one before and erased 40 lines later, their ends bouncing off the edges, until Ctrl-C (`con.text()` for text again) |
+| `XTYPER` | `let xt = os.load("XTYPER")`, then `xt.run()` | a port of Beagle Bros' XTYPER (Bert Kersey, 1982, from *Apple Mechanic*): type onto hi-res page 1 in up to three shape-table fonts in Beagle's layout, such as `GARAMOND`, from a menu that also clears, loads and saves the picture and lists the disk. Return from the menu starts typing; Ctrl-R goes back to it. While typing: the arrows (or Ctrl-H and Ctrl-U) move a character, Ctrl-K and Ctrl-L a dot left and right, Ctrl-A and Ctrl-Z a line up and down, Ctrl-S and Ctrl-X a dot; Esc switches capitals to small letters; Ctrl-P, Ctrl-Q and Ctrl-T type `[`, `\` and `_`; Ctrl-B erases a column of dots and moves back one, Ctrl-E the character the cursor touches, Ctrl-W the line; Ctrl-F changes the font, Ctrl-O the colour, and Ctrl-G draws a grid, or removes it. Q in the menu returns; `xt.run()` again goes on with the fonts loaded, which are in `xt`'s fields, as the rest of its state is. (The original's drive number is the prefix here, and it can't lock files) |
 
 ### os
 

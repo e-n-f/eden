@@ -403,7 +403,8 @@ FAILMSG:        jsr     OUTRST          ; as ERROR does
 ; (OKFAIL: OTRUE if C is clear, FAIL with ProDOS error A if it is set.)
 OKFAIL:         bcs     FAIL
 OTRUE:          jsr     OKEND
-                jmp     TRUE            ; R0 = true, and return
+                lda     #C_TRUE         ; R0 = true, and return
+                jmp     ECONST
 
 ; Failure, with ProDOS error A: the fallback, argument OBASE, if there
 ; is one; otherwise an error, with a message for the error (OSMSGS).
@@ -672,10 +673,8 @@ OWFILE:         jsr     OBASE2
                                         ; write them
 
 ; os.save(path, x): the file is x as to.str would write it (to.val, or
-; os.load, reads it back), with a row broken after a ", ", "; " or "{ "
-; (outside strings) once it is 128 characters long, and a
-; Return at the end.  None of those can end a statement, so a Return
-; after one adds no ; when it is read back.
+; os.load, reads it back), with its rows broken as to.str breaks them,
+; and a Return at the end.
 ; os.save(path, x, f): the same, or f if ProDOS fails.  Gives true.
 ; It prints x with the ROM's PRVAL, with CSW (the Monitor's output
 ; hook) pointed at SAVOUT, which collects the characters in IN (free
@@ -691,11 +690,8 @@ OSAVE:          jsr     OBASE2
                 lda     #1
                 jsr     ARGR0           ; R0 = x
                 stz     OSERR           ; (0: no write has failed)
-                ldx     #3              ; IN is empty (WPOS), at the
-@zero:          stz     WPOS,x          ; start of a row (OCOL), in code
-                dex                     ; (STATE), after no character
-                bpl     @zero           ; (PREV)
-                .assert OCOL = WPOS + 1 && STATE = WPOS + 2 && PREV = WPOS + 3, error, "WPOS"
+                stz     WPOS            ; IN is empty, at the start of
+                stz     OCOL            ; a row
                 lda     #<SAVOUT        ; print into the file
                 ldx     #>SAVOUT
                 jsr     SETCSW
@@ -1379,69 +1375,203 @@ HSLEEP:         jsr     NUMARG          ; FAC = n
 ; with every name global.  PARSING is $40 while it is parsed: no ^ under
 ; an error, and the rows come from s (NEXTL), not the editor.
 ;
-; It runs in the middle of the expression that called it, so it saves
-; what that still needs on the 6502 stack (VALTAB, funcs.s: CODEW, TOK,
-; TOKP, NARGS, CODEP and the code block) and puts it back after; the code
-; it parsed at CODEW is then forgotten.  The code block is also pushed on
-; the value stack, and taken back from there, since a collection while
-; to.val's code runs may move it; so TOKP and CODEP are saved as offsets
-; in it (UNBASE), and made addresses again after (REBASE).  While it is
-; parsed there is no code block (CODEBV and CODEBLK 0), as for an entry.
+; It runs in the middle of the expression that called it, and may be
+; called from deep in a program, so it does what a call does (CALL,
+; funcs.s): it saves what the caller still needs on the 6502 stack
+; (TVTAB: the state a call saves, then CODEW, TOK, TOKP, NARGS, NNAMES
+; and CODEPG), moves the 6502 stack in use to the value stack as a
+; frame, laid out as a call's, and parses and runs s with the 6502 stack
+; empty; then it puts the 6502 stack and the caller's state back.  So s
+; may nest as deeply as an entry at the prompt, wherever to.val is
+; called from.  The collector sees the caller's code block and FENV in
+; the frame, and moves them there, so CODEP and TOKP are saved as
+; offsets in the code block (UNBASE), and made addresses again after
+; (REBASE); the code it parsed at CODEW is then forgotten.  s's code gets
+; an environment of its own for its locals (PENV), as an entry does, so
+; that a let in it (as a comprehension's for has) doesn't write over the
+; caller's.  While it is parsed there is no code block (CODEBV and
+; CODEBLK 0), as for an entry.
 ; The expression is gone through
 ; twice, as an entry is: parsed (and checked) with PSTART ... PEND, then
 ; run from the tokens.  Each time it must be one expression and then the
 ; end (T_EOF): anything more is a syntax error.  The value is left in R0.
 TVAL:           jsr     STRARG0
-                ldx     #3              ; the rest of it: VSRC, VLEN
+                jsr     TVROOM          ; pages free past the heap's end
+                sec
+                sbc     HEAPNX + 1
+                bcc     @gc
+                sbc     SAL + 1         ; less s's (its code is usually
+                bcc     @gc             ; shorter than its text, which has
+                cmp     #4              ; spaces and indents: XTYPER's 12K
+                bcs     @roomy          ; is 10K; a collection when there
+                                        ; is room is half a second wasted;
+                                        ; and a page for the frame, below)
+@gc:            jsr     COLLECT         ; too few: make room first
+                jsr     STRARG0         ; (s may have moved)
+@roomy:         ldx     #3              ; s's view: VSRC, VLEN
 @src:           lda     SA,x
                 sta     VSRC,x
                 dex
                 bpl     @src
                 jsr     UNBASE          ; CODEP and TOKP as offsets
-                ldx     #VALEND - VALTAB - 1
-@save:          ldy     VALTAB,x        ; save what the caller still needs
+; The frame, as CALL (funcs.s) makes it: TVTAB's bytes, last first, so
+; that its first ones, the state a call saves (SAVETAB), end on top in
+; the same order, which the collector relies on (FR_CODEP... in defs.s).
+; Nothing may collect until the frame is on the value stack.
+                ldx     #TVEND - TVTAB - 1
+@save:          ldy     TVTAB,x         ; save what the caller still needs
                 lda     a:0,y
                 pha
                 dex
                 bpl     @save
-                lda     #3              ; the code block again, as a value
-                jsr     VALLOC          ; on the value stack, where the
-                ldy     #2              ; collector moves it (a raw copy
-@blk:           lda     CODEBV,y        ; on the 6502 stack wouldn't be;
-                sta     (VSP),y         ; and not through R0, which SA
-                dey                     ; may point into: a short string
-                bpl     @blk            ; is in the value itself)
+                tsx                     ; move the 6502 stack in use to
+                txa                     ; the value stack: $FF - S bytes,
+                eor     #$FF            ; and a length byte before them
+                sta     T0
+                inc     a
+                jsr     VALLOC
+                lda     T0
+                sta     (VSP)
+                tsx
+                ldy     #0
+@spill:         inx
+                iny
+                lda     $0100,x
+                sta     (VSP),y
+                cpx     #$FF
+                bne     @spill
+                lda     VSP
+                sta     FRAMEV
+                lda     VSP + 1
+                sta     FRAMEV + 1
+                ldx     #$FF            ; and parse and run s on an empty
+                txs                     ; one
+                jsr     @run
+                lda     FRAMEV          ; (anything left above the frame
+                sta     VSP             ; is dropped)
+                lda     FRAMEV + 1
+                sta     VSP + 1
+                lda     (VSP)           ; put the 6502 stack back
+                eor     #$FF
+                tax
+                ldy     #0
+@unspill:       inx
+                iny
+                lda     (VSP),y
+                sta     $0100,x
+                cpx     #$FF
+                bne     @unspill
+                lda     (VSP)           ; S as it was
+                tay
+                eor     #$FF
+                tax
+                txs
+                tya                     ; and drop the frame
+                inc     a
+                jsr     DROP
+                ldx     #0
+@rest:          ldy     TVTAB,x         ; the caller's state again (the
+                pla                     ; code block and FENV as the
+                sta     a:0,y           ; collector may have moved them)
+                inx
+                cpx     #TVEND - TVTAB
+                bne     @rest
+                jmp     REBASE          ; CODEP and TOKP in it again
+; Parse s at the end of the heap, as a block of bytes, and run it.
+@run:           stz     NNAMES          ; s's locals count from 0, as an
+                                        ; entry's do (LOOP clears it)
                 stz     CODEBV          ; no code block while parsing
                 stz     CODEBLK
                 stz     CODEBLK + 1
-                stz     HASFN           ; (set if it makes a function:
-                                        ; then PEND copies the code to the
-                                        ; heap, for the closure)
+; The code goes in the heap, past its end, as a block of bytes made
+; there once it is parsed: nothing is allocated while it is parsed, so
+; it is still the end then.  It may fill what is free up to the next
+; memory block, or a page below the value stack (TVROOM).
+                clc                     ; CODEW = HEAPNX + HDRLEN, after
+                lda     HEAPNX          ; the block's header
+                adc     #HDRLEN
+                sta     CODEW
+                lda     HEAPNX + 1
+                adc     #0
+                sta     CODEW + 1
+                jsr     TVROOM          ; the pages it may start: up to
+                sec                     ; the limit's page
+                sbc     CODEW + 1
+                beq     @mem            ; none
+                bcs     @pages
+@mem:           jmp     MEMERR
+@pages:         sta     CODEPG
                 jsr     NEXTLS          ; its first row
                 ldx     #$FF            ; (X is no token: a { is a dict's)
                 lda     #$40
                 jsr     PSTART
                 jsr     @expr
-                jsr     PEND
-                jsr     @expr
-                ldx     #0
-@rest:          ldy     VALTAB,x
-                pla
-                sta     a:0,y
-                inx
-                cpx     #VALEND - VALTAB
-                bne     @rest
-                ldy     #2              ; the code block, as it is now
-@back:          lda     (VSP),y
-                sta     CODEBV,y
-                dey
-                bpl     @back
-                jsr     REBASE          ; CODEP and TOKP in it again
-                lda     #3
-                jmp     DROP
+                stz     PARSING         ; now run it (as PEND does)
+                stz     SKIPN
+                lda     HEAPNX          ; the code block: at HEAPNX, as
+                sta     PTR1            ; long as the code (and the byte
+                sta     CODEBLK         ; at CODEW: PEND copies that too)
+                lda     HEAPNX + 1
+                sta     PTR1 + 1
+                sta     CODEBLK + 1
+                lda     #TG_BYTES
+                sta     CODEBV
+                sta     (PTR1)
+                sec                     ; T0, T1 = CODEW + 1 - HEAPNX
+                lda     CODEW
+                sbc     HEAPNX
+                sta     T0
+                lda     CODEW + 1
+                sbc     HEAPNX + 1
+                sta     T1
+                inc     T0
+                bne     @size
+                inc     T1
+@size:          ldy     #1
+                lda     T0
+                sta     (PTR1),y
+                iny
+                lda     T1
+                sta     (PTR1),y
+                clc                     ; HEAPNX past it
+                lda     HEAPNX
+                adc     T0
+                sta     HEAPNX
+                lda     HEAPNX + 1
+                adc     T1
+                sta     HEAPNX + 1
+                jsr     NEXT            ; its first token (CODEP is at
+                                        ; its start, from PSTART)
+                jsr     PENV            ; its locals (a for's let in a
+                                        ; comprehension), not the caller's
 @expr:          jsr     EXPR1           ; one expression, then the end
                 lda     #T_EOF
                 jmp     EXPECT
+
+; TVTAB: what to.val saves in its frame, each a zero-page address.  It
+; starts as SAVETAB (funcs.s) does, the state a call saves, in the same
+; order, so that the frame looks like a call's to the collector (ROOTS,
+; gc.s), which finds the caller's code block, FRAMEV and FENV at their
+; places (FR_CODEB... in defs.s); then the rest that the caller still
+; needs: CODEW, TOK, TOKP, NARGS, NNAMES and CODEPG.
+TVTAB:          .byte   CODEP, CODEP + 1, LOOPD, CODEBV, CODEBLK
+                .byte   CODEBLK + 1, FRAMEV, FRAMEV + 1, FENV, FENV + 1
+                .byte   FENV + 2, QUIET
+                .byte   CODEW, CODEW + 1, TOK, TOKP, TOKP + 1, NARGS
+                .byte   NNAMES, CODEPG
+TVEND:
+                .assert FR_CODEP = 1 && FR_LOOPD = 3 && FR_CODEB = 4, error, "TVTAB"
+                .assert FR_FRAMEV = 7 && FR_FENV = 9, error, "TVTAB"
+
+; A = the page to.val's code must end below: the next memory block's
+; (HEAPLIM), or a page below the value stack's (the heap's RESERVE), if
+; that is lower.
+TVROOM:         lda     VSP + 1
+                dec     a
+                cmp     HEAPLIM
+                bcc     @low
+                lda     HEAPLIM
+@low:           rts
 
 ; ---------------------------------------------------------------------------
 ; Memory blocks.
@@ -2805,53 +2935,18 @@ CLOSE1:         ldx     ONEREF
 
 ; os.save's output routine (CSW): A, into IN, and the file when that is
 ; full.  Keeps A, X and Y.
-; It follows what it prints, to know where a row may be broken: STATE is
-; 0 in code, 1 in a string, 2 just after a \ in a string (the next
-; character is escaped, so a " there doesn't end the string).  OCOL
-; counts the row's characters, and PREV is the last character.  In
-; code, a space after a ",", ";" or "{" becomes a Return once the row is
-; 128 characters long (as to.str breaks a list's rows), so that a row
-; is at most 127, a space, one item and a , long: none of those can end a statement, so the parser
-; reads the rows back as one (and to.val can't read a row of 256
-; characters or more, which a function's code could easily make).
+; OCOL, the row's length so far, is the ROM's CAPCOL, as to.str's: the
+; ROM's printer breaks the rows by it, as it does to.str's (ROWROOM,
+; edit.s), so that to.val can read them back.  OUTRST sets it back to 0.
 SAVOUT:         pha
                 phx
                 phy
                 and     #$7F            ; (as it goes in the file)
                 cmp     #$0D
-                beq     @cr             ; a Return: a new row
-                inc     OCOL            ; (past 255 it wraps, but such a
-                                        ; row can't be read back anyway)
-                ldx     STATE           ; 0, 1 or 2: code, a string, an
-                beq     @code           ; escape
-                dex
-                bne     @state          ; an escape: back in the string (1)
-                cmp     #'"'
-                beq     @state          ; the string ends (0)
-                cmp     #'\'
-                bne     @put
-                ldx     #2              ; an escape: skip the next
-                bra     @state
-@code:          cmp     #'"'
-                bne     @space
-                inx                     ; a string starts (1)
-@state:         stx     STATE
-                bra     @put
-@space:         cmp     #' '            ; ", " in a long row: ",", Return
-                bne     @put            ; (and "; " and "{ ", as a
-                ldx     PREV            ; function's code may have no
-                cpx     #','            ; ", " for long)
-                beq     @long
-                cpx     #';'
-                beq     @long
-                cpx     #'{'
-                bne     @put
-@long:          bit     OCOL            ; 128 or more?
-                bpl     @put            ; (not long yet: the space)
-                lda     #$0D            ; the Return in place of the
-                                        ; space, and a new row
-@cr:            stz     OCOL
-@put:           sta     PREV
+                bne     @col
+                stz     OCOL            ; a Return: a new row
+                dec     OCOL            ; (which the INC makes 0)
+@col:           inc     OCOL
                 ldx     WPOS            ; the character into IN
                 sta     IN,x
                 inx
@@ -2888,9 +2983,8 @@ LOWV    = $1110
 OSERR   = LOWV + 0                      ; the last error (os.error)
 OBASE   = LOWV + 1                      ; the fallback's argument (FAIL)
 WPOS    = LOWV + 2                      ; os.save: bytes in IN,
-OCOL    = LOWV + 3                      ; the row's length so far,
-STATE   = LOWV + 4                      ; 0 code, 1 string, 2 escape,
-PREV    = LOWV + 5                      ; and the last character
+OCOL    = CAPCOL                        ; (the row's length so far: the
+                                        ; ROM's, which breaks rows by it)
 ELEN    = LOWV + 6                      ; os.cat: a directory's entry
 EPB     = LOWV + 7                      ; length and entries per block,
 ECNT    = LOWV + 8                      ; entries left in the block,
@@ -2934,7 +3028,7 @@ SPP     = LOWV + 76                     ; goes, where this one goes, its
 SPS     = LOWV + 78                     ; size, the page of its end + 2,
 SPE     = LOWV + 80
 SHO     = LOWV + 81                     ; and how far it moves
-LOWLEN  = 83                            ; (LOWV + 24, 56, 58, 61, 63 to 66,
+LOWLEN  = 83                            ; (LOWV + 3, 4, 24, 56, 58, 61, 63 to 66,
                                         ; 72 and 73 are free)
                 .assert LOWV + LOWLEN <= DSLOT, error, "LOWV"
 NPAGES          = >RUN                  ; (no block is at RUN or above)

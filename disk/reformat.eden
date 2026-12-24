@@ -1,0 +1,11 @@
+() => {
+  let exclude = {"EDEN.SYSTEM": true, "GARAMOND": true, "PRODOS": true}
+  for (let file in os.cat()) {
+    if (exclude[file] == null) {
+      con.write(file)
+      let v = os.load(file)
+      con.print("... saving")
+      os.save(file, v)
+    }
+  }
+}

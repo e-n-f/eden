@@ -206,13 +206,35 @@ check "lists" '[1,2,3]\n[]\n[1,[2,"abc"],3.5,null]\n[1,2,]\n[1,2]==[1,2]\nfalse 
 >[]
 []
 >[1,[2,"abc"],3.5,null]
-[1, [2, "abc"], 3.5, null]
+[1,
+  [2, "abc"], 3.5, null
+]
 >[1,2,]
 [1, 2]
 >[1,2]==[1,2]
 false
 >false ? [1,[2,3]] : [4]
 [4]'
+
+# A list too long for its row breaks after a ",", where the next item
+# won't fit, at the prompt and in con.print alike; one that fits stays
+# on its row.
+check "long lists" 'let m = [for (let i in 12) i * 1111]
+m
+con.print(m)
+[3.14159, 0.841471, 0.540302, 1.5574]
+' \
+'>let m = [for (let i in 12) i * 1111]
+>m
+[0, 1111, 2222, 3333, 4444, 5555, 6666,
+  7777, 8888, 9999, 11110, 12221
+]
+>con.print(m)
+[0, 1111, 2222, 3333, 4444, 5555, 6666,
+  7777, 8888, 9999, 11110, 12221
+]
+>[3.14159, 0.841471, 0.540302, 1.5574]
+[3.14159, 0.841471, 0.540302, 1.5574]'
 
 check "indexing" '[10,20,30][-1]\n[10,20,30][3]\n"hello"[1]\n"hello"[-1]\n[[1,2],[3,[4,5]]][1][1][0]\n-[5][0]\n[1]["a"]\n' \
 '>[10,20,30][-1]
@@ -327,8 +349,8 @@ true
     ^
 ?syntax error' 4
 
-check "assignment errors" 'y = 2\n-x = 1\n{^X}x = y = 1\n{^X}let true = 1\n{^X}(x) = 1\n{^X}"ab"[0] = "c"\n' \
-'>y = 2
+check "assignment errors" 'y += 2\n-x = 1\n{^X}x = y = 1\n{^X}let true = 1\n{^X}(x) = 1\n{^X}"ab"[0] = "c"\n' \
+'>y += 2
 y
 ?unknown name error
 >-x = 1
@@ -346,14 +368,43 @@ y
 >"ab"[0] = "c"
 ?type error'
 
+# At the prompt, outside any function, assigning a name that isn't
+# declared makes it a global (SETNEW, RESOLVE); anything else with it
+# is still an unknown name, as is assigning it in a function or as
+# for's variable.
+check "assigning at the prompt makes a global" 'n = 5\nn\nif (true) {LBRACE} w = n + 2 {RBRACE}\nw\nlet g = () => q\nq = 3; g()\nlet h = () => {LBRACE} z = 1 {RBRACE}\nh()\nlet k = () => {LBRACE} n = 9 {RBRACE}\nk(); n\nfor (i in 3) {LBRACE} i {RBRACE}\n' \
+'>n = 5
+>n
+5
+>if (true) { w = n + 2 }
+>w
+7
+>let g = () => q
+>q = 3; g()
+3
+>let h = () => { z = 1 }
+>h()
+z
+?unknown name error
+>let k = () => { n = 9 }
+>k(); n
+9
+>for (i in 3) { i }
+i
+?unknown name error' 12
+
 check "dicts" 'let d = {LBRACE}"a": 1, "b c": [2], 7: true,{RBRACE}\nd\n[d.z, d.a + d["a"]]\nd.n = 1; d.n *= 4; d[7] = false; d\nlet e = {LBRACE}"x": d, "y": true ? 2 : 3{RBRACE}\ne.x.n += e.y; d.n\n' \
 '>let d = {"a": 1, "b c": [2], 7: true,}
 >d
-{"a": 1, "b c": [2], 7: true}
+{"a": 1,
+  "b c": [2], 7: true
+}
 >[d.z, d.a + d["a"]]
 [null, 2]
 >d.n = 1; d.n *= 4; d[7] = false; d
-{"a": 1, "b c": [2], 7: false, "n": 4}
+{"a": 1,
+  "b c": [2], 7: false, "n": 4
+}
 >let e = {"x": d, "y": true ? 2 : 3}
 >e.x.n += e.y; d.n
 6'
@@ -397,7 +448,9 @@ a
 []
 >let a = 2; let f = 3
 >[a, f, to.keys()]
-[2, 3, ["a", "f"]]'
+[2, 3,
+  ["a", "f"]
+]'
 
 # to.keys(d): a dict's keys, in the order they were added (a removed
 # key's place is taken by the last); not a dict is a type error.  The
@@ -429,7 +482,9 @@ k = [to.keys(d), to.str(d), i] {RBRACE}
 >for (let i = 0; i < 1000; i += 1) {
 +  k = [to.keys(d), to.str(d), i] }
 >[k[0], k[2]]
-[["w", "y", "z"], 999]'
+[
+  ["w", "y", "z"], 999
+]'
 
 # Classes: a missing field's call goes to the dict's "class", with the
 # dict first; a class's class is tried next; a package can be a class.
@@ -642,7 +697,10 @@ f
 '>let m = [[1, 2], [3]]
 >[for (let x in m)
 +  [for (let y in x) y * 10]]
-[[10, 20], [30]]
+[
+  [10, 20],
+  [30]
+]
 >[for (let c in "abc") c, "d"]
 ["a", "b", "c", "d"]
 >[0, for (let i = 1; i < 4; i += 1) i]
@@ -665,7 +723,9 @@ check "for in a list, if and errors" 'let m = [[1, 2], [3]]
 >[for (let x in m) if (false) x]
 []
 >[for (let x in [1]) ({"a": x})]
-[{"a": 1}]
+[
+  {"a": 1}
+]
 >[for (let x in [1]) {"a": x}]
                          ^
 ?syntax error
@@ -687,10 +747,16 @@ e
 +  for (let i = 0; i < 4; i += 1)
 +  if ((i & 1) == 0) i: [i, -i]}
 >e
-{"z": 0, 0: [0, 0], 2: [2, -2]}
+{"z": 0,
+  0: [0, 0],
+  2: [2, -2]
+}
 >[for (let x in [1, 2])
 +  ({for (let y in [x]) y: x})]
-[{1: 1}, {2: 2}]'
+[
+  {1: 1},
+  {2: 2}
+]'
 
 check "for in a dict, in a function and errors" 'let g = (l) => {LBRACE}\nreturn {LBRACE}for (let x in l) x: 1{RBRACE} {RBRACE}
 g
@@ -708,6 +774,42 @@ g(["p"])
 >let h = {"a": 1, for (let x in [1]) x}
                                       ^
 ?syntax error'
+
+# for (coll) and for (start, coll): no variable (FOR pushes null in the
+# name's place, and FORIN sets nothing).  An assignment, or a boolean,
+# isn't a count.
+check "for without a name" 'let c = 0\nfor (10) {LBRACE} c += 1 {RBRACE}\nc\n[for (2, 5) "x"]\nfor ("ab") {LBRACE}\nfor (let i in 3) {LBRACE} c += i {RBRACE}{RBRACE}\nc\nfor (9) {LBRACE}\nc += 5; if (c > 20) {LBRACE} break {RBRACE}{RBRACE}\nc\n' \
+'>let c = 0
+>for (10) { c += 1 }
+>c
+10
+>[for (2, 5) "x"]
+["x", "x", "x"]
+>for ("ab") {
++  for (let i in 3) { c += i }}
+>c
+16
+>for (9) {
++  c += 5; if (c > 20) { break }}
+>c
+21' 12
+
+check "for without a name, listed" 'let c = 5\nlet f = () => {LBRACE} for (2) {LBRACE} c = 0 {RBRACE} {RBRACE}\nf\nf(); c\nfor (c = 3) 1\n{^X}for (true) {LBRACE} 1 {RBRACE}\n' \
+'>let c = 5
+>let f = () => { for (2) { c = 0 } }
+>f
+() => {
+  for (2) {
+    c = 0
+  }
+}
+>f(); c
+0
+>for (c = 3) 1
+           ^
+?syntax error
+>for (true) { 1 }
+?type error' 12
 
 check "for in" 'let l = []\nfor (let x in [1, 2, 3]) {LBRACE}\nl.push(x * x) {RBRACE}\nl
 {WAIT}let d = {LBRACE}"a": 1, "b": 2{RBRACE}\nfor (let k in d) {LBRACE} l.push(k) {RBRACE}\nl
@@ -775,7 +877,11 @@ let d = {LBRACE}"a": 1, "b": 2, "c": 3{RBRACE}
 >f
 (l) => [for (let i in 1, l) i]
 >[f(3), f("ab"), f(0)]
-[[1, 2], ["b"], []]
+[
+  [1, 2],
+  ["b"],
+  []
+]
 >let d = {"a": 1, "b": 2, "c": 3}
 >[for (let k in 1, d) k]
 ["b", "c"]'
@@ -868,7 +974,9 @@ let nb = () => {LBRACE} 1 {RBRACE}; [nb()]
 +  for (let x in l) { s += x }
 +  return s }
 >sum([1, 2, 3]); [sq, sum([])]
-[(x) => x * x, 0]
+[
+  (x) => x * x, 0
+]
 >let o = {"i": (k) => k + 1}; o.i(4)
 5
 >let nb = () => { 1 }; [nb()]
@@ -893,6 +1001,39 @@ f(10)
 >let f = (n) => n < 2 ? 1 : n * f(n-1)
 >f(10)
 3628800'
+
+# me is the function running, whatever it is called: renamed, its name
+# set to null, or with none; in a function made inside it, me is that
+# one.  It is a local (slot 0), so a parameter can't be called me, and
+# outside any function it is an ordinary name.
+check "me" 'let f = (n) => n < 2 ? 1 : n * me(n-1)
+let g = f; f = null; g(5)
+((n) => n < 1 ? 0 : 1 + me(n - 1))(7)
+let h = () => me; [h() == h, g == h]
+let o = () => () => me; o()()
+let p = (a, b, c) => [c, b, a]
+p(1, 2, 3)
+me
+let q = (me) => 1
+{^X}' \
+'>let f = (n) => n < 2 ? 1 : n * me(n-1)
+>let g = f; f = null; g(5)
+120
+>((n) => n < 1 ? 0 : 1 + me(n - 1))(7)
+7
+>let h = () => me; [h() == h, g == h]
+[true, false]
+>let o = () => () => me; o()()
+() => me
+>let p = (a, b, c) => [c, b, a]
+>p(1, 2, 3)
+[3, 2, 1]
+>me
+me
+?unknown name error
+>let q = (me) => 1
+          ^
+?dup name error'
 
 # A call runs from a copy of the function's code on the value stack, or
 # from one that is running already (FNCOPY): so e and o, which call each
@@ -979,7 +1120,11 @@ let g = 0\nfor (let j = 0; j < 1600; j += 1) {LBRACE}\ng = [j, j] {RBRACE}\n{WAI
 >for (let j = 0; j < 1600; j += 1) {
 +  g = [j, j] }
 >[g, keep[0], keep[299], keep.length()]
-[[1599, 1599], [0], [299], 300]' 5
+[
+  [1599, 1599],
+  [0],
+  [299], 300
+]' 5
 
 check "collector and functions" 'let mk = () => {LBRACE}\nlet n = 0\nreturn () => {LBRACE} n += 1; return n {RBRACE} {RBRACE}\nlet c = mk(); c()
 let junk = (k) => {LBRACE}\nlet t = 0\nfor (let q = 0; q < k; q += 1) {LBRACE}\nt = [q, q] {RBRACE}\nreturn t {RBRACE}\nlet deep = (n) => (n == 0 ?\njunk(1600)[0] : 1 + deep(n - 1))\ndeep(20)
@@ -1009,8 +1154,8 @@ check "collector and strings" 'let s = ""\nfor (let k = 0; k < 1500; k += 1) {LB
 +  s = s + "abc"
 +  if (s.length() > 60) { s = "xy" } }
 >s
-"xyabcabcabcabcabcabcabcabcabcabcabcabca
-bcabcabcabcabcabcabc"' 5
+"xyabcabcabcabcabcabcabcabcabcabc" +
+"abcabcabcabcabcabcabcabcabc"' 5
 
 # A function's code block moves while it runs: collections during h (its
 # garbage strings) slide it down past t's dropped list.  Each place
@@ -1055,7 +1200,10 @@ check "collector, more than 24K" 'let b2 = []\nfor (let j = 0; j < 1000; j += 1)
 >for (let j = 0; j < 1000; j += 1) {
 +  b2.push([j, "str" + "ing"]) }
 >[b2.length(), b2[999], b2[0]]
-[1000, [999, "string"], [0, "string"]]' 5
+[1000,
+  [999, "string"],
+  [0, "string"]
+]' 5
 
 check "function errors" 'return 5
 {^X}let h = (a) => a; h(1, 2)
@@ -1082,7 +1230,7 @@ let d = (a, a) => a
 
 check "too complex" "${P}\n{^X}2+2\n" \
 '>((((((((((((((((((((((((((((((((((((((
-                        ^
+                           ^
 ?too complex error
 >2+2
 4'
@@ -1149,8 +1297,10 @@ true'
 
 # to.str of any length: counted, then written into a string made that
 # long (in IN up to 255, else on the heap); 65536 or more is too long,
-# found while counting.  A list's row is broken after a , once it is 128
-# characters long (a Return in place of the space).
+# found while counting.  Its rows are at most 255 long, as to.val reads
+# them: a list's row is broken after a , when its next item won't fit (a
+# Return in place of the space), and a string goes on on the next row
+# (" +, a Return and ") when it won't: u's strings are in pieces.
 check "to.str longer than 255" 'let l = []
 for (let i = 0; i < 100; i += 1) {LBRACE}
 {WAIT}l.push(i) {RBRACE}
@@ -1161,9 +1311,9 @@ let s = "0123456789"
 for (let i = 0; i < 10; i += 1) {LBRACE}
 {WAIT}s += s {RBRACE}
 {WAIT9}to.str([s, s, s, s, s, s, s])
-{WAIT9}{WAIT9}let u = to.str([s, s])
+{WAIT9}{WAIT9}let u = to.str([s, t])
 {WAIT9}{WAIT9}{WAIT9}{WAIT9}u.length()
-let b = 10239
+let b = 246
 [for (let i in b, b + 6) u[i]].join()
 ' \
 '>let l = []
@@ -1171,20 +1321,20 @@ let b = 10239
 +  l.push(i) }
 >let t = to.str(l)
 >t.length()
-390
+393
 >[for (let c in 380, t) c].join()
-"7, 98, 99]"
+" 97, 98, 99\n]"
 >let s = "0123456789"
 >for (let i = 0; i < 10; i += 1) {
 +  s += s }
 >to.str([s, s, s, s, s, s, s])
 ?too long error
->let u = to.str([s, s])
+>let u = to.str([s, t])
 >u.length()
-20488
->let b = 10239
+10940
+>let b = 246
 >[for (let i in b, b + 6) u[i]].join()
-"789\", "' 10
+"45\" +\n"' 10
 
 # Underflow: a result under 2^-127 (about 5.9e-39) is 0, from reading
 # a number, multiplying or dividing; never an exponent of 0 with a
@@ -1230,7 +1380,18 @@ check "dict" 'let d = {LBRACE}"a": 1, "b c": [2], 7: true{RBRACE}
 [d.a, d.z, d["b c"], d[7]]
 d["b c"] = null; d.z = null; d
 d[7] = null; d.a = null; d
-let e = {LBRACE}"x": null, "y": 2, "z": 3{RBRACE}
+' \
+'>let d = {"a": 1, "b c": [2], 7: true}
+>[d.a, d.z, d["b c"], d[7]]
+[1, null,
+  [2], true
+]
+>d["b c"] = null; d.z = null; d
+{"a": 1, 7: true}
+>d[7] = null; d.a = null; d
+{}'
+
+check "dict, removing keys" 'let e = {LBRACE}"x": null, "y": 2, "z": 3{RBRACE}
 e
 for (let k in e) {LBRACE} e[k] = null {RBRACE}
 e
@@ -1239,14 +1400,7 @@ for (let k in e) {LBRACE} ks.push(k) {RBRACE}
 for (let k in ks) {LBRACE} e[k] = null {RBRACE}
 [e, dict]
 ' \
-'>let d = {"a": 1, "b c": [2], 7: true}
->[d.a, d.z, d["b c"], d[7]]
-[1, null, [2], true]
->d["b c"] = null; d.z = null; d
-{"a": 1, 7: true}
->d[7] = null; d.a = null; d
-{}
->let e = {"x": null, "y": 2, "z": 3}
+'>let e = {"x": null, "y": 2, "z": 3}
 >e
 {"y": 2, "z": 3}
 >for (let k in e) { e[k] = null }
@@ -1373,7 +1527,10 @@ $W9${W9}[s, l[1849], l[5]]
 >let s = 0
 >for (let x in l) { s += x[0] }
 >[s, l[1849], l[5]]
-[1710325, [1849], [5]]'
+[1710325,
+  [1849],
+  [5]
+]'
 
 checktail "multi-line" 'let sum = (l) => {LBRACE}
 "adds up l"
@@ -1384,11 +1541,6 @@ return s
 sum([1, 2,
 3])
 sum
-let d = {LBRACE}
-"a": [1,
-2]
-{DEL}{DEL}{RBRACE}
-d
 ' \
 '>sum([1, 2,
 +    3])
@@ -1401,13 +1553,22 @@ d
     s += x
   }
   return s
-}
->let d = {
+}'
+
+check "multi-line dict" 'let d = {LBRACE}
+"a": [1,
+2]
+{DEL}{DEL}{RBRACE}
+d
+' \
+'>let d = {
 +  "a": [1,
 +    2]
 +}
 >d
-{"a": [1, 2]}'
+{
+  "a": [1, 2]
+}'
 
 # The editor: an error edits the entry again, at the error; arrows, DEL
 # and typing; Ctrl-X; let with no value.
@@ -1451,6 +1612,84 @@ f
   }
   return
 }'
+
+# An if's or for's ) is followed by a space, and what comes after it
+# starts an expression: "-1", not "- 1", and "[", not an index.  A
+# function in a list or dict is indented inside it, and a list or dict
+# that takes more than one row ends with its ] or } on a row of its own.
+# A [ inside a header is an index, as before.
+check "function listing, headers" 'let f = () => [for (let i in 3)
+[for (let j in 2) -1]]
+f
+let g = (l) => [for (let x in l)
+if (x > 0) -x]
+g
+g([1, -2, 3])
+let h = (n) => (n) - 1; h
+' \
+'>let f = () => [for (let i in 3)
++  [for (let j in 2) -1]]
+>f
+() => [for (let i in 3) [for (let j in
+      2) -1]]
+>let g = (l) => [for (let x in l)
++  if (x > 0) -x]
+>g
+(l) => [for (let x in l) if (x > 0) -x]
+>g([1, -2, 3])
+[-1, -3]
+>let h = (n) => (n) - 1; h
+(n) => (n) - 1'
+
+check "function listing, nesting" 'let d = [(a) => {LBRACE}
+return a {RBRACE}, 3]
+d
+let k = () => {LBRACE}
+if (d[1] == 3) {LBRACE} d[1] = 4 {RBRACE}{RBRACE}
+k
+' \
+'>let d = [(a) => {
++    return a }, 3]
+>d
+[
+  (a) => {
+    return a
+  }, 3
+]
+>let k = () => {
++  if (d[1] == 3) { d[1] = 4 }}
+>k
+() => {
+  if (d[1] == 3) {
+    d[1] = 4
+  }
+}'
+
+# Ctrl-E reads a dict's } on its own row back as a space.
+check "function listing, in a dict" 'let c = [{LBRACE}"w": (s) => {LBRACE}
+return 1 {RBRACE}, "v": 2{RBRACE}]
+c{^E}{WAIT1}{RET}{WAIT1}c
+c[0].w(0)
+' \
+'>let c = [{"w": (s) => {
++      return 1 }, "v": 2}]
+>c = [
++  {
++    "w": (s) => {
++      return 1
++    }, "v": 2
++  }
++]
+>c
+[
+  {
+    "w": (s) => {
+      return 1
+    }, "v": 2
+  }
+]
+>c[0].w(0)
+1'
 
 check "editor" 'let f = (x) => {LBRACE}
 return x +* 2
@@ -1539,8 +1778,9 @@ check "editor, limits" '"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx{DEL}"\n[1, "("
 [1, "(", 5, 2]
 >["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 +  "bbbbbb"]
-["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbb
-bb"]'
+["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "bbbbbb"
+]'
 
 # Up arrow on an entry's first row beeps and stays (there is no recall).
 check "editor, up arrow" '[1,\n2]\n{UP}7\nx{UP}{DEL}8\n' \
@@ -1587,38 +1827,38 @@ let d = {LBRACE}
 >d
 {"a": 1}'
 
+# (The list m is broken into rows, after a "," where the next item won't
+# fit, and Return runs it back as the same list.  The first rows scroll
+# off.)
 checktail "editor, ctrl-e" 'let g = (x) => {LBRACE}
 if (x > 255) {LBRACE}
 return {LBRACE}"a": x > 9 ? 1 : -2{RBRACE}
 {RBRACE} else {LBRACE}
 return [x, -1, "a long string"] {RBRACE} {RBRACE}
-g{^E}{WAIT1}{UP}{UP}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}, 0{DOWN}{DOWN}{DOWN}{RET}{WAIT1}[g(1), g(256)]
+g{^E}{WAIT1}{UP}{UP}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}, 0{DOWN}{DOWN}{DOWN}{RET}{WAIT1}[g(1), g(256).a]
 let l = [1, "two", 3]
 l{^E}{WAIT1}{LEFT}, 4{RIGHT}{RET}{WAIT1}l
 let m = [1111111, 2222222, 3333333,\n4444444, 5555555, 6666666]
-m{^E}{WAIT1}' \
-'>let g = (x) => {
-+  if (x > 255) {
-+    return {"a": x > 9 ? 1 : -2}
-+  } else {
-+    return [x, -1, "a long string"] }}
->g = (x) => {
-+  if (x > 255) {
-+    return {"a": x > 9 ? 1 : -2}
-+  } else {
+m{^E}{WAIT1}{RET}{WAIT1}m[5]\n' \
+'+  } else {
 +    return [x, -1, "a long string", 0]
 +  }
 +}
->[g(1), g(256)]
-[[1, -1, "a long string", 0], {"a": 1}]
+>[g(1), g(256).a]
+[
+  [1, -1, "a long string", 0], 1
+]
 >let l = [1, "two", 3]
 >l = [1, "two", 3, 4]
 >l
 [1, "two", 3, 4]
 >let m = [1111111, 2222222, 3333333,
 +  4444444, 5555555, 6666666]
->m = [1111111, 2222222, 3333333, 4444444
-, 5555555, 6666666]'
+>m = [1111111, 2222222, 3333333,
++  4444444, 5555555, 6666666
++]
+>m[5]
+6666666'
 
 check "editor, ctrl-e limits" 'let d = {LBRACE}"f": (x) => x + 1{RBRACE}
 let g = (a) =>{^E} a
@@ -1636,6 +1876,54 @@ q r{^E}{^X}d.f{^E}{WAIT1}{RET}{WAIT1}d.f(1)
 >[1, 2,
 +  3]
 [1, 2, 3]'
+
+# Ctrl-E on a long string: it is edited as pieces joined by +, on rows
+# that fit on the screen, and Return gives back the same string.
+check "editor, ctrl-e of a long string" 'let s = "0123456789\x01"
+s = s + s + s + s
+let t = s
+s{^E}{WAIT}\n{WAIT}s == t
+' \
+'>let s = "0123456789\x01"
+>s = s + s + s + s
+>let t = s
+>s = "0123456789\x010123456789\x01" +
++"0123456789\x010123456789\x01"
+>s == t
+true'
+
+# Ctrl-E on a dict with a long list in it, and on a list of lists:
+# their rows break after a "," where the next item won't fit (in a dict,
+# a key and its value), indented, and Return runs them back as they were.
+checktail "editor, ctrl-e of long lists and dicts" 'let m = [for (let i in 12) i * 1111]
+{WAIT}let d = {LBRACE}"aaaa": 11111{RBRACE}
+{WAIT}d.cccc = m
+{WAIT}d{^E}{WAIT}{RET}{WAIT}d.cccc[11]
+{WAIT}let n = [m, m]
+{WAIT}n{^E}{WAIT}{RET}{WAIT}n[1][11]
+' \
+'>d.cccc = m
+>d = {"aaaa": 11111,
++  "cccc": [0, 1111, 2222, 3333, 4444,
++    5555, 6666, 7777, 8888, 9999,
++    11110, 12221
++  ]
++}
+>d.cccc[11]
+12221
+>let n = [m, m]
+>n = [
++  [0, 1111, 2222, 3333, 4444, 5555,
++    6666, 7777, 8888, 9999, 11110,
++    12221
++  ],
++  [0, 1111, 2222, 3333, 4444, 5555,
++    6666, 7777, 8888, 9999, 11110,
++    12221
++  ]
++]
+>n[1][11]
+12221' 4
 
 # Entries longer than the screen: rows off it are kept above the heap.
 # A 32-row block; scrolling up to its first row to edit it, and back
@@ -1660,9 +1948,14 @@ checktail "editor, long entries, ctrl-e" 'let f = () => {LBRACE}\n{WAIT}let s = 
 '>f()
 120820' 4
 
+# The cursor on an empty row reads as nothing with the ROM's flashing
+# cursor, but as the stock ROM's checkerboard ($7F) in the RAM build.
+if [ -n "$RAMB" ]; then CURSOR="+  $(printf '\177')"; else CURSOR="+"; fi
 # Return in the middle of a full screen: the rows below move down (the
 # last goes below the screen), and the cursor's row stays where it is.
-checktail "editor, long entries, splitting" 'let s = 0\n{WAIT}{LBRACE} s += 100\n{WAIT}s += 1\n{WAIT}s += 2\n{WAIT}s += 3\n{WAIT}s += 4\n{WAIT}s += 5\n{WAIT}s += 6\n{WAIT}s += 7\n{WAIT}s += 8\n{WAIT}s += 9\n{WAIT}s += 10\n{WAIT}s += 11\n{WAIT}s += 12\n{WAIT}s += 13\n{WAIT}s += 14\n{WAIT}s += 15\n{WAIT}s += 16\n{WAIT}s += 17\n{WAIT}s += 18\n{WAIT}s += 19\n{WAIT}s += 20\n{WAIT}s += 21\n{WAIT}s += 22\n{WAIT}s += 23\n{WAIT}s += 24\n{WAIT}s += 25\n{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{LEFT}{LEFT}\n{WAIT}' \
+# (Then Up, onto the empty row: the flashing cursor shows as a space, so
+# on the s of s += 16 the screen would read "+   += 16" half the time.)
+checktail "editor, long entries, splitting" 'let s = 0\n{WAIT}{LBRACE} s += 100\n{WAIT}s += 1\n{WAIT}s += 2\n{WAIT}s += 3\n{WAIT}s += 4\n{WAIT}s += 5\n{WAIT}s += 6\n{WAIT}s += 7\n{WAIT}s += 8\n{WAIT}s += 9\n{WAIT}s += 10\n{WAIT}s += 11\n{WAIT}s += 12\n{WAIT}s += 13\n{WAIT}s += 14\n{WAIT}s += 15\n{WAIT}s += 16\n{WAIT}s += 17\n{WAIT}s += 18\n{WAIT}s += 19\n{WAIT}s += 20\n{WAIT}s += 21\n{WAIT}s += 22\n{WAIT}s += 23\n{WAIT}s += 24\n{WAIT}s += 25\n{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{UP}{WAIT}{LEFT}{LEFT}\n{WAIT}{UP}{WAIT}' \
 '+  s += 4
 +  s += 5
 +  s += 6
@@ -1675,7 +1968,7 @@ checktail "editor, long entries, splitting" 'let s = 0\n{WAIT}{LBRACE} s += 100\
 +  s += 13
 +  s += 14
 +  s += 15
-+
+'"$CURSOR"'
 +  s += 16
 +  s += 17
 +  s += 18
@@ -1874,7 +2167,7 @@ check "to.val of a long to.str" 'let l = []
 +  l.push(i * 7) }
 >let t = to.str(l)
 >[t.length(), t.indexOf("\n")]
-[1640, 133]
+[1653, 253]
 >let m = to.val(t)
 >[m.length(), m[299], m[150]]
 [300, 2093, 1050]
@@ -1883,8 +2176,9 @@ check "to.val of a long to.str" 'let l = []
 >[e.l[299], e.s, to.str([1, 2])]
 [2093, "a, b", "[1, 2]"]' 6
 
-# Rows break after a , once 128 long, so that items of up to 125
-# characters read back; here 248 and 123.
+# Rows break after a , where the next item won't fit in 255, and a
+# string goes on on the next row (" +) where it won't: here the second
+# string, at 248.
 check "to.str rows of long items" 'let s = "0123456789"
 {WAIT}s = s + s + s
 {WAIT}s += s
@@ -1899,9 +2193,34 @@ check "to.str rows of long items" 'let s = "0123456789"
 >s += s
 >let t = to.str([s, s, s])
 >[t.length(), t.indexOf("\n")]
-[372, 248]
+[375, 248]
 >to.val(t)[2] == s
 true' 6
+
+# A string longer than a row (300 characters, printed as 700: \x01 and
+# \") reads back, in pieces of rows of 244, and so does a key.
+check "to.str of a long string" 'let s = ""
+{WAIT}for (let i in 100) {LBRACE} s += "a\x01\"" {RBRACE}
+{WAIT9}let t = to.str([1, s])
+{WAIT9}let u = to.val(t)
+{WAIT9}[u[1] == s, t.length()]
+{WAIT}t.indexOf("\{n}")
+{WAIT9}let d = {LBRACE}s: 1, "s": s{RBRACE}
+{WAIT9}let e = to.val(to.str(d))
+{WAIT9}[e[s], e.s == s]
+' \
+'>let s = ""
+>for (let i in 100) { s += "a\x01\"" }
+>let t = to.str([1, s])
+>let u = to.val(t)
+>[u[1] == s, t.length()]
+[true, 722]
+>t.indexOf("\n")
+251
+>let d = {s: 1, "s": s}
+>let e = to.val(to.str(d))
+>[e[s], e.s == s]
+[1, true]' 9
 
 check "to.val" 'con.print(to.str("ab"), to.str(1))
 to.val("[1, 2 + 3]")
@@ -1921,15 +2240,54 @@ to.val("to.val(\"[3]\")")
 >let d = {"a": [1], "f": (n) => n * 2}
 >let e = to.val(to.str(d))
 >[e.a, e.f(21)]
-[[1], 42]
+[
+  [1], 42
+]
 >let r = to.chr(13)
 >to.val("{" + r + "7: [1," + r + "2]}")
-{7: [1, 2]}
+{
+  7: [1, 2]
+}
 >let g = (s) => to.val(s) + 1
 >g("2")
 3
 >to.val("to.val(\"[3]\")")
 [3]'
+
+# A let in to.val's code (here a comprehension's for) has its own
+# locals, not the caller's (f's q), and an assignment in it (in a
+# function) doesn't stop the prompt printing the value.
+check "to.val, lets and assignments" 'let s = "[for (let i in 3) i]"
+[to.val(s), 4]
+let f = (n) => {LBRACE}
+let q = 7
+return [q, to.val(s), n] {RBRACE}
+f(9)
+let k = 0
+for (let j in 200) {LBRACE}
+k = to.val(s) {RBRACE}
+{WAIT9}[to.val("() => {LBRACE} k = 1 {RBRACE}") == k, 5]
+k
+' \
+'>let s = "[for (let i in 3) i]"
+>[to.val(s), 4]
+[
+  [0, 1, 2], 4
+]
+>let f = (n) => {
++  let q = 7
++  return [q, to.val(s), n] }
+>f(9)
+[7,
+  [0, 1, 2], 9
+]
+>let k = 0
+>for (let j in 200) {
++  k = to.val(s) }
+>[to.val("() => { k = 1 }") == k, 5]
+[false, 5]
+>k
+[0, 1, 2]' 12
 
 check "to.val limits" 'let n = 0
 for (let i = 0; i < 300; i += 1) {LBRACE}
@@ -1950,6 +2308,107 @@ to.val(5)
 ?syntax error
 >to.val(5)
 ?type error' 20
+
+# to.val's code goes in the heap, not the entry's 2K code buffer: a
+# function of 400 rows (4K of text, 6K of code) reads back and runs.
+# So does one from a nested to.val, whose code goes after its caller's.
+check "to.val, long code" 'let a = 0; let r = to.chr(13)
+let q = "a = a + 12" + r
+let w = [for (let i in 400) q]
+{WAIT9}w[0] = "() => {LBRACE}" + r + q
+w.push("{RBRACE}"); let t = w.join()
+{WAIT9}w = 0; let g = to.val(t)
+{WAIT9}g(); [t.length(), a]
+{WAIT9}a = 0; to.val("to.val(t)")()
+{WAIT9}a
+' \
+'>let a = 0; let r = to.chr(13)
+>let q = "a = a + 12" + r
+>let w = [for (let i in 400) q]
+>w[0] = "() => {" + r + q
+>w.push("}"); let t = w.join()
+>w = 0; let g = to.val(t)
+>g(); [t.length(), a]
+[4409, 4800]
+>a = 0; to.val("to.val(t)")()
+>a
+4800'
+
+# to.val parses and runs with the 6502 stack moved to the value stack,
+# as a call runs (a frame), so it nests as deeply wherever it is called
+# from: a deeply nested program loads from deep in blocks and loops, and
+# a list as deep as one at the prompt reads back from there.
+check "to.val from deep in a program" 'let s = ""
+for (let i in 15) {LBRACE} s += "[" {RBRACE}
+s += "7"
+for (let i in 15) {LBRACE} s += "]" {RBRACE}
+let dig = (v) => {LBRACE}
+for (let j in 15) {LBRACE} v = v[0] {RBRACE}
+return v {RBRACE}
+let r = (f) => {LBRACE}
+for (let x in [1]) {LBRACE} if (x > 0) {LBRACE}
+if (x > 0) {LBRACE} if (x > 0) {LBRACE}
+let v = dig(to.val(s))
+let b = os.load(f).class
+return [v, b != null]
+{RBRACE}{RBRACE}{RBRACE}{RBRACE}{RBRACE}
+{WAIT9}r("BEAGLESORT")
+{WAIT9}[1, 2]
+' \
+'>let s = ""
+>for (let i in 15) { s += "[" }
+>s += "7"
+>for (let i in 15) { s += "]" }
+>let dig = (v) => {
++  for (let j in 15) { v = v[0] }
++  return v }
+>let r = (f) => {
++  for (let x in [1]) { if (x > 0) {
++      if (x > 0) { if (x > 0) {
++          let v = dig(to.val(s))
++          let b = os.load(f).class
++          return [v, b != null]
++        }}}}}
+>r("BEAGLESORT")
+[7, true]
+>[1, 2]
+[1, 2]' 20
+
+# The collector moves the caller's code block and environment in
+# to.val's frame, and the caller goes on with them; an error in to.val
+# drops the frame, as any error drops the stacks; a to.val in to.val, or
+# in a function that to.val made, has a frame of its own.
+checktail "to.val frames" 'let s = "[for (let i in 300) "
+s += "[i, to.str(i)]]"
+let f = (k) => {LBRACE} let a = [k, "x"]
+let v = to.val(s)
+return [a, v.length(), v[299][1]] {RBRACE}
+for (let i in 5) {LBRACE} f(i) {RBRACE}
+{WAIT9}{WAIT9}{WAIT9}f(7)
+{WAIT9}let e = () => {LBRACE} if (true) {LBRACE}
+return to.val("1 +") {RBRACE} {RBRACE}
+e()
+to.val("[2, [3]]")
+let q = "to.val(to.str(x) + \"1\")"
+let h = to.val("(x) => " + q)
+h(41)
+' \
+'>f(7)
+[
+  [7, "x"], 300, "299"
+]
+>let e = () => { if (true) {
++    return to.val("1 +") } }
+>e()
+?syntax error
+>to.val("[2, [3]]")
+[2,
+  [3]
+]
+>let q = "to.val(to.str(x) + \"1\")"
+>let h = to.val("(x) => " + q)
+>h(41)
+411' 30
 
 checktail "code moves while it runs, to.val" 'let z = "0123456789"
 z = z + z + z + z; z = z + z + z
@@ -2073,7 +2532,9 @@ l.push(i * 1000) {RBRACE}
 true
 >let d = os.load("D")
 >[d.a, d.f(4)]
-[[1, "x,y"], 8]
+[
+  [1, "x,y"], 8
+]
 >let l = []
 >for (let i = 0; i < 100; i += 1) {
 +  l.push(i * 1000) }
@@ -2083,9 +2544,9 @@ true
 >[m.length(), m[99]]
 [100, 99000]' 6
 
-# os.save breaks a row after a , once it is 128 long, as to.str does, so
-# that items of up to 125 characters load back (at 200, this list's
-# first row would be 281 long).
+# os.save breaks rows as to.str does, so that they load back: here after
+# the second item, which ends at 251 (all three on one row would be
+# 281 long).
 check "os save of long items" 'let s = "0123456789"
 s = s + s + s
 s = s + s + s
@@ -2103,10 +2564,76 @@ true
 >[m.length(), m[2] == s]
 [3, true]
 >os.readfile("S").indexOf("\n")
-188' 6
+251' 6
+
+# A string that won't fit on its row goes on on the next (" +), as with
+# to.str: here a row of 98 and a string printed as
+# 700 characters, as XTYPER's cursor shapes were after os.save.
+check "os save of a long string" 'let s = ""
+{WAIT}for (let i in 100) {LBRACE} s += "a\x01\"" {RBRACE}
+{WAIT9}let r = "0123456789"
+{WAIT}r = r + r + r + r + r + r + r + r + r
+{WAIT}os.save("S", [r, s])
+{WAIT9}{WAIT6}os.load("S")[1] == s
+{WAIT9}os.readfile("S").indexOf("\{n}")
+' \
+'>let s = ""
+>for (let i in 100) { s += "a\x01\"" }
+>let r = "0123456789"
+>r = r + r + r + r + r + r + r + r + r
+>os.save("S", [r, s])
+true
+>os.load("S")[1] == s
+true
+>os.readfile("S").indexOf("\n")
+251' 6
+
+# A statement of 400 characters, with no ", ", in a function: os.save
+# breaks its row after an operator, as the lister does on the screen (a
+# Return after one reads back as a space), so the file loads back.
+check "os save of a long statement" 'let s = "1111111"
+{WAIT}let p = " +\{n}1111111"
+{WAIT}for (let i in 40) {LBRACE} s += p {RBRACE}
+{WAIT9}let a = "() => {LBRACE} return "
+{WAIT}let f = to.val(a + s + "{RBRACE}")
+{WAIT9}{WAIT9}os.save("F", f)
+{WAIT9}{WAIT9}os.load("F")() == f()
+{WAIT9}{WAIT9}' \
+'>let s = "1111111"
+>let p = " +\n1111111"
+>for (let i in 40) { s += p }
+>let a = "() => { return "
+>let f = to.val(a + s + "}")
+>os.save("F", f)
+true
+>os.load("F")() == f()
+true' 8
+
+# The same statement through to.str: its rows break as on the screen
+# (here at 7, after "{", and at 257, after an operator), so to.val reads
+# it back.
+check "to.str of a long statement" 'let s = "1111111"
+{WAIT}let p = " +\{n}1111111"
+{WAIT}for (let i in 40) {LBRACE} s += p {RBRACE}
+{WAIT9}let a = "() => {LBRACE} return "
+{WAIT}let f = to.val(a + s + "{RBRACE}")
+{WAIT9}{WAIT9}let t = to.str(f)
+{WAIT9}[t.length(), t[257]]
+{WAIT9}to.val(t)() == f()
+{WAIT9}{WAIT9}' \
+'>let s = "1111111"
+>let p = " +\n1111111"
+>for (let i in 40) { s += p }
+>let a = "() => { return "
+>let f = to.val(a + s + "}")
+>let t = to.str(f)
+>[t.length(), t[257]]
+[429, "\n"]
+>to.val(t)() == f()
+true' 8
 
 # A function with no ", " for 255 characters: os.save breaks its rows
-# after "; " too, as to.val reads at most 255 characters a row.
+# as the lister does, as to.val reads at most 255 characters a row.
 checktail "os save of a long function" 'let f = () => {LBRACE}
 let x = 0
 x += 1; x += 1; x += 1; x += 1
@@ -2140,6 +2667,16 @@ qsort(w, 0, 3); w
 >let w = ["pear", "fig", "apple"]
 >qsort(w, 0, 3); w
 ["apple", "fig", "pear"]' 8
+
+# QSORT calls itself as me, so it works under any name.
+check "QSORT under another name" 'let sort = os.load("QSORT")
+{WAIT9}let a = [5, 3, 9, 1, 7]
+sort(a, 0, 5); a
+' \
+'>let sort = os.load("QSORT")
+>let a = [5, 3, 9, 1, 7]
+>sort(a, 0, 5); a
+[1, 3, 5, 7, 9]' 8
 
 # After a disk call, sorts that fill the heap: ProDOS's zero page once
 # held the hi-res heap region's next free byte, and the second sort or so
@@ -2378,8 +2915,10 @@ for (let i = 0; i < 6; i += 1) {LBRACE}
 ' \
 '>let t = os.readfile("T1")
 >[k[0], k[149], k.length(), t]
-[[0, "abc0"], [149, "abc149"], 150, "hel
-lo"]' 20
+[
+  [0, "abc0"],
+  [149, "abc149"], 150, "hello"
+]' 20
 
 # A close that fails (the disk taken out, so the last of the file can't
 # be written) leaves ProDOS with the file open, and its buffer in use:
@@ -2439,7 +2978,7 @@ for (let i = 0; i < 6; i += 1) {LBRACE}
 for (let i = 0; i < 200; i += 1) {LBRACE}
 {WAIT}g.push([i]) {RBRACE}
 {WAIT6}os.writefile("T9", s)
-{WAIT6}let h = os.open("T9")
+{WAIT9}{WAIT9}let h = os.open("T9")
 {WAIT6}let w = os.creat("T8")
 {WAIT6}let a = h.read(100)
 {WAIT6}w.write(a)
@@ -2536,21 +3075,22 @@ clear
 
 # The functions that open a file and close it in one call have its
 # buffer in the heap too, kept while the call runs: os.readfile and
-# os.cat, again and again, collect in the middle of some calls.
+# os.cat, again and again, collect in the middle of some calls.  (c is
+# 20 times the number of files, whatever is on the disk.)
 checktail "one-shot files' buffers in the heap" 'let b = "0123456789"
 for (let i = 0; i < 8; i += 1) {LBRACE}
 b = b + b {RBRACE}
 {WAIT6}os.writefile("BIG", b)
-{WAIT6}let ok = true
+{WAIT9}let ok = true
 let c = 0
 for (let i = 0; i < 20; i += 1) {LBRACE}
 let x = os.readfile("BIG")
 ok = ok && x == b
 c += os.cat().length() {RBRACE}
-{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}[ok, c, b.length()]
+{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}[ok, c / os.cat().length()]
 ' \
-'>[ok, c, b.length()]
-[true, 140, 2560]' 8
+'>[ok, c / os.cat().length()]
+[true, 20]' 8
 
 # os.bload at $2000, over the heap's objects: they move up out of its
 # way, the call's own file (its handle and buffer) with them.  (The page
@@ -2563,7 +3103,7 @@ checktail "os.bload moves its own file's buffer" 'let g = gr.page(1)
 for (let i = 0; i < 8192; i += 16) {LBRACE}
 s1 += hw.peek(8192 + i) {RBRACE}
 {WAIT9}os.bsave(g.mem, "P")
-{WAIT9}g = null
+{WAIT9}{WAIT9}g = null
 let k = []
 for (let i = 0; i < 300; i += 1) {LBRACE}
 k.push([i, "s" + to.str(i)]) {RBRACE}
@@ -2573,7 +3113,7 @@ let t = os.bload("p", 8192)
 let s2 = 0
 for (let i = 0; i < 8192; i += 16) {LBRACE}
 s2 += hw.peek(8192 + i) {RBRACE}
-{WAIT9}[s1 == s2, s1, k[299], hw.peek(134)]
+{WAIT9}[s1==s2, s1, k[299][1], hw.peek(134)]
 os.open("P").read(2).length()
 {WAIT6}' \
 '>hw.peek(243)
@@ -2584,8 +3124,8 @@ os.open("P").read(2).length()
 >let s2 = 0
 >for (let i = 0; i < 8192; i += 16) {
 +  s2 += hw.peek(8192 + i) }
->[s1 == s2, s1, k[299], hw.peek(134)]
-[true, 258, [299, "s299"], 64]
+>[s1==s2, s1, k[299][1], hw.peek(134)]
+[true, 258, "s299", 64]
 >os.open("P").read(2).length()
 2' 6
 
@@ -2709,7 +3249,7 @@ gr.hplot(g,0,0)
 hw.peek(16384)
 gr.page(2, 0)
 os.bsave(g.mem, "PIC")
-{WAIT9}gr.clear(g)
+{WAIT9}{WAIT9}gr.clear(g)
 os.bload_into(g.mem, "pic")
 {WAIT9}hw.peek(16384)
 os.bload("pic")
@@ -2786,6 +3326,25 @@ hw.call(64910)
 >1
 1'
 
+# Ctrl-C stops printing: a list, item by item (ten copies of a 200-item
+# list), and a long string, character by character.
+checktail "Ctrl-C while printing a list" 'let a = []
+for (let i in 200) {LBRACE} a.push(i) {RBRACE}
+{WAIT6}[for (let i in 10) a]
+{WAIT}{WAIT}{^C}{WAIT}a.length()
+' \
+'?break error
+>a.length()
+200'
+checktail "Ctrl-C while printing a string" 'let s = "ab"
+for (let i in 12) {LBRACE} s += s {RBRACE}
+{WAIT}{WAIT}s
+{WAIT}{WAIT}{^C}{WAIT}s.length()
+' \
+'?break error
+>s.length()
+8192'
+
 # hw.sleep: a fraction, 0, Ctrl-C stopping a long one, and errors.
 # (Its timing, 10 seconds in 9.983, is checked by hand.)
 check "hw.sleep" 'hw.sleep(0.05)
@@ -2849,7 +3408,7 @@ check "shapes at the last point" 'let g=gr.page(1)
 {WAIT6}let d="\x02\x00\x06\x00\x08\x00"
 d+="\x12\x00\x09\x00"
 let f=(x,y,n)=>{LBRACE}gr.draw(g,d,n,x,y)
-{WAIT}return [g.x,g.y]{RBRACE}
+{WAIT}return to.str(g.x)+","+to.str(g.y){RBRACE}
 [f(6,7,1),f(6,63,2),f(13,189,1)]
 [f(275,127,2),f(278,0,2),f(0,190,1)]
 gr.hplot(g,20,30)
@@ -2862,11 +3421,11 @@ gr.draw(g,d,1,5)
 >let d="\x02\x00\x06\x00\x08\x00"
 >d+="\x12\x00\x09\x00"
 >let f=(x,y,n)=>{gr.draw(g,d,n,x,y)
-+  return [g.x,g.y]}
++  return to.str(g.x)+","+to.str(g.y)}
 >[f(6,7,1),f(6,63,2),f(13,189,1)]
-[[6, 9], [8, 63], [13, 191]]
+["6,9", "8,63", "13,191"]
 >[f(275,127,2),f(278,0,2),f(0,190,1)]
-[[277, 127], [0, 0], [0, 0]]
+["277,127", "0,0", "0,0"]
 >gr.hplot(g,20,30)
 >gr.draw(g,d,2)
 0
@@ -2925,41 +3484,41 @@ os.write(8,"x")
 checktail "memory blocks in the heap" 'let p = (a) => hw.peek(a)
 let g = gr.page(1)
 {WAIT9}os.bsave(g.mem, "PIC")
-{WAIT9}let t = os.bload("pic", 20480)
+{WAIT9}{WAIT9}let t = os.bload("pic", 20480)
 {WAIT9}[p(133), p(134), p(243)]
 let k = []
 for (let i = 0; i < 200; i += 1) {LBRACE}
 k.push([i, "t" + to.str(i)]) {RBRACE}
-{WAIT9}{WAIT9}[k[199], p(243)]
+{WAIT9}{WAIT9}[k[199][1], p(243)]
 gr.page(2)
 {WAIT9}k = [for (let x in 150, k) x]
 {WAIT6}let j = 0
 for (let i = 0; i < 400; i += 1) {LBRACE}
 j = [i, i, i, i, i] {RBRACE}
-{WAIT9}{WAIT9}{WAIT9}[k[49], p(243), k.length()]
+{WAIT9}{WAIT9}{WAIT9}[k[49][1], p(243), k.length()]
 {WAIT9}g = null; t = null
 let h = gr.page(2)
-{WAIT9}[p(133), p(134), p(243), k[0]]
+{WAIT9}[p(133), p(134), p(243), k[0][1]]
 ' \
 '>[p(133), p(134), p(243)]
 [79, 112, 69]
 >let k = []
 >for (let i = 0; i < 200; i += 1) {
 +  k.push([i, "t" + to.str(i)]) }
->[k[199], p(243)]
-[[199, "t199"], 136]
+>[k[199][1], p(243)]
+["t199", 136]
 >gr.page(2)
 ?memory in use error
 >k = [for (let x in 150, k) x]
 >let j = 0
 >for (let i = 0; i < 400; i += 1) {
 +  j = [i, i, i, i, i] }
->[k[49], p(243), k.length()]
-[[199, "t199"], '"$HEAPEND"', 50]
+>[k[49][1], p(243), k.length()]
+["t199", '"$HEAPEND"', 50]
 >g = null; t = null
 >let h = gr.page(2)
->[p(133), p(134), p(243), k[0]]
-[63, 96, 39, [150, "t150"]]' 6
+>[p(133), p(134), p(243), k[0][1]]
+[63, 96, 39, "t150"]' 6
 
 # Objects in the way of a block move up past it, and everything that
 # points to them with them: lists, strings, closures and their code.
@@ -2986,7 +3545,7 @@ for (let x in k) {LBRACE} s += f(x) {RBRACE}
 # a move that doesn't fit leaves everything where it was.
 check "memory blocks step over blocks" 'let g = gr.page(1)
 {WAIT9}os.bsave(g.mem, "PIC")
-{WAIT9}g = null
+{WAIT9}{WAIT9}g = null
 let t = os.bload("pic", 16384)
 {WAIT9}let k = []
 for (let i = 0; i < 560; i += 1) {LBRACE}
@@ -3035,8 +3594,9 @@ true
 >gr.page(1)
 ?memory in use error
 >[d, gr.page(2).mem]
-[<3 bytes at 8300>, <8192 bytes at 16384
->]' 6
+[<3 bytes at 8300>,
+  <8192 bytes at 16384>
+]' 6
 
 # os.write to a slot, through a card's own firmware: a Super Serial Card
 # in slot 2 (its ROM from scripts/fetch-support-roms.sh), with a null

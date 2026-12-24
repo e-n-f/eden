@@ -57,6 +57,28 @@
         FWT_    WAIT,    21
         .assert * = FWT + 10 * FWN, error, "FWN"
 
+; CSW while MEASURE measures (listing.s): LCOUNT, in the language card,
+; which the Monitor's routines (PRBYTE for a string's \xHH, PRBL2 for an
+; indent) reach with the ROM in.  (Not through LCWRAP: to.str's capture
+; may be using LCTGT.)  When the text doesn't fit, LCOUNT goes back to
+; MEASURE with the 6502 stack reset, leaving the language card's RAM in,
+; as the language needs.  Keeps A, X and Y.
+MCOUNT:         bit     RDLCRAM
+                bmi     @go             ; (the RAM is in already)
+                sta     LCBANK1
+                jsr     @go
+                sta     ROMIN
+                rts
+@go:            jmp     LCOUNT
+
+; SETVID: output to the screen, as the Monitor's SETVID does, but with
+; CSW at SCREEN (OUTRST, pkgs.s).  Keeps X and Y.
+SETVID:         lda     #<SCREEN
+                sta     CSW
+                lda     #>SCREEN
+                sta     CSW + 1
+                rts
+
 ; CSW for the screen: the Monitor's COUT1, in the ROM.
 SCREEN:         bit     RDLCRAM
                 bpl     @rom            ; (the ROM is in already)

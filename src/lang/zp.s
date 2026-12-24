@@ -9,8 +9,8 @@
 ; Who owns which part of zero page (docs/implementation.md has the map):
 ;
 ;   $00-$01    the collector's mark stack pointer (GSP)
-;   $02-$14    the interpreter: value registers R0-R2, SKIPN, TOKP, IV,
-;              and the collector's GV
+;   $02-$14    the interpreter: value registers R0-R2, SKIPN, RNDS
+;              (math.rnd's state), TOKP, IV, and the collector's GV
 ;   $15-$1F    EDEN.SYSTEM's gr (src/system/gr.s)
 ;   $20-$4F    the Monitor (cursor, prompt, A1-A4 and so on); ProDOS
 ;              uses $3A-$4F as scratch, so nothing kept between calls
@@ -64,6 +64,9 @@ FWT     = $BD00                         ; (RAMBUILD) the trampolines
 .endif
 .endmacro
         FWENTRY HOME,    $FC58,  0      ; clear the screen, cursor top left
+.ifndef RAMBUILD
+SETVID  = $FE93                         ; output to the screen (CSW;
+.endif                                  ; RAMBUILD: ramio.s's)
         FWENTRY SETTXT,  $FB39,  1      ; text, the whole screen as the
                                         ; window, the cursor on the bottom
         FWENTRY PREAD,   $FB1E,  2      ; Y = paddle X (0 to 255)
@@ -134,6 +137,9 @@ R2      = $08                           ; leave their value there, and the
                                         ; operands in R0 and R1
 SKIPN   = $0B                           ; nonzero: check, don't evaluate
                                         ; (a count: each skip adds one)
+RNDS    = $0C                           ; math.rnd's state (2 bytes:
+                                        ; MRND, pkgs.s, which needs it
+                                        ; just after SKIPN)
 TOKP    = $0E                           ; the current token's operands in
                                         ; the code (2 bytes)
 IV      = $12                           ; a scratch value (3 bytes)
@@ -165,8 +171,13 @@ HEAPNX  = $F2                           ; next free byte of the heap
                                         ; (from HEAPLO up)
 LEXP    = $F4                           ; lexer position in IN (1 byte)
 TOK     = $F5                           ; current token (1 byte)
-TOKX    = $F6                           ; hex digit count, string length
-                                        ; (unused now: hex literals went)
+LHF     = $F6                           ; the lister: $80 after an if or
+                                        ; a for, for its ( (was TOKX)
+LROWS   = $59                           ; the lister: rows it has begun
+                                        ; (LBREAK), for a dict's } (PRLIST)
+LHB     = $6F                           ; the lister: a bit for each
+                                        ; bracket open, 1 for an if's or
+                                        ; a for's ( (listing.s)
 TOKS    = $F7                           ; where the token started in IN
                                         ; (ERROR puts its ^ under it)
 T0      = $F8                           ; scratch bytes (T0 and T1 are
@@ -196,8 +207,11 @@ EDITF   = $BF                           ; Ctrl-E: $85, then halved by LOOP
                                         ; (so $42 while its entry runs,
                                         ; $43 while EPRE lists its value)
 LTOK    = $C0                           ; the lister: the last token,
-LMEAS   = $C1                           ; $FF while measuring,
-LCOL    = $C2                           ; and the column measured to
+LMEAS   = $C1                           ; $FF while measuring
+MLIM    = $BC                           ; MEASURE (listing.s): the room
+MSP     = $5A                           ; left, and its stack pointer
+QCNT    = $63                           ; PRQSTR: characters before it
+                                        ; asks QSPLIT (edit.s), less 1
 LDEP    = $EB                           ; the lister: brackets open, and
 LBLK    = $EC                           ; a bit for each (1: a block's {)
 VSRC    = $C3                           ; to.val: the rest of its string
@@ -238,8 +252,10 @@ FENV    = $80                           ; the running function's environment
                                         ; a block for an entry's locals)
 TOKF    = $50                           ; a float literal from the lexer
                                         ; (4 bytes, packed: fp.s)
-TMPF    = $55                           ; left operand of a float operation
+TMPF    = $55                           ; a float: x, in math.sqrt (pkgs.s)
                                         ; (4 bytes)
+CODEPG  = $5B                           ; EMIT: pages the code may still
+                                        ; start (LOOP, TVAL)
 NNAMES  = $5C                           ; parsing: names in SCOPES,
 FDEPTH  = $5D                           ; and how many functions deep
 ; The code being run.  Code runs from its code block, which the

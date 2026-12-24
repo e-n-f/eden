@@ -76,12 +76,12 @@
 ; DOFHI) are at $1180-$1196, next to the mark stack.
 ;
 ; The code is spread over the free blocks of the internal ROM (lang.cfg):
-; LANGCX ($C4C8), LANGC8A ($C800), LANGC8 ($C9A8), LANGCF ($CF37) and
-; LANGCE ($CED4).  The internal ROM must be switched in (SETCXROM) while
-; any of it runs.
+; LANGCX ($C4C8), LANGC8A ($C800), LANGC8 ($C9A8) and LANGCF ($CF37).
+; The internal ROM must be switched in (SETCXROM) while any of it runs.
 
-; GC: collect garbage.  COLLECT (value.s) keeps T0-T3 for its caller;
-; everything else the collector uses is scratch.
+; GC: collect garbage.  It keeps T0-T3 for COLLECT's caller (on the 6502
+; stack, here rather than in COLLECT, value.s, for room); everything else
+; the collector uses is scratch.
 ;
 ; First, the raw pointers: for each of OBJ, SA and SB (DTAB, X = 2 to 0),
 ; find the heap object it points into.  If there is one, DSLOT gets a
@@ -90,7 +90,12 @@
 ; looks at.
 ; HOT: 1.7% of the time in collecting with live data.  Measure before
 ; making it slower (docs/implementation.md, "Speed").
-GC:             ldx     #2              ; the raw pointers as values
+GC:             ldx     #3              ; save T0-T3 on the 6502 stack
+@save:          lda     T0,x            ; (T3 first: T0 is on top)
+                pha
+                dex
+                bpl     @save
+                ldx     #2              ; the raw pointers as values
                 ldy     #6
 @der:           phx
                 phy
@@ -111,8 +116,9 @@ GC:             ldx     #2              ; the raw pointers as values
                 lda     GR + 1
                 sbc     GV + 1
                 sta     DOFHI,x
-                lda     (GV)            ; the tag: the object's type,
-                and     #$FE            ; without the mark bit
+                lda     (GV)            ; the tag: the object's type
+                                        ; (with the mark bit clear, as it
+                                        ; is between collections)
 @slot:          sta     DSLOT,y
                 lda     GV              ; and its address
                 sta     DSLOT + 1,y
@@ -154,7 +160,8 @@ GC:             ldx     #2              ; the raw pointers as values
 @p1:            jsr     ATEND2
                 bcs     @pass2
                 jsr     UNTHR
-                jsr     LIVE
+                lda     (GV)            ; live: marked?  (C, the mark bit)
+                lsr     a
                 bcc     @next1          ; (garbage: it isn't kept)
                 ldx     #GF             ; GF = where the next one goes
                 jsr     ADDGS           ; (NEWA + GS: UNTHR left NEWA = GF)
@@ -169,11 +176,11 @@ GC:             ldx     #2              ; the raw pointers as values
 @p2:            jsr     ATEND2
                 bcs     @done
                 jsr     UNTHR
-                jsr     LIVE
+                lda     (GV)            ; (live?)
+                lsr     a
                 bcc     @next2
-                lda     (GV)            ; unmark it
-                and     #$FE
-                sta     (GV)
+                asl     a               ; unmark it (the LSR and ASL
+                sta     (GV)            ; leave bit 0 clear)
                 lda     GF              ; where it is already?
                 cmp     GV
                 bne     @slide
@@ -185,8 +192,9 @@ GC:             ldx     #2              ; the raw pointers as values
 @next2:         jsr     NEXTGV
                 bra     @p2
 ; Slide it down with the Monitor's MOVE: A1 (GP) = GV, A2 (GE) = its
-; last byte, A4 (GF) = where it goes.  MOVE leaves A1 one past the last
-; byte copied, and A4 one past where it went, so GF is moved on too.
+; last byte, A4 (GF) = where it goes.  MOVE leaves A4 one past where it
+; went, so GF is moved on too.  GV goes on to the next object first
+; (MOVE doesn't use it).
 @slide:         lda     GV              ; MOVE A1 through A2 to A4 (GF)
                 sta     GP
                 clc
@@ -196,7 +204,9 @@ GC:             ldx     #2              ; the raw pointers as values
                 sta     GP + 1
                 adc     GS + 1
                 tay
-                txa                     ; GE = GV + GS - 1 (YX - 1)
+                stx     GV              ; GV = GV + GS (YX), the next
+                sty     GV + 1
+                txa                     ; GE = YX - 1, its last byte
                 bne     @2
                 dey
 @2:             dex
@@ -204,10 +214,6 @@ GC:             ldx     #2              ; the raw pointers as values
                 sty     GE + 1
                 ldy     #0
                 jsr     MOVE
-                lda     GP              ; (now past it)
-                sta     GV
-                lda     GP + 1
-                sta     GV + 1
                 bra     @p2
 
 ; The heap now ends at GF; put the raw pointers back.  A DSLOT value
@@ -241,6 +247,12 @@ GC:             ldx     #2              ; the raw pointers as values
                 dey
                 dex
                 bpl     @rest
+                .assert T0 + 4 < $100, error, "GC: T0 + 4,x in page 0"
+                ldx     #<-4            ; restore T0-T3: X = $FC up to
+@t:             pla                     ; $FF, and T0 + 4 + X wraps round
+                sta     T0 + 4,x        ; page 0 to T0 up to T3
+                inx
+                bne     @t
                 rts
 
 ; GV += GS: on to the next object.
@@ -280,8 +292,8 @@ UNTHR:          jsr     PLACEHK
                 sta     GQ
                 iny
                 lda     (GV),y
-                sta     GQ + 1
-                ldy     #2              ; the next link goes in the header
+                sta     GQ + 1          ; the next link goes in the header
+                                        ; (Y = 2: 3 bytes)
 @link:          lda     (GQ),y
                 sta     (GV),y
                 dey
@@ -306,7 +318,7 @@ GSIZE:          ldy     #1
                 iny
                 lda     (GV),y
                 sta     GS + 1
-                rts
+GSRTS:          rts                     ; (WALK's end too)
 
 ; Call (WVEC), A (low) X (high), with GV at each object in the heap, up
 ; to HEAPNX.  The routine may clobber A, X, Y, GS and anything but GV.
@@ -318,13 +330,12 @@ WALK:           sta     WVEC
                 stx     WVEC + 1
                 jsr     START2          ; GV = the start of the heap
 @loop:          jsr     ATEND2
-                bcs     @rts
+                bcs     GSRTS
                 jsr     @call
                 jsr     GSIZE           ; GS, after the call
                 jsr     NEXTGV
                 bra     @loop
 @call:          jmp     (WVEC)
-@rts:           rts
 
 ; Call (GVEC) with GQ at each value of the object from GP to GE, if it is
 ; one that holds values (lists, dicts, closures and blocks of values).
@@ -344,27 +355,23 @@ FIELDS:         lda     (GP)
                 bcc     @rts            ; hold none,
                 and     #TG_BYTES ^ TG_BLK
                 bne     @rts            ; nor do blocks of bytes ($F2)
-                lda     GP              ; GQ = the first value, after the
-                clc                     ; header
-                adc     #HDRLEN
-                sta     GQ
-                lda     GP + 1
-                adc     #0
+                .assert HDRLEN = 3, error, "FIELDS: HDRLEN"
+                lda     GP              ; GQ = GP, the header, which is
+                sta     GQ              ; the size of a value: the first
+                lda     GP + 1          ; value is the next one
                 sta     GQ + 1
-@loop:          lda     GQ              ; until GQ reaches GE
-                cmp     GE
-                lda     GQ + 1
-                sbc     GE + 1
-                bcs     @rts
-                jsr     @call
-                lda     GQ              ; the next value
+                bra     @next
+@loop:          jsr     CALLGV
+@next:          lda     GQ              ; the next value
                 clc
                 adc     #3
                 sta     GQ
-                bcc     @loop
+                bcc     @1
                 inc     GQ + 1
-                bra     @loop
-@call:          jmp     (GVEC)
+@1:             cmp     GE              ; until GQ reaches GE (A is GQ's
+                lda     GQ + 1          ; low byte)
+                sbc     GE + 1
+                bcc     @loop
 @rts:           rts
 
 ; GE = the end of the object at GP (one past its last byte), from its
@@ -394,33 +401,41 @@ HEAPV:          lda     (GQ)
                 iny
                 lda     (GQ),y
                 sta     GR + 1
-                jmp     INHEAP
-; Return with C clear (also the end of MARKV and RESCAN when there is
-; nothing to do).
+; C set if GR is in the heap: HEAPLO up to HEAPNX.  (Memory blocks the
+; heap steps over are in this range, but no value points into one.)
+; Clobbers A.
+INHEAP:         lda     GR              ; below HEAPNX?
+                cmp     HEAPNX
+                lda     GR + 1
+                sbc     HEAPNX + 1
+                bcs     NOTIN
+                lda     GR + 1          ; and not below HEAPLO (C set if
+                cmp     #>HEAPLO        ; not: it is a page start)
+                rts
+; Return with C clear (also the end of INHEAP, MARKV and RESCAN when
+; there is nothing to do, and of DRAIN).
 NOTIN:          clc
                 rts
 
 ; Mark everything the objects on the mark stack lead to: pop each, and
 ; mark its values (FIELDS, with GVEC = MARKV), which may push more.
+; (GSP is always even, as MSTK is at a page start, so taking 2 from its
+; low byte borrows from the high byte just when the low byte is 0.)
 DRAIN:          lda     GSP             ; (MSTK is at a page start)
                 bne     @pop            ; empty when GSP is back at MSTK
-                lda     GSP + 1
-                cmp     #>MSTK
-                beq     @rts
-@pop:           lda     GSP             ; GSP -= 2
-                sec
-                sbc     #2
-                sta     GSP
-                bcs     @1
-                dec     GSP + 1
-@1:             lda     (GSP)           ; GP = the object popped
+                lda     GSP + 1         ; (and then return through NOTIN:
+                cmp     #>MSTK          ; nothing needs DRAIN's C)
+                beq     NOTIN
+                dec     GSP + 1         ; (the borrow)
+@pop:           dec     GSP             ; GSP -= 2
+                dec     GSP
+                lda     (GSP)           ; GP = the object popped
                 sta     GP
                 ldy     #1
                 lda     (GSP),y
                 sta     GP + 1
                 jsr     GPFLDS
                 bra     DRAIN
-@rts:           rts
 
 ; Mark the object the value at GQ points to, if it is in the heap.
 MARKV:          jsr     HEAPV
@@ -446,20 +461,12 @@ MARKO:          lda     (GR)            ; the mark bit (bit 0) into C
                 ldy     #1
                 lda     GR + 1
                 sta     (GSP),y
-                lda     GSP
-                clc
-                adc     #2
-                sta     GSP
-                bcc     @rts
+                inc     GSP             ; GSP += 2 (it is even, so only
+                inc     GSP             ; the second can carry)
+                bne     @rts
                 inc     GSP + 1
 @rts:           rts
 @full:          sta     GOVF            ; (nonzero)
-                rts
-
-; C set if the object at GV is live: marked.  Its header must be
-; unthreaded.
-LIVE:           lda     (GV)
-                lsr     a
                 rts
 
 ; For WALK: mark what a marked object leads to.  (After the mark stack
@@ -501,17 +508,16 @@ DTAB:           .byte   OBJ, SA, SB
         .segment "LANGC8"
 
 ; The roots in memory: value registers and environments, then DSLOT.
-; The address of root X (0 to NROOTS - 1) is ROOTHI,X * 256 + ROOTLO,X:
+; The address of root X (0 to NROOTS - 1) has ROOTLO,X as its low byte:
 ; R0, R1, R2 (the value registers), ENV (the global environment), FENV
-; (the running function's environment, or null), and the three values in
-; DSLOT.  (The two halves are in different blocks of the ROM, for room.)
+; (the running function's environment, or null) and CODEBV (the running
+; code block), which are the first NZROOTS, in zero page, and then the
+; three values in DSLOT, in DSLOT's page (ROOTS works out the high byte).
 ROOTLO:         .byte   R0, R1, R2, ENV, FENV, CODEBV
                 .byte   <DSLOT, <(DSLOT + 3), <(DSLOT + 6)
 NROOTS          = 9
-        .segment "LANGCF"
-ROOTHI:         .byte   0, 0, 0, 0, 0, 0
-                .byte   >DSLOT, >(DSLOT + 3), >(DSLOT + 6)
-        .segment "LANGC8"
+NZROOTS         = 6
+                .assert >DSLOT = >(DSLOT + 8), error, "ROOTS: DSLOT's page"
 
 ; ---------------------------------------------------------------------------
 ; In the internal $C800 ROM, which the internal $Cxxx switch also shows.
@@ -550,7 +556,7 @@ FINDOBJ:        jsr     INHEAP
 ; is left for FIELDS, which calls it too).  The routine may
 ; clobber A, X, Y, GQ, GR and GTAG, but not GV or GT.
 ;
-; First the roots in memory (ROOTLO, ROOTHI).  Then the value stack, from
+; First the roots in memory (ROOTLO).  Then the value stack, from
 ; VSP up to the top (VSTOPH): mostly 3-byte values, but where a function
 ; was called (FRAMEV, and the FRAMEV each frame saved, going up), there
 ; is a call's frame instead, as CALL (funcs.s) makes them:
@@ -570,10 +576,13 @@ ROOTS:          sta     GVEC
                 ldx     #NROOTS - 1
 @mem:           lda     ROOTLO,x
                 sta     GQ
-                lda     ROOTHI,x
-                sta     GQ + 1
+                lda     #0              ; the high byte: zero page for
+                cpx     #NZROOTS        ; the first NZROOTS, then DSLOT's
+                bcc     @hi             ; page
+                lda     #>DSLOT
+@hi:            sta     GQ + 1
                 phx
-                jsr     @call
+                jsr     CALLGV
                 plx
                 dex
                 bpl     @mem
@@ -615,14 +624,15 @@ ROOTS:          sta     GVEC
                 bcc     @stack
                 inc     GV + 1
                 bra     @stack
+@rts:           rts
 @at:            clc                     ; GQ = GV + A
                 adc     GV
                 sta     GQ
                 lda     GV + 1
                 adc     #0
                 sta     GQ + 1
-@call:          jmp     (GVEC)          ; (and call the routine)
-@rts:           rts
+; Call (GVEC).  (FIELDS calls it here too.)
+CALLGV:         jmp     (GVEC)          ; (and call the routine)
 
 
         .segment "LANGCX"
@@ -643,20 +653,4 @@ ATEND2:         lda     GV
                 cmp     HEAPNX
                 lda     GV + 1
                 sbc     HEAPNX + 1
-                rts
-
-        .segment "LANGCE"
-
-; C set if GR is in the heap: HEAPLO up to HEAPNX.  (Memory blocks the
-; heap steps over are in this range, but no value points into one.)
-; Clobbers A.
-INHEAP:         lda     GR              ; below HEAPNX?
-                cmp     HEAPNX
-                lda     GR + 1
-                sbc     HEAPNX + 1
-                bcs     @no
-                lda     GR + 1          ; and not below HEAPLO (C set if
-                cmp     #>HEAPLO        ; not: it is a page start)
-                rts
-@no:            clc
                 rts
