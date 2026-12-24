@@ -874,7 +874,11 @@ OERROR:         lda     OSERR
 ; (QUIT doesn't come back: ProDOS runs its launcher.)
 OQUIT:          stz     ONEREF          ; every file, handles' too
                 MLICALL M_CLOSE, CLOSEP
+.ifdef RAMBUILD
+                jmp     RAMQUIT
+.else
                 MLICALL M_QUIT, QUITP
+.endif
 
 ; os.cat(): a list of the names of the files in the prefix's directory.
 ; os.cat(f): the same, or f if ProDOS fails (so OBASE is 0).
@@ -3638,6 +3642,70 @@ INFOAUX:        .word   0               ; aux type,
                 .word   0, 0, 0, 0      ; and dates and times
 PATHP:          .byte   1               ; DESTROY, SET_ and GET_PREFIX
                 .word   PATH
+.ifdef RAMBUILD
+; os.quit's end in the RAM build: put back what the loader took
+; (ramload.s): main memory's zero page, stack and language card,
+; ProDOS's in all; Reset; and /RAM, whose aux memory was the language's,
+; so it is formatted afresh, as the ProDOS Technical Reference Manual
+; says.  Then QUIT.  (In MIRROR, for room: it runs from main memory's
+; copy, which is in.)
+        MIRROR_ON
+RAMQUIT:        sta     ALTZPOFF        ; ProDOS's zero page and stack
+                ldx     MAINSP
+                txs
+                ldx     #2              ; Reset
+@soft:          lda     SOFTSV,x
+                sta     SOFTEV,x
+                dex
+                bpl     @soft
+                lda     RAMVEC + 1      ; /RAM's driver, if it had one
+                beq     @quit
+                sta     RAMDEV + 1
+                lda     RAMVEC
+                sta     RAMDEV
+                lda     RAMUNIT         ; and its place in the device
+                beq     @quit           ; list, if it had one
+                ldx     #3              ; its own part in aux memory, as
+@arg:           lda     @args,x         ; the loader kept it (RAMCHK):
+                sta     A1L,x           ; RAMSAVE's 512 bytes (A1L, A2L)
+                dex                     ; to $0200 (A4L)
+                bpl     @arg
+                stz     A4L
+                lda     #2
+                sta     A4L + 1
+                sec                     ; (to aux memory)
+                jsr     AUXMOVE
+                lda     RAMUNIT
+                inc     DEVCNT
+                ldx     DEVCNT
+                sta     DEVLST,x
+                and     #$F0            ; then FORMAT, to the driver, with
+                sta     $43             ; the language card's RAM in for
+                lda     #3              ; reading and writing, as ProDOS
+                sta     $42             ; calls it (the buffer: BOUNCE,
+                lda     #<BOUNCE        ; free now)
+                sta     $44
+                lda     #>BOUNCE
+                sta     $45
+                lda     LCRWRAM
+                lda     LCRWRAM
+                jsr     @drv
+                bit     ROMIN
+@quit:          jsr     $BF00           ; (ProDOS itself, not MLIX)
+                .byte   M_QUIT
+                .word   QUITP
+@drv:           jmp     (RAMDEV)
+@args:          .word   RAMSAVE, RAMSAVE + $1FF
+
+; What RAMGO (ramload.s) took, for os.quit to put back: /RAM's driver
+; (0 if none) and its entry in ProDOS's device list (0 if none), and
+; the Reset vector and its check byte.
+RAMVEC:         .word   0
+RAMUNIT:        .byte   0
+SOFTSV:         .res    3
+        MIRROR_OFF
+.endif
+
 QUITP:          .byte   4, 0            ; QUIT: the standard quit,
                 .word   0               ; with nothing else
                 .byte   0

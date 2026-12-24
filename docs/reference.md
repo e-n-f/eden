@@ -744,8 +744,7 @@ Everything above, Extended Eden's packages included, works the same, except:
   call the Monitor and use memory blocks as it would without Eden. The language's own
   memory (the heap, in aux memory, and the language card) isn't reachable.
 - **/RAM.** The language takes the aux memory that ProDOS's /RAM disk uses, so
-  EDEN.SYSTEM disconnects /RAM when it starts. It stays disconnected after `os.quit`,
-  until the machine restarts.
+  EDEN.SYSTEM disconnects /RAM when it starts. `os.quit` connects it again, empty.
 
 ## What each feature costs
 

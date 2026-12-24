@@ -3647,6 +3647,19 @@ else
     echo "SKIP: os on a disk ($DISK not built: make disk)"
 fi
 
+# The RAM build's os.quit puts /RAM back (the language had its aux
+# memory): ProDOS's launcher (Bitsy Bye) can read the RAM disk's name
+# after Tab, and starts EDEN.SYSTEM again, which quits as well again.
+if [ -n "$RAMB" ]; then
+    got=$(diskscreen 'os.quit()\n{WAIT9}{RET}{WAIT9}{WAIT9}1 + 2\n{WAIT}os.quit()\n{WAIT9}{TAB}{WAIT9}' 3 |
+          grep -c '^S3,D2:/RAM$' || true)
+    if [ "$got" = 1 ]; then
+        echo "PASS: os.quit puts /RAM back"
+    else
+        echo "FAIL: os.quit puts /RAM back"; fail=1
+    fi
+fi
+
 if [ -n "$RAMB" ]; then
     echo "SKIP: checksums (the RAM build changes no ROM)"
 elif python3 tools/romsum.py --check build/eden.rom; then

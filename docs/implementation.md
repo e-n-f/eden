@@ -874,7 +874,7 @@ keeps aux's either way.
 | $0000–$01FF | Zero page and the stack, as in the ROM | ProDOS's, while it runs (`MLIX`) |
 | $0200–$03FF | `IN`, page 3 and `PKGRAM`, as in the ROM | `IN` for `GETLN` and ProDOS; page 3's memory blocks ($0300–$033F) |
 | $0400–$07FF | Unused | The screen |
-| $0800–$1EFF | `CODEBUF`, the parser's tables and the collector's, as in the ROM | EDEN.SYSTEM's variables (`LOWV`, $1110); `BOUNCE` ($1400–$1FFF) |
+| $0800–$1EFF | `CODEBUF`, the parser's tables and the collector's, as in the ROM | `RAMSAVE` ($0800–$09FF: /RAM's driver's aux part, kept); EDEN.SYSTEM's variables (`LOWV`, $1110); `BOUNCE` ($1400–$1FFF) |
 | $1F00–$B3FF | The heap, and the value stack down from $B400 | Memory blocks and file buffers ($2000–$99FF), EDEN.SYSTEM's resident code ($9A00–$B3FF) |
 | $B400–$BBFF | `MIRROR` | `MIRROR` (the same) |
 | $BC00–$BEFF | `ramio.s` | `ramio.s` (the same) |
@@ -890,12 +890,19 @@ and blocks and file buffers never meet them.
 **Loading.** EDEN.SYSTEM carries the language (`part.lc1`, `part.lce`
 and `part.main`, `ramio.s`) as well as its own code. Its loader
 (`ramload.s`) refuses a machine without 128K (ProDOS's `MACHID`) or an
-unenhanced //e (the 6502); disconnects /RAM, whose memory the language
-takes, as the ProDOS Technical Reference Manual says to; copies
+unenhanced //e (the 6502); keeps a copy of aux memory's $0200–$03FF, where /RAM's
+driver has the part of it that runs in aux memory, at $0800 in main
+memory (`RAMSAVE`, through the firmware's `AUXMOVE`); disconnects /RAM,
+whose memory the language takes, as the ProDOS Technical Reference
+Manual says to, keeping its driver's address and its place in the
+device list; copies
 `ramio.s` to $BC00 and `MIRROR` to $B400, in both memories; copies the
 language into the aux card (reading the ROM while writing the card's
 RAM); points Reset (`SOFTEV`, in main memory's page 3) at `RESETV`; and
 starts the language at `COLDOS` with aux memory in (`AUXGO`).
+`os.quit` puts it all back before it quits (`RAMQUIT`): main memory's
+zero page, stack and language card, Reset, and /RAM, its driver's aux
+part copied back and the disk formatted afresh through the driver.
 
 **The firmware.** With the card's RAM in, $D000–$FFFF is the language,
 not the Monitor. Each firmware routine the language calls (`zp.s`,
@@ -957,9 +964,8 @@ memory in, as under Applesoft, and `hw.poke` writes main memory.
 it. Reset comes to `RESETV`, in both memories, which switches the card
 and aux memory back in and goes to `WARM`.
 
-Known problems: /RAM isn't reconnected when `os.quit` goes back to
-ProDOS; and only a few things (strings, files, graphics on page 2) have
-been tried on the //c, in MAME, not the whole test suite.
+Known problems: only a few things (strings, files, graphics on page 2)
+have been tried on the //c, in MAME, not the whole test suite.
 
 ## The build
 
