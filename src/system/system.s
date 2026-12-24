@@ -58,10 +58,10 @@ MLI     = MLIX                          ; ProDOS, through main zero page
 .else
 MLI     = $BF00                         ; ProDOS's entry point
 .endif
-; With AUXHEAP, what the language reads or runs of EDEN.SYSTEM's goes in
+; In the RAM build, what the language reads or runs of EDEN.SYSTEM's goes in
 ; MIRROR (systemx.cfg), in both main and aux memory.
 .macro  MIRROR_ON seg
-.ifdef AUXHEAP
+.ifdef RAMBUILD
 .if .const(*)                           ; (after an .org, the resident
         MIRPC   .set    *               ; part's: back to it after,
         MIRABS  .set    1               ; MIRROR_OFF)
@@ -78,7 +78,7 @@ MLI     = $BF00                         ; ProDOS's entry point
 .endif
 .endmacro
 .macro  MIRROR_OFF
-.ifdef AUXHEAP
+.ifdef RAMBUILD
         .popseg
 .if MIRABS
         .org    MIRPC
@@ -87,16 +87,16 @@ MLI     = $BF00                         ; ProDOS's entry point
 .endmacro
 
 ; The heap from main memory: lda (P),Y and sta (P),Y for each pointer P
-; (AUXHEAP: with aux memory switched in, for reading through auxcalls.s).
+; (RAMBUILD: with aux memory switched in, for reading through auxcalls.s).
 .macro  AUXLDA  ptr, rd
-.ifdef AUXHEAP
+.ifdef RAMBUILD
                 jsr     rd
 .else
                 lda     (ptr),y
 .endif
 .endmacro
 .macro  AUXSTA  ptr
-.ifdef AUXHEAP
+.ifdef RAMBUILD
                 sta     RAMWRTON
                 sta     (ptr),y
                 sta     RAMWRTOFF
@@ -109,9 +109,9 @@ MLI     = $BF00                         ; ProDOS's entry point
 .define LDASA   AUXLDA SA, RDSA
 .define LDAVSP  AUXLDA VSP, RDVSP
 .define STAVSP  AUXSTA VSP
-; A = (PTR1) (AUXHEAP: and Y = 0).
+; A = (PTR1) (RAMBUILD: and Y = 0).
 .macro  LDAPTR1
-.ifdef AUXHEAP
+.ifdef RAMBUILD
                 ldy     #0
                 jsr     RDPTR1
 .else
@@ -123,18 +123,13 @@ MP      = $88                           ; a memory block, or the heap walk
 HP      = $8A                           ; the heap's hooks' pointer
 RP      = $8C                           ; a run or a gap (or XCOPY's
                                         ; destination)
-.ifdef AUXHEAP
+.ifdef RAMBUILD
         .include "auxcalls.s"           ; (EDEN.SYSTEM's calls into the
 .endif                                  ; language)
 
-.ifdef AUXHEAP
+.ifdef RAMBUILD
 RUN     = $9A00
 RUNEND  = $B400                         ; (MIRROR's memory, systemx.cfg)
-.elseif .defined(RAMBUILD)
-RUN     = $9C00
-RUNEND  = FWT                           ; (the RAM build's main memory
-                                        ; part, ramio.s, then ProDOS's
-                                        ; global page)
 .else
 RUN     = $9E00
 RUNEND  = $BF00                         ; (ProDOS's global page)
@@ -222,7 +217,7 @@ LOADER:          bit     $C082           ; (the ROM)
                 cmp     #>COLD
                 bne     WRONG
 .endif
-.ifdef AUXHEAP
+.ifdef RAMBUILD
 ; MIRROR, to both main and aux memory (first: its bytes are the file's
 ; last, which the resident part's copy could reach).
                 .import __MIRFLT_LOAD__, __MIRFLT_RUN__
@@ -239,7 +234,7 @@ LOADER:          bit     $C082           ; (the ROM)
                 bpl     @mv
                 ldy     #0
                 jsr     FW_MOVE         ; (the Monitor's own)
-.ifdef AUXHEAP
+.ifdef RAMBUILD
                 sta     RAMWRTON        ; (the language's page 3: aux's)
 .endif
                 ldx     #PKGLEN - 1     ; the package tables, VSTOPH
@@ -247,7 +242,7 @@ LOADER:          bit     $C082           ; (the ROM)
                 sta     PKGRAM,x
                 dex
                 bpl     @tab
-.ifdef AUXHEAP
+.ifdef RAMBUILD
                 sta     RAMWRTOFF
 .endif
                 ldx     #LOWLEN - 1     ; the variables at LOWV: 0
@@ -260,7 +255,7 @@ LOADER:          bit     $C082           ; (the ROM)
 .else
                 jmp     COLDOS
 .endif
-.ifdef AUXHEAP
+.ifdef RAMBUILD
 ; Copy MIRROR's pages (all its memory's: past its end too, harmlessly)
 ; from where it was loaded to where it runs, in aux memory if C is set.
 ; Self-modifying: so aux memory is written only once that is done.
@@ -324,8 +319,8 @@ WRONGMSG:       .byte   $0D, "EDEN.SYSTEM WAS BUILT FOR ANOTHER ROM", $0D, 0
 ; (The order is that of the packages' constants, C_GR to C_CON; hw and
 ; con are the ROM's own tables, and to is the ROM's with to.val.  The value stack's top is RUN's
 ; page: everything from RUN up is this file's or ProDOS's.)
-.ifdef AUXHEAP
-; (AUXHEAP: the value stack is below MIRROR, in aux memory, and the
+.ifdef RAMBUILD
+; (RAMBUILD: the value stack is below MIRROR, in aux memory, and the
 ; hooks go to main memory (auxcalls.s).  The blocks are never in the
 ; heap, so the heap's hooks are the ROM's.)
                 .import __MIRFLT_RUN__
@@ -823,7 +818,7 @@ OSAVE:          jsr     OBASE2
                 stz     OSERR           ; (0: no write has failed)
                 stz     WPOS            ; IN is empty, at the start of
                 stz     OCOL            ; a row
-.ifdef AUXHEAP
+.ifdef RAMBUILD
                 sta     RAMWRTON        ; (and the language's own, in
                 stz     CAPCOL          ; aux memory)
                 sta     RAMWRTOFF
@@ -1249,7 +1244,7 @@ OCLOSE:         jsr     OBASE1
                 ldx     GCLOSEP + 1     ; closed: the handle too (A = 0,
                 ldy     #HDRLEN + 4     ; from the MLI)
                 STAMP
-.ifdef AUXHEAP
+.ifdef RAMBUILD
                 jsr     HFREE           ; (and its buffer)
 .else
                 stz     HADDRL,x
@@ -1303,7 +1298,7 @@ HLEFT:          MLICALL M_GETMARK, EOFP
                 clc
 @rts:           rts
 
-.ifndef AUXHEAP
+.ifndef RAMBUILD
 ; Make a handle on PATH: R0 = it, open, with C clear; or C set, with
 ; ProDOS error A.  The handle is an 8-byte block object (its start and
 ; length 0, its reference number last), and after it a dead object (a
@@ -1360,7 +1355,7 @@ HMAKE:          stz     HTRY
                 rts
 
 .else
-; (AUXHEAP: the handle alone is in the heap, and ProDOS's 1K buffer is
+; (RAMBUILD: the handle alone is in the heap, and ProDOS's 1K buffer is
 ; 4 free pages of main memory (BUFFIND), $40 in USED, its first page in
 ; HADDRL by reference number, until the file is closed (HFREE).  If none
 ; are free, or ProDOS says the file is open already or too many are, a
@@ -1439,8 +1434,8 @@ HINIT:          .word   HSIZE, 0, 0
                 .assert * - HINIT = HSIZE + 2, error, "HINIT"
 
 ; The file with reference number X is closed: no longer a handle's (and,
-; with AUXHEAP, its buffer's pages are free).  Keeps X.
-.ifdef AUXHEAP
+; in the RAM build, its buffer's pages are free).  Keeps X.
+.ifdef RAMBUILD
 HFREE:          lda     HADDRL,x
                 beq     @none
                 phx
@@ -1464,7 +1459,7 @@ BUFPG:          clc
                 adc     #>266
                 rts
 
-.ifndef AUXHEAP
+.ifndef RAMBUILD
 ; File PREF's buffer, at page OWP, goes to page NWP (from the
 ; collector's PLACE, or SHIFT).  ProDOS's SET_BUF copies the old buffer
 ; to the new, from the first byte up, so the new may overlap the old if
@@ -1530,7 +1525,7 @@ CXON:           bit     CXSAVE
                 sta     SETCXROM
 @rts:           rts
 
-.ifndef AUXHEAP
+.ifndef RAMBUILD
 ; C set, with X the reference number, if a handle is at HA (HADDR).
 HLOOK:          ldx     #8
 @loop:          lda     HADDRL,x
@@ -1692,7 +1687,7 @@ TVAL:           jsr     STRARG0
                 tax
                 txs                     ; (S as it was first, so that a
                                         ; JSR while it is put back, as
-                                        ; AUXHEAP's LDAVSP is, pushes below
+                                        ; the RAM build's LDAVSP is, pushes below
                                         ; it, not over what is put back)
 @unspill:       inx
                 iny
@@ -1878,7 +1873,7 @@ MKBLOCK:        ldx     #0
                 cmp     #$41
                 bcs     MKFAIL
                 bra     @make
-.ifdef AUXHEAP
+.ifdef RAMBUILD
 @heap:          cmp     #>BLKLO         ; or main memory's free pages
                 bcc     MKFAIL
                 lda     REP
@@ -1912,7 +1907,7 @@ MKBLOCK:        ldx     #0
                 inx
                 bra     @used
 @objs:
-.ifndef AUXHEAP
+.ifndef RAMBUILD
                 lda     RSP             ; in the heap's memory: out of
                 cmp     #3              ; the way, the objects in it
                 beq     @take
@@ -1968,7 +1963,7 @@ PAGES:          lda     RS + 1,x
                 sta     REP,x
 @rts:           rts
 
-.ifndef AUXHEAP
+.ifndef RAMBUILD
 ; Move the objects in the way of a block at pages RSP up to REP out of
 ; it (SHIFT), if there are any: the first object (walking the heap, after
 ; a collection) that ends after RSP * 256 - 3 (those 3 bytes are for the
@@ -2249,7 +2244,7 @@ MPEND:          lda     MP
                 sbc     HEAPNX + 1
                 rts
 
-.ifndef AUXHEAP
+.ifndef RAMBUILD
 ; Carry out SHIFT's plan.  First every value that points into a run, in
 ; the roots and in the heap's objects, is moved as far as the run (SHVAL,
 ; through the collector's ROOTS, WALK and FIELDS, in the internal $Cxxx
@@ -2766,7 +2761,7 @@ PENDGO:         stz     BPEND
 
 .endif
 
-.ifndef AUXHEAP
+.ifndef RAMBUILD
 ; The collector's hook (GCHOOK, defs.s): after a collection, mark the
 ; pages of the blocks that are live (if any may be), then HEAPLIM and
 ; VSFLR from them (SETLIM).  Keeps T0-T3, as COLLECT must.  Uses MP.
@@ -2835,7 +2830,7 @@ SETLIM:         ldx     HEAPNX + 1
                 rts
 
 .else
-; (AUXHEAP: the heap is aux memory and the blocks main memory, so they
+; (RAMBUILD: the heap is aux memory and the blocks main memory, so they
 ; never meet, and HEAPLIM and VSFLR stay as COLDOS set them.  A file's
 ; buffer is 4 pages of main memory, its pages $40 in USED.)
 ; The collector's hook (GCHOOK, through MHOOK): after a collection, mark
@@ -2964,11 +2959,11 @@ MTYPE:          jmp     TYPERR
 ; isn't a string.  At each position of s (the view SA), the next SBL
 ; characters are compared with t (SB), saving both views in SAVEV
 ; around STRCMP, which uses them up.
-; (AUXHEAP: in MIRROR, and run with aux memory in, as the language's
+; (RAMBUILD: in MIRROR, and run with aux memory in, as the language's
 ; own code is: so the language's routines by their own names, L_.)
         MIRROR_ON
 .proc   SINDEXOF
-.ifdef AUXHEAP
+.ifdef RAMBUILD
 GETARG0 = L_GETARG0
 VIEW    = L_VIEW
 STRCMP  = L_STRCMP
@@ -2981,7 +2976,7 @@ TYPERR  = L_TYPERR
                 ldx     #R1
                 ldy     #SB - SA
                 jsr     VIEW
-.ifdef AUXHEAP
+.ifdef RAMBUILD
                 bcs     @type
 .else
                 bcs     MTYPE
@@ -3019,7 +3014,7 @@ TYPERR  = L_TYPERR
                 bra     @try
 @none:          jmp     MINUS1
 @found:         jmp     RETIDX
-.ifdef AUXHEAP
+.ifdef RAMBUILD
 @type:          jmp     TYPERR
 .endif
 .endproc
@@ -3118,7 +3113,7 @@ READN:          sta     RWCNT           ; RWCNT and CNT = the length
                 sta     RWBUF
                 lda     PTR2 + 1
                 sta     RWBUF + 1
-.ifdef AUXHEAP
+.ifdef RAMBUILD
                 sta     RWAUX           ; (in the heap: nonzero)
 .endif
                 jmp     READBUF
@@ -3182,7 +3177,7 @@ ARG1BYTES:      lda     #1
                 sta     RS,x
                 dex
                 bpl     @rs
-.ifdef AUXHEAP
+.ifdef RAMBUILD
                 dec     RWAUX           ; (in the heap: nonzero)
 .endif
 ARG1RTS:        rts
@@ -3239,8 +3234,8 @@ OPENF:          jsr     HMAKE           ; (R0 = the handle)
 @rts:           rts
 
 ; R0 = a string of the Y characters at A (low), X (MKSTR).
-.ifdef AUXHEAP
-; (AUXHEAP: the language makes strings from aux memory, so the bytes go
+.ifdef RAMBUILD
+; (RAMBUILD: the language makes strings from aux memory, so the bytes go
 ; to aux memory's IN first; INSTR, the same from main memory's IN.)
 YSTR:           sta     HP
                 stx     HP + 1
@@ -3281,14 +3276,14 @@ INBUF:          stz     RWBUF           ; (<IN is 0)
 ; Read RWCNT bytes of the open file to RWBUF.  C set, with ProDOS error
 ; A, if it can't (at the file's end too).
 READBUF:
-.ifdef AUXHEAP
+.ifdef RAMBUILD
                 lda     RWAUX
                 bne     AUXREAD
 .endif
                 MLICALL M_READ, RWP
                 rts
-.ifdef AUXHEAP
-; (AUXHEAP: with RWAUX nonzero, RWBUF is in the heap, aux memory, where
+.ifdef RAMBUILD
+; (RAMBUILD: with RWAUX nonzero, RWBUF is in the heap, aux memory, where
 ; ProDOS can't reach: the bytes go through main memory's BOUNCE, up to
 ; BOUNCEL at a time.  A read that gives fewer than it asked for ends there.
 ; RWDONE is the total.  RWAUX is 0 after, as after CLOSE1.)
@@ -3422,7 +3417,7 @@ RWAUX:          .byte   0               ; nonzero: RWBUF is in the heap
 ; Write RWCNT bytes from RWBUF to the open file.  C set, with ProDOS
 ; error A, if it can't.
 WRITEBUF:
-.ifdef AUXHEAP
+.ifdef RAMBUILD
                 lda     RWAUX
                 beq     @main
                 jmp     AUXWRITE
@@ -3455,7 +3450,7 @@ ZPCOPY:         .word   0
 ; close (PLACE); otherwise it is forgotten.
 OKEND:          stz     OSERR
 CLOSE1:
-.ifdef AUXHEAP
+.ifdef RAMBUILD
                 stz     RWAUX           ; (and RWBUF isn't the heap's)
 .endif
                 ldx     ONEREF
@@ -3464,7 +3459,7 @@ CLOSE1:
                 ldx     ONEREF          ; (no longer the one-shot file,
                 stz     ONEREF          ; either way)
                 bcs     @rts
-.ifdef AUXHEAP
+.ifdef RAMBUILD
                 jsr     HFREE           ; (and its buffer)
 .else
                 stz     HADDRL,x
@@ -3477,7 +3472,7 @@ CLOSE1:
 ; OCOL, the row's length so far, is the ROM's CAPCOL, as to.str's: the
 ; ROM's printer breaks the rows by it, as it does to.str's (ROWROOM,
 ; edit.s), so that to.val can read them back.  OUTRST sets it back to 0.
-; (AUXHEAP: CAPCOL is in aux memory, and this runs with main memory in:
+; (RAMBUILD: CAPCOL is in aux memory, and this runs with main memory in:
 ; OCOL is main memory's count, which it copies to CAPCOL.)
 SAVOUT:         pha
                 phx
@@ -3488,7 +3483,7 @@ SAVOUT:         pha
                 stz     OCOL            ; a Return: a new row
                 dec     OCOL            ; (which the INC makes 0)
 @col:           inc     OCOL
-.ifdef AUXHEAP
+.ifdef RAMBUILD
                 ldx     OCOL            ; (the language's own: aux
                 sta     RAMWRTON        ; memory's)
                 stx     CAPCOL
@@ -3530,7 +3525,7 @@ LOWV    = $1110
 OSERR   = LOWV + 0                      ; the last error (os.error)
 OBASE   = LOWV + 1                      ; the fallback's argument (FAIL)
 WPOS    = LOWV + 2                      ; os.save: bytes in IN,
-.ifdef AUXHEAP
+.ifdef RAMBUILD
 OCOL    = LOWV + 3                      ; (the row's length so far, and
                                         ; the ROM's CAPCOL, in aux memory,
                                         ; with it: SAVOUT)
@@ -3581,12 +3576,12 @@ SPP     = LOWV + 76                     ; goes, where this one goes, its
 SPS     = LOWV + 78                     ; size, the page of its end + 2,
 SPE     = LOWV + 80
 SHO     = LOWV + 81                     ; and how far it moves
-LOWLEN  = 83                            ; (LOWV + 3 (AUXHEAP: OCOL), 4, 24, 56, 58, 61, 63 to 66,
+LOWLEN  = 83                            ; (LOWV + 3 (RAMBUILD: OCOL), 4, 24, 56, 58, 61, 63 to 66,
                                         ; 72 and 73 are free)
                 .assert LOWV + LOWLEN <= DSLOT, error, "LOWV"
 NPAGES          = >RUN                  ; (no block is at RUN or above)
-BLKLO           = $2000                 ; (AUXHEAP) the lowest block's
-BOUNCE          = $1400                 ; (AUXHEAP) main memory for the
+BLKLO           = $2000                 ; (RAMBUILD) the lowest block's
+BOUNCE          = $1400                 ; (RAMBUILD) main memory for the
 BOUNCEL         = $0C00                 ; heap's bytes on their way to or
                                         ; from ProDOS, and gr's string
                                         ; shapes (up to $1FFF, below the

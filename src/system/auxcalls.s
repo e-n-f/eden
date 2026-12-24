@@ -1,6 +1,6 @@
-; The RAM build with its heap in aux memory (AUXHEAP; system.s includes
-; this): how EDEN.SYSTEM, in main memory, calls the language, which runs
-; with aux memory switched in (src/lang/ramio.s).
+; The RAM build's calls from EDEN.SYSTEM into the language (RAMBUILD
+; only; system.s includes this): EDEN.SYSTEM runs in main memory, and the
+; language with aux memory switched in (src/lang/ramio.s).
 ;
 ; rom.inc names the language's routines with L_ before them (romsyms.py
 ; --prefix).  Each that EDEN.SYSTEM calls from main memory gets a thunk

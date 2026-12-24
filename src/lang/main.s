@@ -336,7 +336,7 @@ EMPTY:          stz     VSP
 ; (EDEN.SYSTEM's FAIL, system.s, does the same for ProDOS's errors,
 ; ending with MSGERROR and EDERR as this does.)
 ERROR:          cld
-.ifdef AUXHEAP
+.ifdef RAMBUILD
                 jsr     TOAUX           ; (the language's memory: ramio.s)
 .else
                 sta     CLRCXROM        ; (a math handler may have been

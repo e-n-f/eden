@@ -38,7 +38,7 @@ M1      = $96                           ; mantissa (3 bytes)
 ; floats.  They are all in one page, FPAGE, the resident part's first
 ; (system.s includes this file first): the helpers below take only a
 ; float's low byte, in A (or X), and supply the page themselves.
-.ifdef AUXHEAP
+.ifdef RAMBUILD
 FPAGE   = >FLOATS                       ; (the first page of MIRROR)
 .else
 FPAGE   = >RUN

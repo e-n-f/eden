@@ -63,13 +63,10 @@ RAMGO:          lda     RAMDEV
                 sta     FWT,x
                 lda     RAMMAINIMG + $100,x
                 sta     FWT + $100,x
-.ifdef AUXHEAP
                 lda     RAMMAINIMG + $200,x
                 sta     FWT + $200,x
-.endif
                 inx
                 bne     @main
-.ifdef AUXHEAP
                 sta     RAMWRTON        ; and the same to aux memory (the
 @aux:           lda     RAMMAINIMG,x    ; language's world: ramio.s)
                 sta     FWT,x
@@ -86,7 +83,6 @@ RAMGO:          lda     RAMDEV
                 sta     SOFTEV + 1
                 eor     #$A5
                 sta     PWREDUP
-.endif
                 tsx                     ; ProDOS's stack, for MLIX
                 stx     MAINSP
 ; The language, into the aux language card: the ROM read, the card's
@@ -123,12 +119,8 @@ RAMGO:          lda     RAMDEV
                 lda     #>SCREEN
                 sta     CSW + 1
                 sta     LCBANK1         ; the card's RAM, read only
-.ifdef AUXHEAP
                 jmp     AUXGO           ; (ramio.s: aux memory in, and the
                                         ; language started)
-.else
-                jmp     COLDOS
-.endif
 
 ; Copy Y pages from A (low), X to @dst's page, which starts at $D000
 ; and goes on from where the last copy ended.  (Self-modifying, so as to
@@ -153,10 +145,5 @@ LCEIMG:         .incbin "part.lce"
 LCELEN          = * - LCEIMG
                 .assert LCELEN <= $1FFA, error, "LCE"
 RAMMAINIMG:     .incbin "part.main"
-.ifdef AUXHEAP
                 .res    $300 - (* - RAMMAINIMG) ; (3 pages: @main copies
                                         ; them all)
-.else
-                .res    $200 - (* - RAMMAINIMG) ; (2 pages: @main copies
-                                        ; them all)
-.endif

@@ -50,17 +50,13 @@ IN      = $0200                         ; GETLN's input buffer: the row
 ; The firmware's routines that the language and EDEN.SYSTEM call.  In
 ; the ROM build each is the routine itself.  In the RAM build (RAMBUILD:
 ; the language in the aux language card, for a stock ROM) each is a
-; trampoline in main memory, FWT + 10 * its number (ramio.s), that
+; trampoline in main memory, FWT + FWSTEP * its number (ramio.s), that
 ; switches the language card to the ROM, calls the routine, and switches
 ; back: with the language card's RAM in, $D000-$FFFF is the language.
 ; FW_name is always the routine's own address.
-.ifdef AUXHEAP
-FWT     = $BC00                         ; (RAMBUILD) the trampolines
+FWT     = $BC00                         ; (RAMBUILD) the trampolines (ram.cfg's
+                                        ; MAIN)
 FWSTEP  = 13                            ; (each one's length: ramio.s)
-.else
-FWT     = $BD00
-FWSTEP  = 10
-.endif
 .macro  FWENTRY name, addr, num
         .ident(.concat("FW_", .string(name))) = addr
 .ifdef RAMBUILD
@@ -350,9 +346,9 @@ GVEC    = GS + 2                        ; what to do with each value
 WVEC    = GVEC + 2                      ; and each object in the heap;
 GT      = WVEC + 2                      ; and scratch (2 bytes)
 HEAPLO  = $1F00                         ; the heap, upwards from here
-.ifdef AUXHEAP
+.ifdef RAMBUILD
 VSTOP   = FWT                           ; value stack, downwards from here
-                                        ; (AUXHEAP: below ramio.s's code)
+                                        ; (RAMBUILD: below ramio.s's code)
 .else
 VSTOP   = $C000                         ; value stack, downwards from here
 .endif

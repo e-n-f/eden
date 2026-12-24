@@ -18,16 +18,15 @@ ROMS=${EDEN_TESTROMS:-build/mame}
 # the RAM build's EDEN.SYSTEM is bigger and takes longer).
 BOOT=${EDEN_TESTBOOT:-10}
 # EDEN_TESTRAM: set when testing the RAM build (make testram), whose heap
-# is 2 pages shorter (a few results that show the heap's layout differ).
+# is laid out differently (a few results that show its layout differ).
 RAMB=${EDEN_TESTRAM:-}
 if [ -n "$RAMB" ]; then HEAPEND=71; else HEAPEND=152; fi
 # The tests of the ROM alone, without EDEN.SYSTEM (or its memory use):
 # not for the RAM build, which is always on its disk.
 NODISK="string methods|collector, more than 24K|the mark stack overflows|os without a disk|gr without a disk"
-# EDEN_TESTAUX: set too for the RAM build with its heap in aux memory
-# (make testramaux), whose memory blocks and file buffers are never in the
-# heap: not the tests of how the heap makes room for them.
-AUXB=${EDEN_TESTAUX:-}
+# Nor, in the RAM build, whose memory blocks and file buffers are never
+# in its heap (which is aux memory), the tests of how the heap makes room
+# for them.
 INHEAP="os.bload moves its own file's buffer|memory blocks in the heap|memory blocks move objects|memory blocks step over blocks"
 
 screen() {
@@ -57,7 +56,7 @@ skipped() {
     if [ -n "$RAMB" ] && printf "%s\n" "$NODISK" | tr '|' '\n' | grep -qxF "$1"; then
         echo "SKIP: $1 (the ROM without a disk)"; return 0
     fi
-    if [ -n "$AUXB" ] && printf "%s\n" "$INHEAP" | tr '|' '\n' | grep -qxF "$1"; then
+    if [ -n "$RAMB" ] && printf "%s\n" "$INHEAP" | tr '|' '\n' | grep -qxF "$1"; then
         echo "SKIP: $1 (blocks aren't in the aux heap)"; return 0
     fi
     return 1
@@ -1963,11 +1962,6 @@ checktail "editor, long entries, ctrl-e" 'let f = () => {LBRACE}\n{WAIT}let s = 
 '>f()
 120820' 4
 
-# The cursor on an empty row reads as nothing with the ROM's flashing
-# cursor, but as the stock ROM's checkerboard ($7F) in the RAM build
-# (not with its heap in aux memory, which reads the screen as the ROM
-# does).
-if [ -n "$RAMB" ] && [ -z "$AUXB" ]; then CURSOR="+  $(printf '\177')"; else CURSOR="+"; fi
 # Return in the middle of a full screen: the rows below move down (the
 # last goes below the screen), and the cursor's row stays where it is.
 # (Then Up, onto the empty row: the flashing cursor shows as a space, so
@@ -1985,7 +1979,7 @@ checktail "editor, long entries, splitting" 'let s = 0\n{WAIT}{LBRACE} s += 100\
 +  s += 13
 +  s += 14
 +  s += 15
-'"$CURSOR"'
++
 +  s += 16
 +  s += 17
 +  s += 18

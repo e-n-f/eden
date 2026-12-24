@@ -514,8 +514,8 @@ GXDRAW:         lda     #$80
 @fcerr:         jmp     FCERR           ; (for branches)
 @str:           jsr     VIEWR0          ; a string: SA, SAL
                 JCS     TYPERR
-.ifdef AUXHEAP
-; (AUXHEAP: a string is in aux memory, which DRAW1 can't read: a copy
+.ifdef RAMBUILD
+; (RAMBUILD: a string is in aux memory, which DRAW1 can't read: a copy
 ; of it in main memory, at SHBUF, whole pages of it.)
                 lda     SAL + 1
                 cmp     #>SHBUFL
@@ -696,7 +696,7 @@ EA4     = 28                            ; a, as 32 bits: then u
 EONE    = 32                            ; 1 and 2, for ESTEPS's counts
 ETWO    = 33
 EV      = MSTK
-SHBUF   = BOUNCE                        ; (AUXHEAP) a string shape's copy
+SHBUF   = BOUNCE                        ; (RAMBUILD) a string shape's copy
 SHBUFL  = BOUNCEL                       ; (system.s)
 EY      = EV + 34                       ; y
 EVZERO  = 35                            ; (GELL2 zeroes EV up to here)

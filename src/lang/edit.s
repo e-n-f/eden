@@ -71,11 +71,11 @@ XBEQ    = $F0                           ; the branch opcodes, for XB
 XBNE    = $D0
 XBCC    = $90
 XBCS    = $B0
-; The screen's memory, from here (AUXHEAP: main memory's, while the
+; The screen's memory, from here (RAMBUILD: main memory's, while the
 ; language runs with aux memory in; this code is in the language card,
 ; which RAMRD and RAMWRT don't change).  SLDA keeps the flags LDA gives.
 .macro  SLDA    ptr
-.ifdef AUXHEAP
+.ifdef RAMBUILD
                 sta     RAMRDOFF
                 lda     (ptr),y
                 sta     RAMRDON
@@ -84,7 +84,7 @@ XBCS    = $B0
 .endif
 .endmacro
 .macro  SSTA    ptr
-.ifdef AUXHEAP
+.ifdef RAMBUILD
                 sta     RAMWRTOFF
                 sta     (ptr),y
                 sta     RAMWRTON
@@ -424,7 +424,7 @@ ECLR:           jsr     BASCALC
                 dey
                 bne     @c
                 txa
-.ifdef AUXHEAP
+.ifdef RAMBUILD
                 SSTA    BASL            ; column 0 (Y is 0)
 .else
                 sta     (BASL)          ; column 0
@@ -568,7 +568,7 @@ EPRE:           dec     CV              ; (it printed nothing: ERUNIT)
                 beq     EPREOK          ; starts with '+'
                 txa
                 jsr     BASCALC
-.ifdef AUXHEAP
+.ifdef RAMBUILD
                 ldy     #0
                 SLDA    BASL
 .else

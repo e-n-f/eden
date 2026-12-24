@@ -186,12 +186,12 @@ CWRITE:         lda     #0
 ; line into IN, with X its length; STRIP ends it with a zero and clears
 ; the characters' top bits.
 CINPUT:         jsr     GETLN1
-.ifdef AUXHEAP
+.ifdef RAMBUILD
                 jsr     INMAIN          ; (GETLN1's IN is main memory's)
 .endif
                 jsr     STRIP
                 txa                     ; (X: the length)
-.ifdef AUXHEAP
+.ifdef RAMBUILD
 ; IN = main memory's IN (the language runs with aux memory in; this code
 ; is in the language card, which RAMRD doesn't change).  Keeps A and X.
         .pushseg
@@ -632,8 +632,8 @@ TYPERR1:        jmp     TYPERR
 ; code in RAM, which may call ProDOS, whose drivers need the slots'
 ; ROMs.)  ERROR switches the internal ROM out too.  DOMCALL (lists.s)
 ; calls this.
-.ifdef AUXHEAP
-; (AUXHEAP: a handler from $0400 to $BFFF is EDEN.SYSTEM's, in main
+.ifdef RAMBUILD
+; (RAMBUILD: a handler from $0400 to $BFFF is EDEN.SYSTEM's, in main
 ; memory: it runs with main memory switched in, ramio.s.  Page 3's,
 ; SIDXHK, goes to EDEN.SYSTEM's code in both memories.)
 MCALL:          lda     MH + 1
@@ -694,7 +694,7 @@ HPOKE:          lda     #1              ; the byte
                 pha
                 jsr     ARGINT0         ; R1 = the address
                 pla
-.ifdef AUXHEAP
+.ifdef RAMBUILD
                 sta     RAMWRTOFF       ; (main memory: ramio.s)
                 sta     (R1 + 1)
                 sta     RAMWRTON

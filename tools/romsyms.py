@@ -8,7 +8,7 @@ equates for the .system file (src/system), which calls into the ROM.
 Only addresses in ROM ($C100 up), or in the RAM build's main memory
 part ($BC00-$BEFF), are kept, and names that a DEFS file
 (src/lang/zp.s, src/lang/defs.s) already defines are left out.
-With --prefix (the RAM build with its heap in aux memory), the names of
+With --prefix (the RAM build), the names of
 addresses in the language card get P before them, so that the .system
 file can give the plain names to its own routines that call them
 (src/system/auxcalls.s).

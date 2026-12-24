@@ -26,19 +26,16 @@
 ; (ROMIN, LCBANK1, RDLCRAM, ALTZPOFF and ALTZPON: zp.s)
 
 ; The trampolines: firmware routine number N (zp.s, FWENTRY) at FWT +
-; FWSTEP N.  (AUXHEAP: through FWMAIN, with main memory in, as the
-; screen is main memory's, but for MOVE, which moves the language's own
-; memory.)
+; FWSTEP N, through FWMAIN, with main memory in, as the screen is main
+; memory's (but for MOVE, which moves the language's own memory).
 .macro  FWT_    name, num, own
         .assert * = FWT + FWSTEP * (num), error, "FWT"
-.ifdef AUXHEAP
 .ifblank own
         jsr     FWMAIN
 .else
         nop
         nop
         nop
-.endif
 .endif
         sta     ROMIN
         jsr     .ident(.concat("FW_", .string(name)))
@@ -69,7 +66,6 @@
         FWT_    WAIT,    21
         .assert * = FWT + FWSTEP * FWN, error, "FWN"
 
-.ifdef AUXHEAP
 ; A trampoline's first step (JSR FWMAIN): the rest of it (the firmware's
 ; routine) runs with main memory in, and returns to FWBACK, which puts
 ; back the memory that was in.  That is kept on the stack, which both
@@ -119,37 +115,32 @@ FWBACK:         php
                 plp
                 plp
                 rts
-.endif
 
 ; CSW while MEASURE measures (listing.s), in place of LCOUNT: the
 ; Monitor's routines (PRBYTE for a string's \xHH, PRBL2 for an indent)
 ; reach it with the ROM in.  It counts down MLIM, in zero page, which
 ; both share, as LCOUNT does; at none, the text doesn't fit: MNOFIT, with
-; the language card's RAM (and with AUXHEAP, aux memory) in, as the
+; the language card's RAM and aux memory in, as the
 ; language needs, goes back to MEASURE with the 6502 stack reset.  (This
 ; code is in both memories, so switching RAMRD here is safe.)  Keeps A, X
 ; and Y.
 MCOUNT:         dec     MLIM
                 bne     @rts
-.ifdef AUXHEAP
                 sta     RAMRDON
                 sta     RAMWRTON
-.endif
                 sta     LCBANK1
                 jmp     MNOFIT
 @rts:           rts
 
-; CSW for the screen: the Monitor's COUT1, in the ROM.  (AUXHEAP: with
-; main memory in, as the screen is main memory's.)
+; CSW for the screen: the Monitor's COUT1, in the ROM, with main memory
+; in, as the screen is main memory's.
 SCREEN:
-.ifdef AUXHEAP
                 bit     RDRAMRD
                 bpl     SCREEN1
                 jsr     TOMAIN
                 jsr     SCREEN1
                 jmp     TOAUX
 SCREEN1:
-.endif
                 bit     RDLCRAM
                 bpl     @rom            ; (the ROM is in already)
                 sta     ROMIN
@@ -158,7 +149,6 @@ SCREEN1:
                 rts
 @rom:           jmp     COUT1
 
-.ifdef AUXHEAP
 ; EDEN.SYSTEM runs with RAMRD and RAMWRT off, in main memory, and the
 ; language with them on (below): each calls the other through these.
 ; (Called from main memory, TOAUX returns to the aux copy of its caller,
@@ -180,19 +170,16 @@ MAINW:          bit     RDRAMRD
                 jsr     @go
                 jmp     TOAUX
 @go:            jmp     (MNTGT)
-.endif
 
-; CSW for a routine in the language card (LCTGT: to.str's capture).  (With
-; AUXHEAP, with aux memory switched in, as the language runs.)
+; CSW for a routine in the language card (LCTGT: to.str's capture), with
+; aux memory switched in, as the language runs.
 LCWRAP:
-.ifdef AUXHEAP
                 bit     RDRAMRD
                 bmi     @aux            ; (aux's already)
                 jsr     TOAUX
                 jsr     @aux
                 jmp     TOMAIN
 @aux:
-.endif
                 bit     RDLCRAM
                 bmi     @go             ; (the RAM is in already)
                 sta     LCBANK1
@@ -206,14 +193,12 @@ LCWRAP:
 ; own entry when it is first called; that becomes SLTGT, and CSW comes
 ; back here.
 SLOTW:
-.ifdef AUXHEAP
                 bit     RDRAMRD         ; (with main memory in, as the
                 bpl     SLOTW1          ; card may use the screen's)
                 jsr     TOMAIN
                 jsr     SLOTW1
                 jmp     TOAUX
 SLOTW1:
-.endif
                 pha
                 bit     RDLCRAM
                 bpl     @rom
@@ -228,7 +213,6 @@ SLOTW1:
                 lda     CSW + 1
                 cmp     #>SLOTW
                 beq     @ok             ; (not changed)
-.ifdef AUXHEAP
                 phx
                 phy
                 tax
@@ -237,11 +221,6 @@ SLOTW1:
                 jsr     SETTGT
                 ply
                 plx
-.else
-                sta     SLTGT + 1
-                lda     CSW
-                sta     SLTGT
-.endif
                 lda     #<SLOTW
                 sta     CSW
                 lda     #>SLOTW
@@ -252,12 +231,11 @@ SLOTW1:
 
 ; For SETCSW (pkgs.s): A (low), X = an output routine; gives what CSW
 ; points at for it: a routine in the language card through LCWRAP, a
-; card's through SLOTW, one in main memory as it is (AUXHEAP: through
-; MAINW, but for this code's own).
+; card's through SLOTW, one in main memory through MAINW (but this
+; code's own as it is).
 CSWWRAP:        cpx     #$D0
                 bcs     @lc
                 cpx     #$C1
-.ifdef AUXHEAP
                 bcs     @slot
                 cpx     #>FWT
                 bcs     @rts            ; (this code's)
@@ -268,11 +246,6 @@ CSWWRAP:        cpx     #$D0
                 rts
 @slot:          ldy     #SLTGT - TGTS
                 jsr     SETTGT
-.else
-                bcc     @rts            ; (main memory)
-                sta     SLTGT
-                stx     SLTGT + 1
-.endif
                 lda     #<SLOTW
                 ldx     #>SLOTW
                 rts
@@ -321,35 +294,26 @@ MLIX:           pla                     ; the return address: the JSR's
 
 ; hw.peek and hw.call (pkgs.s): with the ROM in, as under Applesoft, so
 ; that $D000-$FFFF is the ROM, and machine code can call the Monitor.
-; (With AUXHEAP, main memory too, where memory blocks are: machine code
-; runs as it would without Eden.  hw.poke writes main memory, pkgs.s.)
+; Main memory too, where memory blocks are: machine code runs as it
+; would without Eden.  (hw.poke writes main memory, pkgs.s.)
 ROMPEEK:        sta     ROMIN
-.ifdef AUXHEAP
                 sta     RAMRDOFF
                 lda     (R1 + 1)
                 sta     RAMRDON
-.else
-                lda     (R1 + 1)
-.endif
                 sta     LCBANK1         ; (no change to the flags)
                 rts
 ROMCALL:        sta     ROMIN
-.ifdef AUXHEAP
                 jsr     TOMAIN
                 jsr     @go
                 jsr     TOAUX
-.else
-                jsr     @go
-.endif
                 sta     LCBANK1
                 rts
 @go:            jmp     (R1 + 1)
 
 ; Reset (SOFTEV): the //e switches ALTZP off and the language card to the
 ; ROM; switch them back, and go to the prompt.
-.ifdef AUXHEAP
-; With AUXHEAP the language runs with RAMRD and RAMWRT on: its data, the
-; heap and the value stack are aux memory.  The screen is main memory's
+; The language runs with RAMRD and RAMWRT on: its data, the heap and
+; the value stack are aux memory.  The screen is main memory's
 ; (80STORE is off, so that PAGE2 shows page 2): what uses it runs with
 ; main memory in (FWMAIN, SCREEN, SLOTW, and the editor's own, edit.s).
 ; This code is in both main and aux memory (the loader puts it in both),
@@ -367,18 +331,12 @@ AUXGO:          sta     STOR80OFF
                 sta     RAMRDON
                 sta     RAMWRTON
                 jmp     COLDOS
-.else
-RESETV:         sta     ALTZPON
-                sta     LCBANK1
-                jmp     WARM
-.endif
 
 AUXSP:          .byte   0
 MAINSP:         .byte   0               ; (the loader sets it)
 LCTGT:          .word   0
-TGTS:                                   ; (AUXHEAP: SETTGT's)
+TGTS:                                   ; (SETTGT's)
 SLTGT:          .word   0
-.ifdef AUXHEAP
 MNTGT:          .word   0
 
 ; Target Y (SLTGT or MNTGT, less TGTS) = A (low), X, in both main and
@@ -403,4 +361,3 @@ SETTGT:         pha
                 sta     TGTS + 1,y
                 pla
                 rts
-.endif
