@@ -941,8 +941,11 @@ and the value stack through helpers in `MIRROR` (`AUXLDA`: `RDMP`,
 `RDSA`, `RDVSP` and the like, which switch `RAMRD` on for one `LDA`) and
 writes them with `RAMWRT` on around each `STA` (`AUXSTA`). Strings made
 from main memory go to aux memory's `IN` first (`INSTR`), and the heap's
-bytes go to and from ProDOS, and to `gr`'s shape routines, through
-`BOUNCE`, 3K of main memory. `os.save`'s row count is main memory's,
+bytes go to and from ProDOS through `BOUNCE`, 3K of main memory, 3K at
+a time. A string's shape table stays where it is: `draw` and `xdraw`
+copy the one shape to be drawn to `BOUNCE` (`SHCOPY`), as a table of one
+shape, so a table of any length works, and only a shape of 3K or more
+doesn't. `os.save`'s row count is main memory's,
 copied to the language's `CAPCOL` as it goes, as the printer breaks
 rows by it.
 

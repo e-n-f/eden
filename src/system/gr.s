@@ -515,32 +515,8 @@ GXDRAW:         lda     #$80
 @str:           jsr     VIEWR0          ; a string: SA, SAL
                 JCS     TYPERR
 .ifdef RAMBUILD
-; (RAMBUILD: a string is in aux memory, which DRAW1 can't read: a copy
-; of it in main memory, at SHBUF, whole pages of it.)
-                lda     SAL + 1
-                cmp     #>SHBUFL
-                bcs     @fcerr
-                lda     SA
-                sta     HP
-                lda     SA + 1
-                sta     HP + 1
-                stz     RP
-                lda     #>SHBUF
-                sta     RP + 1
-                sta     SA + 1
-                stz     SA
-                ldx     SAL + 1         ; EL = its pages
-                lda     SAL
-                beq     @pg
-                inx
-@pg:            stx     EL
-@copy:          ldy     #0              ; (256 bytes)
-                ldx     #$80            ; (from aux memory)
-                jsr     XCOPY
-                inc     HP + 1
-                inc     RP + 1
-                dec     EL
-                bne     @copy
+                jsr     SHCOPY          ; (RAMBUILD) shape n, to main
+                                        ; memory
 .endif
 @tab:           lda     SA
                 sta     SHAPEL
@@ -590,6 +566,97 @@ GXDRAW:         lda     #$80
                 jsr     GKEEP
                 lda     COLLSN          ; R0 = the collision count
                 jmp     BYTER0
+
+.ifdef RAMBUILD
+; (RAMBUILD) SA, SAL = a string, in aux memory, which DRAW1 can't
+; read: shape GSHAPE of it alone is copied to main memory, at SHBUF, as
+; a table of one shape (its count, 1, a byte, its offset, 4, and the
+; shape, to its 0), and SA, SAL and GSHAPE become that table and shape
+; 1.  The string is checked first, as @tab checks a table, and the shape
+; copied to its 0, past the table's end if it has none, as DRAW1 would
+; read it.  A bad n or table, or a shape longer than SHBUF, is an error.
+; (In MIRROR: the resident part is full.)
+        MIRROR_ON
+SHCOPY:
+                stz     EH              ; EL/EH = 2n
+                lda     GSHAPE
+                asl     a
+                rol     EH
+                sta     EL
+                ora     #1              ; 2n + 1 below the length?
+                cmp     SAL
+                lda     EH
+                sbc     SAL + 1
+                bcs     @err
+                ldy     #0              ; the count: n at most
+                LDASA
+                cmp     GSHAPE
+                bcc     @err
+                clc                     ; PTR1 = the table + 2n
+                lda     SA
+                adc     EL
+                sta     PTR1
+                lda     SA + 1
+                adc     EH
+                sta     PTR1 + 1
+                jsr     RDPTR1          ; EL/EH = the offset (Y is 0)
+                sta     EL
+                iny
+                jsr     RDPTR1
+                sta     EH
+                lda     EL              ; below the length?
+                cmp     SAL
+                lda     EH
+                sbc     SAL + 1
+                bcs     @err
+                clc                     ; PTR1 = the shape
+                lda     SA
+                adc     EL
+                sta     PTR1
+                lda     SA + 1
+                adc     EH
+                sta     PTR1 + 1
+                lda     #<(SHBUF + 4)   ; RP: where the next byte goes
+                sta     RP
+                lda     #>(SHBUF + 4)
+                sta     RP + 1
+                ldy     #0
+@copy:          lda     RP + 1          ; (no room for it: too long)
+                cmp     #>(SHBUF + SHBUFL)
+                bcs     @err
+                jsr     RDPTR1
+                sta     (RP)
+                beq     @end            ; the shape's 0
+                inc     PTR1
+                bne     @next
+                inc     PTR1 + 1
+@next:          inc     RP
+                bne     @copy
+                inc     RP + 1
+                bra     @copy
+@err:           jmp     FCERR
+@end:           lda     #1              ; the header: shape 1 of 1, at 4
+                sta     SHBUF
+                sta     GSHAPE
+                stz     SHBUF + 1
+                lda     #4
+                sta     SHBUF + 2
+                stz     SHBUF + 3
+                stz     SA              ; SA, SAL = it, to the 0 (<SHBUF
+                lda     #>SHBUF         ; is 0)
+                sta     SA + 1
+                sec                     ; (the 0 too)
+                lda     RP
+                adc     #0
+                sta     SAL
+                lda     RP + 1
+                adc     #0
+                sec
+                sbc     #>SHBUF
+                sta     SAL + 1
+                rts
+        MIRROR_OFF
+.endif
 
 ; X0L/X0H, Y0 = the point of the current dot (HBASL/HBASH, HNDX, HMASK),
 ; which DRAW1 moves without keeping its x and y.  The inverse
@@ -696,7 +763,7 @@ EA4     = 28                            ; a, as 32 bits: then u
 EONE    = 32                            ; 1 and 2, for ESTEPS's counts
 ETWO    = 33
 EV      = MSTK
-SHBUF   = BOUNCE                        ; (RAMBUILD) a string shape's copy
+SHBUF   = BOUNCE                        ; (RAMBUILD) a string's shape's copy
 SHBUFL  = BOUNCEL                       ; (system.s)
 EY      = EV + 34                       ; y
 EVZERO  = 35                            ; (GELL2 zeroes EV up to here)

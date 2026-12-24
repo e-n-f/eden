@@ -3462,6 +3462,42 @@ gr.draw(g,d,1,5)
 >gr.draw(g,d,1,5)
 ?arg count error' 6
 
+# A string table of any length (in the RAM build, only the shape drawn
+# is copied to main memory): shape 2 of 4K, past 4K into it, draws as
+# the same shape in a short table, and gives the same count.
+check "a long table of shapes" 'let g=gr.page(1)
+{WAIT6}gr.clear(g)
+{WAIT6}let t="\x12\x3F\x20\x64\x2D"
+t+="\x15\x36\x1E\x07\x00"
+let p="xxxxxxxx"
+for (let i=0;i<9;i+=1) {LBRACE}p+=p{RBRACE}
+{WAIT6}let s="\x02\x00\x06\x00\x08\x10"
+s+="\x2D\x00"+p+t
+{WAIT6}let u="\x01\x00\x04\x00"+t
+let x=(s,n)=>gr.xdraw(g,s,n,9,50)
+let f=(s,n)=>[x(s,n),g.x,g.y,x(s,n)]
+[s.length(),f(s,2),f(u,1)]
+gr.xdraw(g,s,3)
+' \
+'>let g=gr.page(1)
+>gr.clear(g)
+>let t="\x12\x3F\x20\x64\x2D"
+>t+="\x15\x36\x1E\x07\x00"
+>let p="xxxxxxxx"
+>for (let i=0;i<9;i+=1) {p+=p}
+>let s="\x02\x00\x06\x00\x08\x10"
+>s+="\x2D\x00"+p+t
+>let u="\x01\x00\x04\x00"+t
+>let x=(s,n)=>gr.xdraw(g,s,n,9,50)
+>let f=(s,n)=>[x(s,n),g.x,g.y,x(s,n)]
+>[s.length(),f(s,2),f(u,1)]
+[4114,
+  [12, 9, 52, 0],
+  [12, 9, 52, 0]
+]
+>gr.xdraw(g,s,3)
+?bad quantity error' 6
+
 # g.rot and g.scale are used when draw isn't given rot and scale (as
 # ROT= and SCALE= are kept); given, the arguments win.  os.read and
 # os.write take a slot, 0 to 7 but 3, in place of a path, and os.read
