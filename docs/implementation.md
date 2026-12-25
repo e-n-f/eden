@@ -63,7 +63,8 @@ Eden takes over:
   mini-assembler, the cassette routines and the self-test are gone:
   $C34A, $C4C8–$C7FF, $C800, $C84A, $C9A8, $CE1F, $CED4 and
   $CF37–$CFFE. They hold the collector, most of `math`, the
-  `length` and `pop` methods and a list's `indexOf`, and the `to.str`, `join` and
+  `length` and `pop` methods and a list's `indexOf`, the entries of `gr`'s
+  lo-res handlers that take numbers (`lores.s`), and the `to.str`, `join` and
   `con.home` handlers and what only `join` uses (`TSTRP`,
   `LJOIN`, `CHOME`, `PRJOIN`): their output only ever goes to the capture, never
   to a card's ROM, which this one hides while it is in. This ROM is visible at $C100–$CFFF only
@@ -94,10 +95,10 @@ From the linker's map (`build/eden.map`):
 
 | Where | Used | Free |
 |---|---|---|
-| $D000–$F7FF (with the entry points at $E000) | 10,217 | 23 |
-| The internal $Cxxx ROM: the collector, most of `math`, `length`, `pop`, and some package handlers | 1,215 | 89 |
-| The Monitor's and the disassembler's free blocks: the editor and more | 493 | 9 |
-| **All** | **11,925** | **121** |
+| $D000–$F7FF (with the entry points at $E000) | 10,237 | 3 |
+| The internal $Cxxx ROM: the collector, most of `math`, `length`, `pop`, and some package handlers | 1,298 | 6 |
+| The Monitor's and the disassembler's free blocks: the editor and more | 491 | 11 |
+| **All** | **12,026** | **20** |
 
 The floating point is about 2,400 bytes of it. `docs/reference.md`
 ("What each feature costs") estimates what each feature costs, and
@@ -112,7 +113,7 @@ not. `src/lang/zp.s` has every address, with comments.
 |---|---|
 | $00–$01 | The collector's mark stack pointer (`GSP`): the Monitor uses these only while it boots |
 | $02–$14 | The interpreter: the value registers `R0`–`R2`, `SKIPN`, `math.rnd`'s state (`RNDS`, $0C–$0D), `TOKP`, `IV`; the collector's `GV` |
-| $15–$1F | EDEN.SYSTEM's `gr` |
+| $15–$1F | `gr`: the ROM's lo-res (`LOX`, `LOY`, a line's state and `LONX`, $15–$1C), and EDEN.SYSTEM's; neither keeps anything there between calls |
 | $20–$4F | The Monitor. ProDOS uses $3A–$4F as scratch, so nothing kept between calls may be there. The collector borrows A1–A4 ($3C–$43) and $4C–$4D, and `gr` uses $26–$27 as Applesoft does |
 | $50–$87 | The interpreter (Applesoft's old zero page): `ENV`, `FENV`, the method and loop state, `HEAPLIM` and `VSFLR` ($85, $86: the heap's and the value stack's limits at memory blocks), `LISTV` and `LISTK`; the running code (`CODEBV`, `CODEBLK`, `FRAMEV`) at $60–$62 and $65–$66; the collector's `GTAG` and `GQ` at $67–$69 and `fp.s`'s `INDEX` at $5E. EDEN.SYSTEM's `MP` (a memory block, or its heap walk) and `HP` (its hooks' pointer) at $88–$8B. The editor's `ENA` and `ENB` at $8E–$8F (and the lister's `LDEP` and `LBLK` at $EB–$EC, `LHB` at $6F and `LHF` at $F6). `JOINF` at $54 (bit 7 set while `to.str`'s capture is `join`'s). `LROWS` at $59 and `CODEPG` at $5B. `MSP` at $5A, the stack pointer of the lister's `MEASURE` (and its `MLIM` at $BC), and `QCNT` at $63, `PRQSTR`'s count of the characters before it asks `QSPLIT`. A few bytes are free ($64, and $EA elsewhere; EDEN.SYSTEM uses $8C–$8D) |
 | $90–$AD | The floating point (`fp.s`); $A0, $A2, $AA and $AB in it are free |
@@ -469,10 +470,10 @@ value is a constant, so `let con = 1` is a syntax error and no dict is
 built for a package. `con.print(x)` is a method call on the constant
 `con`: `DOMCALL` finds the package's table through `PKGRAM` in page 3,
 which `COLD` copies from the ROM's `PKGTABS` and EDEN.SYSTEM replaces
-with its own. The ROM's entry for `gr` points at an empty table, and
-its `os` table has only `os.new` (`OSTABR`; EDEN.SYSTEM's has it too,
-with the ROM's handler), so without the disk their other functions are
-unknown name errors. A
+with its own. The ROM's `gr` table has only lo-res (`GRTABR`, `lores.s`),
+and its `os` table only `os.new` (`OSTABR`); EDEN.SYSTEM's tables have
+them too, with the ROM's handlers, so without the disk the other
+functions are unknown name errors. A
 handler (`MCALL`) gets the number of arguments (already checked against
 the table) and the arguments on the value stack, and leaves its result
 in `R0`. A package function isn't a value: `con.print` without a call
@@ -813,8 +814,13 @@ can be.
 
 **`gr`** (`gr.s`): hi-res is Wozniak's routines from the Programmer's
 Aid #1 manual, with a faster clear and `DRAW` and `XDRAW` sharing their
-start; lo-res is the Monitor's `PLOT` and `SCRN`. Lines, hi-res and
-lo-res, are one walk (`GLINE`), in place of Woz's `HLIN`, which moves
+start; lo-res is the Monitor's `PLOT` and `SCRN`, and but for `gr.oval`
+is the ROM's (`lores.s`, which plain Eden has too): its lines (`LOLINE`)
+are the same walk as `GLINE`, below, with bytes for lo-res's small
+numbers. Its handlers that take numbers start in the internal $Cxxx
+ROM, so that `MCALL` switches it in for the whole call and `FLOOR`
+(which is there) can floor float coordinates as `gr.s`'s do. Hi-res
+lines are one walk (`GLINE`), in place of Woz's `HLIN`, which moves
 only across or only up or down at each step and so plots a dot at each
 corner. `GLINE` is Bresenham's for any direction at once, as Alois
 Zingl's is: from the deltas and one error term it decides before each
@@ -843,7 +849,7 @@ only, so its x and y at the end are worked out from those (`HWHERE`,
 the inverse of `HPOSN`). The keys
 are looked up with `GETC`, the names being kept in EDEN.SYSTEM as the
 code keeps them, as `TG_NAME` values. `gr.show()` for page 1,
-`gr.lores()` and `con.text()` (in the ROM: the Monitor's `SETTXT`) set the text window as Applesoft does and
+`gr.lores()` (in the ROM: the Monitor's `SETGR`, as GR) and `con.text()` (the Monitor's `SETTXT`) set the text window as Applesoft does and
 put the cursor on the bottom row, so the editor works in the four rows
 of text. A shape is found in its table in place, a string or a block,
 after the arguments that could allocate (and so move a string) are

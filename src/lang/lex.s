@@ -488,11 +488,9 @@ KWTAB:          .byte   "true", N_TRUE
                 .byte   "continue", T_CONTINUE
                 .byte   "return", T_RETURN
                 .assert T_RETURN < 'a' && T_CONTINUE < 'a' && N_GR < 'a', error, "KWTAB's tokens"
-; The 0 that ends KWTAB.  As a table of names, it is an empty one: the
-; package table of a package that has no functions (PKGTABS, pkgs.s, for
-; os and gr without EDEN.SYSTEM); and as a name, the empty name that
-; SCOPEOUT (stmt.s) points a hidden local at, so that it can't be found.
-NOTAB:          .byte   0               ; (also an empty package table)
+; The 0 that ends KWTAB: as a name, the empty name that SCOPEOUT
+; (stmt.s) points a hidden local at, so that it can't be found.
+NOTAB:          .byte   0
 
 
 ; SEMIQ: at the end of a row: C set if a ; ends a statement here, because

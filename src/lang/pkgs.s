@@ -233,16 +233,16 @@ PRJOIN:         jsr     R0STR
 ; top (VSTOPH) and the hooks (defs.s).  gr is empty here, and os has
 ; only os.new (OSTABR): the .system file has the rest.
 ; One word for each package, gr ($0A, C_GR) to con ($0F, C_CON), as
-; DOMCALL indexes them: (constant - C_GR) * 2.  NOTAB (lex.s) is an empty
-; table, so gr.f is an unknown method without EDEN.SYSTEM, as is any
-; os.f but os.new.  Then
+; DOMCALL indexes them: (constant - C_GR) * 2.  Without EDEN.SYSTEM, gr
+; has only lo-res (GRTABR, lores.s), and os only os.new: any other gr.f
+; or os.f is an unknown method.  Then
 ; VSTOPH's starting value, $C0 (the value stack ends at $C000), and the
 ; hooks' (defs.s): COLLECT ends in an RTS, PRVAL prints anything else as
 ; a function, s.indexOf is an unknown method, and with no memory blocks
 ; there is nothing for the heap to step over: HOLEHK and PLACEHK are
 ; code in page 3 that does nothing (an object that doesn't fit below
 ; HEAPLIM, $FF, doesn't fit at all).
-PKGTABS:        .word   NOTAB, OSTABR, MATHTAB, TOTAB, HWTAB, CONTAB ; C_GR …
+PKGTABS:        .word   GRTABR, OSTABR, MATHTAB, TOTAB, HWTAB, CONTAB ; C_GR …
                 .byte   >VSTOP
                 .word   ISRTS, PRFN
                 jmp     NOMETH          ; (SIDXHK)
@@ -488,7 +488,7 @@ ARGLT0:         lda     #0
 ARGLT:          dex                     ; (the most it may be)
                 phx
                 jsr     ARGINT          ; R1 + 1, R1 + 2: 16 bits unsigned
-                pla
+ARGLTR1:        pla                     ; (LOBYTE, lores.s: R1 that)
                 ldx     R1 + 2
                 bne     FCERR1
                 cmp     R1 + 1          ; C clear: the argument is more
@@ -562,8 +562,7 @@ CTEXT:          bit     LOWSCR
 ; on (ALTCHARSET), which has inverse lowercase where the primary set has
 ; flashing characters (PRCH, main.s, prints lowercase so); it stays on.
 ; NORMAL puts INVFLG back at each prompt.
-CINV:           jsr     ARG0R0
-                jsr     BOOLR0          ; C_FALSE or C_TRUE
+CINV:           jsr     BOOLARG0        ; C_FALSE or C_TRUE
                 ldx     #$FF            ; normal
                 cmp     #C_TRUE
                 bne     @set

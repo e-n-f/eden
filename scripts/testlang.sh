@@ -2093,6 +2093,60 @@ gr.page(1)
 page
 ?unknown name error'
 
+# Lo-res is in the ROM: a row, a column, a diagonal with no block at its
+# corners and one up and to the left, across the column (floats
+# floored, as by math.floor), gr.mix (49179 reads bit 7 set for mixed), and range,
+# type and argument errors.
+checktail "gr lo-res without a disk" 'let s=(x,y)=>gr.scrn(30+x,30+y)
+let f=(y)=>[for (let x in 10) s(x,y)]
+let j=(y)=>f(y).join()
+let g=()=>[for (let y in 4) j(y)]
+gr.lores()
+gr.color(9.7)
+gr.plot(30,37,5,37)
+gr.plot(39,3,39,39)
+let p=[gr.scrn(5,37)]
+p.push(gr.scrn(39,3))
+p.push(gr.scrn(4,37))
+gr.plot(0,0,9,3)
+p.push(gr.scrn(1,0))
+p.push(gr.scrn(2,0))
+gr.color(5)
+gr.plot(39.5,33,30,30)
+let r=g()
+{WAIT6}gr.mix(false)
+p.push(hw.peek(49179)>127)
+gr.mix(true)
+p.push(hw.peek(49179)>127)
+con.text()
+p
+r
+gr.plot(40,0)
+gr.plot(0,-1)
+gr.plot(1,2,3)
+gr.scrn("a",0)
+gr.color(16)
+gr.mix(1)
+' \
+'>p
+[9, 9, 0, 9, 0, false, true]
+>r
+["5500000009", "0055500009",
+  "0000055509", "0000000055"
+]
+>gr.plot(40,0)
+?bad quantity error
+>gr.plot(0,-1)
+?bad quantity error
+>gr.plot(1,2,3)
+?arg count error
+>gr.scrn("a",0)
+?type error
+>gr.color(16)
+?bad quantity error
+>gr.mix(1)
+?type error' 3
+
 if [ -f "$DISK" ]; then
 SCREEN=diskscreen
 # Code blocks move at any collection, even one while their code runs:

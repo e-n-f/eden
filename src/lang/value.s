@@ -261,6 +261,8 @@ PUTXY:          sta     0,x
 ; R0 must be a boolean; return its payload (C_FALSE or C_TRUE) in A.
 ; Anything else (including null) is a type error.
                 .assert C_TRUE = C_FALSE + 1 && C_FALSE = 1, error, "BOOLR0"
+; (BOOLARG0: R0 = the first argument first.)
+BOOLARG0:       jsr     ARG0R0
 BOOLR0:         lda     R0
                 cmp     #TG_CONST
                 bne     TYPERR2
