@@ -261,11 +261,23 @@ PENV:           lda     NNAMES
                 stz     T1
                 lda     #TG_BLK
                 jsr     ALLOCH          ; PTR1 = the block (A kept)
-; FENV = the block of type A at PTR1.  (Also called by a function call,
-; funcs.s, for its new environment.)  Goes through R0, so R0 is lost.
-; (SETVY: the same for the value register at Y, for CODERUN.)
+; FENV = the block of type A at PTR1.  Goes through R0, so R0 is lost.
+; (SETVY: the same for the value register at Y, for CODERUN.)  It ends
+; as R0TOR1 does, below, skipping R0TOR2's and R0TOR1's LDYs.
 SETFENV:        ldy     #FENV
 SETVY:          jsr     SETR0           ; R0 = the value: tag A, PTR1
+                .byte   $2C             ; (skip R0TOR2's LDY)
+
+; Copy R0 to R2 or R1 (in LANG for room).
+;
+; R0TOR2 skips the "ldy #R1" with a $2C (BIT absolute), whose operand is
+; then $xxA0 with xx = R1: page 5, the text screen, so reading it does
+; nothing (the .assert checks it isn't the I/O page; SETVY's $2C reads
+; $xxA0 with xx = R2).  Both end in MOVR (value.s), X = from, Y = to.
+                .assert R1 < $C0 && R2 < $C0, error, "BIT of I/O" ; (the $2Cs)
+R0TOR2:         ldy     #R2
+                .byte   $2C             ; (skip the LDY)
+R0TOR1:         ldy     #R1
                 ldx     #R0
                 jmp     MOVR
 
@@ -420,19 +432,6 @@ STROUT:         sta     PTR2
                 iny
                 bne     @loop
 @done:          rts
-
-; Copy R0 to R2 or R1 (in LANG for room).
-;
-; R0TOR2 skips the "ldy #R1" with a $2C (BIT absolute), whose operand is
-; then $xxA0 with xx = R1: page 5, the text screen, so reading it does
-; nothing (the .assert checks it isn't the I/O page).  Both end in MOVR
-; (value.s), X = from, Y = to.
-                .assert R1 < $C0, error, "BIT of I/O" ; (the $2C)
-R0TOR2:         ldy     #R2
-                .byte   $2C             ; (skip the LDY)
-R0TOR1:         ldy     #R1
-                ldx     #R0
-                jmp     MOVR
 
 ; (PRCH and PRSP, which print a character, are in listing.s.)
 
