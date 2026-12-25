@@ -100,6 +100,7 @@ BLKSA:          jsr     BLKPTR
                 sta     SA
                 sty     SA + 1
 BSRTS:          rts
+NLMEM:          jmp     MEMERR          ; (NEWLIST's)
 
 ; R0 = a new list of CNT elements, with room for exactly that many (and
 ; OBJ points at it, LEN = CNT).  PTR2 points at its first element.  The
@@ -110,7 +111,7 @@ NEWLIST:        lda     #TG_LIST
                 jsr     NEWOBJ          ; length 0, block null
                 lda     CNT + 1         ; LEN = CNT (NEWOBJ made it 0)
                 cmp     #$40            ; 3 * $4000 + 3 is past 64K
-                bcs     @mem
+                bcs     NLMEM
                 sta     LEN + 1
                 ora     CNT
                 beq     BSRTS           ; (BLKSA's RTS, just before)
@@ -122,8 +123,7 @@ NEWLIST:        lda     #TG_LIST
                 jsr     PAYLD           ; payload)
                 sta     T0
                 sty     T1
-                bra     NEWBLK
-@mem:           jmp     MEMERR
+                                        ; (on into NEWBLK)
 
 ; Give the list at OBJ a new block of T0, T1 bytes; PTR2 points at its
 ; first value.  (OBJ is moved by a collection, so it is still good after
@@ -182,9 +182,9 @@ GETC:           lda     R0
                 cmp     #TG_CONST       ; pkg.name: an unknown name (a
                 bne     DOINDEX         ; package's functions are only
                 lda     R0 + 1          ; called: DOMCALL); a list or
-                cmp     #C_GR           ; string: DOINDEX
-                bcc     DOINDEX
-                jmp     UNDEF
+                cmp     #C_GR           ; string: DOINDEX (with A its
+                bcc     NOTSTR          ; tag); null, false, true: a
+                jmp     UNDEF           ; type error
 @dict:          jsr     RFIND
                 bcs     GETNEXT
                 jmp     ENULL
@@ -217,27 +217,28 @@ GETP2:          ldy     #2
 ; from the end, or at LEN or above.  A value that isn't an integer is a
 ; type error (a float is never a whole number in the integer range:
 ; those are integers).
+; IDX is R1's low 16 bits, plus LEN for a negative R1 (its tag, $FF, ANDed
+; with LEN; 0 for one that is 0 or more), and then below LEN if it is an
+; element.  (Negative, it is 65536 less than those 16 bits: with the
+; carry from adding LEN, which is set if it is 0 or more after counting
+; from the end, it is below LEN; without, it is LEN or more.)  C is clear
+; after.
 LIDXR1:         jsr     LISTINFO
-NORMR1:         lda     R1
-                bne     @neg
-                lda     R1 + 1          ; 0 or more: IDX = it, below LEN
+NORMR1:         lda     R1              ; the tag: 0 or $FF
+                beq     @int
+                cmp     #$FF
+                bne     NOTSTR          ; (not an integer)
+@int:           and     LEN             ; IDX = it + (LEN or 0)
+                clc
+                adc     R1 + 1
                 sta     IDX
-                lda     R1 + 2
+                lda     R1
+                and     LEN + 1
+                adc     R1 + 2
                 sta     IDX + 1
                 jsr     IDXGE
-                bcs     @bad
-                rts
-@neg:           cmp     #$FF
-                bne     NOTSTR
-                lda     R1 + 1          ; negative: IDX = LEN + it, which
-                clc                     ; is below LEN; the carry is set
-                adc     LEN             ; if it is 0 or more
-                sta     IDX
-                lda     R1 + 2
-                adc     LEN + 1
-                sta     IDX + 1
-                bcs     LIRTS
-@bad:           ldx     #ERRRANGE
+                bcc     LIRTS
+                ldx     #ERRRANGE
                 jmp     ERROR
 
 ; Write LEN as the list's length (SETLEN), and then IDX = LEN.
@@ -253,9 +254,9 @@ LIRTS:          rts
 ; Evaluating lists, indexes and method calls.
 
 ; R0[R1]: an element of a list, or a 1-character string.  Anything else
-; is a type error (GETC, above, handles dicts before coming here).
-DOINDEX:        lda     R0
-                cmp     #TG_LIST
+; is a type error (GETC, above, handles dicts before coming here, and
+; branches here with A = R0's tag).
+DOINDEX:        cmp     #TG_LIST
                 bne     @str
                 jsr     LIDXR1
                 bra     GETELEM
@@ -475,17 +476,7 @@ DMFIND:         sta     PTR1
                 bra     @entry
 @end:           lda     MSTEP           ; not in a package's table: an
                 cmp     #5              ; unknown name
-                beq     UNKNOWN
-NOMETH:         ldx     #ERRMETH        ; (SIDXHK's default, pkgs.s)
-                .byte   $2C             ; (skip the LDX)
-ARGSERR:        ldx     #ERRARGS
-                jmp     ERROR
-; Find the global variable named R1, in the global dict (ENV): OBJ, LEN
-; and IDX as for DFIND (dicts.s).  An error if there is none.  (Here,
-; with UNDEF, so that UNKNOWN falls into it.)
-LOOKUP:         jsr     ENVFIND
-                bcc     UNDEF
-                rts
+                bne     NOMETH
 ; An unknown name error for the method name at MNAME: a package has no
 ; such function, or a dict no such field and no class.
 UNKNOWN:        jsr     MNAMER1
@@ -493,7 +484,17 @@ UNKNOWN:        jsr     MNAMER1
 UNDEF:          jsr     R1TOR0          ; say which name, on a row of
                 jsr     PRRAW           ; its own before the message
                 ldx     #ERRUNDEF
+                .byte   $2C             ; (skip the LDX)
+NOMETH:         ldx     #ERRMETH        ; (SIDXHK's default, pkgs.s)
+                .byte   $2C             ; (skip the LDX)
+ARGSERR:        ldx     #ERRARGS
                 jmp     ERROR
+; Find the global variable named R1, in the global dict (ENV): OBJ, LEN
+; and IDX as for DFIND (dicts.s).  An error if there is none.  (Here,
+; in reach of UNDEF.)
+LOOKUP:         jsr     ENVFIND
+                bcc     UNDEF
+                rts
 
 ; Put R0 under the dict and the NARGS arguments on the value stack,
 ; moving them up, and count the dict as an argument (NARGS + 1).
