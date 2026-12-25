@@ -116,9 +116,8 @@ LET:            jsr     NEXT
                 jsr     DECLN           ; a name (parse time: a slot if
                                         ; local)
                 jsr     NAMER0          ; R0 = the name, as a TG_NAME
-                jsr     PUSHNX          ; push it; past the name
-                jsr     NAMEOFS         ; (as an offset: dicts.s)
-                lda     TOK
+                jsr     PUSHNAME        ; push it (as an offset: dicts.s)
+                jsr     NEXT            ; past the name (A = TOK)
                 cmp     #T_IN
                 bne     @init
                 jsr     PUSHNAME        ; the name again, for FORIN
