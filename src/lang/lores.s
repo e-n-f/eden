@@ -34,14 +34,14 @@ GRTABR:         .byte   5, "lores", 0, 0
 GLORES:         bit     LORES
                 bit     LOWSCR
                 jsr     SETGR
-GNULL:          jmp     ENULL
+                bra     HNULL           ; (hw.call's JMP ENULL, pkgs.s)
 
 ; gr.mix(b): four rows of text below the graphics (true), or none
 ; (false; anything else is a type error, as for con.inverse).
 GMIX:           jsr     BOOLARG0        ; C_FALSE 1 or C_TRUE 2
                 tax
                 bit     FULSET - C_FALSE,x ; (MIXSET is FULSET + 1)
-                bra     GNULL
+                bra     HNULL
 
 ; gr.plot's, from its entry GPLOT (in the $Cxxx ROM, below), so with that
 ; ROM switched in, as LOPT needs.
@@ -49,20 +49,20 @@ GPLOTX:         lda     NARGS
                 lsr     a
                 bcs     @argerr
                 jsr     LOPT0
-                stx     LOX             ; (the line's start)
+                sty     LOX             ; (the line's start)
                 sta     LOY
 @line:          jsr     LOLINE
                 lda     LONX            ; the next pair
                 inc     a
                 inc     a
                 cmp     NARGS
-                beq     GNULL           ; (no more points)
+                beq     HNULL           ; (no more points)
                 jsr     LOPT
                 bra     @line
 @argerr:        jmp     ARGSERR
 
-; Arguments A and A + 1 (LOPT0: 0 and 1) as a point: A = y (0-47), X = x
-; (0-39), and LONX = A.  y is checked first, then x: an illegal quantity
+; Arguments A and A + 1 (LOPT0: 0 and 1) as a point: A = y (0-47), Y = x
+; (0-39), as PLOT and SCRN take them, and LONX = A.  y is checked first, then x: an illegal quantity
 ; error if either is off the screen.  Only with the internal $Cxxx ROM
 ; switched in (LOBYTE and LOPT0 are there).
 LOPT:           sta     LONX
@@ -73,13 +73,13 @@ LOPT:           sta     LONX
                 lda     LONX
                 ldx     #40
                 jsr     LOBYTE          ; x
-                tax
+                tay
                 pla
                 rts
 
         .segment "LANG"                 ; (for room)
 
-; A line from the current block (LOX, LOY) to y = A, x = X, which becomes
+; A line from the current block (LOX, LOY) to y = A, x = Y, which becomes
 ; the current block, each of its blocks plotted.  It is EDEN.SYSTEM's
 ; GLINE (gr.s), which says how: Bresenham's for any direction at once,
 ; each step a move across, or up or down, or both, from the error term F;
@@ -92,17 +92,16 @@ LOPT:           sta     LONX
 ; LODX = |x - LOX| and LODY = |y - LOY|; LOQD's bit 7 is set going down,
 ; and bit 6 going right; X counts the moves down, from DX + |DY| + 1 to 1.
 LOLINE:         pha                     ; (y)
-                txa
+                tya
                 ldx     #0
                 jsr     @abs            ; DX, and right or left
                 pla
                 inx
                 jsr     @abs            ; A = |DY|, and down or up
-                lsr     a               ; F = DX - (|DY| + 1) / 2
-                adc     #0
+                lsr     a               ; F = DX - (|DY| + 1) / 2: as
+                adc     #0              ; ~((|DY| + 1) / 2 - DX - 1),
+                sbc     LODX            ; with C clear from the ADC
                 eor     #$FF
-                sec
-                adc     LODX
                 sta     LOF
                 lda     LODX            ; X = DX + |DY| + 1, and K half
                 sec                     ; that
@@ -136,9 +135,8 @@ LOLINE:         pha                     ; (y)
                 dec     LOY
                 .byte   $2C             ; (BIT abs: past the INC)
 @d:             inc     LOY
-                clc                     ; F += DX
-                lda     LOF
-                adc     LODX
+                clc                     ; F += DX (A is F still: the BIT
+                adc     LODX            ; and INC or DEC keep it)
                 sta     LOF
                 dex
                 bra     @step
@@ -164,9 +162,7 @@ GPLOT:          jmp     GPLOTX          ; gr.plot(x, y, x2, y2, …)
 
         .segment "LANGCX"
 ; gr.scrn(x, y): the lo-res colour there.
-GSCRN:          jsr     LOPT0           ; A = y, X = x
-                phx
-                ply
+GSCRN:          jsr     LOPT0           ; A = y, Y = x
                 jsr     SCRN
                 jmp     BYTER0          ; R0 = it, 0-15
 
@@ -175,7 +171,7 @@ GSCRN:          jsr     LOPT0           ; A = y, X = x
 GCOLOR1:        ldx     #16
                 jsr     LOBYTE0
                 jsr     SETCOL
-                jmp     ENULL
+                bra     CNULL           ; (con.inverse's JMP ENULL, pkgs.s)
 
         .segment "LANGC84"
 LOPT0:          lda     #0
