@@ -336,9 +336,9 @@ find a variable already known.
 
 **`for (c)`**, with no variable: when `FOR`'s init statement is an
 expression (`QUIET` 0) followed by `)` or `,`, its value is the
-collection or the start. `FOR` pushes null under it, where `FORIN`
-expects the name, and goes on into `FORIN` after its `EXPR1`
-(`FORVAL`). `FORIN` sets the variable only when there is a name there
+collection or the start. `FOR` pushes that value itself where `FORIN`
+expects the name (a value is never a `TG_NAME`), and goes on into
+`FORIN` after its `EXPR1` (`FORVAL`). `FORIN` sets the variable only when there is a name there
 (a `CMP`/`BNE` on the tag `PEEKY` leaves in A: 4 cycles a pass in the
 other loops). 30 bytes.
 

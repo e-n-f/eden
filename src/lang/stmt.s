@@ -582,11 +582,11 @@ FOR:            jsr     NEXTLP          ; past "for (" (A = TOK)
                 bne     @semi
 @bare:          lda     QUIET           ; (not an assignment: SEMIHERE
                 bne     @semi           ; finds the ) or , a syntax error)
-                jsr     R0TOR1          ; null in the name's place, under
-                jsr     ENULL           ; the value, and on in FORIN
-                jsr     PUSHV           ; (with the value in R0, as after
-                jsr     R1TOR0          ; its EXPR1)
-                bra     FORVAL
+                jsr     PUSHV           ; the value itself in the name's
+                bra     FORVAL          ; place (a value is never a
+                                        ; TG_NAME), and on in FORIN
+                                        ; (with the value in R0, as after
+                                        ; its EXPR1)
 @in:            lda     STMTOK          ; in after a name or "let name"
                 bne     FORIN           ; (after anything else, SEMIHERE
                                         ; finds the in a syntax error)
@@ -635,7 +635,8 @@ FOR:            jsr     NEXTLP          ; past "for (" (A = TOK)
 
 ; FORIN: for (name in coll) block, or for (name in start, coll) block;
 ; or (FORVAL, with the collection or start in R0) for (coll) block or
-; for (start, coll) block, with no name: FOR pushes null in its place.
+; for (start, coll) block, with no name: FOR pushes the collection or
+; start in its place, which, being a value, is no TG_NAME.
 ; The name is on the value stack (as a TG_NAME value, pushed by POSTFIX
 ; or by STMT's let), and the current token is in.  The position in the
 ; collection (an integer: start, or 0) and the collection are pushed
@@ -718,7 +719,7 @@ FORVAL:         jsr     COMMAQ          ; (past a ,)
 @set:           jsr     R0TOR2          ; set the variable
                 ldy     #8              ; (R1 = the name, the value
                 jsr     PEEKY           ; whose last byte is 8 from the
-                cmp     #TG_NAME        ; top; A = its tag; null: there
+                cmp     #TG_NAME        ; top; A = its tag; a value: there
                 bne     @run            ; is none, for (coll))
                 jsr     R0TOR1
                 jsr     NAMEABS         ; (an address again: dicts.s)
