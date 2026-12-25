@@ -286,10 +286,10 @@ the loop bodies the parser is in, so that `break` and `continue`
 outside one are syntax errors.
 
 `for (x in c)` keeps the collection and a position on the value stack,
-and `NEXTEL` gives the next value, character or key each pass. The
+and `FORIN` takes the next value, character or key each pass. The
 position (an integer) starts at 0, or at `b` in `for (x in b, c)`
 (`STARTV`: a negative `b` becomes a large position, past any end); a
-collection that is an integer is a count, and `NEXTEL` gives the
+collection that is an integer is a count, and `FORIN` takes the
 position itself until it reaches it. `for` in
 a list or dict literal (`LFOR`) is the same loop, with `BODY` taking an
 element (or a key and value) instead of a block: `LISTV` says where the

@@ -643,7 +643,7 @@ FOR:            jsr     NEXTLP          ; past "for (" (A = TOK)
 ; above the name, so the value stack has, from the top: the collection
 ; (bytes 0-2), the position (3-5), the name (6-8).  The 6502 stack has
 ; where the body starts (low, high).  Each pass sets the variable to
-; the next element (NEXTEL) and runs the body.  When skipping, nothing
+; the next element and runs the body.  When skipping, nothing
 ; was pushed (PUSHV and PUSHNX do nothing then), and the body is only
 ; read through.
 FORIN:          jsr     NEXT            ; past in
@@ -666,36 +666,15 @@ FORVAL:         jsr     COMMAQ          ; (past a ,)
                 phy
 @iter:          lda     SKIPN
                 bne     @last
-                jsr     NEXTEL          ; R0 = the next element
-                bcs     @last           ; (none left)
-                jsr     R0TOR2          ; set the variable
-                ldy     #8              ; (R1 = the name, the value
-                jsr     PEEKY           ; whose last byte is 8 from the
-                cmp     #TG_NAME        ; top; A = its tag; null: there
-                bne     @run            ; is none, for (coll))
-                jsr     R0TOR1
-                jsr     NAMEABS         ; (an address again: dicts.s)
-                jsr     SETVAR
-@run:           jsr     RUNBODY
-                beq     @done           ; break
-                jsr     GOTOTOP         ; back to the body's start
-                bra     @iter
-@last:          jsr     SKIPBODY
-@done:          pla                     ; drop the body's address
-                pla
-                lda     #9              ; drop the name, the collection
-                jsr     IFRUN           ; and the position, unless
-                jmp     DROP            ; skipping (nothing was pushed)
-
-; NEXTEL: R0 = the next element of the collection on the value stack (a
-; list's values, a string's characters as 1-character strings, a dict's
-; keys, or for an integer n, 0 to n - 1: none if n is negative), and
-; move the position on by one.  The collection is on top of the value
-; stack, and the position under it (an integer, so its low and high
-; bytes are at 4 and 5).  C set if there are no more.  Other
-; types are a type error.  Positions are counted afresh each pass, so a
-; list that grows during the loop gives its new values too.
-NEXTEL:         ldy     #2
+; The next element: R0 = the next element of the collection on the value
+; stack (a list's values, a string's characters as 1-character strings,
+; a dict's keys, or for an integer n, 0 to n - 1: none if n is negative),
+; and the position moved on by one.  The collection is on top of the
+; value stack, and the position under it (an integer, so its low and
+; high bytes are at 4 and 5).  None left: @last.  Other types are a type
+; error.  Positions are counted afresh each pass, so a list that grows
+; during the loop gives its new values too.
+                ldy     #2
                 jsr     PEEKY           ; R0 = the collection
                 ldy     #4              ; IDX = the position, and add 1
                 ldx     #2              ; to the one on the value stack
@@ -719,24 +698,42 @@ NEXTEL:         ldy     #2
                 rol     IDX + 1
 @list:          jsr     LISTINFO        ; OBJ, LEN = the list (or dict)
                 jsr     IDXGE
-                bcs     @done           ; past the end
+                bcs     @last           ; past the end
                 jsr     GETELEM         ; R0 = element IDX
-                clc
-@done:          rts
+                bra     @set
 @str:           tax                     ; an integer, 0-65535 (tag 0):
                 bne     @neg            ; the position, while it is below
                 lda     IDX             ; it
                 cmp     R0 + 1
                 lda     IDX + 1
                 sbc     R0 + 2
-                bcs     @done
-                jmp     RETIDX          ; R0 = IDX (lists.s; C clear)
-@neg:           cmp     #$FF            ; a negative one: none (C set)
-                beq     @done
+                bcs     @last
+                jsr     RETIDX          ; R0 = IDX (lists.s)
+                bra     @set
+@neg:           cmp     #$FF            ; a negative one: none
+                beq     @last
                 jsr     STRR0           ; SA, LEN = the string (a type
                 jsr     IDXGE           ; error if it isn't one)
-                bcs     @done
-                jmp     STRCHAR         ; R0 = character IDX (C clear)
+                bcs     @last
+                jsr     STRCHAR         ; R0 = character IDX
+@set:           jsr     R0TOR2          ; set the variable
+                ldy     #8              ; (R1 = the name, the value
+                jsr     PEEKY           ; whose last byte is 8 from the
+                cmp     #TG_NAME        ; top; A = its tag; null: there
+                bne     @run            ; is none, for (coll))
+                jsr     R0TOR1
+                jsr     NAMEABS         ; (an address again: dicts.s)
+                jsr     SETVAR
+@run:           jsr     RUNBODY
+                beq     @done           ; break
+                jsr     GOTOTOP         ; back to the body's start
+                bra     @iter
+@last:          jsr     SKIPBODY
+@done:          pla                     ; drop the body's address
+                pla
+                lda     #9              ; drop the name, the collection
+                jsr     IFRUN           ; and the position, unless
+                jmp     DROP            ; skipping (nothing was pushed)
 
 ; IDXGE: C set if IDX >= LEN (unsigned 16-bit).
 IDXGE:          lda     IDX
