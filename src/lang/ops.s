@@ -255,9 +255,10 @@ PRVAL:          jsr     PRVCHK          ; (main.s: too complex when
                 jmp     LR0OUT          ; a number (listing.s)
 @notnum:        jsr     VIEWR0
                 bcc     PRQSTR          ; a string
-                cmp     #TG_CONST       ; (VIEW, value.s, leaves A = the
-                                        ; tag when it isn't a string: its
-                                        ; @no; this counts on that)
+                cmp     #TG_CONST & $FD ; (VIEW, value.s, leaves A = the
+                                        ; tag with bit 1 clear when it
+                                        ; isn't a string: its @no; this
+                                        ; counts on that)
                 bne     @other
 ; A constant's payload, XORed with N_NULL ^ C_NULL, is its keyword's
 ; token (null, false, true, and the packages gr ... con; see defs.s).

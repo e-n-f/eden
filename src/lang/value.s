@@ -453,11 +453,15 @@ VIEW:           lda     0,x
                 txa
                 sta     SA,y
                 rts
-@heap:          cmp     #TG_STR
+; A heap tag, or TG_NAME: TG_STR and TG_LSTR differ only in bit 1, which
+; no other tag of $07 and up has but TG_CONST, TG_MEM and TG_BYTES, and
+; clearing it leaves those different from TG_STR and TG_NAME.  (So A is
+; the tag with bit 1 clear at @no: PRVAL, ops.s, counts on that.)
+                .assert TG_LSTR = TG_STR | 2 && (TG_STR & 2) = 0 && (TG_NAME & 2) = 0, error, "VIEW: TG_LSTR"
+@heap:          and     #$FF ^ 2
+                cmp     #TG_STR         ; (or TG_LSTR)
                 beq     @str
                 cmp     #TG_NAME        ; (laid out like a short string)
-                beq     @str
-                cmp     #TG_LSTR
                 bne     @no
 @str:           lda     1,x             ; PTR2 = the object
                 sta     PTR2
@@ -475,10 +479,9 @@ VIEW:           lda     0,x
                 iny
                 lda     (PTR2),y
 @short:         sta     SAL + 1,x
-                iny                     ; the characters follow
-                tya
-                clc
-                adc     PTR2
+                lda     #HDRLEN + 1     ; the characters follow: past a
+                adc     PTR2            ; 1-byte length, or 2 (C set by
+                                        ; the CMP: a long string)
                 sta     SA,x
                 lda     PTR2 + 1        ; (no carry out: a string is
                 adc     #0              ; never in page $FF, so C is
