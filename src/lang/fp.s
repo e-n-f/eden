@@ -932,6 +932,7 @@ FOUT:           stz     FBI
                 jsr     PUTD
                 ldx     #1
                 jsr     FRAC1
+                dec     FBI             ; (over FRAC1's zero)
                 lda     #'E'
                 jsr     PUTC
                 ldx     #'+'
@@ -962,23 +963,20 @@ FOUT:           stz     FBI
                 inx
                 bcc     @ip
 
-; FOUT's ending: '.' and digits X to NK - 1, if there are any (@ip
-; falls in).
-FRAC:           jsr     FRAC1
-                bra     FOUTEND
+; FOUT's ending: '.' and digits X to NK - 1, if there are any (FRAC1:
+; @ip falls in, and @expo calls it, taking back the zero it ends with),
+; or digits X to NK - 1 (DIGS; DIGS7: X to 6); and the end.
 FRAC1:          cpx     NK
-                bcs     FRTS
+                bcs     FOUTEND
                 jsr     PUTCDOT
-FRAC1D:         lda     DIGBUF,x        ; (digits X to NK - 1)
+                bra     DIGS
+DIGS7:          lda     #7
+                sta     NK
+DIGS:           lda     DIGBUF,x
                 jsr     PUTD
                 inx
                 cpx     NK
-                bcc     FRAC1D
-FRTS:           rts
-; Digits X to NK - 1, and the end (DIGS7: X to 6).
-DIGS7:          lda     #7
-                sta     NK
-DIGS:           jsr     FRAC1D
+                bcc     DIGS
 ; The zero at the end, and A (low), Y = FBUFFR.  (PUTC keeps A, and
 ; the zero is FBUFFR's low byte.)
                 .assert <FBUFFR = 0, error, "FOUTEND"
