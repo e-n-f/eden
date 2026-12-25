@@ -2095,6 +2095,16 @@ abc,def,ghi,jkl,mno,pqr,stu,vwx,yz
 >p.length()
 4'
 
+# A , ; ( [ or { in column 38 has nothing after it to move, so a full
+# row is wrapped at the one before it.
+check "editor, wrapping at column 38" '[1111, 2222, 3333, 4444, 5555, 666666,{LEFT}{LEFT}{LEFT}7{RIGHT}{RIGHT}{RIGHT}8]
+' \
+'>[1111, 2222, 3333, 4444, 5555,
++  6666766,8]
+[1111, 2222, 3333, 4444, 5555, 6666766,
+  8
+]'
+
 # con.text: graphics off (49232 is TXTCLR; 49178 reads bit 7 set for
 # text), and the cursor on the bottom row (so [0, 23] is printed there,
 # away from its entry).

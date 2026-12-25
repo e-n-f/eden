@@ -450,13 +450,23 @@ EREIND:         jsr     ETEXT           ; (Y = EF)
                 ldx     CV
                 jmp     EMOVE           ; (in place, either way)
 
+; X = where A is in EBRACK, with Z set, or $FF with Z clear.  (Here,
+; before EINDENT, for EREIND's branch.)
+EBRK:           ldx     #5
+@t:             cmp     EBRACK,x
+                beq     EBRKR
+                dex
+                bpl     @t
+EBRKR:          rts                     ; (EREIND's too)
+
 ; A and ER = the column for the text EF to ELEND - 1 of the cursor's row
 ; (EKRETX, EREIND): two for each bracket open before the cursor, one
 ; fewer if the text starts with a closing one, and no further than leaves
 ; room for the text.  BASL is the cursor's row (and after).
 ; Also EWB: in the cursor's row, the last comma, semicolon or opening
-; bracket outside a string before the cursor, as its index in IN (its
-; column less 1), or $FF if there is none (for EWRAP).
+; bracket outside a string before the cursor and before column 38, as
+; its index in IN (its column less 1), or $FF if there is none (for
+; EWRAP).
 ; The brackets are counted in ETMP, outside strings, from the entry's
 ; first row (each row read into IN in turn by ENROW, so ELS is the next;
 ; the cursor's row, ELS = ER, ends at the cursor): +1 for each of ( [ {,
@@ -478,9 +488,14 @@ EINDENT:        stz     ETMP
                 bcc     @code
                 ldx     CH              ; it ends at the cursor
                 stz     IN - 1,x
-                .byte   $2C             ; (skip the INC: BIT abs; EWB =
-@open:          inc     ETMP            ; $FF, Y, for the cursor's row)
-@brk:           sty     EWB             ; (a break for EWRAP)
+                sty     EWB             ; (none yet: $FF, Y)
+                .byte   $2C             ; (skip the INC: BIT abs)
+@open:          inc     ETMP
+; A break for EWRAP, unless in column 38, the row's last (or Y $FF):
+; nothing would come after it to move, and the row would still be full.
+@brk:           cpy     #EMAXW - 2
+                bcs     @code
+                sty     EWB
 @code:          iny                     ; outside a string
                 lda     IN,y
                 beq     @next
@@ -520,14 +535,6 @@ EINDENT:        stz     ETMP
                 lda     ETMP
 @rts:           sta     ER
                 rts
-
-; X = where A is in EBRACK, with Z set, or $FF with Z clear.
-EBRK:           ldx     #5
-@t:             cmp     EBRACK,x
-                beq     EBRKR
-                dex
-                bpl     @t
-EBRKR:          rts                     ; (EREIND's too)
 
 ; After an entry from Ctrl-E has run (LOOP): edit it again, with " = "
 ; and the value after it, which is a function's code with its rows broken

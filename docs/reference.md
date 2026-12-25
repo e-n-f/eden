@@ -20,7 +20,7 @@ of `gr` or `math` beyond the ROM's, is an unknown name error.
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
 what to cut. The ROM language is about 12,000 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 93 bytes are free, in pieces (68 of them in
+ROM and the Monitor's free blocks; about 87 bytes are free, in pieces (62 of them in
 $D000–$F7FF). EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
@@ -82,10 +82,10 @@ In the editor:
 - Ctrl-X abandons the entry, as Ctrl-Reset does. After a syntax error, the message
   stays on the screen, and the new prompt goes below it.
 - Each row is a line, of up to 38 characters. Typing in a full row wraps it: what
-  follows its last `,`, `;`, `(`, `[` or `{` (not in a string) goes on a new row below,
-  indented as Return would indent it, and the typing goes on there (or stays where it
-  was, if the cursor was before that). With none of those in the row, typing in it
-  beeps: split a long line over rows yourself, after an operator or between
+  follows its last `,`, `;`, `(`, `[` or `{` (not in a string, and not the row's last
+  character) goes on a new row below, indented as Return would indent it, and the
+  typing goes on there (or stays where it was, if the cursor was before that). With
+  none of those in the row, typing in it beeps: split a long line over rows yourself, after an operator or between
   statements. (A row isn't wrapped anywhere else, as the end of a row can end a
   statement.)
 - The editor needs 40 columns. It keeps the entry's last row above the bottom of the
