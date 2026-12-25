@@ -574,12 +574,12 @@ PRIMARY:        lda     TOK
                 pha
                 ldx     SKIPN
                 bne     @item
-                cmp     #T_RB           ; a list or a dict with no items
-                bne     @newd           ; (NEWOBJ, lists.s)
-                lda     #TG_LIST
-                .byte   $2C             ; (skip the LDA: a BIT of $B0A9)
-                .assert TG_DICT < $C0, error, "@newd: not the I/O page"
-@newd:          lda     #TG_DICT
+; A list or a dict with no items (NEWOBJ, lists.s): its tag from the
+; closing token's bit 3, 0 for ] and 1 for }, as bit 4 of TG_LIST.
+        .assert T_RB & 8 = 0 && T_RBRACE & 8 = 8 && TG_LIST & $10 = 0 && TG_DICT = TG_LIST | $10, error, "@coll's tag"
+                and     #8
+                asl     a
+                ora     #TG_LIST
                 jsr     NEWOBJ
                 jsr     PUSH
 @item:          tsx
