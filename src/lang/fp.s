@@ -697,23 +697,22 @@ FIN:            jsr     ZEROF           ; (FD, DPF and EXN too)
                 bcs     @full
                 txa
                 jsr     MUL10
-                lda     DPF
-                beq     @dig
-                dec     FD              ; after the point (down to -128)
-                bmi     @dig
-                inc     FD
-                bra     @dig
+                lda     #0              ; (after the point: FD - 1)
+                bra     @count
 @full:          lda     EXN             ; no room: round on the first
                 bne     @drop           ; digit dropped
                 dec     EXN
                 cpx     #5              ; (C set: 5 or more, up one)
                 lda     #0              ; (M1 is at most 8388599)
                 jsr     ADDM1C
-@drop:          lda     DPF             ; (after the point: nothing to
-                bne     @dig            ; count)
-                inc     FD              ; before it (up to 127)
-                bpl     @dig
-                dec     FD
+@drop:          lda     #1              ; (before the point: FD + 1)
+@count:         sec                     ; FD += A - DPF, but not past
+                sbc     DPF             ; -128 or 127 (V)
+                beq     @dig
+                clc
+                adc     FD
+                bvs     @dig
+                sta     FD
                 bra     @dig
 @exp:           lda     IN,y
                 and     #$DF            ; (e as E)
