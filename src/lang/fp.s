@@ -260,6 +260,40 @@ NZERO:          stz     M1              ; exponent 0: 0 (positive)
                 stz     M1 + 2
                 clc
 RTS1:           rts
+; Round the FAC towards zero to a whole number.
+; Under 1 in size is 0; otherwise the number is made positive, its
+; fraction shifted out (TOINT), and the rest normalized with the sign put
+; back, as a product's is (MDEND, with WSIGN's low bit set if it was
+; negative).  (2^23 and more are whole already: TOINT leaves them.  -1.0
+; counts as under 1, so it gives 0, not -1.0: SINCOS, src/system/math.s,
+; counts on that.  -1.0 is never a value, as FACINT makes it -1.)
+; (It is here, before MDEND, to fall into it.)
+; (ABSWAP makes it positive and swaps it into the ARG, and WSWAP swaps
+; it back, so the ARG is kept.)
+TRUNC:          lda     X1              ; (under $80: under 1)
+                bpl     ZFAC
+                stz     WSIGN
+                jsr     ABSWAP
+                jsr     WSWAP
+                jsr     TOINT
+                                        ; (on into MDEND)
+; The sign of a product or quotient: negate it if WSIGN's low bit is set
+; (NORMX: if C is), otherwise normalize it.
+MDEND:          lsr     WSIGN
+NORMX:          bcc     NORM
+; FAC = -FAC
+; (0 - M1, from the low byte up, with X1 + 3 to X1 + 1 being M1's bytes
+; from the low one; then ADDEND, as negating -2.0 overflows.  RTAR,
+; RTLOG and RTLOG1 come after FCOMPL, and DIVIDE and OVFL after MD3, so
+; that ADDEND is in FCOMPL's reach and NORMX in MD2's.)
+FCOMPL:         sec
+                ldx     #3
+COMPL1:         lda     #0
+                sbc     X1,x
+                sta     X1,x
+                dex
+                bne     COMPL1
+                bra     ADDEND
 ; Shift the FAC right (arithmetic), into E.
 ; (C = the sign, from bit 7 of M1, comes in at the top.)
 ; HOT: 1.7% of the time in float additions.  Measure before making it
@@ -284,46 +318,6 @@ RTLOG1:         ror     M1              ; 6 bytes: M1 and E.  (Woz
                 ror     E + 1
                 ror     E + 2
                 rts
-; Round the FAC towards zero to a whole number.
-; Under 1 in size is 0; otherwise the number is made positive, its
-; fraction shifted out (TOINT), and the rest normalized with the sign put
-; back, as a product's is (MDEND, with WSIGN's low bit set if it was
-; negative).  (2^23 and more are whole already: TOINT leaves them.  -1.0
-; counts as under 1, so it gives 0, not -1.0: SINCOS, src/system/math.s,
-; counts on that.  -1.0 is never a value, as FACINT makes it -1.)
-; (It is here, before MDEND, to fall into it.)
-; (ABSWAP makes it positive and swaps it into the ARG, and WSWAP swaps
-; it back, so the ARG is kept.)
-TRUNC:          lda     X1              ; (under $80: under 1)
-                bpl     ZFAC
-                stz     WSIGN
-                jsr     ABSWAP
-                jsr     WSWAP
-                jsr     TOINT
-                                        ; (on into MDEND)
-; The sign of a product or quotient: negate it if WSIGN's low bit is set
-; (NORMX: if C is), otherwise normalize it.
-MDEND:          lsr     WSIGN
-NORMX:          bcc     NORM
-; FAC = -FAC
-; (0 - M1, from the low byte up, with X1 + 3 to X1 + 1 being M1's bytes
-; from the low one; then ADDEND, as negating -2.0 overflows.)
-FCOMPL:         sec
-                ldx     #3
-COMPL1:         lda     #0
-                sbc     X1,x
-                sta     X1,x
-                dex
-                bne     COMPL1
-                jmp     ADDEND
-; (Not Woz's: FAC = ARG / FAC, or a division by zero error.)
-DIVIDE:         lda     X1
-                bne     WFDIV
-                ldx     #ERRDV0
-                .byte   $2C             ; (skip the LDX)
-; ?overflow error.  (Woz's code had a BRK here.)
-OVFL:           ldx     #ERROV
-                jmp     ERROR
 ; FAC = ARG / FAC
 ; Long division, restoring, 24 times (not Woz's 23): the dividend (and
 ; then what is left of it) is in M2, the divisor, |FAC|'s mantissa, in
@@ -401,6 +395,14 @@ MD3:            eor     #$80
                 sta     X1
                 ldy     #$17
                 rts
+; (Not Woz's: FAC = ARG / FAC, or a division by zero error.)
+DIVIDE:         lda     X1
+                bne     WFDIV
+                ldx     #ERRDV0
+                .byte   $2C             ; (skip the LDX)
+; ?overflow error.  (Woz's code had a BRK here.)
+OVFL:           ldx     #ERROV
+                jmp     ERROR
 ; FAC = ARG * FAC
 ; Shift and add, 24 times: the product builds up in M1 (MD2 clears it),
 ; and the multiplier, |FAC|'s mantissa, is in E.  Each RTLOG1 shifts the
