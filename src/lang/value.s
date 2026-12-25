@@ -1,5 +1,5 @@
-; Values: the value stack, the heap allocator, type checks, strings and
-; numbers, with the arithmetic operators.  (The other operators and
+; Values: the value stack, the heap allocator, strings and numbers, with
+; the arithmetic operators, and type checks.  (The other operators and
 ; printing values are in ops.s.)
 ;
 ; A value is 3 bytes: a tag, then two payload bytes (docs/values.md and
@@ -299,59 +299,6 @@ ONEBASE:        php
 PUTXY:          sta     0,x
                 sty     1,x
                 rts
-
-; ---------------------------------------------------------------------------
-; Checking types.
-
-; R0 must be a boolean; return its payload (C_FALSE or C_TRUE) in A.
-; Anything else (including null) is a type error.
-                .assert C_TRUE = C_FALSE + 1 && C_FALSE = 1, error, "BOOLR0"
-; (BOOLARG0: R0 = the first argument first.)
-BOOLARG0:       jsr     ARG0R0
-BOOLR0:         lda     R0
-                cmp     #TG_CONST
-                bne     TYPERR2
-                lda     R0 + 1          ; 1 or 2, less 1, is 0 or 1; null
-                dec     a               ; (0) becomes $FF, packages more
-                cmp     #2
-                bcs     TYPERR2         ; not false or true
-                inc     a
-                rts
-
-; The register at X must be an integer; make it the unsigned 16-bit
-; integer with the same low 16 bits (so -1 becomes 65535), for an address
-; or a count (ARGINT, pkgs.s; gr.s).  A float is a type error.
-INTX:           lda     0,x             ; the tag: 0 or $FF (negative:
-                jsr     ISINT           ; drop the top byte)
-                bcs     TYPERR2
-                stz     0,x
-                rts
-TYPERR2:        jmp     TYPERR
-
-; C clear if both R0 and R1 are integers.
-BOTHINT:        lda     R0
-                jsr     ISINT
-                bcs     ISRTS
-                lda     R1
-                bra     ISINT
-
-; C clear if both R0 and R1 are numbers.  (R1's is checked by falling
-; into ISNUM.)
-BOTHNUM:        lda     R0
-                jsr     ISNUM
-                bcs     ISRTS
-                lda     R1
-; C clear if the tag in A is a number (ISINT: an integer, 0 or $FF).
-; Keeps X and Y.
-ISNUM:          cmp     #TG_FLOAT
-                bne     ISINT
-                lda     #0              ; a float: as if an integer
-; Map 0 and $FF to 0 and everything else to 1 or more: CMP #$FF sets C
-; only for $FF, and adding that carry turns $FF into 0.
-ISINT:          cmp     #$FF            ; ($FF + C is 0)
-                adc     #0
-                cmp     #1              ; C clear only for 0
-ISRTS:          rts
 
 ; ---------------------------------------------------------------------------
 ; Strings.  A view of a string is a pointer and a 16-bit length: SA and
@@ -669,7 +616,7 @@ VAL2FAC:        lda     0,x             ; the tag plus 1: 1 or 0 for an
                 cmp     #2
                 bcc     @int
                 cmp     #TG_FLOAT + 1
-                bne     TYPERR3
+                bne     TYPERR2
                 jsr     PAYLD           ; the float is after the header
                 jmp     MOVFM           ; (A low, Y high)
 @int:           jmp     INT2FAC
@@ -679,3 +626,57 @@ VAL2FAC:        lda     0,x             ; the tag plus 1: 1 or 0 for an
 ; and 6.)
 FOPTAB:         .word   WFADD, WFSUB, WFMUL, DIVIDE
 FOPJMP:         jmp     (FOPTAB,x)
+
+; ---------------------------------------------------------------------------
+; Checking types.  (Here, last, so that TYPERR2 is in reach of
+; VAL2FAC above and of the operators in ops.s, below.)
+
+; R0 must be a boolean; return its payload (C_FALSE or C_TRUE) in A.
+; Anything else (including null) is a type error.
+                .assert C_TRUE = C_FALSE + 1 && C_FALSE = 1, error, "BOOLR0"
+; (BOOLARG0: R0 = the first argument first.)
+BOOLARG0:       jsr     ARG0R0
+BOOLR0:         lda     R0
+                cmp     #TG_CONST
+                bne     TYPERR2
+                lda     R0 + 1          ; 1 or 2, less 1, is 0 or 1; null
+                dec     a               ; (0) becomes $FF, packages more
+                cmp     #2
+                bcs     TYPERR2         ; not false or true
+                inc     a
+                rts
+
+; The register at X must be an integer; make it the unsigned 16-bit
+; integer with the same low 16 bits (so -1 becomes 65535), for an address
+; or a count (ARGINT, pkgs.s; gr.s).  A float is a type error.
+INTX:           lda     0,x             ; the tag: 0 or $FF (negative:
+                jsr     ISINT           ; drop the top byte)
+                bcs     TYPERR2
+                stz     0,x
+                rts
+TYPERR2:        jmp     TYPERR
+
+; C clear if both R0 and R1 are integers.
+BOTHINT:        lda     R0
+                jsr     ISINT
+                bcs     ISRTS
+                lda     R1
+                bra     ISINT
+
+; C clear if both R0 and R1 are numbers.  (R1's is checked by falling
+; into ISNUM.)
+BOTHNUM:        lda     R0
+                jsr     ISNUM
+                bcs     ISRTS
+                lda     R1
+; C clear if the tag in A is a number (ISINT: an integer, 0 or $FF).
+; Keeps X and Y.
+ISNUM:          cmp     #TG_FLOAT
+                bne     ISINT
+                lda     #0              ; a float: as if an integer
+; Map 0 and $FF to 0 and everything else to 1 or more: CMP #$FF sets C
+; only for $FF, and adding that carry turns $FF into 0.
+ISINT:          cmp     #$FF            ; ($FF + C is 0)
+                adc     #0
+                cmp     #1              ; C clear only for 0
+ISRTS:          rts

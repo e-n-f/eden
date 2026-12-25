@@ -11,9 +11,6 @@
 ; There is no conversion between types: an operator given the wrong
 ; types is a type error, except == and !=, which work on any two values.
 
-; A type error, for branches (VAL2FAC, value.s, too).
-TYPERR3:        jmp     TYPERR
-
 ; ---------------------------------------------------------------------------
 ; Bitwise operators: on integers, as the 24-bit two's complement they
 ; are kept in, so signed, as in JavaScript: ~5 is -6, -1 & 255 is 255.
@@ -30,7 +27,7 @@ TYPERR3:        jmp     TYPERR
                 .assert R1 >= 4 && R1 < 8, error, "OPBIT's BITs"
 OPBIT:          phx
                 jsr     BOTHINT
-                bcs     TYPERR3         ; (not two integers)
+                bcs     TYPERR2         ; (not two integers)
                 ply                     ; Y = the operator
                 ldx     #2
 @loop:          lda     R0,x
@@ -82,7 +79,7 @@ COMPARE:        jsr     BOTHINT
                 bmi     CMPLT
                 bpl     CMPGT
 @strings:       jsr     VIEW2
-                bcs     TYPERR3
+                bcs     TYPERR2
                                         ; (on into STRCMP)
 ; Compare the strings at SA and SB, giving A as for COMPARE.  Uses up
 ; the views (and T0).  (COMPARE shares its endings: CMPGT, CMPLT and
