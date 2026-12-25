@@ -463,10 +463,10 @@ EBRKR:          rts                     ; (EREIND's too)
 ; (EKRETX, EREIND): two for each bracket open before the cursor, one
 ; fewer if the text starts with a closing one, and no further than leaves
 ; room for the text.  BASL is the cursor's row (and after).
-; Also EWB: in the cursor's row, the last comma, semicolon or opening
-; bracket outside a string before the cursor and before column 38, as
-; its index in IN (its column less 1), or $FF if there is none (for
-; EWRAP).
+; Also EWB: in the cursor's row, the last comma, semicolon, opening
+; bracket, or operator followed by a space (@op), outside a string,
+; before the cursor and before column 38, as its index in IN (its column
+; less 1), or $FF if there is none (for EWRAP).
 ; The brackets are counted in ETMP, outside strings, from the entry's
 ; first row (each row read into IN in turn by ENROW, so ELS is the next;
 ; the cursor's row, ELS = ER, ends at the cursor): +1 for each of ( [ {,
@@ -506,10 +506,25 @@ EINDENT:        stz     ETMP
                 cmp     #';'
                 beq     @brk
                 jsr     EBRK            ; a bracket?
-                bne     @code
+                bne     @op
                 cpx     #3
                 bcs     @open           ; (an opening one)
                 dec     ETMP
+                bra     @code
+; An operator's last character, followed by a space, is a break too:
+; anything but a space (or a control character), a letter, a digit, '_'
+; or '.' (closing brackets and '"' are taken above).  No operator can end
+; a statement (ENDQ, lex.s), and the space keeps a two-character one
+; (==, =>, +=) and a number's exponent (1e+5) whole.
+@op:            cmp     #'.'
+                beq     @code
+                cmp     #' ' + 1
+                bcc     @code
+                jsr     ISALNUM         ; (keeps Y)
+                bcc     @code
+                ldx     IN + 1,y        ; followed by a space?
+                cpx     #' '
+                beq     @brk
                 bra     @code
 @str:           jsr     STRSKIP         ; to the closing quote (C set),
                 bcs     @code           ; or the row's end
@@ -773,10 +788,11 @@ ESPLIT:         iny
 @rts:           rts
 
 ; A character typed into a full row (EKINS): wrap the row after its
-; last comma, semicolon or opening bracket outside a string, as if Return
-; were pressed after it (ESPLIT), and then insert the character, with
-; the cursor where its text went.  Beep if there is none, or no room for
-; a row.  A row isn't broken anywhere else, as the end of a row may end a
+; last comma, semicolon, opening bracket, or operator followed by a
+; space, outside a string (EINDENT's EWB), as if Return were pressed
+; after it (ESPLIT), and then insert the character, with the cursor
+; where its text went.  Beep if there is none, or no room for a row.  A
+; row isn't broken anywhere else, as the end of a row may end a
 ; statement (as in Go: SEMIQ, lex.s); after these it never does, and it
 ; can't be in a string.  The row is full, so its text ends in column 38
 ; (ELEND 39).  X is the key.

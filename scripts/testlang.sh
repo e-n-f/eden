@@ -2095,6 +2095,20 @@ abc,def,ghi,jkl,mno,pqr,stu,vwx,yz
 >p.length()
 4'
 
+# An operator followed by a space is a place to wrap too; one without
+# (2e+1, x*2) isn't, so a number's exponent stays whole.
+check "editor, wrapping after operators" '1 + 2 + 3 + 4 + 5 + 6 + 7 + 8 + 9 + 10 + 11 + 12
+let f = (x) => x * 1e+2 + x * 1e+2 + x*2e+1
+f(1)
+' \
+'>1 + 2 + 3 + 4 + 5 + 6 + 7 + 8 + 9 +
++10 + 11 + 12
+78
+>let f = (x) => x * 1e+2 + x * 1e+2 +
++x*2e+1
+>f(1)
+220'
+
 # A , ; ( [ or { in column 38 has nothing after it to move, so a full
 # row is wrapped at the one before it.
 check "editor, wrapping at column 38" '[1111, 2222, 3333, 4444, 5555, 666666,{LEFT}{LEFT}{LEFT}7{RIGHT}{RIGHT}{RIGHT}8]
