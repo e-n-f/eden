@@ -596,7 +596,8 @@ GLOBAL:         jsr     LOOKUP
 
 ; FNCODE: CODEP = the T_FUNC token of the function in R0: the address in
 ; its code block value (F_CODE + 1, + 2) plus its offset (F_OFS).  (Its
-; callers set CODEP again before any token is read.)
+; callers set CODEP again before any token is read.)  Leaves C clear
+; (the address has no carry out: PRFN counts on it).
 FNCODE:         ldy     #F_CODE + 1
                 lda     (R0 + 1),y
                 ldy     #F_OFS
@@ -610,8 +611,8 @@ FNCODE:         ldy     #F_CODE + 1
                 sta     CODEP + 1
                 rts
 
-; PRFN: print the function in R0 as its code, from its T_FUNC up to the
-; token after it (LEND), with LISTFROM (listing.s).  The lister reads it
+; PRFN: print the function in R0 as its code, from its T_FUNC up to its
+; last byte (LEND), with LISTFROM (listing.s).  The lister reads it
 ; as code is read, with CODEP, so afterwards the token being run is read
 ; again (to.str and con.print run while code does): its offset is kept
 ; on the 6502 stack meanwhile.  Nothing collects while it lists.
@@ -619,10 +620,9 @@ PRFN:           jsr     HERE
                 pha
                 phy
                 jsr     FNCODE          ; CODEP = its T_FUNC
-                ldy     #3              ; it ends at the length from its
-                lda     (CODEP),y       ; operands
-                sec                     ; (+ 1)
-                adc     CODEP
+                ldy     #3              ; its last byte is the length from
+                lda     (CODEP),y       ; its operands, from the T_FUNC
+                adc     CODEP           ; (C clear: FNCODE's last ADC)
                 sta     LEND
                 iny
                 lda     (CODEP),y

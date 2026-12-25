@@ -29,7 +29,7 @@
 ; nonzero after an operand; T2, a stack of bits for ? and a dict's {;
 ; LDEP and LBLK, the brackets open (@nest).
 
-; LISTFROM (@nosp, below): list from CODEP up to LEND.  T2 (a bit for
+; LISTFROM (@nosp, below): list from CODEP up to LEND, the last byte.  T2 (a bit for
 ; each ? and {) and LBLK must be 0 (PRFN, its one caller, clears them;
 ; LDEP is the lists and dicts it is in, PRLIST, ops.s).  LTOK is the token
 ; taken as coming before (it is not set here: it is the last token of the
@@ -160,11 +160,11 @@ LISTER:
                                         ; x)]: never 256)
 ; The loop: list each token, at each place to break measuring what
 ; comes before the next.
-@loop:          lda     CODEP           ; at LEND? (CODEP >= LEND, as
-                cmp     LEND            ; 16-bit addresses)
-                lda     CODEP + 1
-                sbc     LEND + 1
-                bcs     @done
+@loop:          lda     LEND            ; past LEND? (LEND < CODEP, as
+                cmp     CODEP           ; 16-bit addresses)
+                lda     LEND + 1
+                sbc     CODEP + 1
+                bcc     @done
                 lda     LTOK
                 jsr     ENDQ            ; can the last token end one?
                 bcs     @tok            ; yes: no break here
