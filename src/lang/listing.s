@@ -185,10 +185,6 @@ LISTFROM:       stz     T2              ; a bit for each ? and {
                 jsr     PROPSP          ; = (an expression follows)
                 lda     #T_ASSIGN
                 bra     @comma
-@kw:            jsr     LHDRQ           ; (if or for: LHF)
-                jsr     LWORD           ; a keyword: let if else for in
-                bra     @sep            ; break continue return, and a
-                                        ; space after it, mostly
 ; T2 has a 1 for each ? waiting for its :, and a 0 for each open {, so
 ; a : in a dict is "a: b" and one after ? is "a ? b : c".
 @quest:         rol     T2              ; push a 1 (C is set: the CMP
@@ -200,6 +196,20 @@ LISTFROM:       stz     T2              ; a bit for each ? and {
                 bcs     @spaced
                 asl     T2              ; 0: a dict's (put back the 0),
                 bra     @comma          ; then as a , (a value follows)
+; LHF = $80 if keyword A is if or for, whose ( is a header's: its ) is
+; followed by a space, and what comes after starts an expression
+; ("[for (x in l) -x]", not "(x in l) - x"), where after another ) it
+; would be an operator or an index.  LHB has a bit for each bracket
+; open, as LBLK has, 1 for such a (.
+@kw:            stz     LHF
+                cmp     #T_FOR
+                beq     @hdr
+                cmp     #T_IF
+                bne     @word
+@hdr:           ror     LHF             ; ($80: C is set, as A matched)
+@word:          jsr     LWORD           ; a keyword: let if else for in
+                bra     @sep            ; break continue return, and a
+                                        ; space after it, mostly
 LTOKN           = @tok                  ; (for LFIT; here, after the
                                         ; last @ label in LISTFROM)
 
@@ -367,18 +377,6 @@ LSAVEN          = * - LSAVES
 LOPENS          = * - 1
                 .byte   T_FUNC, T_LP, T_LBRACE, T_BLOCK
 
-; LHF = $80 if keyword A is if or for, whose ( is a header's: its ) is
-; followed by a space, and what comes after starts an expression
-; ("[for (x in l) -x]", not "(x in l) - x"), where after another ) it
-; would be an operator or an index.  LHB has a bit for each bracket
-; open, as LBLK has, 1 for such a (.  Keeps A.
-LHDRQ:          stz     LHF
-                cmp     #T_FOR
-                beq     @y
-                cmp     #T_IF
-                bne     @n
-@y:             ror     LHF             ; ($80: C is set, as A matched)
-@n:             rts
         .popseg
 
 ; Print a space, then (PROP) operator or punctuation token A, from the
@@ -404,16 +402,17 @@ PROP:           ldx     #0
 
 ; List token A, a literal (N_INT to N_GR), a name or a keyword, after a
 ; space if after an operand (T3).  Clobbers X, Y, T0, R0, SA, SAL and the
-; FAC.
-LWORD:          ldx     T3
+; FAC.  SA, SAL are first made a view of a string's or name's text
+; (ESTRVIEW, whatever the token: it only reads at TOKP).
+LWORD:          pha
+                ldx     T3
                 beq     @1
-                pha
                 jsr     PRSP
-                pla
-@1:             cmp     #T_NAME
+@1:             jsr     ESTRVIEW        ; (a string's or name's text: a
+                pla                     ; length, then the characters)
+                cmp     #T_NAME
                 bne     @lit
-                jsr     ESTRVIEW        ; a name: its text (a length,
-                jmp     PRSA            ; then the characters)
+                jmp     PRSA            ; a name: its text
 @lit:           cmp     #N_TRUE
                 bcs     PRKW            ; keywords, true, false, null,
                                         ; packages
@@ -440,10 +439,9 @@ LFLOAT:         lda     TOKP
 LFOUT:          jsr     FOUT
                 jmp     STROUT
 
-; A string literal: in quotes, with escapes for the characters that need
-; them (PRQSTR, ops.s).
-LSTR:           jsr     ESTRVIEW
-                jmp     PRQSTR
+; A string literal (SA, SAL, from LWORD): in quotes, with escapes for
+; the characters that need them (PRQSTR, ops.s).
+LSTR:           jmp     PRQSTR
 
 ; Print keyword token A, from the lexer's table.
 ; KWTAB (lex.s) has entries of the characters, then the token (below
