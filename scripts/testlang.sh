@@ -2064,6 +2064,37 @@ Q209
 >c.inverse(1)
 ?type error'
 
+# Typing in a full row wraps it after its last , ; ( [ or { outside a
+# string, indented as Return would, the cursor moving with the text after
+# the break, or staying before it.
+check "editor, wrapping full rows" '[1111, 2222, 3333, 4444, 5555, 666666]{LEFT}{LEFT}{LEFT}7{DOWN}
+[1111, 2222, 3333, 4444, 5555, 666666]{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}9{DOWN}{DOWN}
+con.print("abc,def,ghi,jkl,mno,pqr,stu,vwx,yz")
+)
+let s=0; s+=1111; s+=2222; s+=3333; s+=4444
+s
+let p=[hw.peek(5000),hw.peek(5001),hw.peek(5002),11111]
+p.length()
+' \
+'>[1111, 2222, 3333, 4444, 5555,
++  6666766]
+[1111, 2222, 3333, 4444, 5555, 6666766]
+>[1111, 22292, 3333, 4444, 5555,
++  666666]
+[1111, 22292, 3333, 4444, 5555, 666666]
+>con.print(
++  "abc,def,ghi,jkl,mno,pqr,stu,vwx,yz"
++  )
+abc,def,ghi,jkl,mno,pqr,stu,vwx,yz
+>let s=0; s+=1111; s+=2222; s+=3333;
++s+=4444
+>s
+11110
+>let p=[hw.peek(5000),hw.peek(5001),
++  hw.peek(5002),11111]
+>p.length()
+4'
+
 # con.text: graphics off (49232 is TXTCLR; 49178 reads bit 7 set for
 # text), and the cursor on the bottom row (so [0, 23] is printed there,
 # away from its entry).

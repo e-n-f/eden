@@ -173,6 +173,7 @@ ETMP    = $B9                           ; scratch;
 EEND    = $BA                           ; the row after an error message
 ELEND   = $BB                           ; editing: one past a row's text;
 ER      = $BD                           ; a row, or a column;
+EWB     = $64                           ; EINDENT's last break (EWRAP)
 EF      = $BE                           ; the first column to move
 CSW     = $36                           ; the output routine (the Monitor's
                                         ; output hook, 2 bytes)

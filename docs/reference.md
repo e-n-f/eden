@@ -20,7 +20,7 @@ of `gr` or `math` beyond the ROM's, is an unknown name error.
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
 what to cut. The ROM language is about 12,000 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 20 bytes are free, in pieces (3 of them in
+ROM and the Monitor's free blocks; about 93 bytes are free, in pieces (68 of them in
 $D000–$F7FF). EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
@@ -81,9 +81,13 @@ In the editor:
   In any other entry, Ctrl-E only beeps.
 - Ctrl-X abandons the entry, as Ctrl-Reset does. After a syntax error, the message
   stays on the screen, and the new prompt goes below it.
-- Each row is a line, of up to 38 characters. When a row is full, typing in it beeps:
-  split a long line over rows instead, after a `(`, `[`, `{`, an operator or a `,`, or
-  between statements.
+- Each row is a line, of up to 38 characters. Typing in a full row wraps it: what
+  follows its last `,`, `;`, `(`, `[` or `{` (not in a string) goes on a new row below,
+  indented as Return would indent it, and the typing goes on there (or stays where it
+  was, if the cursor was before that). With none of those in the row, typing in it
+  beeps: split a long line over rows yourself, after an operator or between
+  statements. (A row isn't wrapped anywhere else, as the end of a row can end a
+  statement.)
 - The editor needs 40 columns. It keeps the entry's last row above the bottom of the
   screen, scrolling up as rows are added. An entry can be longer than the screen: the
   rows scrolled off it are kept in the free memory above the heap, 80 bytes for each
@@ -727,9 +731,9 @@ there:
 
 | Where | Used | Free | What can go there |
 |---|---|---|---|
-| $D000–$F7FF | 10,237 | 3 | anything |
-| The internal $Cxxx ROM | 1,298 | 6 | the collector, and what `MCALL` switches it in for: methods and package functions |
-| The Monitor's and the disassembler's free blocks | 491 | 11 | small pieces at fixed addresses, mostly the editor |
+| $D000–$F7FF | 10,172 | 68 | anything |
+| The internal $Cxxx ROM | 1,286 | 18 | the collector, and what `MCALL` switches it in for: methods and package functions |
+| The Monitor's and the disassembler's free blocks | 495 | 7 | small pieces at fixed addresses, mostly the editor |
 
 Some features can't be cut without cutting the language:
 
@@ -760,10 +764,11 @@ These are the parts that could go, with the ROM they would free and what would b
 | Error message text | 162 | $D000 | numbered errors (about 20 to print the number) |
 | `con` (`print`, `write`, `input`) | 117 | $D000 | |
 | `join` | ~88 | $D000 | `s += x` in a loop, which takes time in proportion to the square of the length |
+| Wrapping a full row (`EWRAP`, and `ESPLIT` shared with Return) | ~76 | $D000 | typing in a full row beeps |
 | Ctrl-E | 110 | $D000 | no way to edit a function but typing it again |
 | Tab, and `}` indenting its row (`ECLOSE`, `EREIND`, and `ECTRL` for the control keys) | 100 | $D000 | rows indented by hand: Delete and Space |
 | Packages: the mechanism and argument checks | 97 | $D000 | (needed for any package) |
-| `gr`'s lo-res (`lores`, `color`, `plot` with its lines, `scrn`, `mix`) | 273 | 222 in $D000, 51 in $Cxxx | no graphics without EDEN.SYSTEM but `hw.poke` and `hw.call` |
+| `gr`'s lo-res (`lores`, `color`, `plot` with its lines, `scrn`, `mix`) | ~257 | ~214 in $D000, ~43 in $Cxxx | no graphics without EDEN.SYSTEM but `hw.poke` and `hw.call` |
 | `math` (`floor`, `ceil`, `rnd`, `sqrt`) | 242 | 85 in $D000, the rest $Cxxx | |
 | `math.rnd` | 87 | 48 in $D000 | |
 | `math.sqrt` | 58 | $Cxxx | |

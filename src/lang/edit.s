@@ -125,12 +125,14 @@ EKEND:          jsr     EKDNX
 ; A is the key.  The test is that column EMAXW - 1 (38) is a space; if
 ; so, columns CH to 37 move right one, the character goes in column CH,
 ; and the cursor moves right (on into EKRIGHT).  (With the cursor in
-; column 39, the character goes in column 38.)  Otherwise beep.
+; column 39, the character goes in column 38.)  Otherwise the row is
+; wrapped (EWRAP), which comes back here, or beeps.
 EKINS:          tax                     ; X: the character
                 ldy     #EMAXW - 1
                 lda     (BASL),y
                 cmp     #SP
-                bne     EBEEP           ; the row is full
+                beq     @r
+                jmp     EWRAP           ; the row is full
 @r:             dey                     ; move columns Y = 37 down to CH
                 cpy     CH              ; right one
                 bcc     @put
@@ -452,6 +454,9 @@ EREIND:         jsr     ETEXT           ; (Y = EF)
 ; (EKRETX, EREIND): two for each bracket open before the cursor, one
 ; fewer if the text starts with a closing one, and no further than leaves
 ; room for the text.  BASL is the cursor's row (and after).
+; Also EWB: in the cursor's row, the last comma, semicolon or opening
+; bracket outside a string before the cursor, as its index in IN (its
+; column less 1), or $FF if there is none (for EWRAP).
 ; The brackets are counted in ETMP, outside strings, from the entry's
 ; first row (each row read into IN in turn by ENROW, so ELS is the next;
 ; the cursor's row, ELS = ER, ends at the cursor): +1 for each of ( [ {,
@@ -473,13 +478,18 @@ EINDENT:        stz     ETMP
                 bcc     @code
                 ldx     CH              ; it ends at the cursor
                 stz     IN - 1,x
-                .byte   $2C             ; (skip the INC: BIT abs)
-@open:          inc     ETMP
+                .byte   $2C             ; (skip the INC: BIT abs; EWB =
+@open:          inc     ETMP            ; $FF, Y, for the cursor's row)
+@brk:           sty     EWB             ; (a break for EWRAP)
 @code:          iny                     ; outside a string
                 lda     IN,y
                 beq     @next
                 cmp     #'"'
                 beq     @str
+                cmp     #','
+                beq     @brk
+                cmp     #';'
+                beq     @brk
                 jsr     EBRK            ; a bracket?
                 bne     @code
                 cpx     #3
@@ -664,16 +674,8 @@ EKRETX:         jsr     ELASTNS         ; the end of the text after the
                 beq     EKRUN           ; the last) the last row: run it
 @none:          ldy     CH              ; (ELEND = CH)
                 dey
-@text:          iny
-                sty     ELEND
-                ldy     CH
-                jsr     EFIRST          ; (leading spaces stay behind)
-                jsr     EINDENT         ; ER = its new column
-                jsr     ENEWROW         ; (BASL: the new row)
+@text:          jsr     ESPLIT
                 bcs     EBEEPX          ; no room
-                ldx     CV              ; from the row being split
-                dex
-                jsr     EMOVE           ; move the text
 ; The cursor to column ER, and go on editing (EJOIN ends here too).
 ERCH:           lda     ER
                 sta     CH
@@ -745,6 +747,62 @@ ECLOSE:         pha                     ; (the key)
                 jmp     EREIND          ; (which leaves C set)
 @ins:           clc
                 rts
+
+; Split the cursor's row at the cursor (EKRETX, EWRAP): its columns CH
+; to Y, without the spaces before them (EF on), go on a new row below at
+; the column EINDENT gives (ER), with the cursor on it.  C set if there
+; is no room for a row (and nothing moved).
+ESPLIT:         iny
+                sty     ELEND
+                ldy     CH
+                jsr     EFIRST          ; (leading spaces stay behind)
+                jsr     EINDENT         ; ER = its new column
+                jsr     ENEWROW         ; (BASL: the new row)
+                bcs     @rts            ; no room
+                ldx     CV              ; from the row being split
+                dex
+                jsr     EMOVE           ; move the text
+                clc
+@rts:           rts
+
+; A character typed into a full row (EKINS): wrap the row after its
+; last comma, semicolon or opening bracket outside a string, as if Return
+; were pressed after it (ESPLIT), and then insert the character, with
+; the cursor where its text went.  Beep if there is none, or no room for
+; a row.  A row isn't broken anywhere else, as the end of a row may end a
+; statement (as in Go: SEMIQ, lex.s); after these it never does, and it
+; can't be in a string.  The row is full, so its text ends in column 38
+; (ELEND 39).  X is the key.
+EWRAP:          phx                     ; (the key)
+                lda     CH              ; (and the cursor's column)
+                pha
+                lda     #EMAXW          ; the whole row
+                sta     CH
+                jsr     EINDENT         ; EWB: its last break, or $FF
+                ldy     EWB
+                iny
+                beq     @no             ; (none)
+                iny                     ; the text after it, to column 38
+                sty     CH
+                ldy     #EMAXW - 1
+                jsr     ESPLIT
+                bcs     @no             ; (no room for a row)
+                pla                     ; the cursor: in the text that
+                cmp     EF              ; moved, it moves with it
+                bcc     @old
+                sbc     EF
+                clc
+                adc     ER
+                .byte   $2C             ; (BIT abs: past the DEC)
+@old:           dec     CV              ; (or it stays in its row)
+                sta     CH
+                jsr     VTAB
+                pla
+                jmp     EKINS           ; (now with room)
+@no:            pla
+                sta     CH
+                pla
+                jmp     EBEEP
 
 ; ---------------------------------------------------------------------------
 ; Row helpers.  BASL is the row they work on.
