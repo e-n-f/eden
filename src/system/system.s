@@ -1520,7 +1520,7 @@ TVAL:           jsr     STRARG0
                 jmp     EXPECT
 
 ; TVTAB: what to.val saves in its frame, each a zero-page address.  It
-; starts as SAVETAB (funcs.s) does, the state a call saves, in the same
+; starts as SAVETAB (listing.s) does, the state a call saves, in the same
 ; order, so that the frame looks like a call's to the collector (ROOTS,
 ; gc.s), which finds the caller's code block, FRAMEV and FENV at their
 ; places (FR_CODEB... in defs.s); then the rest that the caller still

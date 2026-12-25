@@ -50,7 +50,7 @@ LFIND:          lda     #1
 ; rather than found from IDX each time.  (SB and PTR1 stay put: nothing
 ; here allocates, R1 doesn't change, and only a heap string's view uses
 ; PTR2, while it is made.)
-                jsr     VIEWR1B         ; SB = R1 (ops.s)
+                jsr     VIEWR1B         ; SB = R1 (value.s)
                 bcs     @loop           ; not a string: EQUAL for each
                 jsr     ELEMAT          ; PTR1 = value 0 (A = PTR2's low
                 sta     PTR1            ; byte, from ADDP2)

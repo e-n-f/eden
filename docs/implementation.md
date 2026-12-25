@@ -29,8 +29,8 @@ Eden is 65C02 assembly for ca65. The language is one assembly,
 | `stmt.s` | Statements and blocks: `let`, `if`/`else`, both `for`s, `break`, `continue`, `for` in literals |
 | `funcs.s` | Functions: parsing them, closures, calls, `return`, finding variables |
 | `expr.s` | Expressions: one routine both checks and evaluates them |
-| `value.s` | The value stack, the heap allocator, type checks, numbers and strings |
-| `ops.s` | The binary operators, and printing values |
+| `value.s` | The value stack, the heap allocator, strings, numbers and the arithmetic operators, type checks |
+| `ops.s` | The bitwise and comparison operators, and printing values |
 | `lists.s` | Lists, indexing, and methods (`length`, `push`, `pop`, `indexOf`, `join`'s entry) |
 | `dicts.s` | Dicts, variables and assignment |
 | `pkgs.s` | The packages `con`, `hw`, `to` and the ROM's `math`; `join`, which is `to.str`'s capture |
@@ -253,7 +253,7 @@ entry's last statement is printed.
 then while the next token is a binary operator at least as tight as the
 current minimum, the left operand goes on the value stack, the right is
 read with a higher minimum, and `APPLY` dispatches through `OPTAB`
-(`ops.s`). `&&`, `||` and `?:` read the side they don't need with
+(to `value.s` and `ops.s`). `&&`, `||` and `?:` read the side they don't need with
 `SKIPN` raised, which checks it without evaluating, so skipping uses
 the same code as parsing. `IFRUN` is how a routine that does something
 only when running returns early while checking.
