@@ -149,8 +149,8 @@ NEXTP:          jsr     LEX
                 bne     @rts            ; the rest: no operands (Z clear)
 ; A name: its text is IN from TOKS (where it started) up to LEXP.
                 lda     LEXP            ; the length, then the characters
-                sec                     ; from TOKS to LEXP (at least one)
-                sbc     TOKS
+                sbc     TOKS            ; from TOKS to LEXP (at least one;
+                                        ; C is set, as T_NAME matched)
                 jsr     EMIT
                 ldy     TOKS
 @tc:            lda     IN,y

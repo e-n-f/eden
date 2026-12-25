@@ -184,9 +184,8 @@ PUSHV:          jsr     IFRUN
 ; HOT: 1.5% of the time in a counting loop (2% in a loop in a function).
 ; Measure before making it slower (docs/implementation.md, "Speed").
 APPLY:          jsr     IFRUN
-                asl     a               ; X = 2 * (A - N_ADD)
-                sec
-                sbc     #N_ADD * 2
+                asl     a               ; X = 2 * (A - N_ADD) (the ASL
+                sbc     #N_ADD * 2 - 1  ; clears C: A is under $80)
                 pha
                 jsr     R0TOR1          ; R1 = the right operand
                 jsr     POP             ; R0 = the left
@@ -330,8 +329,10 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
                 beq     @in
                 cmp     #T_ASSIGN
                 beq     @assign
-; op= tokens are T_OPEQ + N_ADD to T_OPEQ + N_BXOR (+= to ^=).
-                sec
+; op= tokens are T_OPEQ + N_ADD to T_OPEQ + N_BXOR (+= to ^=), above
+; T_ASSIGN, so C is set for them; a token below T_ASSIGN (C clear) is
+; taken one further down, which leaves it out of that range all the same.
+        .assert T_OPEQ + N_ADD > T_ASSIGN && 255 - (T_OPEQ + N_ADD) > N_BXOR - N_ADD, error, "POSTFIX's op="
                 sbc     #T_OPEQ + N_ADD
                 cmp     #N_BXOR - N_ADD + 1
                 bcc     @assign
