@@ -640,7 +640,9 @@ FOR:            jsr     NEXTLP          ; past "for (" (A = TOK)
 ; The name is on the value stack (as a TG_NAME value, pushed by POSTFIX
 ; or by STMT's let), and the current token is in.  The position in the
 ; collection (an integer: start, or 0) and the collection are pushed
-; above the name, so the value stack has, from the top: the collection
+; above the name (0 is pushed as null, whose payload is 0 too: only the
+; payload is looked at, and its tag stays a constant's as the position is
+; counted up), so the value stack has, from the top: the collection
 ; (bytes 0-2), the position (3-5), the name (6-8).  The 6502 stack has
 ; where the body starts (low, high).  Each pass sets the variable to
 ; the next element and runs the body.  When skipping, nothing
@@ -651,10 +653,8 @@ FORIN:          jsr     NEXT            ; past in
 FORVAL:         jsr     COMMAQ          ; (past a ,)
                 beq     @from
                 jsr     R0TOR1          ; (the collection)
-                stz     R0              ; position 0
-                stz     R0 + 1
-                stz     R0 + 2
-                jsr     PUSHV
+                jsr     ENULL           ; position 0: null, whose payload
+                jsr     PUSHV           ; bytes are 0, as 0's are
                 jsr     R1TOR0
                 bra     @coll
 @from:          jsr     STARTV          ; the start: the position, pushed
