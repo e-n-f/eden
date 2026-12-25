@@ -104,14 +104,6 @@ CMPZ:           lda     #0              ; (EQUAL's too, with C set)
 CMPLT:          lda     #$FF
 CMPEQ:          rts
 
-; SA = the string R0 and SB = the string R1.  C set if either isn't one.
-; (VIEWR1B: SB = the string R1 alone, for DFIND, dicts.s.)
-VIEW2:          jsr     VIEWR0
-                bcs     CMPEQ           ; (an RTS)
-VIEWR1B:        ldx     #R1
-                ldy     #SB - SA
-                jmp     VIEW
-
 ; For == and !=: A is 0 if R0 equals R1, else 1 or $FF, as COMPARE
 ; gives (so that the operators share its ending), with Z set from A.
 ; Numbers and strings compare by value.  Anything else is equal only to

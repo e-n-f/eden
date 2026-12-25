@@ -317,6 +317,15 @@ PUTXY:          sta     0,x
 ; For an inline string the view points at the register itself, so the
 ; register mustn't change while the view is used.  Uses X, and PTR2 for
 ; a heap string.
+; (VIEW2, VIEWR1B and VIEWR0 are here, before VIEW, to reach it.)
+;
+; SA = the string R0 and SB = the string R1.  C set if either isn't one.
+; (VIEWR1B: SB = the string R1 alone, for DFIND, dicts.s.)
+VIEW2:          jsr     VIEWR0
+                bcs     VIEWRTS
+VIEWR1B:        ldx     #R1
+                ldy     #SB - SA
+                bra     VIEW
 VIEWR0:         ldx     #R0
                 ldy     #0
 ; HOT: 4% of the time in dict fields (2% in slicing strings).  Measure
@@ -371,7 +380,7 @@ VIEW:           lda     0,x
                 sta     SA + 1,x        ; clear, for the return)
                 rts
 @no:            sec
-                rts
+VIEWRTS:        rts                     ; (VIEW2's too)
 
 ; The next character of view X (0 for SA, 4 for SB) in A, moving the view
 ; on.  C set if there are none left.  Keeps X.  (GETCH0: view SA.)
