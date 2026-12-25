@@ -529,8 +529,11 @@ PRIMARY:        lda     TOK
 ; parameter is a name.)  At run time a function's ( is already T_FUNC,
 ; so this is always an expression.
 @paren:         lda     PARSING         ; (a, b) => …?
-                beq     @expr
-                ldy     LEXP
+                bne     @fnq
+@expr:          jsr     NEXT
+                jsr     EXPR1
+                jmp     EXPRP
+@fnq:           ldy     LEXP
 @par:           lda     IN,y            ; names, commas and spaces
                 iny
                 cmp     #' '
@@ -552,9 +555,6 @@ PRIMARY:        lda     TOK
                 cmp     #'>'
                 bne     @expr
                 jmp     FUNCDEF
-@expr:          jsr     NEXT
-                jsr     EXPR1
-                jmp     EXPRP
 ; [a, b, …] or {k: v, …}: A is the opening token, and the closing one
 ; (one more) is kept on the 6502 stack ($0101,X after TSX).  An empty
 ; list or dict goes on the value stack, and each item is added to it as
