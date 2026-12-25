@@ -61,8 +61,11 @@ EXPR:           pha                     ; the minimum precedence
                 bne     @bin
                 lda     #1
                 bra     @prec
-@bin:           sec                     ; a binary operator is N_ADD to
-                sbc     #N_ADD          ; N_OR
+; A binary operator is N_ADD to N_OR, below T_QUEST: so for one, the CMP
+; left C clear, and SBC #N_ADD - 1 takes N_ADD.  Above T_QUEST (C set) it
+; takes N_ADD - 1, which leaves A above N_LAST - N_ADD all the same.
+                .assert N_LAST < T_QUEST && T_QUEST - (N_ADD - 1) > N_LAST - N_ADD, error, "EXPR's @bin"
+@bin:           sbc     #N_ADD - 1
                 cmp     #N_LAST - N_ADD + 1
                 bcs     @done           ; not an operator: done
                 tax
@@ -217,9 +220,8 @@ COMMAQ:         lda     TOK
 ; reads TOK again.)
                 .assert N_BNOT = N_NOT + 1 && N_SUB = N_NOT + 3, error, "UNARY"
 UNARY:          jsr     STKCHK          ; leave room on the 6502 stack
-                lda     TOK
-                sec
-                sbc     #N_NOT
+                lda     TOK             ; (C set: STKCHK returns only
+                sbc     #N_NOT          ; with it set, main.s)
                 cmp     #N_SUB - N_NOT + 1
                 bcs     POSTFIX
                 cmp     #N_ADD - N_NOT
