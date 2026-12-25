@@ -73,11 +73,11 @@ COMPARE:        jsr     BOTHINT
                 bcs     @strings
                 jsr     LEFTRIGHT       ; floats
                 jsr     WFSUB           ; left - right
-                lda     X1              ; exponent 0: the FAC is 0
-                beq     CMPEQ           ; (A = 0)
                 lda     M1              ; the sign of the mantissa
                 bmi     CMPLT
-                bpl     CMPGT
+                lda     X1              ; exponent 0: the FAC is 0 (and
+                bne     CMPGT           ; M1 too)
+                rts                     ; (A = 0)
 @strings:       jsr     VIEW2
                 bcs     TYPERR2
                                         ; (on into STRCMP)
