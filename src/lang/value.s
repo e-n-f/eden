@@ -1,5 +1,6 @@
-; Values: the value stack, the heap allocator, type checks, numbers and
-; strings.  (The operators and printing values are in ops.s.)
+; Values: the value stack, the heap allocator, type checks, strings and
+; numbers, with the arithmetic operators.  (The other operators and
+; printing values are in ops.s.)
 ;
 ; A value is 3 bytes: a tag, then two payload bytes (docs/values.md and
 ; the TG_ constants in defs.s).  In zero page a value register is laid
@@ -132,6 +133,50 @@ PEEKY:          ldx     #2              ; copy the high byte first, down
 ; worked out again afterwards.
 
 RESERVE         = $100                  ; kept free for the value stack
+
+; Allocate a heap string of CNT characters (3 or more).  PTR1 is the
+; object, and PTR2 is where the characters go.  (Here, before ALLOCH,
+; in MEMERR's reach.)
+; A short string has a 1-byte length and a long one 2; the high byte
+; written for a short one is overwritten by its characters.
+NEWSTR:         ldy     #TG_STR
+                ldx     #HDRLEN + 1     ; where the characters go
+                lda     CNT + 1
+                beq     @short
+                ldy     #TG_LSTR        ; 256 or more: a 2-byte length
+                inx
+@short:         phx                     ; (the offset; Y keeps the tag)
+                txa                     ; T0, T1 = the size: the offset
+                clc                     ; of the characters plus CNT
+                adc     CNT
+                sta     T0
+                lda     CNT + 1
+                adc     #0
+                sta     T1
+                bcs     MEMERR          ; (over 64K)
+                tya                     ; the tag
+                jsr     ALLOCH
+                ldy     #HDRLEN         ; the length, after the header
+                lda     CNT
+                sta     (PTR1),y
+                iny
+                lda     CNT + 1
+                sta     (PTR1),y
+                pla                     ; PTR2 = PTR1 + the offset
+                ldx     PTR1
+                stx     PTR2
+                ldx     PTR1 + 1
+                stx     PTR2 + 1
+; Add A to PTR2.
+; HOT: 2% of the time in making garbage (2% in collecting with live
+; data).  Measure before making it slower (docs/implementation.md,
+; "Speed").
+ADDP2:          clc
+                adc     PTR2
+                sta     PTR2
+                bcc     @1
+                inc     PTR2 + 1
+@1:             rts
 
 ; Allocate an object of type A and size T0 (low), T1 (high), with its
 ; header and the rest zero (so its values are integers); it is at PTR1.
@@ -309,115 +354,6 @@ ISINT:          cmp     #$FF            ; ($FF + C is 0)
 ISRTS:          rts
 
 ; ---------------------------------------------------------------------------
-; Numbers.  Integers are inline; floats are 4-byte Wozniak floats (fp.s),
-; boxed on the heap (a header and the 4 bytes) whenever an operation
-; gives one.  Arithmetic on floats is done in the FAC and ARG (fp.s) and
-; the result turned back into a value by FAC2VAL, which keeps numbers
-; canonical: a whole result from -65536 to 65535 is always an integer.
-
-; R0 holds a 24-bit result; if it is outside the integer range (its top
-; byte isn't $00 or $FF), make it a float.
-INTCHK:         lda     R0              ; (not ISINT: this is on every
-                beq     ISRTS           ; integer result's path)
-                cmp     #$FF
-                beq     ISRTS
-                ldx     #R0
-                jsr     INT2FAC         ; (any 24-bit integer is exact)
-                bra     FAC2VAL
-
-; A (low), Y = where the payload of the object that the register at X
-; points to starts, after its header.  (X may be any zero-page address
-; whose next two bytes are the pointer: BLKSA, lists.s, passes
-; PTR1 - 1.)  Keeps X.
-PAYLD:          ldy     2,x
-                lda     1,x
-                clc
-                adc     #HDRLEN
-                bcc     @1
-                iny
-@1:             rts
-
-; Left operand (R0) in the ARG, right operand (R1) in the FAC.
-; (The FAC is the only register a number can be loaded into, so the left
-; one is loaded there and swapped into the ARG: loading the right one
-; then leaves the ARG alone.)
-LEFTRIGHT:      ldx     #R0
-                jsr     VAL2FAC
-                jsr     WSWAP
-                ldx     #R1             ; (falling into VAL2FAC)
-; Load the number in the register at X (R0 or R1) into the FAC.  A type
-; error if it isn't a number.
-VAL2FAC:        lda     0,x             ; the tag plus 1: 1 or 0 for an
-                inc     a               ; integer
-                cmp     #2
-                bcc     @int
-                cmp     #TG_FLOAT + 1
-                bne     TYPERR2
-                jsr     PAYLD           ; the float is after the header
-                jmp     MOVFM           ; (A low, Y high)
-@int:           jmp     INT2FAC
-
-; The routines of fp.s, each FAC = ARG op FAC, indexed by X in FLOATOP.
-; (SCALE, fp.s, calls WFMUL and DIVIDE through FOPJMP too, with X = 4
-; and 6.)
-FOPTAB:         .word   WFADD, WFSUB, WFMUL, DIVIDE
-FOPJMP:         jmp     (FOPTAB,x)
-
-; Do a floating-point operation on R0 and R1: X is 0 (+), 2 (-), 4 (*)
-; or 6 (/).  The result goes in R0 (FAC2VAL, which it falls into).  (Both
-; must be numbers: VAL2FAC gives a type error otherwise.)
-FLOATOP:        phx
-                jsr     LEFTRIGHT
-                plx
-                jsr     FOPJMP
-; Make the FAC a value in R0: an integer if it is a whole number in the
-; integer range, otherwise a new float on the heap (which may collect:
-; the FAC is not touched by the collector).
-FAC2VAL:        jsr     FACINT          ; C set: the integer is in IV
-                bcs     IVTOR0
-                lda     #HDRLEN + 4     ; header and a 4-byte float
-                sta     T0
-                stz     T1
-                lda     #TG_FLOAT
-                jsr     ALLOCR0
-                ldx     #R0
-                jsr     PAYLD
-                tax                     ; MOVMF wants X low, Y high
-                jmp     MOVMF
-
-; (Here, after FAC2VAL, so that it can branch to IVTOR0.)
-;
-; Copy a register to R0 (ENVTOR0, IVTOR0, R2TOR0, R1TOR0), or the register
-; at X to the one at Y (MOVR: X and Y are zero-page addresses, and any
-; 3 bytes can be copied this way).
-; Each entry loads X and then skips the following LDX instructions: the
-; $2C is the opcode of BIT absolute, which swallows the next LDX # (2
-; bytes) as its operand and only reads memory, changing nothing but the
-; flags.  (Each $2C reads an address $xxA2, where xx is the next register:
-; not the I/O page.)
-                .assert IV < $C0 && R2 < $C0 && R1 < $C0, error, "BIT of I/O"
-ENVTOR0:        ldx     #ENV            ; R0 = the global environment
-                .byte   $2C             ; (each skips the next LDX)
-IVTOR0:         ldx     #IV             ; R0 = IV (a value built there)
-                .byte   $2C
-R2TOR0:         ldx     #R2
-                .byte   $2C
-R1TOR0:         ldx     #R1
-                ldy     #R0
-; There is no STA zp,Y, so the stores use absolute,Y addressing ("a:")
-; on the zero-page address.
-; HOT: 4% of the time in making garbage, and 1% or more in every
-; benchmark profiled.  Measure before making it slower
-; (docs/implementation.md, "Speed").
-MOVR:           lda     0,x
-                sta     a:0,y
-                lda     1,x
-                sta     a:1,y
-                lda     2,x
-                sta     a:2,y
-                rts
-
-; ---------------------------------------------------------------------------
 ; Strings.  A view of a string is a pointer and a 16-bit length: SA and
 ; SAL, or SB and SBL (SB - SA = 4).  Routines that take a view take X =
 ; 0 for SA or 4 for SB, and use (SA,X) and SAL,X to reach either one.
@@ -523,6 +459,90 @@ COPYV:          jsr     GETCH
                 inc     PTR2 + 1
                 bra     COPYV
 
+; R0 = the integer A (low), X (high), 0-65535.
+SETINT:         stz     R0
+                sta     R0 + 1
+                stx     R0 + 2
+SETRTS:         rts                     ; (INTCHK's too)
+
+; ---------------------------------------------------------------------------
+; Numbers, and the arithmetic operators.  Integers are inline; floats
+; are 4-byte Wozniak floats (fp.s), boxed on the heap (a header and the
+; 4 bytes) whenever an operation gives one.  Arithmetic on floats is done
+; in the FAC and ARG (fp.s) and the result turned back into a value by
+; FAC2VAL, which keeps numbers canonical: a whole result from -65536 to
+; 65535 is always an integer.
+;
+; + - * / (APPLY, expr.s, comes to OPADD ... OPDIV with the left operand
+; in R0, the right in R1, and X = 0, 2, 4, 6: ops.s).  Two integers are
+; added or subtracted as 24-bit numbers (the tag is the top byte), and
+; the result becomes a float only if it leaves the integer range;
+; everything else goes through floating point, but for + of two strings,
+; which joins them.  There is no conversion between types: anything else
+; is a type error.
+;
+; (The operators are here, among the routines they use, so that those
+; are in a branch's reach: ADDC falls into INTCHK, and the others branch
+; to FLOATOP and CONCAT.)
+
+; a + b: integers, floats, or two strings (joined).
+OPADD:          jsr     BOTHINT
+                bcs     ADDSTR
+; R0 = R0 + R1, both integers: a 24-bit add, low byte, high byte, then
+; the tag (the top byte).  It can't overflow 24 bits, as both are in
+; -65536..65535.  (ADDC: R0 + R1 + C, for OPSUB.)
+ADDINT:         clc
+ADDC:           lda     R0 + 1
+                adc     R1 + 1
+                sta     R0 + 1
+                lda     R0 + 2
+                adc     R1 + 2
+                sta     R0 + 2
+                lda     R0
+                adc     R1
+                sta     R0
+                                        ; (on into INTCHK: a float if out
+                                        ; of range)
+; R0 holds a 24-bit result; if it is outside the integer range (its top
+; byte isn't $00 or $FF), make it a float.
+INTCHK:         lda     R0              ; (not ISINT: this is on every
+                beq     SETRTS          ; integer result's path)
+                cmp     #$FF
+                beq     SETRTS
+                ldx     #R0
+                jsr     INT2FAC         ; (any 24-bit integer is exact)
+                bra     FAC2VAL
+
+; a - b: integers as a + ~b + 1 (in 24 bits, as two's complement: R1
+; is complemented in place, all 3 bytes, from X = 2 down), anything else
+; in floating point.
+OPSUB:          jsr     BOTHINT
+                ldx     #2              ; (if not, FLOATOP's -)
+                bcs     FLOATOP
+@not:           lda     R1,x            ; ~b
+                eor     #$FF
+                sta     R1,x
+                dex
+                bpl     @not
+                sec                     ; a + ~b + 1
+                bra     ADDC
+
+; a * b and a / b: always in floating point (FAC2VAL makes a whole
+; result an integer again, so 6 / 2 is 3).  APPLY comes to each with X
+; already FLOATOP's 4 or 6 (its OPTAB offset); OPMUL sets it, for
+; math.floor's call (pkgs.s), but OPDIV has only APPLY's.
+; (FLOATOP checks that both are numbers itself: anything else is a type
+; error there, VAL2FAC.)
+OPMUL:          ldx     #4
+OPDIV:          bra     FLOATOP
+
+; Not two integers: two strings are joined, anything else must be two
+; numbers.
+ADDSTR:         jsr     VIEW2           ; two strings?
+                ldx     #0              ; (if not, FLOATOP's +)
+                bcs     FLOATOP
+                bra     CONCAT
+
 ; Make a string value in R0 from the view SA.
 MKSTR:          stz     SBL             ; (SB empty: nothing to add)
                 stz     SBL + 1
@@ -551,56 +571,12 @@ CONCAT:         lda     SAL             ; CNT = the total length
                 sta     PTR2
                 stz     PTR2 + 1
                 jsr     COPYAB
-                jmp     IVTOR0
+                bra     IVTOR0
 @heap:          jsr     NEWSTR
                 jsr     COPYAB
                 lda     (PTR1)          ; the tag is the header's type
                 bra     SETR0
 @long:          jmp     LONGERR
-
-; Allocate a heap string of CNT characters (3 or more).  PTR1 is the
-; object, and PTR2 is where the characters go.
-; A short string has a 1-byte length and a long one 2; the high byte
-; written for a short one is overwritten by its characters.
-NEWSTR:         ldy     #TG_STR
-                ldx     #HDRLEN + 1     ; where the characters go
-                lda     CNT + 1
-                beq     @short
-                ldy     #TG_LSTR        ; 256 or more: a 2-byte length
-                inx
-@short:         phx                     ; (the offset; Y keeps the tag)
-                txa                     ; T0, T1 = the size: the offset
-                clc                     ; of the characters plus CNT
-                adc     CNT
-                sta     T0
-                lda     CNT + 1
-                adc     #0
-                sta     T1
-                bcc     @fits
-                jmp     MEMERR          ; (over 64K)
-@fits:          tya                     ; the tag
-                jsr     ALLOCH
-                ldy     #HDRLEN         ; the length, after the header
-                lda     CNT
-                sta     (PTR1),y
-                iny
-                lda     CNT + 1
-                sta     (PTR1),y
-                pla                     ; PTR2 = PTR1 + the offset
-                ldx     PTR1
-                stx     PTR2
-                ldx     PTR1 + 1
-                stx     PTR2 + 1
-; Add A to PTR2.
-; HOT: 2% of the time in making garbage (2% in collecting with live
-; data).  Measure before making it slower (docs/implementation.md,
-; "Speed").
-ADDP2:          clc
-                adc     PTR2
-                sta     PTR2
-                bcc     @1
-                inc     PTR2 + 1
-@1:             rts
 
 ; Point R0 at the heap object at PTR1, with tag A (ALLOCR0: a new one,
 ; from ALLOCH, of type A and size T0, T1).
@@ -612,8 +588,94 @@ SETR0:          sta     R0
                 sta     R0 + 2
                 rts
 
-; R0 = the integer A (low), X (high), 0-65535.
-SETINT:         stz     R0
-                sta     R0 + 1
-                stx     R0 + 2
+; Do a floating-point operation on R0 and R1: X is 0 (+), 2 (-), 4 (*)
+; or 6 (/).  The result goes in R0 (FAC2VAL, which it falls into).  (Both
+; must be numbers: VAL2FAC gives a type error otherwise.)
+FLOATOP:        phx
+                jsr     LEFTRIGHT
+                plx
+                jsr     FOPJMP
+; Make the FAC a value in R0: an integer if it is a whole number in the
+; integer range, otherwise a new float on the heap (which may collect:
+; the FAC is not touched by the collector).
+FAC2VAL:        jsr     FACINT          ; C set: the integer is in IV
+                bcs     IVTOR0
+                lda     #HDRLEN + 4     ; header and a 4-byte float
+                sta     T0
+                stz     T1
+                lda     #TG_FLOAT
+                jsr     ALLOCR0
+                ldx     #R0
+                jsr     PAYLD
+                tax                     ; MOVMF wants X low, Y high
+                jmp     MOVMF
+
+; (Here, after FAC2VAL, so that it can branch to IVTOR0.)
+;
+; Copy a register to R0 (ENVTOR0, IVTOR0, R2TOR0, R1TOR0), or the register
+; at X to the one at Y (MOVR: X and Y are zero-page addresses, and any
+; 3 bytes can be copied this way).
+; Each entry loads X and then skips the following LDX instructions: the
+; $2C is the opcode of BIT absolute, which swallows the next LDX # (2
+; bytes) as its operand and only reads memory, changing nothing but the
+; flags.  (Each $2C reads an address $xxA2, where xx is the next register:
+; not the I/O page.)
+                .assert IV < $C0 && R2 < $C0 && R1 < $C0, error, "BIT of I/O"
+ENVTOR0:        ldx     #ENV            ; R0 = the global environment
+                .byte   $2C             ; (each skips the next LDX)
+IVTOR0:         ldx     #IV             ; R0 = IV (a value built there)
+                .byte   $2C
+R2TOR0:         ldx     #R2
+                .byte   $2C
+R1TOR0:         ldx     #R1
+                ldy     #R0
+; There is no STA zp,Y, so the stores use absolute,Y addressing ("a:")
+; on the zero-page address.
+; HOT: 4% of the time in making garbage, and 1% or more in every
+; benchmark profiled.  Measure before making it slower
+; (docs/implementation.md, "Speed").
+MOVR:           lda     0,x
+                sta     a:0,y
+                lda     1,x
+                sta     a:1,y
+                lda     2,x
+                sta     a:2,y
                 rts
+
+; A (low), Y = where the payload of the object that the register at X
+; points to starts, after its header.  (X may be any zero-page address
+; whose next two bytes are the pointer: BLKSA, lists.s, passes
+; PTR1 - 1.)  Keeps X.
+PAYLD:          ldy     2,x
+                lda     1,x
+                clc
+                adc     #HDRLEN
+                bcc     @1
+                iny
+@1:             rts
+
+; Left operand (R0) in the ARG, right operand (R1) in the FAC.
+; (The FAC is the only register a number can be loaded into, so the left
+; one is loaded there and swapped into the ARG: loading the right one
+; then leaves the ARG alone.)
+LEFTRIGHT:      ldx     #R0
+                jsr     VAL2FAC
+                jsr     WSWAP
+                ldx     #R1             ; (falling into VAL2FAC)
+; Load the number in the register at X (R0 or R1) into the FAC.  A type
+; error if it isn't a number.
+VAL2FAC:        lda     0,x             ; the tag plus 1: 1 or 0 for an
+                inc     a               ; integer
+                cmp     #2
+                bcc     @int
+                cmp     #TG_FLOAT + 1
+                bne     TYPERR3
+                jsr     PAYLD           ; the float is after the header
+                jmp     MOVFM           ; (A low, Y high)
+@int:           jmp     INT2FAC
+
+; The routines of fp.s, each FAC = ARG op FAC, indexed by X in FLOATOP.
+; (SCALE, fp.s, calls WFMUL and DIVIDE through FOPJMP too, with X = 4
+; and 6.)
+FOPTAB:         .word   WFADD, WFSUB, WFMUL, DIVIDE
+FOPJMP:         jmp     (FOPTAB,x)

@@ -1,5 +1,6 @@
 ; The binary operators (left operand in R0, right in R1, result in R0),
-; and printing values.
+; and printing values.  (+ - * / are in value.s, with the routines for
+; numbers and strings that they use.)
 ;
 ; APPLY (expr.s) pops the left operand into R0, puts the right one in R1
 ; and jumps through OPTAB to OPADD ... OPGE, with X the operator's offset
@@ -10,59 +11,7 @@
 ; There is no conversion between types: an operator given the wrong
 ; types is a type error, except == and !=, which work on any two values.
 
-; ---------------------------------------------------------------------------
-; Arithmetic.  Two integers are added or subtracted as 24-bit numbers
-; (the tag is the top byte), and the result becomes a float only if it
-; leaves the integer range; everything else goes through floating point.
-
-; a + b: integers, floats, or two strings (joined).
-OPADD:          jsr     BOTHINT
-                bcs     ADDSTR
-; R0 = R0 + R1, both integers: a 24-bit add, low byte, high byte, then
-; the tag (the top byte).  It can't overflow 24 bits, as both are in
-; -65536..65535.  (ADDC: R0 + R1 + C, for OPSUB.)
-ADDINT:         clc
-ADDC:           lda     R0 + 1
-                adc     R1 + 1
-                sta     R0 + 1
-                lda     R0 + 2
-                adc     R1 + 2
-                sta     R0 + 2
-                lda     R0
-                adc     R1
-                sta     R0
-                jmp     INTCHK          ; a float if out of range
-; Not two integers: two strings are joined, anything else must be two
-; numbers.
-ADDSTR:         jsr     VIEW2           ; two strings?
-                ldx     #0              ; (if not, FLOATOP's +)
-                bcs     NUMOP
-                jmp     CONCAT
-
-; a - b: integers as a + ~b + 1 (in 24 bits, as two's complement: R1
-; is complemented in place, all 3 bytes, from X = 2 down), anything else
-; in floating point.
-OPSUB:          jsr     BOTHINT
-                ldx     #2              ; (if not, FLOATOP's -)
-                bcs     NUMOP
-@not:           lda     R1,x            ; ~b
-                eor     #$FF
-                sta     R1,x
-                dex
-                bpl     @not
-                sec                     ; a + ~b + 1
-                bra     ADDC
-
-; a * b and a / b: always in floating point (FAC2VAL makes a whole
-; result an integer again, so 6 / 2 is 3).  APPLY comes to each with X
-; already FLOATOP's 4 or 6 (its OPTAB offset); OPMUL sets it, for
-; math.floor's call (pkgs.s), but OPDIV has only APPLY's.
-OPMUL:          ldx     #4
-OPDIV:
-
-; A floating-point operation (X as for FLOATOP).  FLOATOP checks that
-; both are numbers itself: anything else is a type error there (VAL2FAC).
-NUMOP:          jmp     FLOATOP
+; A type error, for branches (VAL2FAC, value.s, too).
 TYPERR3:        jmp     TYPERR
 
 ; ---------------------------------------------------------------------------
