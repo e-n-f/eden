@@ -298,18 +298,20 @@ SKIPQR:         rts
 ; new token, so nothing changes.
 FIXBLK:         ldx     #T_LBRACE
                 lda     #T_BLOCK
+; FIXTOKA: the same, when the current token is known to be the one to
+; change (FUNCDEF's ().
 FIXTOK:         cpx     TOK
-                bne     @done
-                sta     TOK
+                bne     FIXTOKR
+FIXTOKA:        sta     TOK
                 ldx     PARSING
-                beq     @done
+                beq     FIXTOKR
                 ldx     CODEW           ; it was the last byte written
-                bne     @1
+                bne     FIXTOK1
                 dec     CODEW + 1
                 inc     CODEPG          ; (EMIT crosses the page again)
-@1:             dec     CODEW
+FIXTOK1:        dec     CODEW
                 jsr     EMIT            ; write A over it
-@done:          lda     TOK
+FIXTOKR:        lda     TOK
                 rts
 
 ; A block's names (or a for's), while parsing.  SCOPEIN: they start at

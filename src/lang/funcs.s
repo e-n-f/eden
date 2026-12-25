@@ -66,9 +66,8 @@
 ; error if a parameter isn't a name.
 ; The 6502 stack holds, while the body is read: LOOPD, where the operands
 ; go (low, high), the enclosing BBASE and the number of parameters.
-FUNCDEF:        ldx     #T_LP
-                lda     #T_FUNC
-                jsr     FIXTOK
+FUNCDEF:        lda     #T_FUNC         ; (TOK is the ()
+                jsr     FIXTOKA
                 lda     LOOPD           ; break can't leave a function
                 pha
                 stz     LOOPD
