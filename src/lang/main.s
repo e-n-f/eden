@@ -222,11 +222,11 @@ CODERUN:        lda     HASFN
                 inc     T1
                 .assert CODEBLK = CODEBV + 1, error, "CODERUN: CODEBV"
 @1:             lda     #TG_BYTES       ; (the collector uses A1)
-                jsr     ALLOCR0         ; R0 = the new block (which the
-                ldx     #R0             ; entry's run sets again)
+                jsr     ALLOCH          ; PTR1 = the new block
                 ldy     #CODEBV         ; the code block: CODEBV, and
-                jsr     MOVR            ; CODEBLK its address
-; MOVE's pointers are set only now, after ALLOCR0, since a collection
+                jsr     SETVY           ; CODEBLK its address (through R0,
+                                        ; which the entry's run sets again)
+; MOVE's pointers are set only now, after ALLOCH, since a collection
 ; there would use A1-A4 itself.  CODEP and CODEW are not in the heap, so
 ; they are still right.
                 ldx     #3
@@ -263,9 +263,10 @@ PENV:           lda     NNAMES
                 jsr     ALLOCH          ; PTR1 = the block (A kept)
 ; FENV = the block of type A at PTR1.  (Also called by a function call,
 ; funcs.s, for its new environment.)  Goes through R0, so R0 is lost.
-SETFENV:        jsr     SETR0           ; R0 = the value: tag A, PTR1
+; (SETVY: the same for the value register at Y, for CODERUN.)
+SETFENV:        ldy     #FENV
+SETVY:          jsr     SETR0           ; R0 = the value: tag A, PTR1
                 ldx     #R0
-                ldy     #FENV
                 jmp     MOVR
 
 ; Leave room on the 6502 stack for the operators, ERROR and the firmware
