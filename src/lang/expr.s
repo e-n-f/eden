@@ -203,26 +203,6 @@ COMMAQ:         lda     TOK
                 lda     #0
 @rts:           rts
 
-; EXPECT: the current token must be A (a syntax error otherwise): go on
-; to the next.  EXPSEMI: a ';', EXPCOL: a ':', EXPRP: a ')'.  NEXTLP: go
-; on to the next token, which must be a '(', and past it (for "if (" and
-; "for (").
-; The entry points share one EXPECT: each ".byte $2C" makes the LDA #
-; that follows it the operand of a BIT absolute, so it is skipped.
-; (Each $2C reads $xxA9, xx a token: not the I/O page.)
-NEXTLP:         jsr     NEXT
-                lda     #T_LP
-                .byte   $2C             ; (each skips the next LDA)
-EXPSEMI:        lda     #T_SEMI
-                .byte   $2C
-EXPCOL:         lda     #T_COLON
-                .byte   $2C
-EXPRP:          lda     #T_RP
-EXPECT:         cmp     TOK
-                bne     @syn
-                jmp     NEXT
-@syn:           jmp     SYNERR
-
 ; UNARY: unary operators (- ! ~), then a primary expression and any
 ; [index], .name, .method(args) or (args) after it (POSTFIX).  The
 ; operand of a unary operator is itself a unary expression, so postfix
@@ -464,7 +444,28 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
                 pla                     ; (STMTOK as it was)
                 inc     QUIET
                 rts
-EXSYN:          jmp     SYNERR          ; (POSTFIX's and PRIMARY's)
+
+EXSYN:          jmp     SYNERR          ; (EXPECT's, POSTFIX's and PRIMARY's)
+
+; EXPECT: the current token must be A (a syntax error otherwise): go on
+; to the next.  EXPSEMI: a ';', EXPCOL: a ':', EXPRP: a ')'.  NEXTLP: go
+; on to the next token, which must be a '(', and past it (for "if (" and
+; "for (").
+; The entry points share one EXPECT: each ".byte $2C" makes the LDA #
+; that follows it the operand of a BIT absolute, so it is skipped.
+; (Each $2C reads $xxA9, xx a token: not the I/O page.)
+NEXTLP:         jsr     NEXT
+                lda     #T_LP
+                .byte   $2C             ; (each skips the next LDA)
+EXPSEMI:        lda     #T_SEMI
+                .byte   $2C
+EXPCOL:         lda     #T_COLON
+                .byte   $2C
+EXPRP:          lda     #T_RP
+; (Here, after EXSYN, so that the branch reaches it.)
+EXPECT:         cmp     TOK
+                bne     EXSYN
+                jmp     NEXT
 
 ; DOFUNC: T_FUNC at TOKP, when running (from PRIMARY, which follows, so
 ; that it can branch here; the rest of the function code is in funcs.s): R0 = a new
@@ -524,13 +525,36 @@ PRIMARY:        lda     TOK
                 bne     @next
                 jsr     @lit
 @next:          jmp     NEXT
-; ( while parsing: a function, if the text after it reads as names and
-; commas, then ) and => (ISARROW, funcs.s).  At run time a function's (
-; is already T_FUNC, so this is always an expression.
+; ( while parsing: a function (FUNCDEF, funcs.s), if the text after it
+; reads as names and commas (and spaces), then ), then =>.  This looks
+; ahead in the text in IN from LEXP, not at tokens, so a function's
+; parameters and its => must be on one row.  (Any letters and digits
+; pass here, so (1) => passes too: FUNCDEF then checks that each
+; parameter is a name.)  At run time a function's ( is already T_FUNC,
+; so this is always an expression.
 @paren:         lda     PARSING         ; (a, b) => …?
                 beq     @expr
-                jsr     ISARROW
-                bcs     @expr
+                ldy     LEXP
+@par:           lda     IN,y            ; names, commas and spaces
+                iny
+                cmp     #' '
+                beq     @par
+                cmp     #','
+                beq     @par
+                cmp     #')'
+                beq     @close
+                jsr     ISALNUM
+                bcc     @par
+                bra     @expr           ; anything else: not one
+@close:         lda     IN,y            ; then ), spaces and =>
+                iny
+                cmp     #' '
+                beq     @close
+                cmp     #'='
+                bne     @expr
+                lda     IN,y
+                cmp     #'>'
+                bne     @expr
                 jmp     FUNCDEF
 @expr:          jsr     NEXT
                 jsr     EXPR1

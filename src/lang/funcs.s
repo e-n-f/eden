@@ -58,34 +58,6 @@
 ; ---------------------------------------------------------------------------
 ; Parsing.
 
-; ISARROW: whether the ( just read starts a function: only names and
-; commas (and spaces), then ), then =>.  It looks ahead in the text in IN
-; from LEXP, not at tokens, so a function's parameters and its => must
-; be on one row.  C clear if so.  (Any letters and digits pass here, so
-; (1) => passes too: FUNCDEF then checks that each parameter is a name.)
-ISARROW:        ldy     LEXP
-@par:           lda     IN,y
-                iny
-                cmp     #' '
-                beq     @par
-                cmp     #','
-                beq     @par
-                cmp     #')'
-                beq     @close
-                jsr     ISALNUM
-                bcc     @par
-                rts                     ; anything else: C set, not one
-@close:         lda     IN,y
-                iny
-                cmp     #' '
-                beq     @close
-                eor     #'='            ; (A is 0 only for "=>")
-                bne     @ne
-                lda     IN,y
-                eor     #'>'
-@ne:            cmp     #1              ; C clear only for 0
-                rts
-
 ; FUNCDEF: (params) => body, while parsing: TOK is the (.  Make it T_FUNC,
 ; with room for its 4 operand bytes, then read the parameters and the
 ; body as a new function's scope, and fill in the operands.  R0 is then
@@ -157,22 +129,18 @@ FUNCDEF:        ldx     #T_LP
                 ldy     #2              ; and the length, to the token
                                         ; after the function (the current
                                         ; one), as LENAT writes it
-; LENAT, while parsing: the length from PTR2 to the current token (HERE -
-; PTR2; HERE is the token's address, CODEBLK being 0 while parsing),
-; written at (PTR2),Y (low) and Y + 1 (high).  For a function's length
-; operand (FUNCDEF) and a block's (BLOCK, stmt.s).
-LENAT:          phy
-                jsr     HERE
-                sec
+; LENAT, while parsing: the length from PTR2 to the current token (TOKP
+; - 1 - PTR2: TOKP points just after the token's byte, as for HERE, with
+; CODEBLK 0 while parsing), written at (PTR2),Y (low) and Y + 1 (high).
+; For a function's length operand (FUNCDEF) and a block's (BLOCK,
+; stmt.s).  Clobbers A and Y.
+LENAT:          lda     TOKP
+                clc                     ; (C clear: the - 1)
                 sbc     PTR2
-                tax
-                tya
-                sbc     PTR2 + 1
-                ply
-                iny
                 sta     (PTR2),y
-                dey
-                txa
+                iny
+                lda     TOKP + 1
+                sbc     PTR2 + 1
                 sta     (PTR2),y
                 rts
 FDSYN:          jmp     SYNERR          ; (DECLN's)
