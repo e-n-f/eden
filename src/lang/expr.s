@@ -484,6 +484,7 @@ DOFUNC:         ldx     SKIPN
                 lda     #TG_FUNC
                 jsr     ALLOCR0         ; (keeps T1, 0)
                 ldy     #F_ENV          ; its values, from DOFTAB
+                                        ; (listing.s, by LSAVES)
 @val:           ldx     DOFTAB - F_ENV,y
                 lda     0,x
                 sta     (PTR1),y
@@ -493,14 +494,6 @@ DOFUNC:         ldx     SKIPN
 @skip:          ldy     #2              ; skip the function (SKIPY,
                 jmp     SKIPY           ; stmt.s: DOFUNC only runs as code
                                         ; does, so RDTOK is NEXT here)
-
-; DOFTAB: where a closure's values come from, the zero-page address of
-; each byte from F_ENV to the end: the environment (FENV), the code block
-; (CODEBV, TG_BYTES, and CODEBLK) and the offset (an integer: T1 is 0,
-; its tag; T2, T3 the offset).
-DOFTAB:         .byte   FENV, FENV + 1, FENV + 2, CODEBV, CODEBLK, CODEBLK + 1
-                .byte   T1, T2, T3
-                .assert * - DOFTAB = FUNCSIZE - F_ENV, error, "DOFTAB"
 
 ; PRIMARY: a literal, a list or dict literal, a function, or a
 ; parenthesized expression; R0 = its value (unless skipping), and the

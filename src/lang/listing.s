@@ -366,10 +366,18 @@ MNOFIT:         sec                     ; it doesn't fit (also from
 
         .pushseg
         .segment "LANG2"                ; (for room)
+; DOFTAB (for DOFUNC, expr.s): where a closure's values come from, the
+; zero-page address of each byte from F_ENV to the end: the environment
+; (FENV), the code block (CODEBV, TG_BYTES, and CODEBLK) and the offset
+; (an integer: T1 is 0, its tag; T2, T3 the offset).  Its last two bytes
+; are LSAVES's first two.
+DOFTAB:         .byte   FENV, FENV + 1, FENV + 2, CODEBV, CODEBLK, CODEBLK + 1
+                .byte   T1
 ; The zero-page bytes that MEASURE saves while measuring (T3: after an
 ; operand?  Measuring changes it).  In any order: CSW is last, for
-; LOPENS.
-LSAVES:         .byte   CODEP, CODEP + 1, T2, T3, LDEP, LBLK, CSW + 1
+; LOPENS, and T2, T3 first, for DOFTAB.
+LSAVES:         .byte   T2, T3, CODEP, CODEP + 1, LDEP, LBLK, CSW + 1
+                .assert LSAVES - DOFTAB + 2 = FUNCSIZE - F_ENV, error, "DOFTAB"
                 .byte   LHB, LHF, LTOK, TOKP, TOKP + 1
                 .byte   IDX, IDX + 1, OBJ, OBJ + 1, CSW
 LSAVEN          = * - LSAVES
