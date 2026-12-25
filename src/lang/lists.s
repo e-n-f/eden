@@ -217,28 +217,27 @@ GETP2:          ldy     #2
 ; from the end, or at LEN or above.  A value that isn't an integer is a
 ; type error (a float is never a whole number in the integer range:
 ; those are integers).
-; IDX is R1's low 16 bits, plus LEN for a negative R1 (its tag, $FF, ANDed
-; with LEN; 0 for one that is 0 or more), and then below LEN if it is an
-; element.  (Negative, it is 65536 less than those 16 bits: with the
-; carry from adding LEN, which is set if it is 0 or more after counting
-; from the end, it is below LEN; without, it is LEN or more.)  C is clear
-; after.
 LIDXR1:         jsr     LISTINFO
-NORMR1:         lda     R1              ; the tag: 0 or $FF
-                beq     @int
-                cmp     #$FF
-                bne     NOTSTR          ; (not an integer)
-@int:           and     LEN             ; IDX = it + (LEN or 0)
-                clc
-                adc     R1 + 1
+NORMR1:         lda     R1
+                bne     @neg
+                lda     R1 + 1          ; 0 or more: IDX = it, below LEN
                 sta     IDX
-                lda     R1
-                and     LEN + 1
-                adc     R1 + 2
+                lda     R1 + 2
                 sta     IDX + 1
                 jsr     IDXGE
-                bcc     LIRTS
-                ldx     #ERRRANGE
+                bcs     @bad
+                rts
+@neg:           cmp     #$FF
+                bne     NOTSTR
+                lda     R1 + 1          ; negative: IDX = LEN + it, which
+                clc                     ; is below LEN; the carry is set
+                adc     LEN             ; if it is 0 or more
+                sta     IDX
+                lda     R1 + 2
+                adc     LEN + 1
+                sta     IDX + 1
+                bcs     LIRTS
+@bad:           ldx     #ERRRANGE
                 jmp     ERROR
 
 ; Write LEN as the list's length (SETLEN), and then IDX = LEN.
