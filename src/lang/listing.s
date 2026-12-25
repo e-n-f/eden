@@ -29,17 +29,16 @@
 ; nonzero after an operand; T2, a stack of bits for ? and a dict's {;
 ; LDEP and LBLK, the brackets open (@nest).
 
-; LISTFROM: list from CODEP up to LEND.  LTOK is the token taken as coming
-; before (it is not set here: it is the last token of the last listing),
-; which decides whether the start is a place to break.  Clobbers A, X, Y,
-; T0, T2, T3, R0, SA, SAL and the FAC (for numbers).
+; LISTFROM (@nosp, below): list from CODEP up to LEND.  T2 (a bit for
+; each ? and {) and LBLK must be 0 (PRFN, its one caller, clears them;
+; LDEP is the lists and dicts it is in, PRLIST, ops.s).  LTOK is the token
+; taken as coming before (it is not set here: it is the last token of the
+; last listing), which decides whether the start is a place to break.
+; Clobbers A, X, Y, T0, T2, T3, R0, SA, SAL and the FAC (for numbers).
 ; (The code is a function's, so it ends with an operand or a ) ] or }:
 ; the lister reads the token after a , ; or keyword without checking for
 ; LEND.)
-LISTFROM:       stz     T2              ; a bit for each ? and {
-                stz     LBLK            ; (LDEP: the lists and dicts it
-                                        ; is in, PRLIST, ops.s)
-                jmp     @nosp           ; (T3 = 0: @loop, below)
+LISTER:
 ; An empty block's }: " }", popped as a dict's } is, as @close does
 ; with X under 3 and T_LBRACE (+ 1 is T_RBRACE), but with no new row.
 @empty:         jsr     RDTOK           ; (its }, here: no new row)
@@ -210,8 +209,12 @@ LISTFROM:       stz     T2              ; a bit for each ? and {
 @word:          jsr     LWORD           ; a keyword: let if else for in
                 bra     @sep            ; break continue return, and a
                                         ; space after it, mostly
+; (An assignment starts a new scope for @ labels, as a label does: so
+; LISTFROM, which is @nosp, is worked out from LTOKN.)
+                .assert @tok - @nosp = 29, error, "LISTFROM = LTOKN - 29"
 LTOKN           = @tok                  ; (for LFIT; here, after the
-                                        ; last @ label in LISTFROM)
+                                        ; last @ label in LISTER)
+LISTFROM        = LTOKN - 29            ; (@nosp: T3 = 0, then @loop)
 
 ; Print A and a space (PRCHSP), a space (PRSP), a '"' (QUOTE, for
 ; PRQSTR, ops.s), or character A (PRCH, high bit clear).  (PRSP's $2C

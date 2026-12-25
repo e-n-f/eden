@@ -243,13 +243,14 @@ NUMBER:         jsr     FIN             ; into the FAC; Y past it
                 jsr     FACINT          ; a whole number that fits?
                 bcc     @isfloat
                 lda     IV              ; (FIN's result is never negative)
-                bne     @isfloat        ; (IV: 0 or $FF, then low, high)
-                lda     #N_INT
-                bra     SETTOK
+                beq     @int            ; (IV: 0 or $FF, then low, high)
 @isfloat:       jsr     NORM            ; (FIN may leave a whole number
                 ldx     #TOKF           ; unnormalized) the FAC, packed,
                 jsr     MOVMFZ          ; at TOKF
                 lda     #N_FLOAT
+                .byte   $2C             ; (skip the LDA: a BIT of $01A9,
+                .assert N_INT = 1, error, "NUMBER's BIT" ; the stack page)
+@int:           lda     #N_INT
                 bra     SETTOK
 
 ; A syntax error (for NEXTP, HEXDIG, STRING and LEX's branches).

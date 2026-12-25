@@ -628,6 +628,8 @@ PRFN:           jsr     HERE
                 lda     (CODEP),y
                 adc     CODEP + 1
                 sta     LEND + 1
+                stz     T2              ; (LISTFROM's: none open)
+                stz     LBLK
                 jsr     LISTFROM
                 ply
                 pla
