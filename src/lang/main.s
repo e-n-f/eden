@@ -45,6 +45,8 @@
 ; WARM, make an empty heap and value stack, and a new, empty global
 ; environment (ENV), print the banner, and fall into WARM.  Variables made
 ; before a cold start are lost; WARM keeps them.
+SETPWRC         = $FB6F                 ; the Monitor's: PWREDUP =
+                                        ; SOFTEV's high byte EOR $A5
 COLD:           ldx     #PKGEND - PKGTABS - 1
 @pkg:           lda     PKGTABS,x       ; the ROM's tables, VSTOPH and
                                         ; the hooks
@@ -58,8 +60,8 @@ COLDOS:         cld
                 sta     SOFTEV
                 lda     #>WARM
                 sta     SOFTEV + 1
-                eor     #$A5            ; (the check byte the Monitor wants
-                sta     PWREDUP         ; for a warm Reset)
+                jsr     SETPWRC         ; (the check byte the Monitor wants
+                                        ; for a warm Reset, PWREDUP)
                 stz     SAVCSW + 1      ; (to.str isn't capturing output)
                 stz     ERUN            ; (nor is the editor running)
                                         ; (EDITF may hold anything at
@@ -218,10 +220,13 @@ CODERUN:        lda     HASFN
                 sta     T0
                 bcc     @1
                 inc     T1
+                .assert CODEBLK = CODEBV + 1, error, "CODERUN: CODEBV"
 @1:             lda     #TG_BYTES       ; (the collector uses A1)
-                jsr     ALLOCH          ; PTR1 = the new block
-                sta     CODEBV          ; (A: its type) the code block
-; MOVE's pointers are set only now, after ALLOCH, since a collection
+                jsr     ALLOCR0         ; R0 = the new block (which the
+                ldx     #R0             ; entry's run sets again)
+                ldy     #CODEBV         ; the code block: CODEBV, and
+                jsr     MOVR            ; CODEBLK its address
+; MOVE's pointers are set only now, after ALLOCR0, since a collection
 ; there would use A1-A4 itself.  CODEP and CODEW are not in the heap, so
 ; they are still right.
                 ldx     #3
@@ -229,17 +234,12 @@ CODERUN:        lda     HASFN
                 sta     A1L,x           ; (relies on CODEW = CODEP + 2,
                 dex                     ; and A2L = A1L + 2)
                 bpl     @a
-                lda     PTR1            ; CODEBLK = the block, and A4 =
-                sta     CODEBLK         ; CODEP = its first byte after the
-                clc                     ; header, where the code goes
-                adc     #HDRLEN
-                sta     A4L
+                ldx     #CODEBV         ; A4 = CODEP = its first byte
+                jsr     PAYLD           ; after the header, where the
+                sta     A4L             ; code goes
                 sta     CODEP
-                lda     PTR1 + 1
-                sta     CODEBLK + 1
-                adc     #0
-                sta     A4L + 1
-                sta     CODEP + 1
+                sty     A4L + 1
+                sty     CODEP + 1
                 ldy     #0              ; (MOVE wants Y = 0)
                 jsr     MOVE            ; copy CODEP..CODEW, inclusive
 @rts:           jsr     NEXT
