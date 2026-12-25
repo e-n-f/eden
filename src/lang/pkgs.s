@@ -852,10 +852,10 @@ HCGO:           jmp     (R1 + 1)
 
 ; R1 = argument A (ARGINT0: the first), as an unsigned 16-bit integer.
 ; (INTX: a type error if it isn't an integer; a negative one becomes its
-; low 16 bits, so -1 is 65535.)
+; low 16 bits, so -1 is 65535.)  R1INT: R1 itself (LOBYTE, lores.s).
 ARGINT0:        lda     #0
 ARGINT:         jsr     GETARG
-                ldx     #R1
+R1INT:          ldx     #R1
                 jmp     INTX
 
         .segment "LANGM3"

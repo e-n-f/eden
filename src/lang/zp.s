@@ -112,9 +112,9 @@ IV      = $12                           ; a scratch value (3 bytes)
 LOX     = $15                           ; the current block: x (0-39)
 LOY     = $16                           ; and y (0-47)
 LODX    = $17                           ; a line's |x2 - x|
-LODY    = $18                           ; and -|y2 - y| - 1
-LOQD    = $19                           ; its directions: bit 7 down,
-                                        ; bit 6 right
+LODY    = $18                           ; and |y2 - y|
+LOQD    = $19                           ; its directions: bit 7 right,
+                                        ; bit 6 down
 LOK     = $1A                           ; its K and its error term F
 LOF     = $1B                           ; (LOLINE)
 LONX    = $1C                           ; gr.plot's next argument

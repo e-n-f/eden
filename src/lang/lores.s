@@ -89,38 +89,34 @@ LOPT:           sta     LONX
 ; doesn't plot the start (the last point, already plotted); this does,
 ; which is the same on lo-res (PLOT just sets the block's colour), and
 ; plots gr.plot's first point.
-; LODX = |x - LOX| and LODY = |y - LOY|; LOQD's bit 7 is set going down,
-; and bit 6 going right; X counts the moves down, from DX + |DY| + 1 to 1.
-LOLINE:         pha                     ; (y)
+; LODX = |x - LOX| and LODY = |y - LOY|; LOQD's bit 7 is set going right,
+; and bit 6 going down; X counts the moves down, from DX + |DY| + 1 to 1.
+LOLINE:         ldx     #1
+                jsr     @abs            ; |DY|, and down or up
                 tya
-                ldx     #0
-                jsr     @abs            ; DX, and right or left
-                pla
-                inx
-                jsr     @abs            ; A = |DY|, and down or up
-                lsr     a               ; F = DX - (|DY| + 1) / 2: as
-                adc     #0              ; ~((|DY| + 1) / 2 - DX - 1),
-                sbc     LODX            ; with C clear from the ADC
-                eor     #$FF
-                sta     LOF
-                lda     LODX            ; X = DX + |DY| + 1, and K half
-                sec                     ; that
-                adc     LODY
+                dex
+                jsr     @abs            ; A = DX, and right or left
+                sec                     ; X = DX + |DY| + 1, and K half
+                adc     LODY            ; that
                 tax
                 lsr     a
                 sta     LOK
+                lda     LODY            ; F = DX - (|DY| + 1) / 2: as
+                lsr     a               ; ~((|DY| + 1) / 2 - DX - 1),
+                adc     #0              ; with C clear from the ADC
+                sbc     LODX
+                eor     #$FF
+                sta     LOF
 @step:          lda     LOY             ; plot the current block
                 ldy     LOX
                 jsr     PLOT
                 cpx     #1              ; (no moves left: done)
                 beq     @rts
-                lda     LOF             ; N: F < K, a move up or down
-                cmp     LOK
-                php
-                tay                     ; F >= 0: a move across
+                lda     LOF             ; F >= 0: a move across
+                tay                     ; (F kept in Y for the next test)
                 bmi     @ud
-                bit     LOQD            ; (V: right)
-                bvs     @r
+                bit     LOQD            ; (N: right)
+                bmi     @r
                 dec     LOX
                 .byte   $2C             ; (BIT abs: past the INC)
 @r:             inc     LOX
@@ -128,10 +124,10 @@ LOLINE:         pha                     ; (y)
                 sbc     LODY
                 sta     LOF
                 dex
-@ud:            plp
-                bpl     @step
-                bit     LOQD            ; (N: down)
-                bmi     @d
+@ud:            cpy     LOK             ; N: F < K, a move up or down
+                bpl     @step           ; (F - K is from -70 to 37)
+                bit     LOQD            ; (V: down)
+                bvs     @d
                 dec     LOY
                 .byte   $2C             ; (BIT abs: past the INC)
 @d:             inc     LOY
@@ -177,9 +173,8 @@ GCOLOR1:        ldx     #16
 LOPT0:          lda     #0
                 jmp     LOPT
 
-        .segment "LANGCE1"
-LOBYTE0:        lda     #0              ; (the first argument)
-                jmp     LOBYTE
+        .segment "LANGCE1"              ; (free now: LOBYTE0 is with
+                                        ; LOBYTE)
 
         .segment "LANGCE"
 ; A = argument A, a number from 0 to X - 1 (a float is floored first, as
@@ -187,11 +182,11 @@ LOBYTE0:        lda     #0              ; (the first argument)
 ; an illegal quantity error if it is out of range (a negative number is
 ; 65536 more, so it is too), and a type error if it isn't a number, or
 ; is a float too big to be an integer.
+LOBYTE0:        lda     #0              ; (the first argument)
 LOBYTE:         dex                     ; (the most it may be)
                 phx
                 jsr     ARGR0           ; R0 = the argument
                 jsr     FLOOR
                 jsr     R0TOR1          ; R1 = it, as an integer (a type
-                ldx     #R1             ; error if it isn't one)
-                jsr     INTX
+                jsr     R1INT           ; error if it isn't one)
                 jmp     ARGLTR1         ; (the check)
