@@ -296,7 +296,7 @@ SLOTOF:         sta     T0
 ; 1. Make the environment (a TG_BLK): the closure's environment as its
 ;    parent, the arguments in the first slots, null in the others.
 ;    This may collect, so the environment ends up in R0, a root.
-; 2. Push the caller's state (SAVETAB) on the 6502 stack, with its CODEP
+; 2. Push the caller's state (SAVETAB, listing.s) on the 6502 stack, with its CODEP
 ;    as an offset in its code block (HERE: the call's token, read again
 ;    after), and set up the function's: FENV, the code block, CODEP at
 ;    its T_FUNC there, LOOPD 0.
@@ -482,20 +482,6 @@ CALL:           jsr     IFRUN
                 lda     CODEP           ; the call's token again, at its
                 ldy     CODEP + 1       ; offset in the caller's block
                 jmp     GOTO            ; (then the token after it)
-
-; SAVETAB: what a call saves of the caller's state, SAVETAB to SAVEEND.
-; Each entry is a zero-page address.  (to.val's frame starts the same:
-; TVTAB, system.s.)  The collector
-; (ROOTS, gc.s) finds the caller's code block, FENV and FRAMEV in a
-; call's frame by their places here (FR_CODEB... in defs.s), so
-; SAVETAB's order matters.
-SAVETAB:        .byte   CODEP, CODEP + 1, LOOPD, CODEBV, CODEBLK
-                .byte   CODEBLK + 1
-                .byte   FRAMEV, FRAMEV + 1, FENV, FENV + 1, FENV + 2
-                .byte   QUIET
-SAVEEND:
-                .assert FR_CODEP = 1 && FR_LOOPD = 3 && FR_CODEB = 4, error, "SAVETAB"
-                .assert FR_FRAMEV = 7 && FR_FENV = 9, error, "SAVETAB"
 
 ; LOCAL: if where the variable named R1 is is known (a local, or a global
 ; found before), C clear, with PTR2 pointing at its value.  R1 is a

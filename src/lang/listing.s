@@ -374,19 +374,30 @@ MNOFIT:         sec                     ; it doesn't fit (also from
 DOFTAB:         .byte   FENV, FENV + 1, FENV + 2, CODEBV, CODEBLK, CODEBLK + 1
                 .byte   T1
 ; The zero-page bytes that MEASURE saves while measuring (T3: after an
-; operand?  Measuring changes it).  In any order: CSW is last, for
-; LOPENS, and T2, T3 first, for DOFTAB.
-LSAVES:         .byte   T2, T3, CODEP, CODEP + 1, LDEP, LBLK, CSW + 1
+; operand?  Measuring changes it).  In any order: T2, T3 first, for
+; DOFTAB, and CODEP, CODEP + 1 last, for SAVETAB.
+LSAVES:         .byte   T2, T3, LDEP, LBLK, CSW + 1, CSW
                 .assert LSAVES - DOFTAB + 2 = FUNCSIZE - F_ENV, error, "DOFTAB"
                 .byte   LHB, LHF, LTOK, TOKP, TOKP + 1
-                .byte   IDX, IDX + 1, OBJ, OBJ + 1, CSW
+                .byte   IDX, IDX + 1, OBJ, OBJ + 1
+; SAVETAB (for CALL, funcs.s): what a call saves of the caller's state,
+; SAVETAB to SAVEEND.  Each entry is a zero-page address.  (to.val's
+; frame starts the same: TVTAB, system.s.)  The collector (ROOTS, gc.s)
+; finds the caller's code block, FENV and FRAMEV in a call's frame by
+; their places here (FR_CODEB... in defs.s), so SAVETAB's order matters.
+; Its first two bytes are LSAVES's last two.
+SAVETAB:        .byte   CODEP, CODEP + 1
 LSAVEN          = * - LSAVES
+                .byte   LOOPD, CODEBV, CODEBLK, CODEBLK + 1
+                .byte   FRAMEV, FRAMEV + 1, FENV, FENV + 1, FENV + 2
+                .byte   QUIET
+SAVEEND:
+                .assert FR_CODEP = 1 && FR_LOOPD = 3 && FR_CODEB = 4, error, "SAVETAB"
+                .assert FR_FRAMEV = 7 && FR_FENV = 9, error, "SAVETAB"
 ; The opening brackets (@nest): [, a function's ( and ( (in any order),
 ; a dict's {, and last a block's { (in LBLK, a 1).  (T_FUNC + 1 is no
-; token.)  The [ is LSAVES's last byte, CSW, which is T_LB.
-                .assert CSW = T_LB, error, "LOPENS"
-LOPENS          = * - 1
-                .byte   T_FUNC, T_LP, T_LBRACE, T_BLOCK
+; token.)
+LOPENS:         .byte   T_LB, T_FUNC, T_LP, T_LBRACE, T_BLOCK
 
         .popseg
 
