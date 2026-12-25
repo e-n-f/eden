@@ -237,26 +237,21 @@ STMT:           jsr     STKCHK          ; leave room on the 6502 stack
 ; literal's closing token (T_RB for a list, T_RBRACE for a dict), and the
 ; list or dict being built is on top of the value stack (unless
 ; skipping).  LISTK = A and LISTV = where that value is on the value
-; stack, so that BODY can add each pass's element to it; both are saved
-; on the 6502 stack and put back afterwards, so these can nest.
-; (LISTV + 1 is never 0 here, as the value stack is high in memory;
-; BODY takes LISTV + 1 = 0 to mean "not in a literal".)
+; stack (the low byte: BODY needs no more), so that BODY can add each
+; pass's element to it; both are saved on the 6502 stack and put back
+; afterwards, so these can nest.  (LISTK, LISTV + 1, is never 0 here;
+; BODY takes LISTK = 0 to mean "not in a literal", which LOOP sets.)
+        .assert LISTK = LISTV + 1, error, "LFOR"
 LFOR:           ldx     LISTK
                 phx
                 ldx     LISTV
                 phx
-                ldx     LISTV + 1
-                phx
                 sta     LISTK
                 lda     VSP
                 sta     LISTV
-                lda     VSP + 1
-                sta     LISTV + 1
                 jsr     FORS
                 stz     QUIET           ; (a let in it set it: the list
                 pla                     ; is a value, to print)
-                sta     LISTV + 1
-                pla
                 sta     LISTV
                 pla
                 sta     LISTK
@@ -391,20 +386,20 @@ MAYRTS:         rts                     ; (IF's too)
 ; literal ([for (x in l) if (x > 0) x * 2], from LFOR) it may also be an
 ; element, which goes on the list at LISTV, or in a dict literal
 ; ({for (k in l) k: 0}) a key and value, which go in the dict there.
-; Outside a literal (LISTV + 1 = 0) anything else is a syntax error.
+; Outside a literal (LISTK = 0) anything else is a syntax error.
 BODY:           jsr     FIXBLK          ; (a block, not a dict)
                 cmp     #T_IF
                 beq     IF
                 cmp     #T_BLOCK
                 beq     BLOCK
-                ldx     LISTV + 1       ; (not in a list: it needs a
+                ldx     LISTK           ; (not in a list: it needs a
                 beq     SYN2            ; block)
                 lda     LISTK           ; key: value, or a value
                 jsr     KEYVAL          ; (expr.s)
                 jsr     IFRUN           ; skipping: return from BODY
                 lda     LISTK           ; R2 = the value, R1 = the key
                 jsr     KEYPOP          ; (dicts.s)
-; R0 = the list or dict: LISTV is its address on the value stack, so
+; R0 = the list or dict: LISTV is its address on the value stack (low), so
 ; LISTV - VSP + 2 is the offset of its last byte from the top, for PEEKY.
 ; (Only the low bytes: the loop's own values above it are far fewer than
 ; 256 bytes.)

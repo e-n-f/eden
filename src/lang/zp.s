@@ -219,9 +219,11 @@ LETBASE = $7E                           ; ENV's count when the line started
                                         ; (a let may set a global added
                                         ; after that again: a loop's let)
 LISTV   = $83                           ; for in a list literal: where the
-                                        ; list is on the value stack (2)
-LISTK   = $87                           ; and its closing token: T_RB for a
-                                        ; list, T_RBRACE for a dict
+                                        ; list is on the value stack (its
+                                        ; low byte)
+LISTK   = LISTV + 1                     ; and its closing token: T_RB for a
+                                        ; list, T_RBRACE for a dict (0 when
+                                        ; not in one: LOOP clears it)
 FENV    = $80                           ; the running function's environment
                                         ; (a value: null at the prompt, or
                                         ; a block for an entry's locals)
