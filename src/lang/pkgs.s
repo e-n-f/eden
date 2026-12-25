@@ -167,19 +167,7 @@ TKEYS:          jsr     ENVTOR0         ; R0 = the global dict, or d
 TKRTS:          rts                     ; (MSQRT's too)
         .popseg
 
-; con.write(a, b, …): strings as they are, anything else as the prompt
-; would print it.  Gives null.  (With A the argument's number, 0 up,
-; kept on the 6502 stack while it is printed.)
-CWRITE:         lda     #0
-@loop:          cmp     NARGS
-                beq     @done
-                pha
-                jsr     ARGR0           ; R0 = argument A
-                jsr     PRRAW
-                pla
-                inc     a
-                bra     @loop
-@done:          jmp     ENULL
+; (con.write, CWRITE, is with hw, by HNULL.)
 
 ; con.input(): a line typed at the keyboard, as a string.  (It takes no
 ; arguments: a prompt is printed with con.write first.)  GETLN1 reads the
@@ -254,6 +242,14 @@ PKGTABS:        .word   GRTABR, OSTABR, MATHTAB, TOTAB, HWTAB, CONTAB ; C_GR …
 PKGEND:
                 .assert C_OS = C_GR + 1 && C_CON = C_GR + 5, error, "PKGTABS order"
                 .assert PKGEND - PKGTABS = PKGRAMEND - PKGRAM, error, "PKGRAM"
+
+; A table of the lexer's (lex.s), here for room: BLKTOKS, the tokens
+; after which a { starts a block rather than a dict (T_EOF: at the start
+; of an entry).  The lexer searches all 7.  The first, T_EOF (0), is
+; PKGTABS's last byte.
+BLKTOKS         = PKGEND - 1
+                .assert T_EOF = 0, error, "BLKTOKS"
+                .byte   T_RP, T_ARROW, T_ELSE, T_SEMI, T_LBRACE, T_RBRACE
 
 ; ---------------------------------------------------------------------------
 ; to
@@ -410,6 +406,8 @@ CAPROW:         inc     CAPCOL
 @rts:           rts
         .popseg
 
+        .pushseg
+        .segment "LANG"                 ; (for room)
 ; Send output to A (low), X: CSW = A, X, with SAVCSW keeping where it
 ; went, for OUTRST to put back (and ERROR, if one stops it).  (For
 ; to.str, and EDEN.SYSTEM's os.save and os.write.)  Uses Y.
@@ -420,6 +418,7 @@ SETCSW:         ldy     CSW
                 sta     CSW
                 stx     CSW + 1
                 rts
+        .popseg
 
 ; NORMAL: text back to normal (con.inverse(false)), at each prompt (LOOP)
 ; and for each error message, which would be garbled otherwise; then
@@ -581,9 +580,8 @@ FCERR1:         jmp     FCERR
 STRARG0:        lda     #0
 STRARG:         jsr     ARGR0
 STRR0:          jsr     R0STR
-                bcs     TYPERR1
-                rts
-TYPERR1:        jmp     TYPERR
+                bcc     MCRTS           ; (MCALL's RTS, just after)
+                jmp     TYPERR
 
 ; Call the method or package handler at MH, switching in the internal
 ; $Cxxx ROM if it is there (math), but not for one in RAM (os).
@@ -605,9 +603,9 @@ CXCALL:         lda     RDCXROM
                 sta     SETCXROM
                 jsr     MHJMP
                 pla
-                bmi     @in
+                bmi     MCRTS
                 sta     CLRCXROM
-@in:            rts
+MCRTS:          rts                     ; (STRR0's too)
 MHJMP:          jmp     (MH)
 
 ; ---------------------------------------------------------------------------
@@ -650,9 +648,21 @@ HPDL:           ldx     #4
 ; (HCGO jumps through the address in R1 + 1, so the machine code's RTS
 ; comes back after the JSR HCGO.)
 HCALL:          jsr     ARGINT0
-                jsr     HCGO
-HNULL:          jmp     ENULL
-HCGO:           jmp     (R1 + 1)
+                jsr     HCGO            ; (in the Monitor's block, for room)
+HNULL:          jmp     ENULL           ; (gr's too: lores.s)
+
+; con.write(a, b, …): strings as they are, anything else as the prompt
+; would print it.  Gives null.  (With A the argument's number, 0 up,
+; kept on the 6502 stack while it is printed.)  (Here, by HNULL.)
+CWRITE:         lda     #0
+@loop:          cmp     NARGS
+                beq     HNULL
+                pha
+                jsr     ARGR0           ; R0 = argument A
+                jsr     PRRAW
+                pla
+                inc     a
+                bra     @loop
 
 ; ---------------------------------------------------------------------------
 ; math (and to.code and to.chr), in the internal $Cxxx ROM: MCALL,
@@ -835,6 +845,9 @@ ARG0R0:         lda     #0
 ARGR0:          jsr     GETARG
                 jmp     R1TOR0
 
+; hw.call's JSR (HCALL) goes here, to jump to the address in R1 + 1.
+HCGO:           jmp     (R1 + 1)
+
         .segment "LANGM2"
 
 ; R1 = argument A (ARGINT0: the first), as an unsigned 16-bit integer.
@@ -854,11 +867,8 @@ CPRINT:         jsr     CWRITE
         .segment "LANG2"
 
 
-; Tables of the lexer's (lex.s), here for room.
-; BLKTOKS: the tokens after which a { starts a block rather than a dict
-; (T_EOF: at the start of an entry).  The lexer searches all 7.
-BLKTOKS:        .byte   T_EOF, T_RP, T_ARROW, T_ELSE, T_SEMI, T_LBRACE, T_RBRACE
-
+; A table of the lexer's (lex.s), here for room (BLKTOKS is with
+; PKGTABS).
 ; Escapes: the character after '\', and what it stands for.  (PRQSTR
 ; prints the last that fits, so \n for $0D.)
 ; Pairs, searched from the last down, by NEXTP (lex.s) for the
