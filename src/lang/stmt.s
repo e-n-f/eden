@@ -168,13 +168,12 @@ RETURN:         jsr     ENULL           ; (NEXT keeps R0)
 ; clears it).
 BRKST:          ldx     LOOPD           ; only in a loop
                 beq     SYN
-                pha
-                jsr     NEXT
-                pla
-                clc                     ; (no block: C clear for STMT)
-                jsr     IFRUN           ; skipping: return from STMT
+                ldx     SKIPN           ; (skipping: only past it)
+                bne     @next
                 sta     LOOPF
                 inc     SKIPN           ; skip the rest of the body
+@next:          jsr     NEXT            ; (SKIPN doesn't change NEXT)
+                clc                     ; (no block: C clear for STMT)
                 rts
 
 SYN:            jmp     SYNERR
