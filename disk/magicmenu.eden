@@ -87,12 +87,12 @@
         }
         con.at(cx, y)
         con.write(under)
-        "The Apple keys are buttons 0 and 1: no con function reads them."
-        if (hw.peek(49249) > 127) {
+        "The Apple keys are buttons 0 and 1."
+        if (hw.button(0)) {
           m.oa = k
           return an + rest
         }
-        if (hw.peek(49250) > 127) {
+        if (hw.button(1)) {
           m.sa = k
           return an + rest
         }

@@ -830,6 +830,9 @@ on a IIgs (the Monitor's `IDROUT` at $FE1F clears C there), its speed
 register at $C036 set to 1 MHz meanwhile. The loop is all in one page,
 as a branch to another page would take a cycle more.
 
+`hw.button(n)` is bit 7 of $C061 + *n*, as `PEEK(-16287)` and on read
+it, with the range checked by the ROM's `ARGLT0`, as `hw.pdl`'s is.
+
 **`con`**: EDEN.SYSTEM's table lists the ROM's functions, but its
 `con.get` (`CGETT`) takes a timeout. Without one it is the ROM's;
 with one it is `hw.sleep`'s loop, which, before each hundredth, looks

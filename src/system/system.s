@@ -1314,6 +1314,8 @@ HWTAB2:         .byte   4, "peek", 1, 1
                 .word   HSLEEP
                 .byte   4, "beep", 2, 2
                 .word   HBEEP
+                .byte   6, "button", 1, 1
+                .word   HBUTTON
                 .byte   0
 
 ; con's table: the ROM's (CONTAB, pkgs.s), but get, which may have a
@@ -3179,6 +3181,20 @@ SSPLIT:         jsr     GETARG0         ; t, which must be a string
                 jsr     GETARG0
                 jmp     VIEWR1B
 SPLITP:         .word   0
+
+; hw.button(n): true while button n (0 to 2) is down, false if not: bit
+; 7 of $C061 + n (PEEK(-16287) and on).  On a //e, button 0 is also the
+; Open-Apple key and button 1 the Solid-Apple; on a //c, Open-Apple and
+; Option.
+BUTN0   = $C061
+HBUTTON:        ldx     #3
+                jsr     ARGLT0          ; X = n
+                tax
+                lda     BUTN0,x
+                asl     a               ; (C: down)
+                lda     #C_FALSE        ; false, or (C_TRUE) true
+                adc     #0
+                jmp     ECONST
 
 ; The printer's hook (PRHOOK, defs.s): print the block in R0 as
 ; <length bytes at start>, in decimal; anything else is a function.

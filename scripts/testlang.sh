@@ -3195,7 +3195,7 @@ checktail "os.bload moves its own file's buffer" 'let g = gr.page(1)
 for (let i = 0; i < 8192; i += 16) {LBRACE}
 s1 += hw.peek(8192 + i) {RBRACE}
 {WAIT9}os.bsave(g.mem, "P")
-{WAIT9}g = null
+{WAIT9}{WAIT9}g = null
 let k = []
 for (let i = 0; i < 300; i += 1) {LBRACE}
 k.push([i, "s" + to.str(i)]) {RBRACE}
@@ -3466,6 +3466,38 @@ hw.beep("a", 1)
 >hw.beep(1, 100000000)
 ?bad quantity error
 >hw.beep("a", 1)
+?type error'
+
+# hw.button: Open-Apple, held during a loop that reads both buttons, is
+# button 0 alone; Solid-Apple is button 1.  (The loop takes the key typed
+# with it, so that the prompt doesn't.)  None is down after.
+check "hw.button" 'let seen = [false, false]
+for (200) {LBRACE} seen = [seen[0] || hw.button(0), seen[1] || hw.button(1)]; con.get(0) {RBRACE}
+{OA-X}{WAIT9}{WAIT9}[seen, hw.button(0), hw.button(1), hw.button(2)]
+seen = [false, false]
+for (200) {LBRACE} seen = [seen[0] || hw.button(0), seen[1] || hw.button(1)]; con.get(0) {RBRACE}
+{SA-X}{WAIT9}{WAIT9}seen
+hw.button(3)
+hw.button(0.5)
+' \
+'>let seen = [false, false]
+>for (200) { seen = [seen[0] ||
++    hw.button(0), seen[1] ||
++    hw.button(1)]; con.get(0) }
+>[seen, hw.button(0), hw.button(1),
++  hw.button(2)]
+[
+  [true, false], false, false, false
+]
+>seen = [false, false]
+>for (200) { seen = [seen[0] ||
++    hw.button(0), seen[1] ||
++    hw.button(1)]; con.get(0) }
+>seen
+[false, true]
+>hw.button(3)
+?bad quantity error
+>hw.button(0.5)
 ?type error'
 
 # con.get(t): no key in time is null, a key typed in time is given,
@@ -3753,7 +3785,7 @@ let h = gr.page(2)
 >for (let i = 0; i < 400; i += 1) {
 +  j = [i, i, i, i, i] }
 >[k[49][1], p(243), k.length()]
-["t199", 73, 50]
+["t199", 75, 50]
 >g = null; t = null
 >let h = gr.page(2)
 >[p(133), p(134), p(243), k[0][1]]
@@ -3784,10 +3816,10 @@ for (let x in k) {LBRACE} s += f(x) {RBRACE}
 # a move that doesn't fit leaves everything where it was.
 check "memory blocks step over blocks" 'let g = gr.page(1)
 {WAIT9}os.bsave(g.mem, "PIC")
-{WAIT9}g = null
+{WAIT9}{WAIT9}g = null
 let t = os.bload("pic", 16384)
 {WAIT9}let k = []
-for (let i = 0; i < 560; i += 1) {LBRACE}
+for (let i = 0; i < 540; i += 1) {LBRACE}
 k.push([i, "s" + to.str(i)]) {RBRACE}
 {WAIT9}{WAIT9}{WAIT9}gr.page(1)
 {WAIT9}k = [for (let x in 200, k) x]
@@ -3795,7 +3827,7 @@ k.push([i, "s" + to.str(i)]) {RBRACE}
 {WAIT9}g = gr.page(1)
 {WAIT9}{WAIT9}let s = 0
 for (let x in k) {LBRACE} s += f(x) {RBRACE}
-{WAIT9}{WAIT9}[s, k[359][1], hw.peek(134)]
+{WAIT9}{WAIT9}[s, k[339][1], hw.peek(134)]
 ' \
 '>let g = gr.page(1)
 >os.bsave(g.mem, "PIC")
@@ -3803,7 +3835,7 @@ true
 >g = null
 >let t = os.bload("pic", 16384)
 >let k = []
->for (let i = 0; i < 560; i += 1) {
+>for (let i = 0; i < 540; i += 1) {
 +  k.push([i, "s" + to.str(i)]) }
 >gr.page(1)
 ?memory in use error
@@ -3812,8 +3844,8 @@ true
 >g = gr.page(1)
 >let s = 0
 >for (let x in k) { s += f(x) }
->[s, k[359][1], hw.peek(134)]
-[136620, "s559", 96]' 6
+>[s, k[339][1], hw.peek(134)]
+[125630, "s539", 96]' 6
 
 check "memory blocks share no page" 'os.writefile("T", "abc")
 {WAIT9}let h=gr.page(1)
