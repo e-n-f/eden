@@ -3485,6 +3485,35 @@ true
 >con.get("a")
 ?type error'
 
+# gr.hscrn: dots on and off, in white and in green (on only at odd x),
+# the screen's last dot, and one off the screen.
+check "gr.hscrn" 'let g=gr.page(1)
+{WAIT9}gr.clear(g); gr.hplot(g, 10, 20, 279, 191)
+[g.hscrn(10, 20), g.hscrn(11, 20), g.hscrn(10, 21), g.hscrn(279, 191)]
+g.hcolor = 1; g.hplot(10, 30); g.hplot(11, 30)
+[g.hscrn(10, 30), g.hscrn(11, 30)]
+gr.hscrn(g, 280, 0)
+' \
+'>let g=gr.page(1)
+>gr.clear(g); gr.hplot(g, 10, 20, 279,
++  191)
+>[g.hscrn(10, 20), g.hscrn(11, 20),
++  g.hscrn(10, 21), g.hscrn(279, 191)]
+[true, false, false, true]
+>g.hcolor = 1; g.hplot(10, 30);
++g.hplot(11, 30)
+>[g.hscrn(10, 30), g.hscrn(11, 30)]
+[false, true]
+>gr.hscrn(g, 280, 0)
+?bad quantity error'
+
+# con.clreol: the row cleared from the cursor on.
+check "con.clreol" 'con.write("abcdefgh"); con.at(3); con.clreol(); con.print("|")
+' \
+'>con.write("abcdefgh"); con.at(3);
++con.clreol(); con.print("|")
+abc|'
+
 # Each context has its own last point, as g.x and g.y, where gr.hto
 # starts; g.f(args) is gr.f(g, args) (its class); b.addr() (a block's
 # methods are os's) and os.length.

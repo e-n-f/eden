@@ -818,7 +818,8 @@ as a branch to another page would take a cycle more.
 `con.get` (`CGETT`) takes a timeout. Without one it is the ROM's;
 with one it is `hw.sleep`'s loop, which, before each hundredth, looks
 at the keyboard and, with a key waiting, reads it with the ROM's
-`con.get`.
+`con.get`. `con.clreol` is the Monitor's `CLREOL` ($FC9C), which the
+//e's ROM sends to its 80-column firmware, as `con.home`'s `HOME` is.
 
 **`math`** (`math.s`): EDEN.SYSTEM's table lists the ROM's four
 functions and its own `abs`, `sin`, `cos`, `tan`, `atn`, `log`, `exp`,

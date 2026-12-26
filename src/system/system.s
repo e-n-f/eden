@@ -1315,7 +1315,7 @@ HWTAB2:         .byte   4, "peek", 1, 1
                 .byte   0
 
 ; con's table: the ROM's (CONTAB, pkgs.s), but get, which may have a
-; timeout here (CGETT).
+; timeout here (CGETT), and clreol.
 CONTAB2:        .byte   5, "print", 0, 255
                 .word   CPRINT
                 .byte   5, "write", 0, 255
@@ -1332,7 +1332,15 @@ CONTAB2:        .byte   5, "print", 0, 255
                 .word   CINV
                 .byte   4, "text", 0, 0
                 .word   CTEXT
+                .byte   6, "clreol", 0, 0
+                .word   CCLREOL
                 .byte   0
+
+; con.clreol(): clears the row from the cursor to its end (the Monitor's
+; CLREOL); the cursor stays.  Gives null.
+CLREOL  = $FC9C
+CCLREOL:        jsr     CLREOL
+                jmp     ENULL
 
 ; hw.sleep(n): wait about n seconds, to a hundredth (n 0 to 655.35; a
 ; negative n is an illegal quantity error, and a bigger one a type error,
@@ -1392,13 +1400,15 @@ CGETT:          lda     NARGS
 ; CLK / 2f at the //e's average clock, CLK = 1,020,484 Hz: x is
 ; CLK / 10f - 9.8 - 0.8 (Y - 1) (BEEPK, BEEPC and MFOUR5, math.s; the
 ; Y loop's part is taken off once Y is known).  The number of half
-; periods, 2fs, is counted down in BN.  Interrupts are off meanwhile,
+; periods, 2fs, is counted down in BN.  (n first, as s's argument is
+; got into R1.)  Interrupts are off meanwhile,
 ; and a IIgs runs at 1 MHz (its CYAREG's bit 7 clear), as its ID routine,
 ; IDROUT, tells it from a //e or //c.
-BN      = R2                            ; the half periods left (3 bytes)
-BX      = R1                            ; n, low (X)
-BY      = R1 + 1                        ; Y
-BF      = R1 + 2                        ; n's fraction, in 256ths
+BN      = M1                            ; the half periods left (3 bytes,
+                                        ; high first, as TOINT leaves them)
+BX      = R2                            ; n, low (X)
+BY      = R2 + 1                        ; Y
+BF      = R2 + 2                        ; n's fraction, in 256ths
 BA      = R0                            ; the fractions, added up
 SPKR    = $C030                         ; (reading it clicks the speaker)
 CYAREG  = $C036                         ; the IIgs's speed: bit 7 fast
@@ -1410,25 +1420,6 @@ HBEEP:          jsr     NUMARG          ; FAC = f
                 lda     M1
                 bmi     @fcerr          ; (negative)
                 jsr     STFX            ; FX = f
-                jsr     ARG1FAC         ; FAC = s
-                lda     M1
-                bmi     @fcerr          ; (negative)
-                jsr     FMULFX
-                lda     #<TWO
-                jsr     FMULA           ; 2fs, the half periods
-                jsr     TOINT           ; (a whole number, 24 bits, in M1)
-                bcc     @n
-                lda     X1              ; under 1/2: none
-                bmi     @fcerr          ; (2^23 or more: too long)
-                jmp     ENULL
-@fcerr:         jmp     FCERR
-@n:             lda     M1 + 2          ; BN = it (M1's high byte is
-                sta     BN              ; first)
-                lda     M1 + 1
-                sta     BN + 1
-                lda     M1
-                sta     BN + 2
-                jsr     LDFX            ; FAC = f
                 lda     #<BEEPK
                 jsr     FDIVA
                 lda     #<BEEPC
@@ -1437,7 +1428,7 @@ HBEEP:          jsr     NUMARG          ; FAC = f
                 jsr     @steps
                 ldx     BY              ; Y - 1 (BY 0: 256)
                 dex
-                beq     @go
+                beq     @s
                 stx     IV + 1          ; FAC = Y - 1
                 stz     IV
                 stz     IV + 2
@@ -1448,6 +1439,18 @@ HBEEP:          jsr     NUMARG          ; FAC = f
                 lda     #<FT
                 jsr     FADDA           ; x - 0.8 (Y - 1)
                 jsr     @steps
+@s:             jsr     ARG1FAC         ; FAC = s
+                lda     M1
+                bmi     @fcerr          ; (negative)
+                jsr     FMULFX
+                inc     X1              ; 2fs, the half periods (its
+                beq     @fcerr          ; exponent + 1: too big at 0)
+                jsr     TOINT           ; (a whole number, 24 bits, in M1:
+                bcc     @go             ; BN)
+                lda     X1              ; under 1/2: none
+                bmi     @fcerr          ; (2^23 or more: too long)
+                jmp     ENULL
+@fcerr:         jmp     FCERR
 @go:            php
                 sei
                 sec                     ; a IIgs?
@@ -1461,15 +1464,15 @@ HBEEP:          jsr     NUMARG          ; FAC = f
 ; A half period: 45 cycles, and the wait, X and Y (and 5 more when the
 ; fractions carry).  (Each 256th time, BN's low byte is 0, and the borrow
 ; takes 10 cycles more.)
-@half:          lda     BN              ; 3   BN = 0: the end
+@half:          lda     BN + 2          ; 3   BN = 0: the end
                 bne     @lo             ; 3
                 lda     BN + 1
                 bne     @mid
-                lda     BN + 2
+                lda     BN
                 beq     @end
-                dec     BN + 2
+                dec     BN
 @mid:           dec     BN + 1
-@lo:            dec     BN              ; 5
+@lo:            dec     BN + 2          ; 5
                 lda     SPKR            ; 4   a click
                 lda     KBD             ; 4   Ctrl-C?
                 cmp     #$83            ; 2

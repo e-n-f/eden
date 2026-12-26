@@ -88,7 +88,6 @@ PI:             .byte   $81, $64, $87, $ED   ; 3.141592654
 T15:            .byte   $7E, $44, $98, $51   ; 0.2679491924
 SQRT2:          .byte   $80, $5A, $82, $7A   ; 1.414213562
 HUNDRED:        .byte   $86, $64, $00, $00   ; 100 (hw.sleep)
-TWO:            .byte   $81, $40, $00, $00   ; 2 (hw.beep)
 BEEPK:          .byte   $90, $63, $A8, $1C   ; 102048.4 (hw.beep: the //e's
                                              ; clock / 10)
 BEEPC:          .byte   $83, $B1, $99, $9A   ; -9.8 (hw.beep)
