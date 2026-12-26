@@ -31,6 +31,8 @@
 X2      = $91                           ; the ARG: exponent, mantissa
 X1      = $95                           ; the FAC: exponent,
 M1      = $96                           ; mantissa (3 bytes)
+FE      = $99                           ; below M1: TOINT's fraction
+                                        ; (fp.s's E; hw.beep)
 
 ; ---------------------------------------------------------------------------
 ; The floats: constants and polynomials, from tools/mathcoef.py (exponent,
@@ -86,6 +88,11 @@ PI:             .byte   $81, $64, $87, $ED   ; 3.141592654
 T15:            .byte   $7E, $44, $98, $51   ; 0.2679491924
 SQRT2:          .byte   $80, $5A, $82, $7A   ; 1.414213562
 HUNDRED:        .byte   $86, $64, $00, $00   ; 100 (hw.sleep)
+TWO:            .byte   $81, $40, $00, $00   ; 2 (hw.beep)
+BEEPK:          .byte   $90, $63, $A8, $1C   ; 102048.4 (hw.beep: the //e's
+                                             ; clock / 10)
+BEEPC:          .byte   $83, $B1, $99, $9A   ; -9.8 (hw.beep)
+MFOUR5:         .byte   $7F, $99, $99, $9A   ; -0.8 (hw.beep)
 NSINC           = (ATNC - SINC) / 4
 NATNC           = (LOGC - ATNC) / 4
 NLOGC           = (EXPC - LOGC) / 4

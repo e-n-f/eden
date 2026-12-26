@@ -3434,6 +3434,57 @@ hw.sleep(1000)
 >hw.sleep(1000)
 ?type error'
 
+# hw.beep: short ones, Ctrl-C stopping a long one, and errors.  (Its
+# pitch and length, within 0.15% and 2 ms from 55 Hz to 7040 Hz, are
+# checked by hand, in a recording MAME's -wavwrite makes.)
+check "hw.beep" 'hw.beep(1000, 0.05); hw.beep(9000, 0)
+hw.beep(20, 0.1); hw.beep(440, 0.001)
+hw.beep(100, 60)
+{WAIT}{^C}{WAIT}hw.beep(0, 1)
+hw.beep(9500, 1)
+hw.beep(440, -1)
+hw.beep(1, 100000000)
+hw.beep("a", 1)
+' \
+'>hw.beep(1000, 0.05); hw.beep(9000, 0)
+>hw.beep(20, 0.1); hw.beep(440, 0.001)
+>hw.beep(100, 60)
+?break error
+>hw.beep(0, 1)
+?bad quantity error
+>hw.beep(9500, 1)
+?bad quantity error
+>hw.beep(440, -1)
+?bad quantity error
+>hw.beep(1, 100000000)
+?bad quantity error
+>hw.beep("a", 1)
+?type error'
+
+# con.get(t): no key in time is null, a key typed in time is given,
+# con.get(0) only looks, Ctrl-C stops a wait, and errors.
+check "con.get with a timeout" 'con.get(0) == null
+con.get(0.3) == null
+{WAIT}{WAIT}let t=con.get(30)
+{WAIT}x{WAIT}t
+con.get(30)
+{WAIT}{^C}{WAIT}con.get(-1)
+con.get("a")
+' \
+'>con.get(0) == null
+true
+>con.get(0.3) == null
+true
+>let t=con.get(30)
+>t
+"x"
+>con.get(30)
+?break error
+>con.get(-1)
+?bad quantity error
+>con.get("a")
+?type error'
+
 # Each context has its own last point, as g.x and g.y, where gr.hto
 # starts; g.f(args) is gr.f(g, args) (its class); b.addr() (a block's
 # methods are os's) and os.length.
@@ -3583,7 +3634,7 @@ let h = gr.page(2)
 >for (let i = 0; i < 400; i += 1) {
 +  j = [i, i, i, i, i] }
 >[k[49][1], p(243), k.length()]
-["t199", 152, 50]
+["t199", 153, 50]
 >g = null; t = null
 >let h = gr.page(2)
 >[p(133), p(134), p(243), k[0][1]]
