@@ -45,6 +45,16 @@ local function keyfield(k)
     if #k == 1 and k:match("%a") then
         return fields[k:upper() .. "  " .. k:lower()]
     end
+    -- Other keys are named for both their characters ("/  ?"): an
+    -- Apple key and one of them is typed as {OA-/} or {OA-?}.
+    if #k == 1 then
+        for name, f in pairs(fields) do
+            if name:sub(1, 1) == k and name:sub(2, 3) == "  " or
+               name:sub(-1) == k and name:sub(-3, -2) == "  " then
+                return f
+            end
+        end
+    end
     error("unknown key {" .. k .. "}")
 end
 

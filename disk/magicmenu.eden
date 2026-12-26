@@ -1,0 +1,437 @@
+{"about": "MAGIC MENU, Sept 1982 by Bruce Tognazzini (TOG), Apple; " +
+  "modified Feb 1985 by enf; ported to Eden",
+  "aiie": false, "kind": "", "esc": false, "oa": false, "sa": false, "help": false,
+  "class": {
+    "run": (m) => {
+      "mm.run(): the introduction, a few words about the sample menu, then the"
+      "menu itself, until Quit.  (40 columns only: Eden has no 80-column mode.)"
+      m.ident()
+      m.intro()
+      m.words()
+      m.main()
+    },
+    "ident": (m) => {
+      "The computer identifier: ProDOS's machine ID byte, $BF98.  Its bit 7 is set"
+      "for a IIe or later, bit 3 for a IIc, bit 1 for an 80-column card, and bits"
+      "4 and 5 for 128K."
+      let b = hw.peek(49048)
+      m.aiie = (b & 128) != 0
+      if (!m.aiie) {
+        m.kind = "II or II+."
+      } else if ((b & 8) != 0) {
+        m.kind = "IIc."
+      } else if ((b & 2) == 0) {
+        m.kind = "IIe."
+      } else if ((b & 48) == 48) {
+        m.kind = "IIe with a Memory-Expansion Card."
+      } else {
+        m.kind = "IIe with an 80-Column Card."
+      }
+    },
+    "say": (m, s, left) => {
+      "The screen formatter: s from the cursor, a word at a time, starting a new"
+      "row, at column left, for a word that doesn't fit by column 38, and a space"
+      "after each word (one in column 39 moves the cursor to the next row, as the"
+      "original's did).  Spaces after the first between words are kept."
+      let x = con.at()[0]
+      let rest = s + " "
+      for (; rest != "";) {
+        let i = rest.indexOf(" ")
+        let w = rest.slice(0, i)
+        rest = rest.slice(i + 1)
+        if (w != "") {
+          if (x > left && x + w.length() > 39) {
+            con.print()
+            con.at(left)
+            x = left
+          }
+          con.write(w)
+          x += w.length()
+        } else if (x == left) {
+          continue
+        }
+        if (x < 40) {
+          con.write(" ")
+          x += 1
+        }
+        if (x == 40) {
+          con.at(left)
+          x = left
+        }
+      }
+    },
+    "center": (m, s, row) => {
+      con.at(math.floor((40 - s.length()) / 2), row)
+      m.say(s, 0)
+    },
+    "input": (m, an, fl) => {
+      "The input routine: a field of up to fl characters at the cursor, starting"
+      "as an (a default answer), with a flashing underline cursor.  The arrows"
+      "move through it, Delete erases the character before the cursor, a key"
+      "typed goes in at the cursor, and Return takes the whole field.  m.esc is"
+      "true if Esc ended it, and m.oa or m.sa is the key pressed with Open-Apple"
+      "or Solid-Apple, if one was (or false).  Gives the answer."
+      m.esc = false
+      m.oa = false
+      m.sa = false
+      let x = con.at()[0]
+      let y = con.at()[1]
+      let rest = ""
+      for (;;) {
+        con.at(x, y)
+        con.write(an, rest, " ")
+        let cx = x + an.length()
+        let under = rest == "" ? " " : rest[0]
+        let flash = under == "_" ? " " : "_"
+        let k = null
+        for (let on = true; k == null; on = !on) {
+          con.at(cx, y)
+          con.write(on ? flash : under)
+          k = con.get(on ? 0.1 : 0.35)
+        }
+        con.at(cx, y)
+        con.write(under)
+        "The Apple keys are buttons 0 and 1: no con function reads them."
+        if (hw.peek(49249) > 127) {
+          m.oa = k
+          return an + rest
+        }
+        if (hw.peek(49250) > 127) {
+          m.sa = k
+          return an + rest
+        }
+        let c = to.code(k)
+        if (c == 13) {
+          return an + rest
+        } else if (c == 27) {
+          m.esc = true
+          return an
+        } else if (c >= 32 && c < 127) {
+          if (an.length() + rest.length() < fl) {
+            an += k
+          }
+        } else if (c == 127) {
+          an = an.slice(0, -1)
+        } else if (c == 8) {
+          if (an != "") {
+            rest = an[-1] + rest
+            an = an.slice(0, -1)
+          }
+        } else if (c == 21) {
+          if (rest != "") {
+            an += rest[0]
+            rest = rest.slice(1)
+          }
+        }
+      }
+    },
+    "wait": (m) => {
+      "Get Return: a flashing underline at the cursor until Return is pressed;"
+      "then the next row, unless this is the bottom one (no scrolling)."
+      let x = con.at()[0]
+      let y = con.at()[1]
+      for (let on = true; ; on = !on) {
+        con.at(x, y)
+        con.write(on ? "_" : " ")
+        if (con.get(0.25) == to.chr(13)) {
+          break
+        }
+      }
+      con.at(x, y)
+      con.write(" ")
+      if (y < 23) {
+        con.print()
+      }
+    },
+    "complain": (m, s) => {
+      con.at(0, 18)
+      con.write(s)
+      con.clreol()
+    },
+    "menu": (m, title, sub, from, items, help) => {
+      "The menu maker: title and sub at the top, items numbered (double-spaced if"
+      "they fit), and how to choose at the bottom.  Gives the choice, 1 to the"
+      "number of items, with m.help true if Open-Apple-? asked for its"
+      "description (only if help is true); or 0 if Esc asked to go back to the"
+      "menu called from (only if from isn't \"\")."
+      let n = items.length()
+      let extra = 0
+      for (let s in items) {
+        extra += math.floor(s.length() / 27)
+      }
+      let dbl = n * 2 + extra < 14
+      let jj = n > 9 ? 6 : 5
+      con.text()
+      con.home()
+      m.say(title, 0)
+      con.at(39 - sub.length())
+      m.say(sub, 0)
+      con.at(0, 1)
+      con.write("_".repeat(40))
+      con.print()
+      for (let i in n) {
+        con.at(2)
+        con.write(i + 1, ". ")
+        con.at(jj)
+        m.say(items[i], jj)
+        con.print()
+        if (dbl) {
+          con.print()
+        }
+      }
+      con.at(0, 16)
+      m.say("Select option >", 0)
+      con.print()
+      con.write("_".repeat(40))
+      if (!help) {
+        con.print()
+      }
+      if (from != "") {
+        m.say("For " + from + ": press ESC", 0)
+      }
+      con.print()
+      con.print("To erase: use the DELETE key")
+      m.say("To select: type a number from 1 to " + to.str(n), 0)
+      con.print()
+      if (help) {
+        con.print("For descriptions: press OPEN-APPLE-?")
+      }
+      m.say("To go to selected item: press RETURN", 0)
+      con.print()
+      if (!help) {
+        m.say("(There are no descriptions available)", 0)
+      }
+      m.help = false
+      for (;;) {
+        con.at(16, 16)
+        con.clreol()
+        let an = m.input("", 3)
+        if (m.sa != false) {
+          continue
+        }
+        if (m.esc && from != "") {
+          return 0
+        }
+        if (m.oa != false && (!help || m.oa != "?" && m.oa != "/")) {
+          continue
+        }
+        "The answer's number, by its digits (spaces don't count, as in VAL)."
+        let j = 0
+        let digits = 0
+        let bad = false
+        for (let c in an) {
+          if (c >= "0" && c <= "9") {
+            j = j * 10 + to.code(c) - 48
+            digits += 1
+          } else if (c != " ") {
+            bad = true
+          }
+        }
+        if (m.oa != false) {
+          if (j > 0 && j <= n) {
+            m.help = true
+            return j
+          }
+          m.complain("--> PLEASE SELECT A NUMBER FIRST <--")
+        } else if (an == "") {
+          continue
+        } else if (bad || digits == 0) {
+          m.complain(" --> PLEASE USE DIGITS <--")
+        } else if (j > n) {
+          m.complain("      --> " + to.str(j) + " IS TOO LARGE <--")
+        } else if (j < 1) {
+          m.complain("      --> 0 IS TOO SMALL <--")
+        } else {
+          return j
+        }
+      }
+    },
+    "intro": (m) => {
+      con.text()
+      con.home()
+      m.center("*** Magic Menu ***", 0)
+      con.print()
+      con.print()
+      m.say("Magic Menu has five basic subroutines upon which you can " +
+        "build your programs:", 0)
+      con.print()
+      m.say("1. COMPUTER IDENTIFIER: says you are now using an Apple", 0)
+      m.say(m.kind, 0)
+      con.print()
+      con.print()
+      m.say("2. SCREEN FORMATTER: controls text display so that lines are " +
+        "ended between words instead of in the middle of them.", 0)
+      con.print()
+      m.say("3. MENU MAKER: lets you create uniform, friendly menus in " +
+        "minutes, instead of days.  (A sample menu follows.)", 0)
+      con.print()
+      con.print()
+      m.say("4. INPUT: is the flashing-underline cursor routine you " +
+        "learned on Apple Presents...APPLE.", 0)
+      if (m.aiie) {
+        m.say("(Pick 1 from menu.)", 0)
+      }
+      con.print()
+      con.print()
+      m.say("5. GET RETURN: waits for you to press RETURN.  It is waiting now...", 0)
+      con.print()
+      con.print()
+      m.say("Press RETURN to continue.", 0)
+      m.wait()
+    },
+    "words": (m) => {
+      "The \"help\" screen before the menu."
+      con.home()
+      m.say("A few words about the sample menu:", 0)
+      con.print()
+      con.print()
+      con.print()
+      m.say("The following menu has six selections, only two of which " +
+        "actually do something.  The first selection shows you a " +
+        "familiar example of the flashing-cursor input routine; the " +
+        "last selection exits the program.", 0)
+      con.print()
+      con.print()
+      m.say("The Menu Maker enables you to give a description of each " +
+        "menu item, so the user needn't first wade through pages of " +
+        "\"directions\":", 0)
+      m.say("to see the description of option 1, type", 0)
+      m.say(m.aiie ? "1, then press OPEN-APPLE-?" : "1? RETURN", 0)
+      con.print()
+      con.print()
+      m.say("Explore the menu, then review the listings in Appendix E of " +
+        "the Applesoft Tutorial manual for details on how to use " +
+        "these routines in your own programs.", 0)
+      con.print()
+      con.at(0, 23)
+      m.say("Press RETURN to go to the menu.", 0)
+      m.wait()
+    },
+    "main": (m) => {
+      let items = ["A sample of the input routine", "", "", "", "", "Quit: End the program"]
+      for (;;) {
+        let an = m.menu("Magic Menu", "Main Menu", "", items, true)
+        if (m.help) {
+          m.describe(an)
+          continue
+        }
+        con.at(0, 7)
+        if (an == 1) {
+          m.sample()
+        } else if (an == 6) {
+          con.text()
+          con.home()
+          return null
+        } else {
+          m.say("Sample routine number " + to.str(an), 0)
+        }
+        con.at(an == 1 ? con.at()[0] : 0, 23)
+        m.say("Press RETURN for the menu.", 0)
+        m.wait()
+      }
+    },
+    "describe": (m, an) => {
+      "The descriptions (Open-Apple-? in the menu)."
+      con.text()
+      con.home()
+      con.at(0, 7)
+      if (an == 1) {
+        m.center("Option 1: the Apple IIe Input Routine", 0)
+        con.print()
+        con.print()
+        m.say("The Apple IIe is equipped with a full ASCII keyboard, " +
+          "including the DELETE key, a new key for the Apple II series.", 0)
+        con.print()
+        m.say("Using the DELETE key and the flashing-cursor input routine " +
+          "included within this program,", 0)
+        m.say("you can scan forward and backward through your answers, " +
+          "inserting and deleting characters at will.", 0)
+        m.say("The input routine automatically gives the standard Applesoft " +
+          "BASIC blinking cursor to users of the Apple II or II+.", 0)
+        con.print()
+        con.print()
+        m.say("The input routine, along with the other routines in MAGIC " +
+          "MENU, will enable you to easily create humanized programs.", 0)
+        con.print()
+        con.print()
+        if (m.aiie) {
+          m.say("Select option 1 to reacquaint yourself with the underline cursor.", 0)
+        } else {
+          m.say("Since you are using an Apple II or II+, you cannot take " +
+            "advantage of this cursor directly, but using it in your " +
+            "programs will make it easier for others.", 0)
+        }
+      } else {
+        let d = ["There is no description available for this option.",
+          "There is no option available for this description.",
+          "Sample help screen for option 4", "Sample help screen for option 5",
+          "This option lets you gracefully exit the program."]
+        m.say(d[an - 2], 0)
+        con.print()
+        con.at(0, 23)
+      }
+      m.say("Press RETURN to go to the menu.", 0)
+      m.wait()
+    },
+    "sample": (m) => {
+      "Option 1: correct a default answer in a box."
+      if (!m.aiie) {
+        con.at(0, 9)
+        m.say("SORRY, THIS SAMPLE WORKS ONLY ON AN APPLE IIE COMPUTER.", 0)
+        con.print()
+        return null
+      }
+      con.home()
+      con.print("Correct the answer in the box to read")
+      con.print()
+      let right = "A herd of cattle"
+      let c = math.floor((40 - right.length()) / 2)
+      con.at(c)
+      m.say(right, 0)
+      con.print()
+      con.at(c)
+      con.print("  ----")
+      m.say("by doing the following:", 0)
+      con.print()
+      con.print()
+      let steps = [["1. Press left arrow to back up to the",
+          "right of the \"t\" in the word \"lot\""],
+        ["2. Press the DELETE key several times", "to erase the words \"whole lot\""],
+        ["3. Type \"herd\""],
+        ["4. Now press the RETURN key to", "accept the entire answer"]]
+      for (let s in steps) {
+        con.at(1)
+        m.say(s[0], 1)
+        con.print()
+        if (s.length() > 1) {
+          con.at(4)
+          m.say(s[1], 4)
+          con.print()
+        }
+        if (s[0][0] != "4") {
+          con.print()
+        }
+      }
+      "The box: a top, sides, and the bottom between the sides' last row."
+      con.at(2)
+      con.print("_".repeat(34))
+      for (5) {
+        con.at(1)
+        con.print("|" + " ".repeat(34) + "|")
+      }
+      con.at(2, 21)
+      con.write("_".repeat(34))
+      con.at(4, 18)
+      m.say("What is a \"drift\"?", 4)
+      con.at(5, 20)
+      con.write("> ")
+      let an = m.input("A whole lot of cattle", 30)
+      con.at(0, 23)
+      if (an == "A herd of cattle") {
+        m.say("Perfect! ", 0)
+      } else if (an == "A HERD of cattle") {
+        m.say("Very good!", 0)
+      }
+    }
+  }
+}
