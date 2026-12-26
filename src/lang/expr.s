@@ -61,8 +61,11 @@ EXPR:           pha                     ; the minimum precedence
                 bne     @bin
                 lda     #1
                 bra     @prec
-@bin:           sec                     ; a binary operator is N_ADD to
-                sbc     #N_ADD          ; N_OR
+; A binary operator is N_ADD to N_OR, below T_QUEST: so for one, the CMP
+; left C clear, and SBC #N_ADD - 1 takes N_ADD.  Above T_QUEST (C set) it
+; takes N_ADD - 1, which leaves A above N_LAST - N_ADD all the same.
+                .assert N_LAST < T_QUEST && T_QUEST - (N_ADD - 1) > N_LAST - N_ADD, error, "EXPR's @bin"
+@bin:           sbc     #N_ADD - 1
                 cmp     #N_LAST - N_ADD + 1
                 bcs     @done           ; not an operator: done
                 tax
@@ -181,9 +184,8 @@ PUSHV:          jsr     IFRUN
 ; HOT: 1.5% of the time in a counting loop (2% in a loop in a function).
 ; Measure before making it slower (docs/implementation.md, "Speed").
 APPLY:          jsr     IFRUN
-                asl     a               ; X = 2 * (A - N_ADD)
-                sec
-                sbc     #N_ADD * 2
+                asl     a               ; X = 2 * (A - N_ADD) (the ASL
+                sbc     #N_ADD * 2 - 1  ; clears C: A is under $80)
                 pha
                 jsr     R0TOR1          ; R1 = the right operand
                 jsr     POP             ; R0 = the left
@@ -203,26 +205,6 @@ COMMAQ:         lda     TOK
                 lda     #0
 @rts:           rts
 
-; EXPECT: the current token must be A (a syntax error otherwise): go on
-; to the next.  EXPSEMI: a ';', EXPCOL: a ':', EXPRP: a ')'.  NEXTLP: go
-; on to the next token, which must be a '(', and past it (for "if (" and
-; "for (").
-; The entry points share one EXPECT: each ".byte $2C" makes the LDA #
-; that follows it the operand of a BIT absolute, so it is skipped.
-; (Each $2C reads $xxA9, xx a token: not the I/O page.)
-NEXTLP:         jsr     NEXT
-                lda     #T_LP
-                .byte   $2C             ; (each skips the next LDA)
-EXPSEMI:        lda     #T_SEMI
-                .byte   $2C
-EXPCOL:         lda     #T_COLON
-                .byte   $2C
-EXPRP:          lda     #T_RP
-EXPECT:         cmp     TOK
-                bne     @syn
-                jmp     NEXT
-@syn:           jmp     SYNERR
-
 ; UNARY: unary operators (- ! ~), then a primary expression and any
 ; [index], .name, .method(args) or (args) after it (POSTFIX).  The
 ; operand of a unary operator is itself a unary expression, so postfix
@@ -237,9 +219,8 @@ EXPECT:         cmp     TOK
 ; reads TOK again.)
                 .assert N_BNOT = N_NOT + 1 && N_SUB = N_NOT + 3, error, "UNARY"
 UNARY:          jsr     STKCHK          ; leave room on the 6502 stack
-                lda     TOK
-                sec
-                sbc     #N_NOT
+                lda     TOK             ; (C set: STKCHK returns only
+                sbc     #N_NOT          ; with it set, main.s)
                 cmp     #N_SUB - N_NOT + 1
                 bcs     POSTFIX
                 cmp     #N_ADD - N_NOT
@@ -348,8 +329,10 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
                 beq     @in
                 cmp     #T_ASSIGN
                 beq     @assign
-; op= tokens are T_OPEQ + N_ADD to T_OPEQ + N_BXOR (+= to ^=).
-                sec
+; op= tokens are T_OPEQ + N_ADD to T_OPEQ + N_BXOR (+= to ^=), above
+; T_ASSIGN, so C is set for them; a token below T_ASSIGN (C clear) is
+; taken one further down, which leaves it out of that range all the same.
+        .assert T_OPEQ + N_ADD > T_ASSIGN && 255 - (T_OPEQ + N_ADD) > N_BXOR - N_ADD, error, "POSTFIX's op="
                 sbc     #T_OPEQ + N_ADD
                 cmp     #N_BXOR - N_ADD + 1
                 bcc     @assign
@@ -464,7 +447,28 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
                 pla                     ; (STMTOK as it was)
                 inc     QUIET
                 rts
-EXSYN:          jmp     SYNERR          ; (POSTFIX's and PRIMARY's)
+
+EXSYN:          jmp     SYNERR          ; (EXPECT's, POSTFIX's and PRIMARY's)
+
+; EXPECT: the current token must be A (a syntax error otherwise): go on
+; to the next.  EXPSEMI: a ';', EXPCOL: a ':', EXPRP: a ')'.  NEXTLP: go
+; on to the next token, which must be a '(', and past it (for "if (" and
+; "for (").
+; The entry points share one EXPECT: each ".byte $2C" makes the LDA #
+; that follows it the operand of a BIT absolute, so it is skipped.
+; (Each $2C reads $xxA9, xx a token: not the I/O page.)
+NEXTLP:         jsr     NEXT
+                lda     #T_LP
+                .byte   $2C             ; (each skips the next LDA)
+EXPSEMI:        lda     #T_SEMI
+                .byte   $2C
+EXPCOL:         lda     #T_COLON
+                .byte   $2C
+EXPRP:          lda     #T_RP
+; (Here, after EXSYN, so that the branch reaches it.)
+EXPECT:         cmp     TOK
+                bne     EXSYN
+                jmp     NEXT
 
 ; DOFUNC: T_FUNC at TOKP, when running (from PRIMARY, which follows, so
 ; that it can branch here; the rest of the function code is in funcs.s): R0 = a new
@@ -483,6 +487,7 @@ DOFUNC:         ldx     SKIPN
                 lda     #TG_FUNC
                 jsr     ALLOCR0         ; (keeps T1, 0)
                 ldy     #F_ENV          ; its values, from DOFTAB
+                                        ; (listing.s, by LSAVES)
 @val:           ldx     DOFTAB - F_ENV,y
                 lda     0,x
                 sta     (PTR1),y
@@ -492,14 +497,6 @@ DOFUNC:         ldx     SKIPN
 @skip:          ldy     #2              ; skip the function (SKIPY,
                 jmp     SKIPY           ; stmt.s: DOFUNC only runs as code
                                         ; does, so RDTOK is NEXT here)
-
-; DOFTAB: where a closure's values come from, the zero-page address of
-; each byte from F_ENV to the end: the environment (FENV), the code block
-; (CODEBV, TG_BYTES, and CODEBLK) and the offset (an integer: T1 is 0,
-; its tag; T2, T3 the offset).
-DOFTAB:         .byte   FENV, FENV + 1, FENV + 2, CODEBV, CODEBLK, CODEBLK + 1
-                .byte   T1, T2, T3
-                .assert * - DOFTAB = FUNCSIZE - F_ENV, error, "DOFTAB"
 
 ; PRIMARY: a literal, a list or dict literal, a function, or a
 ; parenthesized expression; R0 = its value (unless skipping), and the
@@ -524,17 +521,40 @@ PRIMARY:        lda     TOK
                 bne     @next
                 jsr     @lit
 @next:          jmp     NEXT
-; ( while parsing: a function, if the text after it reads as names and
-; commas, then ) and => (ISARROW, funcs.s).  At run time a function's (
-; is already T_FUNC, so this is always an expression.
+; ( while parsing: a function (FUNCDEF, funcs.s), if the text after it
+; reads as names and commas (and spaces), then ), then =>.  This looks
+; ahead in the text in IN from LEXP, not at tokens, so a function's
+; parameters and its => must be on one row.  (Any letters and digits
+; pass here, so (1) => passes too: FUNCDEF then checks that each
+; parameter is a name.)  At run time a function's ( is already T_FUNC,
+; so this is always an expression.
 @paren:         lda     PARSING         ; (a, b) => …?
-                beq     @expr
-                jsr     ISARROW
-                bcs     @expr
-                jmp     FUNCDEF
+                bne     @fnq
 @expr:          jsr     NEXT
                 jsr     EXPR1
                 jmp     EXPRP
+@fnq:           ldy     LEXP
+@par:           lda     IN,y            ; names, commas and spaces
+                iny
+                cmp     #' '
+                beq     @par
+                cmp     #','
+                beq     @par
+                cmp     #')'
+                beq     @close
+                jsr     ISALNUM
+                bcc     @par
+                bra     @expr           ; anything else: not one
+@close:         lda     IN,y            ; then ), spaces and =>
+                iny
+                cmp     #' '
+                beq     @close
+                cmp     #'='
+                bne     @expr
+                lda     IN,y
+                cmp     #'>'
+                bne     @expr
+                jmp     FUNCDEF
 ; [a, b, …] or {k: v, …}: A is the opening token, and the closing one
 ; (one more) is kept on the 6502 stack ($0101,X after TSX).  An empty
 ; list or dict goes on the value stack, and each item is added to it as
@@ -550,12 +570,12 @@ PRIMARY:        lda     TOK
                 pha
                 ldx     SKIPN
                 bne     @item
-                cmp     #T_RB           ; a list or a dict with no items
-                bne     @newd           ; (NEWOBJ, lists.s)
-                lda     #TG_LIST
-                .byte   $2C             ; (skip the LDA: a BIT of $B0A9)
-                .assert TG_DICT < $C0, error, "@newd: not the I/O page"
-@newd:          lda     #TG_DICT
+; A list or a dict with no items (NEWOBJ, lists.s): its tag from the
+; closing token's bit 3, 0 for ] and 1 for }, as bit 4 of TG_LIST.
+        .assert T_RB & 8 = 0 && T_RBRACE & 8 = 8 && TG_LIST & $10 = 0 && TG_DICT = TG_LIST | $10, error, "@coll's tag"
+                and     #8
+                asl     a
+                ora     #TG_LIST
                 jsr     NEWOBJ
                 jsr     PUSH
 @item:          tsx

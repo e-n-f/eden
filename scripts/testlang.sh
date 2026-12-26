@@ -2064,6 +2064,61 @@ Q209
 >c.inverse(1)
 ?type error'
 
+# Typing in a full row wraps it after its last , ; ( [ or { outside a
+# string, indented as Return would, the cursor moving with the text after
+# the break, or staying before it.
+check "editor, wrapping full rows" '[1111, 2222, 3333, 4444, 5555, 666666]{LEFT}{LEFT}{LEFT}7{DOWN}
+[1111, 2222, 3333, 4444, 5555, 666666]{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}{LEFT}9{DOWN}{DOWN}
+con.print("abc,def,ghi,jkl,mno,pqr,stu,vwx,yz")
+)
+let s=0; s+=1111; s+=2222; s+=3333; s+=4444
+s
+let p=[hw.peek(5000),hw.peek(5001),hw.peek(5002),11111]
+p.length()
+' \
+'>[1111, 2222, 3333, 4444, 5555,
++  6666766]
+[1111, 2222, 3333, 4444, 5555, 6666766]
+>[1111, 22292, 3333, 4444, 5555,
++  666666]
+[1111, 22292, 3333, 4444, 5555, 666666]
+>con.print(
++  "abc,def,ghi,jkl,mno,pqr,stu,vwx,yz"
++  )
+abc,def,ghi,jkl,mno,pqr,stu,vwx,yz
+>let s=0; s+=1111; s+=2222; s+=3333;
++s+=4444
+>s
+11110
+>let p=[hw.peek(5000),hw.peek(5001),
++  hw.peek(5002),11111]
+>p.length()
+4'
+
+# An operator followed by a space is a place to wrap too; one without
+# (2e+1, x*2) isn't, so a number's exponent stays whole.
+check "editor, wrapping after operators" '1 + 2 + 3 + 4 + 5 + 6 + 7 + 8 + 9 + 10 + 11 + 12
+let f = (x) => x * 1e+2 + x * 1e+2 + x*2e+1
+f(1)
+' \
+'>1 + 2 + 3 + 4 + 5 + 6 + 7 + 8 + 9 +
++10 + 11 + 12
+78
+>let f = (x) => x * 1e+2 + x * 1e+2 +
++x*2e+1
+>f(1)
+220'
+
+# A , ; ( [ or { in column 38 has nothing after it to move, so a full
+# row is wrapped at the one before it.
+check "editor, wrapping at column 38" '[1111, 2222, 3333, 4444, 5555, 666666,{LEFT}{LEFT}{LEFT}7{RIGHT}{RIGHT}{RIGHT}8]
+' \
+'>[1111, 2222, 3333, 4444, 5555,
++  6666766,8]
+[1111, 2222, 3333, 4444, 5555, 6666766,
+  8
+]'
+
 # con.text: graphics off (49232 is TXTCLR; 49178 reads bit 7 set for
 # text), and the cursor on the bottom row (so [0, 23] is printed there,
 # away from its entry).
@@ -2092,6 +2147,60 @@ gr.page(1)
 >gr.page(1)
 page
 ?unknown name error'
+
+# Lo-res is in the ROM: a row, a column, a diagonal with no block at its
+# corners and one up and to the left, across the column (floats
+# floored, as by math.floor), gr.mix (49179 reads bit 7 set for mixed), and range,
+# type and argument errors.
+checktail "gr lo-res without a disk" 'let s=(x,y)=>gr.scrn(30+x,30+y)
+let f=(y)=>[for (let x in 10) s(x,y)]
+let j=(y)=>f(y).join()
+let g=()=>[for (let y in 4) j(y)]
+gr.lores()
+gr.color(9.7)
+gr.plot(30,37,5,37)
+gr.plot(39,3,39,39)
+let p=[gr.scrn(5,37)]
+p.push(gr.scrn(39,3))
+p.push(gr.scrn(4,37))
+gr.plot(0,0,9,3)
+p.push(gr.scrn(1,0))
+p.push(gr.scrn(2,0))
+gr.color(5)
+gr.plot(39.5,33,30,30)
+let r=g()
+{WAIT6}gr.mix(false)
+p.push(hw.peek(49179)>127)
+gr.mix(true)
+p.push(hw.peek(49179)>127)
+con.text()
+p
+r
+gr.plot(40,0)
+gr.plot(0,-1)
+gr.plot(1,2,3)
+gr.scrn("a",0)
+gr.color(16)
+gr.mix(1)
+' \
+'>p
+[9, 9, 0, 9, 0, false, true]
+>r
+["5500000009", "0055500009",
+  "0000055509", "0000000055"
+]
+>gr.plot(40,0)
+?bad quantity error
+>gr.plot(0,-1)
+?bad quantity error
+>gr.plot(1,2,3)
+?arg count error
+>gr.scrn("a",0)
+?type error
+>gr.color(16)
+?bad quantity error
+>gr.mix(1)
+?type error' 3
 
 if [ -f "$DISK" ]; then
 SCREEN=diskscreen

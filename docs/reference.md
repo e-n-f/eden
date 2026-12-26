@@ -7,19 +7,20 @@ Eden comes in two forms:
 
 - **Eden** is in the ROM, in place of Applesoft, and is there whenever the machine
   starts without booting a disk: the language, its editor, and the packages `con`,
-  `hw`, `to` and a small `math`. The sections before "Extended Eden" describe this
-  (with Extended Eden's smaller heap under "Memory").
+  `hw`, `to`, a small `math`, and `gr`'s lo-res graphics. The sections before
+  "Extended Eden" describe this (with Extended Eden's smaller heap under "Memory",
+  and lo-res with the rest of `gr`, under "gr").
 - **Extended Eden** is Eden with EDEN.SYSTEM loaded from its ProDOS disk (`make
-  disk`), which adds the packages `os` (files) and `gr` (graphics), and the rest of
-  `math`. It takes about 8K of the heap for itself and ProDOS, and a hi-res page that
+  disk`), which adds the package `os` (files), the rest of `gr` (hi-res graphics and
+  lo-res ellipses), and the rest of `math`. It takes about 8K of the heap for itself and ProDOS, and a hi-res page that
   `gr` draws on takes 8K more while it is in use. See "Extended Eden" below.
 
-A program that uses only the first works in both. In plain Eden, a function of `os` or
-`gr`, or of `math` beyond the ROM's, is an unknown name error.
+A program that uses only the first works in both. In plain Eden, a function of `os`, or
+of `gr` or `math` beyond the ROM's, is an unknown name error.
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
-what to cut. The ROM language is about 11,800 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 293 bytes are free, in pieces (225 of them in
+what to cut. The ROM language is about 12,000 bytes, in $D000–$F7FF, the internal $Cxxx
+ROM and the Monitor's free blocks; about 65 bytes are free, in pieces (40 of them in
 $D000–$F7FF). EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
@@ -80,9 +81,14 @@ In the editor:
   In any other entry, Ctrl-E only beeps.
 - Ctrl-X abandons the entry, as Ctrl-Reset does. After a syntax error, the message
   stays on the screen, and the new prompt goes below it.
-- Each row is a line, of up to 38 characters. When a row is full, typing in it beeps:
-  split a long line over rows instead, after a `(`, `[`, `{`, an operator or a `,`, or
-  between statements.
+- Each row is a line, of up to 38 characters. Typing in a full row wraps it: what
+  follows its last `,`, `;`, `(`, `[` or `{`, or operator followed by a space (`+ `,
+  `== `, `=> `), goes on a new row below, indented as Return would indent it, and the
+  typing goes on there (or stays where it was, if the cursor was before that). None
+  of these count in a string, or as the row's last character. With none of them in
+  the row, typing in it beeps (as in `1+2+3+…` written without spaces): split a long
+  line over rows yourself, after an operator or between statements. (A row isn't
+  wrapped anywhere else, as the end of a row can end a statement.)
 - The editor needs 40 columns. It keeps the entry's last row above the bottom of the
   screen, scrolling up as rows are added. An entry can be longer than the screen: the
   rows scrolled off it are kept in the free memory above the heap, 80 bytes for each
@@ -411,6 +417,7 @@ package doesn't have (`math.foo()`); either prints the name first, as for a vari
 | `con.text()` | text on the whole screen, after graphics, with the cursor on the bottom row (TEXT); gives null |
 | `con.get()` | waits for one key and gives it as a one-character string, without showing it or waiting for Return (GET). Return is `to.chr(13)`, the arrows 8, 21, 10 and 11, Delete 127; Ctrl-C stops the program, as it does anywhere |
 | `con.inverse(b)` | prints in inverse text from now on if `b` is true, normal if false (INVERSE, NORMAL); gives null. Every prompt and error message goes back to normal |
+| `gr.lores()`, `gr.color(c)`, `gr.plot(x, y, …)`, `gr.scrn(x, y)`, `gr.mix(b)` | lo-res graphics (GR, COLOR=, PLOT and lines, SCRN, and mixed or full screen): see "gr", under "Extended Eden", which has the rest of `gr` |
 | `os.new()` | forgets every global variable and goes straight back to the prompt, as BASIC's NEW: the rest of the entry isn't run, and what only the globals held is freed. The one `os` function without EDEN.SYSTEM (see "os", below) |
 | `hw.peek(address)` | the byte at that address |
 | `hw.poke(address, byte)` | stores the byte; a value over 255 is an bad quantity error |
@@ -653,6 +660,10 @@ precise.
 
 ### gr
 
+The lo-res functions (`gr.lores`, `gr.color`, `gr.plot`, `gr.scrn` and `gr.mix`) are
+in the ROM, so plain Eden has them too, and they work the same in both; the rest of
+`gr` is EDEN.SYSTEM's.
+
 Hi-res is Wozniak's routines from the Programmer's Aid #1 manual (the ones Applesoft
 uses), with some changes: a line is Bresenham's, centred, with one dot in each column or row
 along its length and none at its corners (every dot within half a dot of the true line, and
@@ -692,7 +703,7 @@ Each function but `page`, `scrn` and the shapes gives null.
 | `gr.plot(x, y, x2, y2, …)` | a lo-res block at (x, y), x 0–39 and y 0–47 (rows 40–47 are the text rows, in mixed mode), then lines to each point after it, in any direction, drawn as hi-res lines are (PLOT, and HLIN and VLIN for rows and columns) |
 | `gr.oval(x, y, rx, ry)` | a lo-res ellipse, as `gr.hoval` draws them |
 | `gr.scrn(x, y)` | the lo-res colour there (SCRN) |
-| `gr.mix(b)` | four rows of text below the graphics if `b` is true, else graphics on the whole screen |
+| `gr.mix(b)` | four rows of text below the graphics if `b` is true, graphics on the whole screen if false (anything else is a type error) |
 
 ```
 let g = gr.page(1)
@@ -721,9 +732,9 @@ there:
 
 | Where | Used | Free | What can go there |
 |---|---|---|---|
-| $D000–$F7FF | 10,217 | 23 | anything |
-| The internal $Cxxx ROM | 1,215 | 89 | the collector, and what `MCALL` switches it in for: methods and package functions |
-| The Monitor's and the disassembler's free blocks | 493 | 9 | small pieces at fixed addresses, mostly the editor |
+| $D000–$F7FF | 10,172 | 68 | anything |
+| The internal $Cxxx ROM | 1,286 | 18 | the collector, and what `MCALL` switches it in for: methods and package functions |
+| The Monitor's and the disassembler's free blocks | 495 | 7 | small pieces at fixed addresses, mostly the editor |
 
 Some features can't be cut without cutting the language:
 
@@ -754,9 +765,11 @@ These are the parts that could go, with the ROM they would free and what would b
 | Error message text | 162 | $D000 | numbered errors (about 20 to print the number) |
 | `con` (`print`, `write`, `input`) | 117 | $D000 | |
 | `join` | ~88 | $D000 | `s += x` in a loop, which takes time in proportion to the square of the length |
+| Wrapping a full row (`EWRAP`, and `ESPLIT` shared with Return) | ~76 | $D000 | typing in a full row beeps |
 | Ctrl-E | 110 | $D000 | no way to edit a function but typing it again |
 | Tab, and `}` indenting its row (`ECLOSE`, `EREIND`, and `ECTRL` for the control keys) | 100 | $D000 | rows indented by hand: Delete and Space |
 | Packages: the mechanism and argument checks | 97 | $D000 | (needed for any package) |
+| `gr`'s lo-res (`lores`, `color`, `plot` with its lines, `scrn`, `mix`) | ~257 | ~214 in $D000, ~43 in $Cxxx | no graphics without EDEN.SYSTEM but `hw.poke` and `hw.call` |
 | `math` (`floor`, `ceil`, `rnd`, `sqrt`) | 242 | 85 in $D000, the rest $Cxxx | |
 | `math.rnd` | 87 | 48 in $D000 | |
 | `math.sqrt` | 58 | $Cxxx | |

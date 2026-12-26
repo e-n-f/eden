@@ -58,34 +58,6 @@
 ; ---------------------------------------------------------------------------
 ; Parsing.
 
-; ISARROW: whether the ( just read starts a function: only names and
-; commas (and spaces), then ), then =>.  It looks ahead in the text in IN
-; from LEXP, not at tokens, so a function's parameters and its => must
-; be on one row.  C clear if so.  (Any letters and digits pass here, so
-; (1) => passes too: FUNCDEF then checks that each parameter is a name.)
-ISARROW:        ldy     LEXP
-@par:           lda     IN,y
-                iny
-                cmp     #' '
-                beq     @par
-                cmp     #','
-                beq     @par
-                cmp     #')'
-                beq     @close
-                jsr     ISALNUM
-                bcc     @par
-                rts                     ; anything else: C set, not one
-@close:         lda     IN,y
-                iny
-                cmp     #' '
-                beq     @close
-                eor     #'='            ; (A is 0 only for "=>")
-                bne     @ne
-                lda     IN,y
-                eor     #'>'
-@ne:            cmp     #1              ; C clear only for 0
-                rts
-
 ; FUNCDEF: (params) => body, while parsing: TOK is the (.  Make it T_FUNC,
 ; with room for its 4 operand bytes, then read the parameters and the
 ; body as a new function's scope, and fill in the operands.  R0 is then
@@ -94,9 +66,8 @@ ISARROW:        ldy     LEXP
 ; error if a parameter isn't a name.
 ; The 6502 stack holds, while the body is read: LOOPD, where the operands
 ; go (low, high), the enclosing BBASE and the number of parameters.
-FUNCDEF:        ldx     #T_LP
-                lda     #T_FUNC
-                jsr     FIXTOK
+FUNCDEF:        lda     #T_FUNC         ; (TOK is the ()
+                jsr     FIXTOKA
                 lda     LOOPD           ; break can't leave a function
                 pha
                 stz     LOOPD
@@ -157,22 +128,18 @@ FUNCDEF:        ldx     #T_LP
                 ldy     #2              ; and the length, to the token
                                         ; after the function (the current
                                         ; one), as LENAT writes it
-; LENAT, while parsing: the length from PTR2 to the current token (HERE -
-; PTR2; HERE is the token's address, CODEBLK being 0 while parsing),
-; written at (PTR2),Y (low) and Y + 1 (high).  For a function's length
-; operand (FUNCDEF) and a block's (BLOCK, stmt.s).
-LENAT:          phy
-                jsr     HERE
-                sec
+; LENAT, while parsing: the length from PTR2 to the current token (TOKP
+; - 1 - PTR2: TOKP points just after the token's byte, as for HERE, with
+; CODEBLK 0 while parsing), written at (PTR2),Y (low) and Y + 1 (high).
+; For a function's length operand (FUNCDEF) and a block's (BLOCK,
+; stmt.s).  Clobbers A and Y.
+LENAT:          lda     TOKP
+                clc                     ; (C clear: the - 1)
                 sbc     PTR2
-                tax
-                tya
-                sbc     PTR2 + 1
-                ply
-                iny
                 sta     (PTR2),y
-                dey
-                txa
+                iny
+                lda     TOKP + 1
+                sbc     PTR2 + 1
                 sta     (PTR2),y
                 rts
 FDSYN:          jmp     SYNERR          ; (DECLN's)
@@ -329,7 +296,7 @@ SLOTOF:         sta     T0
 ; 1. Make the environment (a TG_BLK): the closure's environment as its
 ;    parent, the arguments in the first slots, null in the others.
 ;    This may collect, so the environment ends up in R0, a root.
-; 2. Push the caller's state (SAVETAB) on the 6502 stack, with its CODEP
+; 2. Push the caller's state (SAVETAB, listing.s) on the 6502 stack, with its CODEP
 ;    as an offset in its code block (HERE: the call's token, read again
 ;    after), and set up the function's: FENV, the code block, CODEP at
 ;    its T_FUNC there, LOOPD 0.
@@ -516,20 +483,6 @@ CALL:           jsr     IFRUN
                 ldy     CODEP + 1       ; offset in the caller's block
                 jmp     GOTO            ; (then the token after it)
 
-; SAVETAB: what a call saves of the caller's state, SAVETAB to SAVEEND.
-; Each entry is a zero-page address.  (to.val's frame starts the same:
-; TVTAB, system.s.)  The collector
-; (ROOTS, gc.s) finds the caller's code block, FENV and FRAMEV in a
-; call's frame by their places here (FR_CODEB... in defs.s), so
-; SAVETAB's order matters.
-SAVETAB:        .byte   CODEP, CODEP + 1, LOOPD, CODEBV, CODEBLK
-                .byte   CODEBLK + 1
-                .byte   FRAMEV, FRAMEV + 1, FENV, FENV + 1, FENV + 2
-                .byte   QUIET
-SAVEEND:
-                .assert FR_CODEP = 1 && FR_LOOPD = 3 && FR_CODEB = 4, error, "SAVETAB"
-                .assert FR_FRAMEV = 7 && FR_FENV = 9, error, "SAVETAB"
-
 ; LOCAL: if where the variable named R1 is is known (a local, or a global
 ; found before), C clear, with PTR2 pointing at its value.  R1 is a
 ; TG_NAME value (NAMER0, dicts.s), pointing HDRLEN bytes before the
@@ -628,7 +581,8 @@ GLOBAL:         jsr     LOOKUP
 
 ; FNCODE: CODEP = the T_FUNC token of the function in R0: the address in
 ; its code block value (F_CODE + 1, + 2) plus its offset (F_OFS).  (Its
-; callers set CODEP again before any token is read.)
+; callers set CODEP again before any token is read.)  Leaves C clear
+; (the address has no carry out: PRFN counts on it).
 FNCODE:         ldy     #F_CODE + 1
                 lda     (R0 + 1),y
                 ldy     #F_OFS
@@ -642,8 +596,8 @@ FNCODE:         ldy     #F_CODE + 1
                 sta     CODEP + 1
                 rts
 
-; PRFN: print the function in R0 as its code, from its T_FUNC up to the
-; token after it (LEND), with LISTFROM (listing.s).  The lister reads it
+; PRFN: print the function in R0 as its code, from its T_FUNC up to its
+; last byte (LEND), with LISTFROM (listing.s).  The lister reads it
 ; as code is read, with CODEP, so afterwards the token being run is read
 ; again (to.str and con.print run while code does): its offset is kept
 ; on the 6502 stack meanwhile.  Nothing collects while it lists.
@@ -651,15 +605,16 @@ PRFN:           jsr     HERE
                 pha
                 phy
                 jsr     FNCODE          ; CODEP = its T_FUNC
-                ldy     #3              ; it ends at the length from its
-                lda     (CODEP),y       ; operands
-                sec                     ; (+ 1)
-                adc     CODEP
+                ldy     #3              ; its last byte is the length from
+                lda     (CODEP),y       ; its operands, from the T_FUNC
+                adc     CODEP           ; (C clear: FNCODE's last ADC)
                 sta     LEND
                 iny
                 lda     (CODEP),y
                 adc     CODEP + 1
                 sta     LEND + 1
+                stz     T2              ; (LISTFROM's: none open)
+                stz     LBLK
                 jsr     LISTFROM
                 ply
                 pla

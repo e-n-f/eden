@@ -1,5 +1,6 @@
-; Values: the value stack, the heap allocator, type checks, numbers and
-; strings.  (The operators and printing values are in ops.s.)
+; Values: the value stack, the heap allocator, strings and numbers, with
+; the arithmetic operators, and type checks.  (The other operators and
+; printing values are in ops.s.)
 ;
 ; A value is 3 bytes: a tag, then two payload bytes (docs/values.md and
 ; the TG_ constants in defs.s).  In zero page a value register is laid
@@ -133,6 +134,50 @@ PEEKY:          ldx     #2              ; copy the high byte first, down
 
 RESERVE         = $100                  ; kept free for the value stack
 
+; Allocate a heap string of CNT characters (3 or more).  PTR1 is the
+; object, and PTR2 is where the characters go.  (Here, before ALLOCH,
+; in MEMERR's reach.)
+; A short string has a 1-byte length and a long one 2; the high byte
+; written for a short one is overwritten by its characters.
+NEWSTR:         ldy     #TG_STR
+                ldx     #HDRLEN + 1     ; where the characters go
+                lda     CNT + 1
+                beq     @short
+                ldy     #TG_LSTR        ; 256 or more: a 2-byte length
+                inx
+@short:         phx                     ; (the offset; Y keeps the tag)
+                txa                     ; T0, T1 = the size: the offset
+                clc                     ; of the characters plus CNT
+                adc     CNT
+                sta     T0
+                lda     CNT + 1
+                adc     #0
+                sta     T1
+                bcs     MEMERR          ; (over 64K)
+                tya                     ; the tag
+                jsr     ALLOCH
+                ldy     #HDRLEN         ; the length, after the header
+                lda     CNT
+                sta     (PTR1),y
+                iny
+                lda     CNT + 1
+                sta     (PTR1),y
+                pla                     ; PTR2 = PTR1 + the offset
+                ldx     PTR1
+                stx     PTR2
+                ldx     PTR1 + 1
+                stx     PTR2 + 1
+; Add A to PTR2.
+; HOT: 2% of the time in making garbage (2% in collecting with live
+; data).  Measure before making it slower (docs/implementation.md,
+; "Speed").
+ADDP2:          clc
+                adc     PTR2
+                sta     PTR2
+                bcc     @1
+                inc     PTR2 + 1
+@1:             rts
+
 ; Allocate an object of type A and size T0 (low), T1 (high), with its
 ; header and the rest zero (so its values are integers); it is at PTR1.
 ; Returns the type in A.  Keeps T0-T3 and PTR2 (which mustn't point into
@@ -256,110 +301,248 @@ PUTXY:          sta     0,x
                 rts
 
 ; ---------------------------------------------------------------------------
-; Checking types.
+; Strings.  A view of a string is a pointer and a 16-bit length: SA and
+; SAL, or SB and SBL (SB - SA = 4).  Routines that take a view take X =
+; 0 for SA or 4 for SB, and use (SA,X) and SAL,X to reach either one.
+;
+; A heap string is a header, then the length (1 byte for a short string,
+; TG_STR, of 3-255 characters; 2 bytes, low first, for a long one,
+; TG_LSTR, of 256 or more), then the characters.  A string of 0-2
+; characters is always inline, and a short one is never long, so equal
+; strings have one representation.
 
-; R0 must be a boolean; return its payload (C_FALSE or C_TRUE) in A.
-; Anything else (including null) is a type error.
-                .assert C_TRUE = C_FALSE + 1 && C_FALSE = 1, error, "BOOLR0"
-BOOLR0:         lda     R0
-                cmp     #TG_CONST
-                bne     TYPERR2
-                lda     R0 + 1          ; 1 or 2, less 1, is 0 or 1; null
-                dec     a               ; (0) becomes $FF, packages more
-                cmp     #2
-                bcs     TYPERR2         ; not false or true
-                inc     a
+; Point SA/SAL (Y = 0) or SB/SBL (Y = 4) at the characters of the string
+; in the register at X (VIEWR0: SA at R0).  C set if it isn't a string.
+; A name (TG_NAME) counts as a string: it is laid out like a short one.
+; For an inline string the view points at the register itself, so the
+; register mustn't change while the view is used.  Uses X, and PTR2 for
+; a heap string.
+; (VIEW2, VIEWR1B and VIEWR0 are here, before VIEW, to reach it.)
+;
+; SA = the string R0 and SB = the string R1.  C set if either isn't one.
+; (VIEWR1B: SB = the string R1 alone, for DFIND, dicts.s.)
+VIEW2:          jsr     VIEWR0
+                bcs     VIEWRTS
+VIEWR1B:        ldx     #R1
+                ldy     #SB - SA
+                bra     VIEW
+VIEWR0:         ldx     #R0
+                ldy     #0
+; HOT: 4% of the time in dict fields (2% in slicing strings).  Measure
+; before making it slower (docs/implementation.md, "Speed").
+VIEW:           lda     0,x
+                cmp     #TG_STR0        ; below $04: not a string
+                bcc     @no
+                cmp     #TG_CONST       ; $04-$06: inline
+                bcs     @heap
+                .assert TG_STR0 & 3 = 0, error, "VIEW: TG_STR0"
+                eor     #TG_STR0        ; inline: the length, 0-2 (C
+                sta     SAL,y           ; stays clear, for the return)
+                lda     #0
+                sta     SAL + 1,y
+                sta     SA + 1,y        ; (in zero page)
+                inx                     ; characters are in the register
+                txa
+                sta     SA,y
                 rts
-
-; The register at X must be an integer; make it the unsigned 16-bit
-; integer with the same low 16 bits (so -1 becomes 65535), for an address
-; or a count (ARGINT, pkgs.s; gr.s).  A float is a type error.
-INTX:           lda     0,x             ; the tag: 0 or $FF (negative:
-                jsr     ISINT           ; drop the top byte)
-                bcs     TYPERR2
-                stz     0,x
+; A heap tag, or TG_NAME: TG_STR and TG_LSTR differ only in bit 1, which
+; no other tag of $07 and up has but TG_CONST, TG_MEM and TG_BYTES, and
+; clearing it leaves those different from TG_STR and TG_NAME.  (So A is
+; the tag with bit 1 clear at @no: PRVAL, ops.s, counts on that.)
+                .assert TG_LSTR = TG_STR | 2 && (TG_STR & 2) = 0 && (TG_NAME & 2) = 0, error, "VIEW: TG_LSTR"
+@heap:          and     #$FF ^ 2
+                cmp     #TG_STR         ; (or TG_LSTR)
+                beq     @str
+                cmp     #TG_NAME        ; (laid out like a short string)
+                bne     @no
+@str:           lda     1,x             ; PTR2 = the object
+                sta     PTR2
+                lda     2,x
+                sta     PTR2 + 1
+                lda     0,x
+                phy
+                plx                     ; X = which view
+                ldy     #HDRLEN
+                cmp     #TG_LSTR        ; C set: a long string
+                lda     (PTR2),y        ; length
+                sta     SAL,x
+                lda     #0              ; (a short string: high byte 0)
+                bcc     @short
+                iny
+                lda     (PTR2),y
+@short:         sta     SAL + 1,x
+                lda     #HDRLEN + 1     ; the characters follow: past a
+                adc     PTR2            ; 1-byte length, or 2 (C set by
+                                        ; the CMP: a long string)
+                sta     SA,x
+                lda     PTR2 + 1        ; (no carry out: a string is
+                adc     #0              ; never in page $FF, so C is
+                sta     SA + 1,x        ; clear, for the return)
                 rts
-TYPERR2:        jmp     TYPERR
+@no:            sec
+VIEWRTS:        rts                     ; (VIEW2's too)
 
-; C clear if both R0 and R1 are integers.
-BOTHINT:        lda     R0
-                jsr     ISINT
-                bcs     ISRTS
-                lda     R1
-                bra     ISINT
+; The next character of view X (0 for SA, 4 for SB) in A, moving the view
+; on.  C set if there are none left.  Keeps X.  (GETCH0: view SA.)
+GETCH0:         ldx     #0
+; HOT: 3% of the time in dict fields (2% in making garbage).  Measure
+; before making it slower (docs/implementation.md, "Speed").
+GETCH:          lda     SAL,x           ; one fewer left: the low byte
+                bne     @1              ; is enough unless it is 0, and
+                lda     SAL + 1,x       ; then the length is 0 (the end)
+                sec                     ; if the high byte is 0 too
+                beq     GETEND
+                dec     SAL + 1,x
+@1:             dec     SAL,x
+                lda     (SA,x)          ; the character
+                inc     SA,x            ; and move on past it
+                bne     @2
+                inc     SA + 1,x
+@2:             clc
+GETEND:         rts                     ; (COPYV's end too)
 
-; C clear if both R0 and R1 are numbers.  (R1's is checked by falling
-; into ISNUM.)
-BOTHNUM:        lda     R0
-                jsr     ISNUM
-                bcs     ISRTS
-                lda     R1
-; C clear if the tag in A is a number (ISINT: an integer, 0 or $FF).
-; Keeps X and Y.
-ISNUM:          cmp     #TG_FLOAT
-                bne     ISINT
-                lda     #0              ; a float: as if an integer
-; Map 0 and $FF to 0 and everything else to 1 or more: CMP #$FF sets C
-; only for $FF, and adding that carry turns $FF into 0.
-ISINT:          cmp     #$FF            ; ($FF + C is 0)
-                adc     #0
-                cmp     #1              ; C clear only for 0
-ISRTS:          rts
+; Copy view SA, then view SB, to PTR2.
+COPYAB:         jsr     COPYV0
+                ldx     #SB - SA
+                .byte   $2C             ; (skip the LDX: a BIT of $00A2)
+; Copy the rest of view X (COPYV0: SA) to PTR2, moving PTR2 on.
+COPYV0:         ldx     #0
+COPYV:          jsr     GETCH
+                bcs     GETEND
+                sta     (PTR2)
+                inc     PTR2
+                bne     COPYV
+                inc     PTR2 + 1
+                bra     COPYV
+
+; R0 = the integer A (low), X (high), 0-65535.
+SETINT:         stz     R0
+                sta     R0 + 1
+                stx     R0 + 2
+SETRTS:         rts                     ; (INTCHK's too)
 
 ; ---------------------------------------------------------------------------
-; Numbers.  Integers are inline; floats are 4-byte Wozniak floats (fp.s),
-; boxed on the heap (a header and the 4 bytes) whenever an operation
-; gives one.  Arithmetic on floats is done in the FAC and ARG (fp.s) and
-; the result turned back into a value by FAC2VAL, which keeps numbers
-; canonical: a whole result from -65536 to 65535 is always an integer.
+; Numbers, and the arithmetic operators.  Integers are inline; floats
+; are 4-byte Wozniak floats (fp.s), boxed on the heap (a header and the
+; 4 bytes) whenever an operation gives one.  Arithmetic on floats is done
+; in the FAC and ARG (fp.s) and the result turned back into a value by
+; FAC2VAL, which keeps numbers canonical: a whole result from -65536 to
+; 65535 is always an integer.
+;
+; + - * / (APPLY, expr.s, comes to OPADD ... OPDIV with the left operand
+; in R0, the right in R1, and X = 0, 2, 4, 6: ops.s).  Two integers are
+; added or subtracted as 24-bit numbers (the tag is the top byte), and
+; the result becomes a float only if it leaves the integer range;
+; everything else goes through floating point, but for + of two strings,
+; which joins them.  There is no conversion between types: anything else
+; is a type error.
+;
+; (The operators are here, among the routines they use, so that those
+; are in a branch's reach: ADDC falls into INTCHK, and the others branch
+; to FLOATOP and CONCAT.)
 
+; a + b: integers, floats, or two strings (joined).
+OPADD:          jsr     BOTHINT
+                bcs     ADDSTR
+; R0 = R0 + R1, both integers: a 24-bit add, low byte, high byte, then
+; the tag (the top byte).  It can't overflow 24 bits, as both are in
+; -65536..65535.  (ADDC: R0 + R1 + C, for OPSUB.)
+ADDINT:         clc
+ADDC:           lda     R0 + 1
+                adc     R1 + 1
+                sta     R0 + 1
+                lda     R0 + 2
+                adc     R1 + 2
+                sta     R0 + 2
+                lda     R0
+                adc     R1
+                sta     R0
+                                        ; (on into INTCHK: a float if out
+                                        ; of range)
 ; R0 holds a 24-bit result; if it is outside the integer range (its top
 ; byte isn't $00 or $FF), make it a float.
 INTCHK:         lda     R0              ; (not ISINT: this is on every
-                beq     ISRTS           ; integer result's path)
+                beq     SETRTS          ; integer result's path)
                 cmp     #$FF
-                beq     ISRTS
+                beq     SETRTS
                 ldx     #R0
                 jsr     INT2FAC         ; (any 24-bit integer is exact)
                 bra     FAC2VAL
 
-; A (low), Y = where the payload of the object that the register at X
-; points to starts, after its header.  (X may be any zero-page address
-; whose next two bytes are the pointer: BLKSA, lists.s, passes
-; PTR1 - 1.)  Keeps X.
-PAYLD:          ldy     2,x
-                lda     1,x
+; a - b: integers as a + ~b + 1 (in 24 bits, as two's complement: R1
+; is complemented in place, all 3 bytes, from X = 2 down), anything else
+; in floating point.
+OPSUB:          jsr     BOTHINT
+                ldx     #2              ; (if not, FLOATOP's -)
+                bcs     FLOATOP
+@not:           lda     R1,x            ; ~b
+                eor     #$FF
+                sta     R1,x
+                dex
+                bpl     @not
+                sec                     ; a + ~b + 1
+                bra     ADDC
+
+; a * b and a / b: always in floating point (FAC2VAL makes a whole
+; result an integer again, so 6 / 2 is 3).  APPLY comes to each with X
+; already FLOATOP's 4 or 6 (its OPTAB offset); OPMUL sets it, for
+; math.floor's call (pkgs.s), but OPDIV has only APPLY's.
+; (FLOATOP checks that both are numbers itself: anything else is a type
+; error there, VAL2FAC.)
+OPMUL:          ldx     #4
+OPDIV:          bra     FLOATOP
+
+; Not two integers: two strings are joined, anything else must be two
+; numbers.
+ADDSTR:         jsr     VIEW2           ; two strings?
+                ldx     #0              ; (if not, FLOATOP's +)
+                bcs     FLOATOP
+                bra     CONCAT
+
+; Make a string value in R0 from the view SA.
+MKSTR:          stz     SBL             ; (SB empty: nothing to add)
+                stz     SBL + 1
+; R0 = the strings at SA and SB, one after the other.  The result is built
+; in IV or on the heap before R0 is changed, since the views may point
+; into R0 and R1.  A result of 0-2 characters is inline, 3-255 a short
+; string, and 256 or more a long one; more than 65,535 is a string too
+; long error.  May allocate (the collector moves SA and SB with it).
+CONCAT:         lda     SAL             ; CNT = the total length
                 clc
-                adc     #HDRLEN
-                bcc     @1
-                iny
-@1:             rts
+                adc     SBL
+                sta     CNT
+                lda     SAL + 1
+                adc     SBL + 1
+                sta     CNT + 1
+                bcs     @long           ; over 65,535
+                bne     @heap           ; 256 or more
+                lda     CNT
+                cmp     #3
+                bcs     @heap
+                adc     #TG_STR0        ; (C clear) inline
+                sta     IV              ; tag $04 + length, payload zero
+                stz     IV + 1          ; (unused bytes must be 0, so that
+                stz     IV + 2          ; values compare bytewise)
+                lda     #IV + 1         ; copy the characters into IV
+                sta     PTR2
+                stz     PTR2 + 1
+                jsr     COPYAB
+                bra     IVTOR0
+@heap:          jsr     NEWSTR
+                jsr     COPYAB
+                lda     (PTR1)          ; the tag is the header's type
+                bra     SETR0
+@long:          jmp     LONGERR
 
-; Left operand (R0) in the ARG, right operand (R1) in the FAC.
-; (The FAC is the only register a number can be loaded into, so the left
-; one is loaded there and swapped into the ARG: loading the right one
-; then leaves the ARG alone.)
-LEFTRIGHT:      ldx     #R0
-                jsr     VAL2FAC
-                jsr     WSWAP
-                ldx     #R1             ; (falling into VAL2FAC)
-; Load the number in the register at X (R0 or R1) into the FAC.  A type
-; error if it isn't a number.
-VAL2FAC:        lda     0,x             ; the tag plus 1: 1 or 0 for an
-                inc     a               ; integer
-                cmp     #2
-                bcc     @int
-                cmp     #TG_FLOAT + 1
-                bne     TYPERR2
-                jsr     PAYLD           ; the float is after the header
-                jmp     MOVFM           ; (A low, Y high)
-@int:           jmp     INT2FAC
-
-; The routines of fp.s, each FAC = ARG op FAC, indexed by X in FLOATOP.
-; (SCALE, fp.s, calls WFMUL and DIVIDE through FOPJMP too, with X = 4
-; and 6.)
-FOPTAB:         .word   WFADD, WFSUB, WFMUL, DIVIDE
-FOPJMP:         jmp     (FOPTAB,x)
+; Point R0 at the heap object at PTR1, with tag A (ALLOCR0: a new one,
+; from ALLOCH, of type A and size T0, T1).
+ALLOCR0:        jsr     ALLOCH
+SETR0:          sta     R0
+                lda     PTR1
+                sta     R0 + 1
+                lda     PTR1 + 1
+                sta     R0 + 2
+                rts
 
 ; Do a floating-point operation on R0 and R1: X is 0 (+), 2 (-), 4 (*)
 ; or 6 (/).  The result goes in R0 (FAC2VAL, which it falls into).  (Both
@@ -415,200 +598,94 @@ MOVR:           lda     0,x
                 sta     a:2,y
                 rts
 
-; ---------------------------------------------------------------------------
-; Strings.  A view of a string is a pointer and a 16-bit length: SA and
-; SAL, or SB and SBL (SB - SA = 4).  Routines that take a view take X =
-; 0 for SA or 4 for SB, and use (SA,X) and SAL,X to reach either one.
-;
-; A heap string is a header, then the length (1 byte for a short string,
-; TG_STR, of 3-255 characters; 2 bytes, low first, for a long one,
-; TG_LSTR, of 256 or more), then the characters.  A string of 0-2
-; characters is always inline, and a short one is never long, so equal
-; strings have one representation.
-
-; Point SA/SAL (Y = 0) or SB/SBL (Y = 4) at the characters of the string
-; in the register at X (VIEWR0: SA at R0).  C set if it isn't a string.
-; A name (TG_NAME) counts as a string: it is laid out like a short one.
-; For an inline string the view points at the register itself, so the
-; register mustn't change while the view is used.  Uses X, and PTR2 for
-; a heap string.
-VIEWR0:         ldx     #R0
-                ldy     #0
-; HOT: 4% of the time in dict fields (2% in slicing strings).  Measure
-; before making it slower (docs/implementation.md, "Speed").
-VIEW:           lda     0,x
-                cmp     #TG_STR0        ; below $04: not a string
-                bcc     @no
-                cmp     #TG_CONST       ; $04-$06: inline
-                bcs     @heap
-                .assert TG_STR0 & 3 = 0, error, "VIEW: TG_STR0"
-                eor     #TG_STR0        ; inline: the length, 0-2 (C
-                sta     SAL,y           ; stays clear, for the return)
-                lda     #0
-                sta     SAL + 1,y
-                sta     SA + 1,y        ; (in zero page)
-                inx                     ; characters are in the register
-                txa
-                sta     SA,y
-                rts
-@heap:          cmp     #TG_STR
-                beq     @str
-                cmp     #TG_NAME        ; (laid out like a short string)
-                beq     @str
-                cmp     #TG_LSTR
-                bne     @no
-@str:           lda     1,x             ; PTR2 = the object
-                sta     PTR2
-                lda     2,x
-                sta     PTR2 + 1
-                lda     0,x
-                phy
-                plx                     ; X = which view
-                ldy     #HDRLEN
-                cmp     #TG_LSTR        ; C set: a long string
-                lda     (PTR2),y        ; length
-                sta     SAL,x
-                lda     #0              ; (a short string: high byte 0)
-                bcc     @short
-                iny
-                lda     (PTR2),y
-@short:         sta     SAL + 1,x
-                iny                     ; the characters follow
-                tya
+; A (low), Y = where the payload of the object that the register at X
+; points to starts, after its header.  (X may be any zero-page address
+; whose next two bytes are the pointer: BLKSA, lists.s, passes
+; PTR1 - 1.)  Keeps X.
+PAYLD:          ldy     2,x
+                lda     1,x
                 clc
-                adc     PTR2
-                sta     SA,x
-                lda     PTR2 + 1        ; (no carry out: a string is
-                adc     #0              ; never in page $FF, so C is
-                sta     SA + 1,x        ; clear, for the return)
-                rts
-@no:            sec
-                rts
-
-; The next character of view X (0 for SA, 4 for SB) in A, moving the view
-; on.  C set if there are none left.  Keeps X.  (GETCH0: view SA.)
-GETCH0:         ldx     #0
-; HOT: 3% of the time in dict fields (2% in making garbage).  Measure
-; before making it slower (docs/implementation.md, "Speed").
-GETCH:          lda     SAL,x           ; one fewer left: the low byte
-                bne     @1              ; is enough unless it is 0, and
-                lda     SAL + 1,x       ; then the length is 0 (the end)
-                sec                     ; if the high byte is 0 too
-                beq     GETEND
-                dec     SAL + 1,x
-@1:             dec     SAL,x
-                lda     (SA,x)          ; the character
-                inc     SA,x            ; and move on past it
-                bne     @2
-                inc     SA + 1,x
-@2:             clc
-GETEND:         rts                     ; (COPYV's end too)
-
-; Copy view SA, then view SB, to PTR2.
-COPYAB:         jsr     COPYV0
-                ldx     #SB - SA
-                .byte   $2C             ; (skip the LDX: a BIT of $00A2)
-; Copy the rest of view X (COPYV0: SA) to PTR2, moving PTR2 on.
-COPYV0:         ldx     #0
-COPYV:          jsr     GETCH
-                bcs     GETEND
-                sta     (PTR2)
-                inc     PTR2
-                bne     COPYV
-                inc     PTR2 + 1
-                bra     COPYV
-
-; Make a string value in R0 from the view SA.
-MKSTR:          stz     SBL             ; (SB empty: nothing to add)
-                stz     SBL + 1
-; R0 = the strings at SA and SB, one after the other.  The result is built
-; in IV or on the heap before R0 is changed, since the views may point
-; into R0 and R1.  A result of 0-2 characters is inline, 3-255 a short
-; string, and 256 or more a long one; more than 65,535 is a string too
-; long error.  May allocate (the collector moves SA and SB with it).
-CONCAT:         lda     SAL             ; CNT = the total length
-                clc
-                adc     SBL
-                sta     CNT
-                lda     SAL + 1
-                adc     SBL + 1
-                sta     CNT + 1
-                bcs     @long           ; over 65,535
-                bne     @heap           ; 256 or more
-                lda     CNT
-                cmp     #3
-                bcs     @heap
-                adc     #TG_STR0        ; (C clear) inline
-                sta     IV              ; tag $04 + length, payload zero
-                stz     IV + 1          ; (unused bytes must be 0, so that
-                stz     IV + 2          ; values compare bytewise)
-                lda     #IV + 1         ; copy the characters into IV
-                sta     PTR2
-                stz     PTR2 + 1
-                jsr     COPYAB
-                jmp     IVTOR0
-@heap:          jsr     NEWSTR
-                jsr     COPYAB
-                lda     (PTR1)          ; the tag is the header's type
-                bra     SETR0
-@long:          jmp     LONGERR
-
-; Allocate a heap string of CNT characters (3 or more).  PTR1 is the
-; object, and PTR2 is where the characters go.
-; A short string has a 1-byte length and a long one 2; the high byte
-; written for a short one is overwritten by its characters.
-NEWSTR:         ldy     #TG_STR
-                ldx     #HDRLEN + 1     ; where the characters go
-                lda     CNT + 1
-                beq     @short
-                ldy     #TG_LSTR        ; 256 or more: a 2-byte length
-                inx
-@short:         phx                     ; (the offset; Y keeps the tag)
-                txa                     ; T0, T1 = the size: the offset
-                clc                     ; of the characters plus CNT
-                adc     CNT
-                sta     T0
-                lda     CNT + 1
-                adc     #0
-                sta     T1
-                bcc     @fits
-                jmp     MEMERR          ; (over 64K)
-@fits:          tya                     ; the tag
-                jsr     ALLOCH
-                ldy     #HDRLEN         ; the length, after the header
-                lda     CNT
-                sta     (PTR1),y
-                iny
-                lda     CNT + 1
-                sta     (PTR1),y
-                pla                     ; PTR2 = PTR1 + the offset
-                ldx     PTR1
-                stx     PTR2
-                ldx     PTR1 + 1
-                stx     PTR2 + 1
-; Add A to PTR2.
-; HOT: 2% of the time in making garbage (2% in collecting with live
-; data).  Measure before making it slower (docs/implementation.md,
-; "Speed").
-ADDP2:          clc
-                adc     PTR2
-                sta     PTR2
+                adc     #HDRLEN
                 bcc     @1
-                inc     PTR2 + 1
+                iny
 @1:             rts
 
-; Point R0 at the heap object at PTR1, with tag A (ALLOCR0: a new one,
-; from ALLOCH, of type A and size T0, T1).
-ALLOCR0:        jsr     ALLOCH
-SETR0:          sta     R0
-                lda     PTR1
-                sta     R0 + 1
-                lda     PTR1 + 1
-                sta     R0 + 2
+; Left operand (R0) in the ARG, right operand (R1) in the FAC.
+; (The FAC is the only register a number can be loaded into, so the left
+; one is loaded there and swapped into the ARG: loading the right one
+; then leaves the ARG alone.)
+LEFTRIGHT:      ldx     #R0
+                jsr     VAL2FAC
+                jsr     WSWAP
+                ldx     #R1             ; (falling into VAL2FAC)
+; Load the number in the register at X (R0 or R1) into the FAC.  A type
+; error if it isn't a number.
+VAL2FAC:        lda     0,x             ; the tag plus 1: 1 or 0 for an
+                inc     a               ; integer
+                cmp     #2
+                bcc     @int
+                cmp     #TG_FLOAT + 1
+                bne     TYPERR2
+                jsr     PAYLD           ; the float is after the header
+                jmp     MOVFM           ; (A low, Y high)
+@int:           jmp     INT2FAC
+
+; The routines of fp.s, each FAC = ARG op FAC, indexed by X in FLOATOP.
+; (SCALE, fp.s, calls WFMUL and DIVIDE through FOPJMP too, with X = 4
+; and 6.)
+FOPTAB:         .word   WFADD, WFSUB, WFMUL, DIVIDE
+FOPJMP:         jmp     (FOPTAB,x)
+
+; ---------------------------------------------------------------------------
+; Checking types.  (Here, last, so that TYPERR2 is in reach of
+; VAL2FAC above and of the operators in ops.s, below.)
+
+; R0 must be a boolean; return its payload (C_FALSE or C_TRUE) in A.
+; Anything else (including null) is a type error.
+                .assert C_TRUE = C_FALSE + 1 && C_FALSE = 1, error, "BOOLR0"
+; (BOOLARG0: R0 = the first argument first.)
+BOOLARG0:       jsr     ARG0R0
+BOOLR0:         lda     R0
+                cmp     #TG_CONST
+                bne     TYPERR2
+                lda     R0 + 1          ; 1 or 2, less 1, is 0 or 1; null
+                dec     a               ; (0) becomes $FF, packages more
+                cmp     #2
+                bcs     TYPERR2         ; not false or true
+                inc     a
                 rts
 
-; R0 = the integer A (low), X (high), 0-65535.
-SETINT:         stz     R0
-                sta     R0 + 1
-                stx     R0 + 2
+; The register at X must be an integer; make it the unsigned 16-bit
+; integer with the same low 16 bits (so -1 becomes 65535), for an address
+; or a count (ARGINT, pkgs.s; gr.s).  A float is a type error.
+INTX:           lda     0,x             ; the tag: 0 or $FF (negative:
+                jsr     ISINT           ; drop the top byte)
+                bcs     TYPERR2
+                stz     0,x
                 rts
+TYPERR2:        jmp     TYPERR
+
+; C clear if both R0 and R1 are integers.
+BOTHINT:        lda     R0
+                jsr     ISINT
+                bcs     ISRTS
+                lda     R1
+                bra     ISINT
+
+; C clear if both R0 and R1 are numbers.  (R1's is checked by falling
+; into ISNUM.)
+BOTHNUM:        lda     R0
+                jsr     ISNUM
+                bcs     ISRTS
+                lda     R1
+; C clear if the tag in A is a number (ISINT: an integer, 0 or $FF).
+; Keeps X and Y.
+ISNUM:          cmp     #TG_FLOAT
+                bne     ISINT
+                lda     #0              ; a float: as if an integer
+; Map 0 and $FF to 0 and everything else to 1 or more: CMP #$FF sets C
+; only for $FF, and adding that carry turns $FF into 0.
+ISINT:          cmp     #$FF            ; ($FF + C is 0)
+                adc     #0
+                cmp     #1              ; C clear only for 0
+ISRTS:          rts

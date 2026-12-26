@@ -10,8 +10,10 @@
 ; and draws on its page in its colour.  A page is a fixed memory block
 ; (system.s, MKBLOCK), which the heap goes round for as long as the block
 ; is kept.
-; Lo-res is the Monitor's PLOT and SCRN, with lines from the same walk
-; (GLINE) as hi-res's, and ellipses from the same ELLIPSE.
+; Lo-res is the ROM's (src/lang/lores.s: gr.lores, gr.color, gr.plot,
+; gr.scrn and gr.mix, which plain Eden has too), but for gr.oval, whose
+; ellipses are the same ELLIPSE as hi-res's, plotted with the Monitor's
+; PLOT.  (The ROM's lines are GLINE's walk, below, done in bytes.)
 ;
 ; The routines' zero page moves off the interpreter's: $15-$1F and $C9-$CF
 ; are free, and $26-$27 is the Monitor's lo-res scratch, as in Applesoft.
@@ -67,30 +69,22 @@ COLLSN  = $CF                           ; dots a shape drew over
 ; SHAPEL/SHAPEH is also BKGND's pointer, and a line's K, KL/KH.  EL/EH
 ; are also DRAW's two step accumulators.  COUNTH is the high byte of a
 ; line's move count.  HSCALE is a shape's scale.  HNDX and HMASK are also
-; a lo-res line's current block, LX and LY.)
+; the lo-res block gr.oval plots, LX and LY.)
 LX      = HNDX
 LY      = HMASK
 KL      = SHAPEL
 KH      = SHAPEH
 
 
-TXTCLR  = $C050                         ; graphics
+; (TXTCLR, FULSET, MIXSET, LORES, PLOT, CLRTOP, SETCOL, SCRN and SETWND
+; are in zp.s, as the ROM's lo-res uses them too.)
 TXTSET  = $C051                         ; text
-FULSET  = $C052                         ; the whole screen
-MIXSET  = $C053                         ; four rows of text at the bottom
 LOPAGE  = $C054                         ; page 1
 HIPAGE  = $C055                         ; page 2
-LORES   = $C056
 HIRESSW = $C057
 
 WNDTOP  = $22
 GCOLOR  = $30                           ; the Monitor's lo-res colour
-PLOT    = $F800                         ; the Monitor's lo-res routines
-                                        ; (a block at y = A, x = Y)
-CLRTOP  = $F836                         ; (lo-res rows 0-39 to black)
-SETCOL  = $F864                         ; (COLOR = colour A, 0-15)
-SCRN    = $F871                         ; (A = the colour at y = A, x = Y)
-SETWND  = $FB4B                         ; top row A; the cursor to the bottom
 
 ; gr's table, as the ROM's are (pkgs.s): name length, name, fewest and
 ; most arguments, handler.
@@ -114,8 +108,8 @@ GRTAB:          .byte   4, "page", 1, 2
                 .word   GDRAW
                 .byte   5, "xdraw", 3, 7
                 .word   GXDRAW
-                .byte   5, "lores", 0, 0
-                .word   GLORES
+                .byte   5, "lores", 0, 0 ; (the ROM's, lores.s,
+                .word   GLORES          ; but for oval)
                 .byte   5, "color", 1, 1
                 .word   GCOLOR1
                 .byte   4, "plot", 2, 255
@@ -162,12 +156,9 @@ GINTR0:         jsr     FLOORR0         ; (math.s; X = R0)
 
 GFCERR:         jmp     FCERR           ; (for branches)
 
-; Lo-res's start (gr.plot, gr.oval, gr.scrn): an even number of
-; arguments, GXOR and ELXH lo-res, and arguments 0 and 1 as a point (GPT).
-GLO:            lda     NARGS           ; (an odd number: an argument
-                eor     #1              ; count error)
-                jsr     GPAIR1
-                lda     #$40            ; (lo-res: GXOR's bit 6)
+; gr.oval's start (the one lo-res function here: the rest are the ROM's,
+; lores.s): GXOR and ELXH lo-res, and arguments 0 and 1 as a point (GPT).
+GLO:            lda     #$40            ; (lo-res: GXOR's bit 6)
                 sta     GXOR
                 stz     ELXH
                 lda     #0
@@ -390,14 +381,10 @@ GHTO:           lda     #0
 GHTO1:          jsr     GHI             ; 1 on)
                 bra     GDOT1
 
-; gr.plot(x, y, x2, y2, …): a lo-res block at (x, y) (x 0-39, y 0-47),
-; then lines to each point after it, as gr.hplot draws them on hi-res.
-; The arguments come in pairs (an even number of them).
-GPLOT:          jsr     GLO             ; (x, y)
 ; The point A = y, X = x low, Y = x high becomes the current point,
 ; and its dot is plotted; then lines from it to each point after
-; argument GNEXT + 1, each becoming the current point in turn; then on
-; hi-res the last is g's (GKEEP); and null.
+; argument GNEXT + 1, each becoming the current point in turn; then the
+; last is g's (GKEEP); and null.  (Hi-res: gr.plot is the ROM's.)
 GDOT1:          jsr     HPOSN
                 jsr     GDOT
 GLINES:         lda     GNEXT           ; the next pair
@@ -408,10 +395,8 @@ GLINES:         lda     GNEXT           ; the next pair
                 jsr     GPT
                 jsr     GLINE
                 bra     GLINES
-@done:          lda     ELXH            ; (lo-res: no context)
-                beq     @null
-                jsr     GKEEP
-@null:          jmp     ENULL
+@done:          jsr     GKEEP
+                jmp     ENULL
 
 ; A = draw's argument X, a byte, if the call gives it; otherwise g's
 ; field named at A, as GFIELD takes it, if g has one (so
@@ -610,53 +595,23 @@ HWHERE:         lda     HBASH           ; y & 7: HBASH's bits 2-4
 ; gr.show(g): show g's page: page 1 with four rows of text below it (the
 ; text window becomes those rows, 20-23, with the cursor on the bottom
 ; one, as Applesoft's HGR does), or page 2 on the whole screen (as HGR2).
-; (Here, by GMIXED, for the branch.)
 GSHOW:          jsr     GCTXP
                 bit     HIRESSW         ; (reading a soft switch sets
                 bit     TXTCLR          ; it)
                 lda     HPAGV
                 cmp     #$40
-                bne     GMIXED          ; text below the graphics
-                bit     HIPAGE
-                bit     FULSET
-                bra     GNULL
-
-; gr.lores(): lo-res (Applesoft's GR) with four rows of text, cleared to
-; black.
-; The text window becomes rows 20-23, with the cursor on the bottom one.
-GLORES:         bit     LORES
-                bit     TXTCLR
-                jsr     CLRTOP
-; Page 1 with four rows of text below the graphics (the text window rows
-; 20-23); then null.
-GMIXED:         bit     LOPAGE
+                beq     @p2
+                bit     LOPAGE          ; page 1, with text below it
                 bit     MIXSET
                 lda     #20
-; The text window from row A to the bottom, the cursor on the bottom row;
-; then null.
-GWND:           jsr     SETWND
-GNULL:          jmp     ENULL
+                jsr     SETWND
+                bra     @null
+@p2:            bit     HIPAGE
+                bit     FULSET
+@null:          jmp     ENULL
 
-; gr.mix(b): four rows of text below the graphics (true), or none.
-; (Anything but true is none.)
-GMIX:           jsr     ARG0R0
-                ldx     #0              ; (FULSET)
-                lda     R0
-                cmp     #TG_CONST
-                bne     @f
-                lda     R0 + 1
-                cmp     #C_TRUE
-                bne     @f
-                inx                     ; (MIXSET)
-@f:             bit     FULSET,x
-                bra     GNULL
-
-; gr.color(c): the lo-res colour, 0-15.
-GCOLOR1:        lda     #0
-                ldx     #16
-                jsr     GBYTE
-                jsr     SETCOL
-                bra     GNULL
+; (gr.lores, gr.mix, gr.color, gr.plot and gr.scrn are the ROM's, as
+; plain Eden has them: lores.s.)
 
 ; The ellipses' state (ELLIPSE, below), in EV: 32-bit values, then bytes.
 EERR    = 0
@@ -726,13 +681,6 @@ GELL2:          stx     ECXL
                 jmp     ENULL
 ELIMX:          .byte   40, <280
 ELIMY:          .byte   48, 192
-
-; gr.scrn(x, y): the lo-res colour there.
-GSCRN:          jsr     GLO             ; A = y, X = x
-                phx
-                ply
-                jsr     SCRN
-                jmp     BYTER0          ; R0 = it, 0-15
 
 ; ---------------------------------------------------------------------------
 ; Woz's hi-res routines (Programmer's Aid #1), with the page in HPAGV
@@ -971,8 +919,8 @@ EQ4             = * - 1                 ; (the operand: a 4, for BIT)
 
 ; A line from the last point (X0L/X0H, Y0) to y = A, x = X (low), Y
 ; (high), which becomes the last point, plotted with GDOT in GXOR's mode
-; (bit 6: lo-res, from (LX, LY), with Y = 0; otherwise hi-res, from the
-; current dot).  It is Bresenham's, for any direction at once (as Alois
+; (hi-res: lo-res lines are the ROM's LOLINE, lores.s, the same walk in
+; bytes).  It is Bresenham's, for any direction at once (as Alois
 ; Zingl's): each step moves across, or up or down, or both (a diagonal
 ; step, with no dot at the corner), so a line has one dot in each column
 ; or row along its length, each within half a dot of the true line (Woz's
@@ -1061,37 +1009,21 @@ GLINE:          pha                     ; (y)
 @dot:           jsr     GDOT
                 bra     @step
 ; One move, F updated, and the count.
-@across:        bit     GXOR
-                bvs     @lacr
-                ldy     HNDX
+@across:        ldy     HNDX
                 lda     QDRNT
                 asl     a               ; (N: bit 6, left)
                 jsr     LFTRT
-                bra     @a1
-@lacr:          bit     QDRNT           ; (V: left)
-                bvs     @left
-                inc     LX
-                bra     @a1
-@left:          dec     LX
-@a1:            sec                     ; F -= |DY| (DY + C)
+                sec                     ; F -= |DY| (DY + C)
                 lda     EL
                 adc     DY
                 sta     EL
                 lda     EH
                 sbc     #0
                 bra     @end
-@updown:        bit     GXOR
-                bvs     @lud
-                lda     QDRNT           ; (N: bit 7, down)
+@updown:        lda     QDRNT           ; (N: bit 7, down)
                 clc
                 jsr     UPDWN
-                bra     @u1
-@lud:           bit     QDRNT           ; (N: down)
-                bmi     @down
-                dec     LY
-                bra     @u1
-@down:          inc     LY
-@u1:            clc
+                clc
                 lda     EL              ; F += DX
                 adc     DXL
                 sta     EL

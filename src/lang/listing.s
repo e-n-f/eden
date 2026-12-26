@@ -29,17 +29,16 @@
 ; nonzero after an operand; T2, a stack of bits for ? and a dict's {;
 ; LDEP and LBLK, the brackets open (@nest).
 
-; LISTFROM: list from CODEP up to LEND.  LTOK is the token taken as coming
-; before (it is not set here: it is the last token of the last listing),
-; which decides whether the start is a place to break.  Clobbers A, X, Y,
-; T0, T2, T3, R0, SA, SAL and the FAC (for numbers).
+; LISTFROM (@nosp, below): list from CODEP up to LEND, the last byte.  T2 (a bit for
+; each ? and {) and LBLK must be 0 (PRFN, its one caller, clears them;
+; LDEP is the lists and dicts it is in, PRLIST, ops.s).  LTOK is the token
+; taken as coming before (it is not set here: it is the last token of the
+; last listing), which decides whether the start is a place to break.
+; Clobbers A, X, Y, T0, T2, T3, R0, SA, SAL and the FAC (for numbers).
 ; (The code is a function's, so it ends with an operand or a ) ] or }:
 ; the lister reads the token after a , ; or keyword without checking for
 ; LEND.)
-LISTFROM:       stz     T2              ; a bit for each ? and {
-                stz     LBLK            ; (LDEP: the lists and dicts it
-                                        ; is in, PRLIST, ops.s)
-                jmp     @nosp           ; (T3 = 0: @loop, below)
+LISTER:
 ; An empty block's }: " }", popped as a dict's } is, as @close does
 ; with X under 3 and T_LBRACE (+ 1 is T_RBRACE), but with no new row.
 @empty:         jsr     RDTOK           ; (its }, here: no new row)
@@ -161,11 +160,11 @@ LISTFROM:       stz     T2              ; a bit for each ? and {
                                         ; x)]: never 256)
 ; The loop: list each token, at each place to break measuring what
 ; comes before the next.
-@loop:          lda     CODEP           ; at LEND? (CODEP >= LEND, as
-                cmp     LEND            ; 16-bit addresses)
-                lda     CODEP + 1
-                sbc     LEND + 1
-                bcs     @done
+@loop:          lda     LEND            ; past LEND? (LEND < CODEP, as
+                cmp     CODEP           ; 16-bit addresses)
+                lda     LEND + 1
+                sbc     CODEP + 1
+                bcc     @done
                 lda     LTOK
                 jsr     ENDQ            ; can the last token end one?
                 bcs     @tok            ; yes: no break here
@@ -185,10 +184,6 @@ LISTFROM:       stz     T2              ; a bit for each ? and {
                 jsr     PROPSP          ; = (an expression follows)
                 lda     #T_ASSIGN
                 bra     @comma
-@kw:            jsr     LHDRQ           ; (if or for: LHF)
-                jsr     LWORD           ; a keyword: let if else for in
-                bra     @sep            ; break continue return, and a
-                                        ; space after it, mostly
 ; T2 has a 1 for each ? waiting for its :, and a 0 for each open {, so
 ; a : in a dict is "a: b" and one after ? is "a ? b : c".
 @quest:         rol     T2              ; push a 1 (C is set: the CMP
@@ -200,8 +195,26 @@ LISTFROM:       stz     T2              ; a bit for each ? and {
                 bcs     @spaced
                 asl     T2              ; 0: a dict's (put back the 0),
                 bra     @comma          ; then as a , (a value follows)
+; LHF = $80 if keyword A is if or for, whose ( is a header's: its ) is
+; followed by a space, and what comes after starts an expression
+; ("[for (x in l) -x]", not "(x in l) - x"), where after another ) it
+; would be an operator or an index.  LHB has a bit for each bracket
+; open, as LBLK has, 1 for such a (.
+@kw:            stz     LHF
+                cmp     #T_FOR
+                beq     @hdr
+                cmp     #T_IF
+                bne     @word
+@hdr:           ror     LHF             ; ($80: C is set, as A matched)
+@word:          jsr     LWORD           ; a keyword: let if else for in
+                bra     @sep            ; break continue return, and a
+                                        ; space after it, mostly
+; (An assignment starts a new scope for @ labels, as a label does: so
+; LISTFROM, which is @nosp, is worked out from LTOKN.)
+                .assert @tok - @nosp = 29, error, "LISTFROM = LTOKN - 29"
 LTOKN           = @tok                  ; (for LFIT; here, after the
-                                        ; last @ label in LISTFROM)
+                                        ; last @ label in LISTER)
+LISTFROM        = LTOKN - 29            ; (@nosp: T3 = 0, then @loop)
 
 ; Print A and a space (PRCHSP), a space (PRSP), a '"' (QUOTE, for
 ; PRQSTR, ops.s), or character A (PRCH, high bit clear).  (PRSP's $2C
@@ -353,32 +366,39 @@ MNOFIT:         sec                     ; it doesn't fit (also from
 
         .pushseg
         .segment "LANG2"                ; (for room)
+; DOFTAB (for DOFUNC, expr.s): where a closure's values come from, the
+; zero-page address of each byte from F_ENV to the end: the environment
+; (FENV), the code block (CODEBV, TG_BYTES, and CODEBLK) and the offset
+; (an integer: T1 is 0, its tag; T2, T3 the offset).  Its last two bytes
+; are LSAVES's first two.
+DOFTAB:         .byte   FENV, FENV + 1, FENV + 2, CODEBV, CODEBLK, CODEBLK + 1
+                .byte   T1
 ; The zero-page bytes that MEASURE saves while measuring (T3: after an
-; operand?  Measuring changes it).  In any order: CSW is last, for
-; LOPENS.
-LSAVES:         .byte   CODEP, CODEP + 1, T2, T3, LDEP, LBLK, CSW + 1
+; operand?  Measuring changes it).  In any order: T2, T3 first, for
+; DOFTAB, and CODEP, CODEP + 1 last, for SAVETAB.
+LSAVES:         .byte   T2, T3, LDEP, LBLK, CSW + 1, CSW
+                .assert LSAVES - DOFTAB + 2 = FUNCSIZE - F_ENV, error, "DOFTAB"
                 .byte   LHB, LHF, LTOK, TOKP, TOKP + 1
-                .byte   IDX, IDX + 1, OBJ, OBJ + 1, CSW
+                .byte   IDX, IDX + 1, OBJ, OBJ + 1
+; SAVETAB (for CALL, funcs.s): what a call saves of the caller's state,
+; SAVETAB to SAVEEND.  Each entry is a zero-page address.  (to.val's
+; frame starts the same: TVTAB, system.s.)  The collector (ROOTS, gc.s)
+; finds the caller's code block, FENV and FRAMEV in a call's frame by
+; their places here (FR_CODEB... in defs.s), so SAVETAB's order matters.
+; Its first two bytes are LSAVES's last two.
+SAVETAB:        .byte   CODEP, CODEP + 1
 LSAVEN          = * - LSAVES
+                .byte   LOOPD, CODEBV, CODEBLK, CODEBLK + 1
+                .byte   FRAMEV, FRAMEV + 1, FENV, FENV + 1, FENV + 2
+                .byte   QUIET
+SAVEEND:
+                .assert FR_CODEP = 1 && FR_LOOPD = 3 && FR_CODEB = 4, error, "SAVETAB"
+                .assert FR_FRAMEV = 7 && FR_FENV = 9, error, "SAVETAB"
 ; The opening brackets (@nest): [, a function's ( and ( (in any order),
 ; a dict's {, and last a block's { (in LBLK, a 1).  (T_FUNC + 1 is no
-; token.)  The [ is LSAVES's last byte, CSW, which is T_LB.
-                .assert CSW = T_LB, error, "LOPENS"
-LOPENS          = * - 1
-                .byte   T_FUNC, T_LP, T_LBRACE, T_BLOCK
+; token.)
+LOPENS:         .byte   T_LB, T_FUNC, T_LP, T_LBRACE, T_BLOCK
 
-; LHF = $80 if keyword A is if or for, whose ( is a header's: its ) is
-; followed by a space, and what comes after starts an expression
-; ("[for (x in l) -x]", not "(x in l) - x"), where after another ) it
-; would be an operator or an index.  LHB has a bit for each bracket
-; open, as LBLK has, 1 for such a (.  Keeps A.
-LHDRQ:          stz     LHF
-                cmp     #T_FOR
-                beq     @y
-                cmp     #T_IF
-                bne     @n
-@y:             ror     LHF             ; ($80: C is set, as A matched)
-@n:             rts
         .popseg
 
 ; Print a space, then (PROP) operator or punctuation token A, from the
@@ -404,16 +424,17 @@ PROP:           ldx     #0
 
 ; List token A, a literal (N_INT to N_GR), a name or a keyword, after a
 ; space if after an operand (T3).  Clobbers X, Y, T0, R0, SA, SAL and the
-; FAC.
-LWORD:          ldx     T3
+; FAC.  SA, SAL are first made a view of a string's or name's text
+; (ESTRVIEW, whatever the token: it only reads at TOKP).
+LWORD:          pha
+                ldx     T3
                 beq     @1
-                pha
                 jsr     PRSP
-                pla
-@1:             cmp     #T_NAME
+@1:             jsr     ESTRVIEW        ; (a string's or name's text: a
+                pla                     ; length, then the characters)
+                cmp     #T_NAME
                 bne     @lit
-                jsr     ESTRVIEW        ; a name: its text (a length,
-                jmp     PRSA            ; then the characters)
+                jmp     PRSA            ; a name: its text
 @lit:           cmp     #N_TRUE
                 bcs     PRKW            ; keywords, true, false, null,
                                         ; packages
@@ -440,10 +461,9 @@ LFLOAT:         lda     TOKP
 LFOUT:          jsr     FOUT
                 jmp     STROUT
 
-; A string literal: in quotes, with escapes for the characters that need
-; them (PRQSTR, ops.s).
-LSTR:           jsr     ESTRVIEW
-                jmp     PRQSTR
+; A string literal (SA, SAL, from LWORD): in quotes, with escapes for
+; the characters that need them (PRQSTR, ops.s).
+LSTR:           jmp     PRQSTR
 
 ; Print keyword token A, from the lexer's table.
 ; KWTAB (lex.s) has entries of the characters, then the token (below

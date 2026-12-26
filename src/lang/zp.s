@@ -11,7 +11,8 @@
 ;   $00-$01    the collector's mark stack pointer (GSP)
 ;   $02-$14    the interpreter: value registers R0-R2, SKIPN, RNDS
 ;              (math.rnd's state), TOKP, IV, and the collector's GV
-;   $15-$1F    EDEN.SYSTEM's gr (src/system/gr.s)
+;   $15-$1F    gr: EDEN.SYSTEM's (src/system/gr.s), and the ROM's
+;              lo-res (lores.s)
 ;   $20-$4F    the Monitor (cursor, prompt, A1-A4 and so on); ProDOS
 ;              uses $3A-$4F as scratch, so nothing kept between calls
 ;              may live there.  The collector borrows A1-A4, $40 and
@@ -61,6 +62,18 @@ RDKEY   = $FD0C                         ; wait for a key, with the cursor
 COUT    = $FDED                         ; print A (high bit set), via CSW
 CROUT   = $FD8E                         ; print a Return
 PRBYTE  = $FDDA                         ; print A as two hex digits
+TXTCLR  = $C050                         ; graphics
+FULSET  = $C052                         ; graphics on the whole screen
+MIXSET  = $C053                         ; four rows of text at the bottom
+LORES   = $C056                         ; lo-res
+PLOT    = $F800                         ; the Monitor's lo-res routines
+                                        ; (a block at y = A, x = Y)
+CLRTOP  = $F836                         ; (lo-res rows 0-39 to black)
+SETCOL  = $F864                         ; (COLOR = colour A, 0-15)
+SCRN    = $F871                         ; (A = the colour at y = A, x = Y)
+SETGR   = $FB40                         ; graphics, mixed, rows 0-39 black,
+                                        ; the text window rows 20-23
+SETWND  = $FB4B                         ; top row A; the cursor to the bottom
 KBD     = $C000                         ; the last key; bit 7 set: not
                                         ; yet taken
 KBDSTRB = $C010                         ; take it (clears KBD's bit 7)
@@ -92,6 +105,19 @@ RNDS    = $0C                           ; math.rnd's state (2 bytes:
 TOKP    = $0E                           ; the current token's operands in
                                         ; the code (2 bytes)
 IV      = $12                           ; a scratch value (3 bytes)
+
+; The ROM's lo-res (lores.s), in gr's zero page ($15-$1F), which
+; EDEN.SYSTEM's gr (src/system/gr.s) uses too: neither keeps anything
+; there from one call to the next.
+LOX     = $15                           ; the current block: x (0-39)
+LOY     = $16                           ; and y (0-47)
+LODX    = $17                           ; a line's |x2 - x|
+LODY    = $18                           ; and |y2 - y|
+LOQD    = $19                           ; its directions: bit 7 right,
+                                        ; bit 6 down
+LOK     = $1A                           ; its K and its error term F
+LOF     = $1B                           ; (LOLINE)
+LONX    = $1C                           ; gr.plot's next argument
 
 ; Pointers and counts.  (Each of these is 2 bytes unless it says so.)
 CODEP   = $D0                           ; reading code: the next token
@@ -147,6 +173,7 @@ ETMP    = $B9                           ; scratch;
 EEND    = $BA                           ; the row after an error message
 ELEND   = $BB                           ; editing: one past a row's text;
 ER      = $BD                           ; a row, or a column;
+EWB     = $64                           ; EINDENT's last break (EWRAP)
 EF      = $BE                           ; the first column to move
 CSW     = $36                           ; the output routine (the Monitor's
                                         ; output hook, 2 bytes)
@@ -193,9 +220,11 @@ LETBASE = $7E                           ; ENV's count when the line started
                                         ; (a let may set a global added
                                         ; after that again: a loop's let)
 LISTV   = $83                           ; for in a list literal: where the
-                                        ; list is on the value stack (2)
-LISTK   = $87                           ; and its closing token: T_RB for a
-                                        ; list, T_RBRACE for a dict
+                                        ; list is on the value stack (its
+                                        ; low byte)
+LISTK   = LISTV + 1                     ; and its closing token: T_RB for a
+                                        ; list, T_RBRACE for a dict (0 when
+                                        ; not in one: LOOP clears it)
 FENV    = $80                           ; the running function's environment
                                         ; (a value: null at the prompt, or
                                         ; a block for an entry's locals)

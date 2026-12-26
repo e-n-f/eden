@@ -586,14 +586,13 @@ ROOTS:          sta     GVEC
                 plx
                 dex
                 bpl     @mem
-                lda     VSP             ; the value stack
-                sta     GV
-                lda     VSP + 1
-                sta     GV + 1
-                lda     FRAMEV          ; (where the next frame is)
-                sta     GT
-                lda     FRAMEV + 1
-                sta     GT + 1
+                ldx     #1              ; the value stack: GV = VSP, and
+@vsp:           lda     VSP,x           ; GT = FRAMEV, where the next
+                sta     GV,x            ; frame is
+                lda     FRAMEV,x
+                sta     GT,x
+                dex
+                bpl     @vsp
 @stack:         lda     GV + 1          ; (VSTOP is a page start)
                 cmp     VSTOPH
                 bcs     @rts

@@ -45,6 +45,8 @@
 ; WARM, make an empty heap and value stack, and a new, empty global
 ; environment (ENV), print the banner, and fall into WARM.  Variables made
 ; before a cold start are lost; WARM keeps them.
+SETPWRC         = $FB6F                 ; the Monitor's: PWREDUP =
+                                        ; SOFTEV's high byte EOR $A5
 COLD:           ldx     #PKGEND - PKGTABS - 1
 @pkg:           lda     PKGTABS,x       ; the ROM's tables, VSTOPH and
                                         ; the hooks
@@ -58,8 +60,8 @@ COLDOS:         cld
                 sta     SOFTEV
                 lda     #>WARM
                 sta     SOFTEV + 1
-                eor     #$A5            ; (the check byte the Monitor wants
-                sta     PWREDUP         ; for a warm Reset)
+                jsr     SETPWRC         ; (the check byte the Monitor wants
+                                        ; for a warm Reset, PWREDUP)
                 stz     SAVCSW + 1      ; (to.str isn't capturing output)
                 stz     ERUN            ; (nor is the editor running)
                                         ; (EDITF may hold anything at
@@ -218,9 +220,12 @@ CODERUN:        lda     HASFN
                 sta     T0
                 bcc     @1
                 inc     T1
+                .assert CODEBLK = CODEBV + 1, error, "CODERUN: CODEBV"
 @1:             lda     #TG_BYTES       ; (the collector uses A1)
                 jsr     ALLOCH          ; PTR1 = the new block
-                sta     CODEBV          ; (A: its type) the code block
+                ldy     #CODEBV         ; the code block: CODEBV, and
+                jsr     SETVY           ; CODEBLK its address (through R0,
+                                        ; which the entry's run sets again)
 ; MOVE's pointers are set only now, after ALLOCH, since a collection
 ; there would use A1-A4 itself.  CODEP and CODEW are not in the heap, so
 ; they are still right.
@@ -229,17 +234,12 @@ CODERUN:        lda     HASFN
                 sta     A1L,x           ; (relies on CODEW = CODEP + 2,
                 dex                     ; and A2L = A1L + 2)
                 bpl     @a
-                lda     PTR1            ; CODEBLK = the block, and A4 =
-                sta     CODEBLK         ; CODEP = its first byte after the
-                clc                     ; header, where the code goes
-                adc     #HDRLEN
-                sta     A4L
+                ldx     #CODEBV         ; A4 = CODEP = its first byte
+                jsr     PAYLD           ; after the header, where the
+                sta     A4L             ; code goes
                 sta     CODEP
-                lda     PTR1 + 1
-                sta     CODEBLK + 1
-                adc     #0
-                sta     A4L + 1
-                sta     CODEP + 1
+                sty     A4L + 1
+                sty     CODEP + 1
                 ldy     #0              ; (MOVE wants Y = 0)
                 jsr     MOVE            ; copy CODEP..CODEW, inclusive
 @rts:           jsr     NEXT
@@ -261,11 +261,24 @@ PENV:           lda     NNAMES
                 stz     T1
                 lda     #TG_BLK
                 jsr     ALLOCH          ; PTR1 = the block (A kept)
-; FENV = the block of type A at PTR1.  (Also called by a function call,
-; funcs.s, for its new environment.)  Goes through R0, so R0 is lost.
-SETFENV:        jsr     SETR0           ; R0 = the value: tag A, PTR1
+; FENV = the block of type A at PTR1.  Goes through R0, so R0 is lost.
+; (SETVY: the same for the value register at Y, for CODERUN.)  It ends
+; as R0TOR1 does, below, skipping R0TOR2's and R0TOR1's LDYs.
+SETFENV:        ldy     #FENV
+SETVY:          jsr     SETR0           ; R0 = the value: tag A, PTR1
+                .byte   $2C             ; (skip R0TOR2's LDY)
+
+; Copy R0 to R2 or R1 (in LANG for room).
+;
+; R0TOR2 skips the "ldy #R1" with a $2C (BIT absolute), whose operand is
+; then $xxA0 with xx = R1: page 5, the text screen, so reading it does
+; nothing (the .assert checks it isn't the I/O page; SETVY's $2C reads
+; $xxA0 with xx = R2).  Both end in MOVR (value.s), X = from, Y = to.
+                .assert R1 < $C0 && R2 < $C0, error, "BIT of I/O" ; (the $2Cs)
+R0TOR2:         ldy     #R2
+                .byte   $2C             ; (skip the LDY)
+R0TOR1:         ldy     #R1
                 ldx     #R0
-                ldy     #FENV
                 jmp     MOVR
 
 ; Leave room on the 6502 stack for the operators, ERROR and the firmware
@@ -419,19 +432,6 @@ STROUT:         sta     PTR2
                 iny
                 bne     @loop
 @done:          rts
-
-; Copy R0 to R2 or R1 (in LANG for room).
-;
-; R0TOR2 skips the "ldy #R1" with a $2C (BIT absolute), whose operand is
-; then $xxA0 with xx = R1: page 5, the text screen, so reading it does
-; nothing (the .assert checks it isn't the I/O page).  Both end in MOVR
-; (value.s), X = from, Y = to.
-                .assert R1 < $C0, error, "BIT of I/O" ; (the $2C)
-R0TOR2:         ldy     #R2
-                .byte   $2C             ; (skip the LDY)
-R0TOR1:         ldy     #R1
-                ldx     #R0
-                jmp     MOVR
 
 ; (PRCH and PRSP, which print a character, are in listing.s.)
 
