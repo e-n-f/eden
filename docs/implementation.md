@@ -131,9 +131,9 @@ not. `src/lang/zp.s` has every address, with comments.
 | $1110–$117F | Free in Eden; EDEN.SYSTEM keeps most of its variables there (`LOWV`), which its loader zeroes |
 | $1180–$11FF | The collector's variables |
 | $1200–$1EFF | The collector's mark stack: 1,664 object addresses |
-| $1F00–$BFFF | The heap, growing up from $1F00 (`HEAPLO`), and the value stack, growing down from `VSTOPH` × 256: $C000, or $9E00 with EDEN.SYSTEM, whose memory is $9E00–$BEFF. With EDEN.SYSTEM, memory blocks (a page `gr` draws on, or a file `os.bload` loaded) may be anywhere from $2000 up, and the heap goes round them |
+| $1F00–$BFFF | The heap, growing up from $1F00 (`HEAPLO`), and the value stack, growing down from `VSTOPH` × 256: $C000, or $9D00 with EDEN.SYSTEM, whose memory is $9D00–$BEFF. With EDEN.SYSTEM, memory blocks (a page `gr` draws on, or a file `os.bload` loaded) may be anywhere from $2000 up, and the heap goes round them |
 
-So the heap is about 40K in Eden and 31.75K in Extended Eden, less
+So the heap is about 40K in Eden and 31.5K in Extended Eden, less
 8K for each hi-res page `gr` has and about 1.25K for each open file
 (a one-shot function's too, while it runs). Aux
 memory (another 46K or so) would need the bank switched around the
@@ -651,10 +651,10 @@ turns ld65's label file into equates), and `tools/prodos.py` makes a
 and the Eden code in `disk/`. ProDOS loads EDEN.SYSTEM at $2000 and runs
 it. It checks that the ROM's $E000 jumps to the `COLD` it was built with
 (otherwise it says so and quits), copies its resident part to
-$9E00–$BEFF, puts its own package tables in `PKGRAM` with `VSTOPH` $9E
+$9D00–$BEFF, puts its own package tables in `PKGRAM` with `VSTOPH` $9D
 (the value stack starts below its memory) and its hooks (below), and
 starts the language at `COLDOS`, which makes the heap, empty, over the
-loader. Its memory is its code ($9E00–$BEFF; `RUN` is the lowest page
+loader. Its memory is its code ($9D00–$BEFF; `RUN` is the lowest page
 it fits below) and most of its variables, at $1110–$117F (`LOWV`),
 which the loader zeroes; every file's buffer is in the heap (below).
 `os.cat` reads the directory a piece at a time (a block's links, an
@@ -800,6 +800,25 @@ own `hw.sleep`, which multiplies its argument by 100 and waits that
 many hundredths, each the Monitor's `WAIT` with A = 61 (10,184 cycles
 with the loop, 9.98 ms at the //e's 1.0205 MHz), checking for Ctrl-C
 (`CHKBRK`) between them.
+
+`hw.beep(f, s)` clicks the speaker (reading $C030) 2*f*s* times, a
+24-bit count, with a cycle-counted wait between: a fixed 45 cycles of
+loop (counting down, the click, a Ctrl-C check that costs the same
+whether or not a key is waiting) and `dex`/`dey` loops of 5*n* + 4*Y*
+cycles more. *n* has a fractional part, in 256ths, added up each half
+period; a carry costs 5 cycles more, so the average half period is
+exact to a fraction of a cycle and the pitch to about half a cent, from
+about 1.6 Hz (where *n* is 65,535) to 9,448 Hz (where it is 1). It is worked out in floating point
+from the //e's average clock, 1,020,484 Hz, with interrupts off and,
+on a IIgs (the Monitor's `IDROUT` at $FE1F clears C there), its speed
+register at $C036 set to 1 MHz meanwhile. The loop is all in one page,
+as a branch to another page would take a cycle more.
+
+**`con`**: EDEN.SYSTEM's table lists the ROM's functions, but its
+`con.get` (`CGETT`) takes a timeout. Without one it is the ROM's;
+with one it is `hw.sleep`'s loop, which, before each hundredth, looks
+at the keyboard and, with a key waiting, reads it with the ROM's
+`con.get`.
 
 **`math`** (`math.s`): EDEN.SYSTEM's table lists the ROM's four
 functions and its own `abs`, `sin`, `cos`, `tan`, `atn`, `log`, `exp`,
