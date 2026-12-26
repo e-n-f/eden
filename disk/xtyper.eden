@@ -8,24 +8,19 @@
       "xt.run(): the main menu.  Q returns; xt.run() again goes on, fonts and all."
       "ld: the leading (dots between lines) for each font; bg: the colour to erase in."
       "cur: the cursors, a shape table of three shapes: the box for capitals (5 by 8"
-      "dots), the box for small letters (5 by 5, 3 dots down), and one dot, to probe."
+      "dots), the box for small letters (5 by 5, 3 dots down), and one dot (unused)."
       if (x.page == false) {
         x.page = gr.page(1)
       }
       x.menu()
     },
     "dashes": (x) => {
-      for (40) {
-        con.write("-")
-      }
+      con.write("-".repeat(40))
     },
     "blank": (x, row) => {
       "Clear a row of the text screen, and go to its start."
       con.at(0, row)
-      for (39) {
-        con.write(" ")
-      }
-      con.at(0, row)
+      con.clreol()
     },
     "alert": (x, row, s) => {
       x.blank(row)
@@ -33,13 +28,6 @@
       con.write(to.chr(7), " ", s, " ")
       con.inverse(false)
       hw.sleep(1.5)
-    },
-    "upper": (x, c) => {
-      let n = to.code(c)
-      if (n >= 97 && n <= 122) {
-        return to.chr(n - 32)
-      }
-      return c
     },
     "why": (x) => {
       "What the last os call's failure was."
@@ -62,7 +50,7 @@
     },
     "key": (x) => {
       "Wait for a key with the cursor flashing at the pen: it is drawn and drawn"
-      "again (XDRAW twice), so it is on while the keyboard is read, off between."
+      "again (XDRAW twice), so it is on while the keyboard is looked at, off between."
       "The key is as Applesoft PEEKs it, 128 up."
       "(Fields used in a loop are read into locals first: finding a field by name"
       "is a search, which costs more than the drawing.)"
@@ -72,19 +60,15 @@
       let py = g.y
       let s = x.size()
       let n = x.lc == 0 ? 1 : 2
-      let k = 0
-      for (;;) {
+      let k = null
+      for (; k == null;) {
         g.xdraw(cur, n, px, py, 0, s)
-        k = hw.peek(49152)
+        k = con.get(0)
         g.xdraw(cur, n, px, py, 0, s)
-        if (k > 127) {
-          break
-        }
       }
-      hw.poke(49168, 0)
       g.x = px
       g.y = py
-      return k
+      return to.code(k) + 128
     },
     "ask": (x) => {
       "Graphics with four rows of text below, for a question."
@@ -165,16 +149,11 @@
         return px
       }
       let g = x.page
-      let cur = x.cur
-      "empty(c): whether column c is black from y to y + ht + 1.  XDRAW's collision"
-      "count is the dots it turned on: drawing the one-dot shape there turns it on"
-      "if it was off, and drawing it again puts it back.  (A local function, with"
-      "g and cur, rather than a method: no fields to find for each dot.)"
+      "empty(c): whether column c is black from y to y + ht + 1.  (A local"
+      "function, with g, rather than a method: no fields to find for each dot.)"
       let empty = (c) => {
         for (let r in y, y + ht + 2) {
-          let n = g.xdraw(cur, 3, c, r, 0, 1)
-          g.xdraw(cur, 3, c, r, 0, 1)
-          if (n == 0) {
+          if (g.hscrn(c, r)) {
             return false
           }
         }
@@ -352,10 +331,7 @@
         return x.alert(0, x.why())
       }
       for (let f in l) {
-        con.write(f)
-        for (f.length(), 20) {
-          con.write(" ")
-        }
+        con.write(f.padEnd(20))
       }
       con.at(0, 23)
       con.write("HIT A KEY:")
@@ -405,7 +381,7 @@
         con.at(0, 23)
         con.write("SELECT: < >")
         con.at(9)
-        let a = x.upper(con.get())
+        let a = con.get().toUpperCase()
         if (a >= " ") {
           con.write(a)
         }
@@ -429,7 +405,7 @@
         } else if (a == "X") {
           x.blank(20)
           con.write("CLEAR EXISTING HI-RES IMAGE? (Y/N):")
-          if (x.upper(con.get()) == "Y") {
+          if (con.get().toUpperCase() == "Y") {
             x.page.clear()
             x.cleared = true
           }
