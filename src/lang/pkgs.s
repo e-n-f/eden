@@ -226,7 +226,8 @@ PRJOIN:         jsr     R0STR
 ; or os.f is an unknown method.  Then
 ; VSTOPH's starting value, $C0 (the value stack ends at $C000), and the
 ; hooks' (defs.s): COLLECT ends in an RTS, PRVAL prints anything else as
-; a function, s.indexOf is an unknown method, and with no memory blocks
+; a function, s.indexOf and any method METHTAB hasn't are no method
+; errors (SIDXHK, METHHK), and with no memory blocks
 ; there is nothing for the heap to step over: HOLEHK and PLACEHK are
 ; code in page 3 that does nothing (an object that doesn't fit below
 ; HEAPLIM, $FF, doesn't fit at all).
@@ -237,6 +238,7 @@ PKGTABS:        .word   GRTABR, OSTABR, MATHTAB, TOTAB, HWTAB, CONTAB ; C_GR …
                 sec                     ; (HOLEHK: it doesn't fit)
                 rts
                 .byte   0
+                jmp     NOMETH          ; (METHHK)
                 rts                     ; (PLACEHK)
                 .byte   0, 0
 PKGEND:

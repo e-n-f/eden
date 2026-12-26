@@ -474,8 +474,9 @@ DMFIND:         sta     PTR1
                 inc     PTR1 + 1
                 bra     @entry
 @end:           lda     MSTEP           ; not in a package's table: an
-                cmp     #5              ; unknown name
-                bne     NOMETH
+                cmp     #5              ; unknown name (METHTAB's, a
+                beq     UNKNOWN         ; list's or string's: METHHK,
+                jmp     METHHK          ; in page 3)
 ; An unknown name error for the method name at MNAME: a package has no
 ; such function, or a dict no such field and no class.
 UNKNOWN:        jsr     MNAMER1

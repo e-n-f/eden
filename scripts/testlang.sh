@@ -247,13 +247,18 @@ check "list methods" '[1,2,3].length()\n[1,2].push(3)\n[].push(1)\n[1,2,3].pop()
 >[1,"a",2.5].indexOf(2.5)
 2'
 
-# (A string's indexOf is EDEN.SYSTEM's: without it, no method.)
-check "string methods" '"hello".length()\n"banana".indexOf("nan")\n"ab".join()\n' \
+# (A string's indexOf, slice and the rest are EDEN.SYSTEM's: without it,
+# no method.)
+check "string methods" '"hello".length()\n"banana".indexOf("nan")\n"ab".join()\n"ab".slice(1)\n"ab".toUpperCase()\n' \
 '>"hello".length()
 5
 >"banana".indexOf("nan")
 ?no method error
 >"ab".join()
+?no method error
+>"ab".slice(1)
+?no method error
+>"ab".toUpperCase()
 ?no method error'
 
 check "method errors" '[1,2].foo()\n[1].push()\n(5).length()\n"ab".push(1)\n"x".y\nmath.foo()\ncon.print\n[,]\n{^X}' \
@@ -3485,6 +3490,58 @@ true
 >con.get("a")
 ?type error'
 
+# Extended Eden's string methods: case, repeat and pad, inline
+# (0-2 characters) and heap results, and errors.
+check "string methods, extended" 'let s = "Hello, World"
+[s.toUpperCase(), s.toLowerCase(), "".toUpperCase(), "{`@[".toLowerCase()]
+["ab".repeat(3), "x".repeat(0), "".repeat(9), s.repeat(30).length()]
+["7".padStart(3, "0"), "7".padEnd(3), "abc".padStart(8, "12"), "abcd".padStart(2), "a".padEnd(4, "")]
+' \
+'>let s = "Hello, World"
+>[s.toUpperCase(), s.toLowerCase(),
++  "".toUpperCase(),
++  "{`@[".toLowerCase()]
+["HELLO, WORLD", "hello, world", "",
+  "{`@["
+]
+>["ab".repeat(3), "x".repeat(0),
++  "".repeat(9), s.repeat(30).length()]
+["ababab", "", "", 360]
+>["7".padStart(3, "0"), "7".padEnd(3),
++  "abc".padStart(8, "12"),
++  "abcd".padStart(2), "a".padEnd(4,
++    "")]
+["007", "7  ", "12121abc", "abcd", "a"]'
+
+# slice: from, from and to, from the end, e before b, all, past the ends.
+check "string slice" 'let s = "Hello, World"
+[s.slice(7), s.slice(0, 5), s.slice(-5), s.slice(-5, -2), s.slice(3, 1), s.slice(), s.slice(-99, 2)]
+' \
+'>let s = "Hello, World"
+>[s.slice(7), s.slice(0, 5), s.slice(
++    -5), s.slice(-5, -2), s.slice(3,
++    1), s.slice(), s.slice(-99, 2)]
+["World", "Hello", "World", "Wor", "",
+  "Hello, World", "He"
+]'
+
+check "string method errors" '"ab".repeat(40000)
+"ab".repeat(-1)
+"ab".slice("a")
+"a".padEnd(3, 1)
+[1].slice(1)
+' \
+'>"ab".repeat(40000)
+?too long error
+>"ab".repeat(-1)
+?bad quantity error
+>"ab".slice("a")
+?type error
+>"a".padEnd(3, 1)
+?type error
+>[1].slice(1)
+?no method error'
+
 # gr.hscrn: dots on and off, in white and in green (on only at odd x),
 # the screen's last dot, and one off the screen.
 check "gr.hscrn" 'let g=gr.page(1)
@@ -3663,7 +3720,7 @@ let h = gr.page(2)
 >for (let i = 0; i < 400; i += 1) {
 +  j = [i, i, i, i, i] }
 >[k[49][1], p(243), k.length()]
-["t199", 153, 50]
+["t199", 73, 50]
 >g = null; t = null
 >let h = gr.page(2)
 >[p(133), p(134), p(243), k[0][1]]

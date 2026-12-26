@@ -56,7 +56,7 @@ MLI     = $BF00                         ; ProDOS's entry point
 MP      = $88                           ; a memory block, or the heap walk
 HP      = $8A                           ; the heap's hooks' pointer
 
-RUN     = $9D00
+RUN     = $9B00
                 .assert <IN = 0, error, "IN"
 RUNEND  = $BF00                         ; (ProDOS's global page)
 
@@ -177,8 +177,9 @@ MOVELEN         = * - MOVEP
 WRONGMSG:       .byte   $0D, "EDEN.SYSTEM WAS BUILT FOR ANOTHER ROM", $0D, 0
 
 ; For PKGRAM (defs.s): the tables, gr to con, then the value stack's top,
-; and the hooks: the collector's and printer's, s.indexOf's, and the
-; heap's, for stepping over memory blocks (STEPBLK and PLACE).
+; and the hooks: the collector's and printer's, s.indexOf's, the heap's,
+; for stepping over memory blocks (STEPBLK and PLACE), and the string
+; methods' (METHX).
 ; (The order is that of the packages' constants, C_GR to C_CON; hw and
 ; con are the ROM's own tables, and to is the ROM's with to.val.  The value stack's top is RUN's
 ; page: everything from RUN up is this file's or ProDOS's.)
@@ -187,6 +188,7 @@ PKGINIT:        .word   GRTAB, OSTAB, MATHTAB2, TOTAB2, HWTAB2, CONTAB2
                 .word   MEMHOOK, PRMEM
                 jmp     SINDEXOF
                 jmp     STEPBLK
+                jmp     METHX
                 jmp     PLACE
 PKGLEN          = * - PKGINIT
                 .assert PKGLEN = PKGRAMEND - PKGRAM, error, "PKGRAM"
@@ -2781,6 +2783,14 @@ MEMARG:         jsr     ARGR0
                 bcs     MTYPE
                 beq     MTYPE
                 rts
+; R1 = argument A (SARGINT0: the first), which must be an integer: a
+; type error if not.  (Its tag, R1, is 0, or $FF if it is negative.)
+SARGINT0:       lda     #0
+SARGINT:        jsr     GETARG
+                lda     R1
+                jsr     ISINT
+                bcs     MTYPE
+                rts
 MTYPE:          jmp     TYPERR
 
 ; s.indexOf(t), through SIDXHK (defs.s; the ROM's METHTAB names it):
@@ -2826,6 +2836,256 @@ SINDEXOF:       jsr     GETARG0
                 bra     @try
 @none:          jmp     MINUS1
 @found:         jmp     RETIDX
+
+; Methods METHTAB (lists.s) hasn't, through METHHK (defs.s): looked for
+; in METHTAB2, as METHTAB is (DMFIND, with COL still the receiver's
+; column).  PTR1 is at the end of the table searched: METHTAB's, in the
+; ROM, the first time; METHTAB2's, below it, the second: no method.
+METHX:          lda     PTR1 + 1
+                cmp     #>METHTAB2 + 1
+                bcc     @no
+                lda     #<METHTAB2
+                ldx     #>METHTAB2
+                ldy     #7              ; (entries: length + 7 bytes)
+                jmp     DMFIND
+@no:            jmp     NOMETH
+
+; As METHTAB: name length, name, fewest and most arguments, then the
+; handler for a list (none) and for a string.  Each string handler has
+; the string in R0, viewed by SA, and its length in LEN (DOMCALL).
+METHTAB2:       .byte   11, "toUpperCase", 0, 0
+                .word   0, SUPPER
+                .byte   11, "toLowerCase", 0, 0
+                .word   0, SLOWER
+                .byte   6, "repeat", 1, 1
+                .word   0, SREPEAT
+                .byte   8, "padStart", 1, 2
+                .word   0, SPADST
+                .byte   6, "padEnd", 1, 2
+                .word   0, SPADEND
+                .byte   5, "slice", 0, 2
+                .word   0, SSLICE
+                .byte   0
+                .assert >* < $C0, error, "METHX: METHTAB2 in the ROM's range"
+
+SQ      = MSTEP                         ; the string methods' (DMFIND's
+PADQ    = MSTEP                         ; MSTEP is done with once a
+                                        ; handler runs)
+; s.toUpperCase(), s.toLowerCase(): a copy of s with a-z as A-Z, or A-Z
+; as a-z; anything else as it is.
+SLOWER:         lda     #'A'
+                .byte   $2C             ; (skip the LDA)
+SUPPER:         lda     #'a'
+                sta     SQ              ; (the first letter to change)
+                jsr     MKSTR           ; R0 = a copy
+                jsr     VIEWR0          ; (SA: its characters)
+@loop:          lda     SAL
+                ora     SAL + 1
+                beq     @rts
+                lda     (SA)
+                sec
+                sbc     SQ
+                cmp     #26
+                bcs     @next           ; (not one to change)
+                lda     (SA)
+                eor     #$20            ; (the other case)
+                sta     (SA)
+@next:          ldx     #0              ; one on
+                jsr     GETCH
+                bra     @loop
+@rts:           rts
+
+; s.repeat(n): s n times over, as one string: a too long error if that
+; is more than 65,535 characters.  n negative is a bad quantity error.
+SREPEAT:        jsr     SARGINT0        ; R1 = n
+                lda     R1
+                bne     SFCERR          ; (negative)
+                lda     R1 + 1          ; CNT = n * LEN, from n's top
+                sta     T0              ; bit down
+                lda     R1 + 2
+                sta     T1
+                stz     CNT
+                stz     CNT + 1
+                ldx     #16
+@bit:           asl     CNT
+                rol     CNT + 1
+                bcs     @long
+                asl     T0
+                rol     T1
+                bcc     @next
+                clc
+                lda     CNT
+                adc     LEN
+                sta     CNT
+                lda     CNT + 1
+                adc     LEN + 1
+                sta     CNT + 1
+                bcs     @long
+@next:          dex
+                bne     @bit
+                bra     MKREP           ; (SA: s)
+@long:          jmp     LONGERR
+SFCERR:         jmp     FCERR
+
+; s.padStart(n, f), s.padEnd(n, f): s with copies of f (" " if not
+; given) before or after it, to make it n long, the last copy cut short
+; if need be: s itself if it is n long or more already, or f is "".
+SPADEND:        lda     #$80
+                .byte   $2C             ; (skip the LDA)
+SPADST:         lda     #0
+                sta     PADQ            ; (bit 7: after)
+                jsr     SARGINT0        ; R1 = n
+                lda     R1              ; (negative: s)
+                bne     @rts
+                sec                     ; CNT = n - LEN, the padding
+                lda     R1 + 1
+                sbc     LEN
+                sta     CNT
+                lda     R1 + 2
+                sbc     LEN + 1
+                sta     CNT + 1
+                bcc     @rts            ; (s is longer: s)
+                ora     CNT
+                beq     @rts            ; (as long: s)
+                lda     #<SPACE         ; SA = f: " "
+                sta     SA
+                lda     #>SPACE
+                sta     SA + 1
+                lda     #1
+                sta     SAL
+                stz     SAL + 1
+                lda     NARGS
+                dec     a
+                beq     @pad
+                lda     #1              ; or argument 1 (in R0: s is
+                jsr     STRARG          ; got again below)
+                lda     SAL
+                ora     SAL + 1
+                bne     @pad
+                stz     CNT             ; ("": no padding)
+                stz     CNT + 1
+@pad:           jsr     MKREP           ; R0 = the padding
+                lda     #$FF            ; R1 = s again: the object, under
+                jsr     GETARG          ; the arguments
+                ldx     #R0             ; R0 = the padding and s, as +
+                ldy     #0              ; joins them (MKREP has used SA
+                bit     PADQ            ; and SB)
+                bpl     @first
+                ldx     #R1
+@first:         phx
+                jsr     VIEW            ; SA = the first,
+                pla
+                eor     #R0 ^ R1
+                tax
+                ldy     #SB - SA
+                jsr     VIEW            ; SB = the second
+                jmp     CONCAT
+@rts:           rts
+
+; R0 = a string of CNT characters (0 to 65,535): SA's, over and over
+; (SA isn't empty unless CNT is 0).  Uses SB.  May allocate (SA is moved
+; with its object, if the collector moves it).
+MKREP:          lda     CNT + 1
+                bne     @heap
+                lda     CNT
+                cmp     #3
+                bcs     @heap
+                adc     #TG_STR0        ; 0-2: inline, in IV, then R0
+                sta     IV
+                stz     IV + 1
+                stz     IV + 2
+                lda     #IV + 1
+                sta     PTR2
+                stz     PTR2 + 1
+                jsr     @fill
+                jmp     IVTOR0
+@heap:          jsr     NEWSTR          ; PTR1 the string, PTR2 its
+                jsr     @fill           ; characters
+                lda     (PTR1)          ; (its tag)
+                jmp     SETR0
+@again:         ldx     #3              ; SB = SA: from its start again
+@sb:            lda     SA,x
+                sta     SB,x
+                dex
+                bpl     @sb
+@fill:          lda     CNT             ; CNT more
+                ora     CNT + 1
+                beq     @rts
+                ldx     #SB - SA
+                jsr     GETCH
+                bcs     @again          ; (SB used up)
+                sta     (PTR2)
+                inc     PTR2
+                bne     @1
+                inc     PTR2 + 1
+@1:             lda     CNT
+                bne     @2
+                dec     CNT + 1
+@2:             dec     CNT
+                bra     @fill
+@rts:           rts
+
+; s.slice(b, e): the characters of s from position b up to, not
+; including, e (b 0 and e s's length if not given); either counts from
+; the end if it is negative, as an index does, and is kept within s.
+; "" if e isn't after b.
+SSLICE:         lda     NARGS
+                beq     @copy           ; (all of s)
+                lda     #0
+                jsr     SPOS            ; b
+                stx     IDX
+                sty     IDX + 1
+                ldx     LEN             ; e: s's length
+                ldy     LEN + 1
+                lda     NARGS
+                dec     a
+                beq     @e
+                lda     #1
+                jsr     SPOS
+@e:             txa                     ; SAL = e - b
+                sec
+                sbc     IDX
+                sta     SAL
+                tya
+                sbc     IDX + 1
+                sta     SAL + 1
+                bcs     @1
+                stz     SAL             ; (e before b: "")
+                stz     SAL + 1
+@1:             clc                     ; SA on b characters
+                lda     SA
+                adc     IDX
+                sta     SA
+                lda     SA + 1
+                adc     IDX + 1
+                sta     SA + 1
+@copy:          jmp     MKSTR
+; Argument A, an integer, as a position in s (LEN long), in X (low), Y:
+; from the end if it is negative, then kept within 0 to LEN.
+SPOS:           jsr     SARGINT
+                lda     R1 + 1
+                ldy     R1 + 2
+                bit     R1
+                bpl     @pos
+                clc                     ; negative: LEN more
+                adc     LEN
+                tax
+                tya
+                adc     LEN + 1
+                tay
+                bcs     @rts            ; (0 or more)
+                ldx     #0              ; (still negative: 0)
+                ldy     #0
+@rts:           rts
+@pos:           tax
+                cpx     LEN             ; past the end: LEN
+                tya
+                sbc     LEN + 1
+                bcc     @rts
+                ldx     LEN
+                ldy     LEN + 1
+                rts
+SPACE:          .byte   ' '             ; (padStart's and padEnd's f)
 
 ; The printer's hook (PRHOOK, defs.s): print the block in R0 as
 ; <length bytes at start>, in decimal; anything else is a function.
