@@ -377,6 +377,7 @@ that the rows read back as the same code; a long string in it is split as above.
 | `join()` | list | the elements one after another, as a string: a string as it is, anything else as `to.str` gives it (`["a", 1, [2]].join()` is `"a1[2]"`); `""` for an empty list |
 | `indexOf(v)` | list, string | the first position of `v`, or -1 (on a string, Extended Eden only) |
 | `slice(b, e)`, `slice(b)` | string | the characters from position `b` up to, not including, `e` (or to the end): `"Hello".slice(1, 3)` is `"el"`. Either counts from the end if negative (`"Hello".slice(-3)` is `"llo"`), and is kept within the string; `""` if `e` isn't after `b`. Extended Eden only |
+| `split(t)` | string | a list of the pieces of the string that the copies of `t` separate, in order: `"a,b,,c".split(",")` is `["a", "b", "", "c"]`. There is always one more piece than copies of `t`, so `"".split(",")` is `[""]`. If `t` is `""`, each character is a piece: `"abc".split("")` is `["a", "b", "c"]`. A type error if `t` isn't a string. Extended Eden only |
 | `toUpperCase()`, `toLowerCase()` | string | a copy with `a`–`z` as capitals, or `A`–`Z` as small letters; anything else as it is. Extended Eden only |
 | `repeat(n)` | string | the string `n` times over: `"ab".repeat(3)` is `"ababab"`. A negative `n` is a bad quantity error, and over 65,535 characters a too long error. Extended Eden only |
 | `padStart(n, f)`, `padEnd(n, f)` | string | the string with copies of `f` before or after it to make it `n` long (the last copy cut short if need be): `"7".padStart(3, "0")` is `"007"`. `f` is `" "` if left out; the string itself if it is `n` long already, or longer, or `f` is `""`. Extended Eden only |
@@ -390,7 +391,7 @@ no method or type error.
 |---|---|---|
 | integer, float | arithmetic `+ - * /`, unary `-`, comparison `< > <= >=`, `==`; as an index (if whole) | `.length()` and other methods |
 | integer | bitwise `& \| ^ ~` (signed) | bitwise on a float (a whole float in the integer range is already an integer) |
-| string | `+` joins two strings; `+=`; `< > <= >=` by character code; `==`; `s[i]` (a one-character string); `length()`, `indexOf()` (finds a substring), `slice()`, `toUpperCase()`, `toLowerCase()`, `repeat()`, `padStart()`, `padEnd()` (all but `length()` Extended Eden only); `for (c in s)` gives each character as a one-character string | `-`, `*` (`repeat()` repeats), assigning `s[i] = …` (strings can't be changed) |
+| string | `+` joins two strings; `+=`; `< > <= >=` by character code; `==`; `s[i]` (a one-character string); `length()`, `indexOf()` (finds a substring), `slice()`, `split()`, `toUpperCase()`, `toLowerCase()`, `repeat()`, `padStart()`, `padEnd()` (all but `length()` Extended Eden only); `for (c in s)` gives each character as a one-character string | `-`, `*` (`repeat()` repeats), assigning `s[i] = …` (strings can't be changed) |
 | list | `l[i]` and `l[i] = …`; `length()`, `push()`, `pop()`, `indexOf()`, `join()`; `for (x in l)` gives each value; `==` (same list only) | `+` (no joining), `<` and the other comparisons |
 | dict | `d[k]`, `d.k`, and assigning to either; `for (k in d)` gives each key, in the order added (removing one moves the last into its place); assigning null removes a key; `==` (same dict only); `d.f(x)` calls the function in field `f`, or its class's (`d.class.f(d, x)`) | methods such as `length()` |
 | boolean | `! && \|\|`, `c ? a : b`, conditions of `if` and `for`, `==` | arithmetic, comparison |
@@ -483,10 +484,10 @@ of memory). When a new value doesn't fit, a garbage collector tidies the heap, w
 pause of about 2 seconds:
 
 - **Eden:** about 40K: $1F00 up to the value stack, which grows down from $C000.
-- **Extended Eden:** 31K: $1F00 up to the value stack, which grows down from $9B00,
+- **Extended Eden:** 30.75K: $1F00 up to the value stack, which grows down from $9A00,
   less any memory blocks (below), and about 1.25K for each open file (a file an `os`
   function opens and closes in one call too, while it runs). EDEN.SYSTEM takes
-  $9B00–$BEFF and ProDOS $BF00 up.
+  $9A00–$BEFF and ProDOS $BF00 up.
 
 **Memory blocks** (Extended Eden). A memory block is memory at a fixed address that a
 value stands for: a hi-res page from `gr.page`, or a file loaded by `os.bload`. It

@@ -56,7 +56,7 @@ MLI     = $BF00                         ; ProDOS's entry point
 MP      = $88                           ; a memory block, or the heap walk
 HP      = $8A                           ; the heap's hooks' pointer
 
-RUN     = $9B00
+RUN     = $9A00
                 .assert <IN = 0, error, "IN"
 RUNEND  = $BF00                         ; (ProDOS's global page)
 
@@ -2803,7 +2803,13 @@ SINDEXOF:       jsr     GETARG0
                 ldy     #SB - SA
                 jsr     VIEW
                 bcs     MTYPE
-                stz     IDX
+                jsr     SFIND
+                bcs     @found
+                jmp     MINUS1
+@found:         jmp     RETIDX
+; C set if t (SB) is in s (SA), at IDX; C clear if not.  SA ends where
+; the search did.
+SFIND:          stz     IDX
                 stz     IDX + 1
 @try:           lda     SAL             ; is what's left of s long enough?
                 cmp     SBL
@@ -2834,8 +2840,8 @@ SINDEXOF:       jsr     GETARG0
                 bne     @try
                 inc     IDX + 1
                 bra     @try
-@none:          jmp     MINUS1
-@found:         jmp     RETIDX
+@found:         sec
+@none:          rts                     ; (C clear from the BCC)
 
 ; Methods METHTAB (lists.s) hasn't, through METHHK (defs.s): looked for
 ; in METHTAB2, as METHTAB is (DMFIND, with COL still the receiver's
@@ -2865,6 +2871,8 @@ METHTAB2:       .byte   11, "toUpperCase", 0, 0
                 .word   0, SPADEND
                 .byte   5, "slice", 0, 2
                 .word   0, SSLICE
+                .byte   5, "split", 1, 1
+                .word   0, SSPLIT
                 .byte   0
                 .assert >* < $C0, error, "METHX: METHTAB2 in the ROM's range"
 
@@ -3086,6 +3094,91 @@ SPOS:           jsr     SARGINT
                 ldy     LEN + 1
                 rts
 SPACE:          .byte   ' '             ; (padStart's and padEnd's f)
+
+; s.split(t): a list of the pieces of s that the copies of t separate,
+; in order: one more piece than there are copies of t, so "a,,b" gives
+; ["a", "", "b"] and "" gives [""].  If t is "", each character of s is
+; a piece ("" gives []).  A type error if t isn't a string.  The list is
+; on the value stack while it is built (so the arguments are one deeper:
+; NARGS is one more until the end), and s and t are fetched and viewed
+; again for each piece, as a string of 0-2 characters is inline in a
+; register (R0 and R1 here), which making a piece changes.  SPLITP is
+; where the next piece starts in s.
+SSPLIT:         jsr     GETARG0         ; t, which must be a string
+                ldx     #R1
+                ldy     #SB - SA
+                jsr     VIEW
+                bcs     @type
+                stz     SPLITP
+                stz     SPLITP + 1
+                stz     CNT             ; the list, empty, on the stack
+                stz     CNT + 1
+                jsr     NEWLIST
+                jsr     PUSH
+                inc     NARGS
+@piece:         jsr     @views
+                lda     SBL             ; t "": one character, if any
+                ora     SBL + 1
+                bne     @find
+                lda     SAL
+                ora     SAL + 1
+                beq     @done
+                lda     #1
+                sta     IDX
+                stz     IDX + 1
+                bra     @found
+@find:          jsr     SFIND           ; the next t
+                bcs     @found
+                jsr     @views          ; none: the rest is the last piece
+                jsr     @add
+@done:          dec     NARGS
+                jmp     POP             ; R0 = the list
+@type:          jmp     TYPERR
+@found:         jsr     @views          ; the piece: IDX characters, and
+                lda     IDX             ; the next starts after the t
+                sta     SAL             ; after it
+                clc
+                adc     SPLITP
+                tax
+                lda     IDX + 1
+                sta     SAL + 1
+                adc     SPLITP + 1
+                tay
+                txa
+                clc
+                adc     SBL
+                sta     SPLITP
+                tya
+                adc     SBL + 1
+                sta     SPLITP + 1
+                jsr     @add
+                bra     @piece
+; R0 = a string of the view SA, added to the list on the stack.
+@add:           jsr     MKSTR
+                jsr     R0TOR2
+                jsr     PEEK
+                jmp     ADDLIST
+; SA = s from SPLITP on (in R0), SB = t (in R1).
+@views:         lda     #$FF
+                jsr     ARGR0
+                jsr     VIEWR0
+                clc
+                lda     SA
+                adc     SPLITP
+                sta     SA
+                lda     SA + 1
+                adc     SPLITP + 1
+                sta     SA + 1
+                sec
+                lda     SAL
+                sbc     SPLITP
+                sta     SAL
+                lda     SAL + 1
+                sbc     SPLITP + 1
+                sta     SAL + 1
+                jsr     GETARG0
+                jmp     VIEWR1B
+SPLITP:         .word   0
 
 ; The printer's hook (PRHOOK, defs.s): print the block in R0 as
 ; <length bytes at start>, in decimal; anything else is a function.

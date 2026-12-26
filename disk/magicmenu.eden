@@ -34,11 +34,7 @@
       "after each word (one in column 39 moves the cursor to the next row, as the"
       "original's did).  Spaces after the first between words are kept."
       let x = con.at()[0]
-      let rest = s + " "
-      for (; rest != "";) {
-        let i = rest.indexOf(" ")
-        let w = rest.slice(0, i)
-        rest = rest.slice(i + 1)
+      for (let w in s.split(" ")) {
         if (w != "") {
           if (x > left && x + w.length() > 39) {
             con.print()

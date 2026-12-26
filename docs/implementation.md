@@ -131,9 +131,9 @@ not. `src/lang/zp.s` has every address, with comments.
 | $1110–$117F | Free in Eden; EDEN.SYSTEM keeps most of its variables there (`LOWV`), which its loader zeroes |
 | $1180–$11FF | The collector's variables |
 | $1200–$1EFF | The collector's mark stack: 1,664 object addresses |
-| $1F00–$BFFF | The heap, growing up from $1F00 (`HEAPLO`), and the value stack, growing down from `VSTOPH` × 256: $C000, or $9B00 with EDEN.SYSTEM, whose memory is $9B00–$BEFF. With EDEN.SYSTEM, memory blocks (a page `gr` draws on, or a file `os.bload` loaded) may be anywhere from $2000 up, and the heap goes round them |
+| $1F00–$BFFF | The heap, growing up from $1F00 (`HEAPLO`), and the value stack, growing down from `VSTOPH` × 256: $C000, or $9A00 with EDEN.SYSTEM, whose memory is $9A00–$BEFF. With EDEN.SYSTEM, memory blocks (a page `gr` draws on, or a file `os.bload` loaded) may be anywhere from $2000 up, and the heap goes round them |
 
-So the heap is about 40K in Eden and 31K in Extended Eden, less
+So the heap is about 40K in Eden and 30.75K in Extended Eden, less
 8K for each hi-res page `gr` has and about 1.25K for each open file
 (a one-shot function's too, while it runs). Aux
 memory (another 46K or so) would need the bank switched around the
@@ -483,13 +483,19 @@ method error until EDEN.SYSTEM puts a jump to its `SINDEXOF` there.
 A method `METHTAB` hasn't goes the same way, through `METHHK`: EDEN.SYSTEM's
 `METHX` looks for it in its own table, `METHTAB2`, laid out as `METHTAB`
 is (with `DMFIND`), for `toUpperCase`, `toLowerCase`, `repeat`,
-`padStart`, `padEnd` and `slice`. `METHX` tells a second miss, in its own
+`padStart`, `padEnd`, `slice` and `split`. `METHX` tells a second miss, in its own
 table, from the first by where `DMFIND` stopped (below $C000: its own).
 `repeat`, `padStart` and `padEnd` make their strings with `MKREP`, which
 fills a new string of a given length by going round a view of another
 (the padding, then joined to the string with `CONCAT`, as `+` does);
 `slice` moves the view `SA` and copies it with `MKSTR`, and the case
-methods copy the string and change its letters in place.
+methods copy the string and change its letters in place. `split` shares
+`indexOf`'s search (`SFIND`) and builds its list on the value stack, as
+`os.cat` does, with `NARGS` one more meanwhile so that `GETARG` still
+finds the arguments under it. It fetches the string and the separator
+again for each piece, keeping only an offset into the string
+(`SPLITP`): a string of 2 characters or fewer is held in its register,
+not on the heap, and making a piece changes `R0`.
 
 **The screen and keyboard** (`con.at`, `con.home`, `con.text`,
 `con.get`, `con.inverse`, `hw.pdl`) are the Monitor's: `CH` and `CV`
@@ -661,10 +667,10 @@ turns ld65's label file into equates), and `tools/prodos.py` makes a
 and the Eden code in `disk/`. ProDOS loads EDEN.SYSTEM at $2000 and runs
 it. It checks that the ROM's $E000 jumps to the `COLD` it was built with
 (otherwise it says so and quits), copies its resident part to
-$9B00–$BEFF, puts its own package tables in `PKGRAM` with `VSTOPH` $9B
+$9A00–$BEFF, puts its own package tables in `PKGRAM` with `VSTOPH` $9A
 (the value stack starts below its memory) and its hooks (below), and
 starts the language at `COLDOS`, which makes the heap, empty, over the
-loader. Its memory is its code ($9B00–$BEFF; `RUN` is the lowest page
+loader. Its memory is its code ($9A00–$BEFF; `RUN` is the lowest page
 it fits below) and most of its variables, at $1110–$117F (`LOWV`),
 which the loader zeroes; every file's buffer is in the heap (below).
 `os.cat` reads the directory a piece at a time (a block's links, an

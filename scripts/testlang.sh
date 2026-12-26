@@ -249,7 +249,7 @@ check "list methods" '[1,2,3].length()\n[1,2].push(3)\n[].push(1)\n[1,2,3].pop()
 
 # (A string's indexOf, slice and the rest are EDEN.SYSTEM's: without it,
 # no method.)
-check "string methods" '"hello".length()\n"banana".indexOf("nan")\n"ab".join()\n"ab".slice(1)\n"ab".toUpperCase()\n' \
+check "string methods" '"hello".length()\n"banana".indexOf("nan")\n"ab".join()\n"ab".slice(1)\n"ab".toUpperCase()\n"a b".split(" ")\n' \
 '>"hello".length()
 5
 >"banana".indexOf("nan")
@@ -259,6 +259,8 @@ check "string methods" '"hello".length()\n"banana".indexOf("nan")\n"ab".join()\n
 >"ab".slice(1)
 ?no method error
 >"ab".toUpperCase()
+?no method error
+>"a b".split(" ")
 ?no method error'
 
 check "method errors" '[1,2].foo()\n[1].push()\n(5).length()\n"ab".push(1)\n"x".y\nmath.foo()\ncon.print\n[,]\n{^X}' \
@@ -3524,6 +3526,37 @@ check "string slice" 'let s = "Hello, World"
 ["World", "Hello", "World", "Wor", "",
   "Hello, World", "He"
 ]'
+
+# s.split: empty pieces, "" as either, a 2-character (inline) s and t,
+# and a long s split many times, so that the collector runs while the
+# list is being built.
+check "string split" '["a,b,,c".split(","), "".split(","), "".split(""), "abc".split(""), "ab".split("ab")]
+let s = "ab cd ".repeat(100) + "end"
+let n = 0
+for (20) {LBRACE} n += s.split(" ").length() {RBRACE}
+{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}let l = s.split(" ")
+{WAIT9}[n, l.length(), l[0], l[1], l[199], l[200]]
+"a".split(1)
+' \
+'>["a,b,,c".split(","), "".split(","),
++  "".split(""), "abc".split(""),
++  "ab".split("ab")]
+[
+  ["a", "b", "", "c"],
+  [""],
+  [],
+  ["a", "b", "c"],
+  ["", ""]
+]
+>let s = "ab cd ".repeat(100) + "end"
+>let n = 0
+>for (20) { n += s.split(" ").length()}
+>let l = s.split(" ")
+>[n, l.length(), l[0], l[1], l[199],
++  l[200]]
+[4020, 201, "ab", "cd", "cd", "end"]
+>"a".split(1)
+?type error'
 
 check "string method errors" '"ab".repeat(40000)
 "ab".repeat(-1)
