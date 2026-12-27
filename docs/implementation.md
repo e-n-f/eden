@@ -131,9 +131,9 @@ not. `src/lang/zp.s` has every address, with comments.
 | $1110–$117F | Free in Eden; EDEN.SYSTEM keeps most of its variables there (`LOWV`), which its loader zeroes |
 | $1180–$11FF | The collector's variables |
 | $1200–$1EFF | The collector's mark stack: 1,664 object addresses |
-| $1F00–$BFFF | The heap, growing up from $1F00 (`HEAPLO`), and the value stack, growing down from `VSTOPH` × 256: $C000, or $9A00 with EDEN.SYSTEM, whose memory is $9A00–$BEFF. With EDEN.SYSTEM, memory blocks (a page `gr` draws on, or a file `os.bload` loaded) may be anywhere from $2000 up, and the heap goes round them |
+| $1F00–$BFFF | The heap, growing up from $1F00 (`HEAPLO`), and the value stack, growing down from `VSTOPH` × 256: $C000, or $9900 with EDEN.SYSTEM, whose memory is $9900–$BEFF. With EDEN.SYSTEM, memory blocks (a page `gr` draws on, or a file `os.bload` loaded) may be anywhere from $2000 up, and the heap goes round them |
 
-So the heap is about 40K in Eden and 30.75K in Extended Eden, less
+So the heap is about 40K in Eden and 30.5K in Extended Eden, less
 8K for each hi-res page `gr` has and about 1.25K for each open file
 (a one-shot function's too, while it runs). Aux
 memory (another 46K or so) would need the bank switched around the
@@ -667,10 +667,10 @@ turns ld65's label file into equates), and `tools/prodos.py` makes a
 and the Eden code in `disk/`. ProDOS loads EDEN.SYSTEM at $2000 and runs
 it. It checks that the ROM's $E000 jumps to the `COLD` it was built with
 (otherwise it says so and quits), copies its resident part to
-$9A00–$BEFF, puts its own package tables in `PKGRAM` with `VSTOPH` $9A
+$9900–$BEFF, puts its own package tables in `PKGRAM` with `VSTOPH` $99
 (the value stack starts below its memory) and its hooks (below), and
 starts the language at `COLDOS`, which makes the heap, empty, over the
-loader. Its memory is its code ($9A00–$BEFF; `RUN` is the lowest page
+loader. Its memory is its code ($9900–$BEFF; `RUN` is the lowest page
 it fits below) and most of its variables, at $1110–$117F (`LOWV`),
 which the loader zeroes; every file's buffer is in the heap (below).
 `os.cat` reads the directory a piece at a time (a block's links, an
@@ -758,6 +758,12 @@ reads the file's type and aux type (`GET_FILE_INFO`) and length, makes
 the block and reads the file into it; `os.bsave` destroys any old file
 and creates a binary one with the block's address as its aux type.
 `os.writefile` takes a string or a block (`ARG1BYTES`).
+`os.copy` takes the same for its source (`ARGBYTES`), checks both ranges
+against their lengths before it writes anything, and copies a page at a
+time with Y as the index: forwards, or backwards if the destination is
+above the source, so that overlapping bytes in one block are copied as
+they were. It allocates nothing, so the raw pointers it copies through
+stay good.
 `os.write` to a slot points `CSW` at $Cn00, as PR# does, and `os.gets`
 and `os.read` from one point `KSW` at it while `GETLN` reads a line or
 `RDKEY` keys, as IN# does (slot 0 leaves both hooks alone); each puts the hook back before it returns, so the card's firmware

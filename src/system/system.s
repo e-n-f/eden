@@ -56,7 +56,7 @@ MLI     = $BF00                         ; ProDOS's entry point
 MP      = $88                           ; a memory block, or the heap walk
 HP      = $8A                           ; the heap's hooks' pointer
 
-RUN     = $9A00
+RUN     = $9900
                 .assert <IN = 0, error, "IN"
 RUNEND  = $BF00                         ; (ProDOS's global page)
 
@@ -231,6 +231,8 @@ OSTAB:          .byte   4, "read", 1, 3
                 .word   OADDR
                 .byte   6, "length", 1, 1
                 .word   OLENGTH
+                .byte   4, "copy", 3, 5
+                .word   OCOPY
                 .byte   6, "delete", 1, 2
                 .word   ODELETE
                 .byte   3, "cat", 0, 1
@@ -611,6 +613,144 @@ OLENGTH:        ldy     #2              ; (RL)
                 lda     RS,y
                 ldx     RS + 1,y
                 jmp     SETINT
+
+; os.copy(b, at, src), os.copy(b, at, src, from),
+; os.copy(b, at, src, from, n): copies n bytes of src, a block or a
+; string, from its position from (0 if not given), into block b at its
+; position at (n: all of src from from, if not given).  Both must be
+; wholly inside b and src: a bad quantity error if not (a negative one
+; too), and nothing is copied.  The two may overlap (b and src the same
+; block): the bytes are copied backwards if b's part is above src's, so
+; each is copied before it is written over.  Gives null.  Nothing here
+; allocates, so the raw pointers (RS, PTR1, PTR2) stay good.
+OCOPY:          lda     #0
+                jsr     MEMARG          ; RS, RL = b's: to CPB, CPBL
+                ldx     #3
+@b:             lda     RS,x
+                sta     CPB,x
+                dex
+                bpl     @b
+                lda     #2
+                jsr     ARGBYTES        ; RS, RL = src's
+                lda     #3              ; CNT = from (0 if not given)
+                jsr     @arg0
+                clc                     ; PTR1 = src + from
+                lda     RS
+                adc     CNT
+                sta     PTR1
+                lda     RS + 1
+                adc     CNT + 1
+                sta     PTR1 + 1
+                ldx     #<RL            ; RL = RL - from: what is left
+                jsr     @less           ; (from past the end: an error)
+                lda     #4              ; CNT = n (or all that is left)
+                ldx     RL
+                ldy     RL + 1
+                jsr     @arg
+                ldx     #<RL            ; n fits in what is left?
+                jsr     @less
+                ldx     #3              ; (CNT = n, while RS = at)
+@save:          lda     CNT,x
+                pha
+                dex
+                bpl     @save
+                lda     #1              ; CNT = at
+                jsr     @arg0
+                clc                     ; PTR2 = b + at
+                lda     CPB
+                adc     CNT
+                sta     PTR2
+                lda     CPB + 1
+                adc     CNT + 1
+                sta     PTR2 + 1
+                ldx     #<CPBL          ; CPBL = what is left of b from at
+                jsr     @less
+                ldx     #0
+@rest:          pla
+                sta     CNT,x
+                inx
+                cpx     #4
+                bcc     @rest
+                ldx     #<CPBL          ; n fits there?
+                jsr     @less
+                lda     PTR1            ; backwards if PTR2 > PTR1
+                cmp     PTR2
+                lda     PTR1 + 1
+                sbc     PTR2 + 1
+                bcc     @back
+                ldy     #0              ; forwards: whole pages, then the
+                ldx     CNT + 1         ; rest
+                beq     @fpart
+@fpage:         lda     (PTR1),y
+                sta     (PTR2),y
+                iny
+                bne     @fpage
+                inc     PTR1 + 1
+                inc     PTR2 + 1
+                dex
+                bne     @fpage
+@fpart:         ldx     CNT
+                beq     @done
+@fbyte:         lda     (PTR1),y
+                sta     (PTR2),y
+                iny
+                dex
+                bne     @fbyte
+@done:          jmp     ENULL
+@back:          clc                     ; backwards: the part page last
+                lda     PTR1 + 1        ; (from the page after the whole
+                adc     CNT + 1         ; pages), then each whole page
+                sta     PTR1 + 1
+                clc
+                lda     PTR2 + 1
+                adc     CNT + 1
+                sta     PTR2 + 1
+                ldy     CNT
+                beq     @bpages
+@bbyte:         dey
+                lda     (PTR1),y
+                sta     (PTR2),y
+                tya
+                bne     @bbyte
+@bpages:        ldx     CNT + 1
+                beq     @done
+@bpage:         dec     PTR1 + 1
+                dec     PTR2 + 1
+@bb:            dey                     ; (Y is 0: 255 down to 0)
+                lda     (PTR1),y
+                sta     (PTR2),y
+                tya
+                bne     @bb
+                dex
+                bne     @bpage
+                bra     @done
+; CNT = argument A, an integer from 0 to 65,535: a bad quantity error
+; if it is negative.  If it isn't given, X, Y (@arg0: 0).
+@arg0:          ldx     #0
+                ldy     #0
+@arg:           cmp     NARGS
+                bcs     @set            ; (not given)
+                jsr     SARGINT
+                bit     R1
+                bmi     @fce
+                ldx     R1 + 1
+                ldy     R1 + 2
+@set:           stx     CNT
+                sty     CNT + 1
+                rts
+; The two bytes at $1100 + X (RL or CPBL) -= CNT: a bad quantity error
+; if CNT is more.
+                .assert >RL = $11 && >CPBL = $11 && >(CPBL + 1) = $11, error, "@less"
+@less:          sec
+                lda     $1100,x
+                sbc     CNT
+                sta     $1100,x
+                lda     $1101,x
+                sbc     CNT + 1
+                sta     $1101,x
+                bcc     @fce
+                rts
+@fce:           jmp     FCERR
 
 ; Read RL bytes of the open file to RS.  C set, with ProDOS error A, if
 ; it can't.  (None: nothing to read, and C clear.)
@@ -3330,7 +3470,8 @@ PTYPE:          jmp     TYPERR          ; (for branches)
 ; RS, RL = argument 1's bytes, for os.writefile and h.write: a memory
 ; block's, or a string's, a view of it.  A type error if it is neither.
 ARG1BYTES:      lda     #1
-                jsr     ARGR0
+; (ARGBYTES: argument A's, for os.copy.)
+ARGBYTES:       jsr     ARGR0
                 jsr     MEMR0           ; a block: RS, RL
                 bcc     ARG1RTS
 ; A string is viewed in a copy in R2: GETPATH fetches the path with
@@ -3538,8 +3679,10 @@ SPP     = LOWV + 76                     ; goes, where this one goes, its
 SPS     = LOWV + 78                     ; size, the page of its end + 2,
 SPE     = LOWV + 80
 SHO     = LOWV + 81                     ; and how far it moves
-LOWLEN  = 83                            ; (LOWV + 3, 4, 24, 56, 58, 61, 63 to 66,
-                                        ; 72 and 73 are free)
+CPB     = LOWV + 63                     ; os.copy: b's part's start
+CPBL    = LOWV + 65                     ; and length
+LOWLEN  = 83                            ; (LOWV + 3, 4, 24, 56, 58, 61, 72
+                                        ; and 73 are free)
                 .assert LOWV + LOWLEN <= DSLOT, error, "LOWV"
 NPAGES          = >RUN                  ; (no block is at RUN or above)
 USED:           .res    NPAGES          ; nonzero: page X is a block's

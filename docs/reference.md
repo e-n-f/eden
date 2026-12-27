@@ -485,10 +485,10 @@ of memory). When a new value doesn't fit, a garbage collector tidies the heap, w
 pause of about 2 seconds:
 
 - **Eden:** about 40K: $1F00 up to the value stack, which grows down from $C000.
-- **Extended Eden:** 30.75K: $1F00 up to the value stack, which grows down from $9A00,
+- **Extended Eden:** 30.5K: $1F00 up to the value stack, which grows down from $9900,
   less any memory blocks (below), and about 1.25K for each open file (a file an `os`
   function opens and closes in one call too, while it runs). EDEN.SYSTEM takes
-  $9A00–$BEFF and ProDOS $BF00 up.
+  $9900–$BEFF and ProDOS $BF00 up.
 
 **Memory blocks** (Extended Eden). A memory block is memory at a fixed address that a
 value stands for: a hi-res page from `gr.page`, or a file loaded by `os.bload`. It
@@ -574,6 +574,7 @@ of the wrong type (type error).
 | `b.bload_into(name)`, `os.bload_into(b, name)` | reads the file into block `b`, from its start; a file longer than the block is a file too big error. True | `b.bload_into(name, f)` |
 | `b.bsave(name)`, `os.bsave(b, name)` | writes block `b` as a binary file whose aux type is its address, replacing any file of that name; true | `b.bsave(name, f)` |
 | `b.addr()`, `b.length()` (or `os.addr(b)`, `os.length(b)`) | block `b`'s address, and its length in bytes (an open file's buffer isn't a block to these, nor to `os.bsave` and `os.bload_into`: a type error) | |
+| `b.copy(at, src)`, `b.copy(at, src, from)`, `b.copy(at, src, from, n)` (or `os.copy(b, …)`) | copies `n` bytes of `src`, a block or a string, starting at its position `from` (0 if not given), into block `b` at its position `at`; without `n`, all of `src` from `from` on. Both ranges must lie wholly inside `b` and `src`: anything else, a negative number included, is a bad quantity error, and nothing is written. The two may overlap, in one block: the bytes are copied as they were before, as memmove copies them. A page of hi-res takes about a seventh of a second: `p2.mem.copy(0, p1.mem)` copies page 1 to page 2. Gives null | |
 | `os.delete(name)` | removes the file; true | `os.delete(name, f)` |
 | `os.cat()` | a list of the names of the files (and subdirectories) in the prefix's directory | `os.cat(f)` |
 | `os.gets(slot)` | a line read from slot 0, the keyboard (as `con.input` reads one), or from the card in slot 1–7 (as IN# reads one): what comes is shown on the screen, and the line is given without its Return | |

@@ -3468,6 +3468,60 @@ hw.beep("a", 1)
 >hw.beep("a", 1)
 ?type error'
 
+# b.copy: a string into a block, from and n, a copy within the block both
+# ways round (the second over more than two pages, backwards), and the
+# bounds (an error writes nothing).
+check "memory block copy" 'let b = os.bload("GARAMOND", 24576)
+{WAIT9}let s = (o, n) => [for (let i in o, o + n) hw.peek(b.addr() + i)]
+b.copy(0, "ABCDEFGH"); b.copy(2, b, 0, 4); b.copy(6, "xyz", 1); s(0, 8)
+b.copy(0, b, 3, 3); s(0, 8)
+b.copy(300, "LONGER STRING".repeat(40)); b.copy(301, b, 300, 520)
+to.str(s(299, 4)) + to.str(s(818, 4))
+b.copy(b.length() - 1, "ab")
+b.copy(-1, "ab")
+s(0, 8)
+' \
+'>let b = os.bload("GARAMOND", 24576)
+>let s = (o, n) => [for (let i in o,
++    o+ n) hw.peek(b.addr() + i)]
+>b.copy(0, "ABCDEFGH"); b.copy(2, b,
++  0, 4); b.copy(6, "xyz", 1); s(0, 8)
+[65, 66, 65, 66, 67, 68, 121, 122]
+>b.copy(0, b, 3, 3); s(0, 8)
+[66, 67, 68, 66, 67, 68, 121, 122]
+>b.copy(300, "LONGER STRING".repeat(
++    40)); b.copy(301, b, 300, 520)
+>to.str(s(299, 4)) + to.str(s(818, 4))
+"[150, 76, 76, 79][73, 78, 71, 9]"
+>b.copy(b.length() - 1, "ab")
+?bad quantity error
+>b.copy(-1, "ab")
+?bad quantity error
+>s(0, 8)
+[66, 67, 68, 66, 67, 68, 121, 122]'
+
+# b.copy of a whole hi-res page into the other.
+check "memory block copy, a page" 'let p1 = gr.page(1)
+{WAIT9}let p2 = gr.page(2)
+{WAIT9}gr.clear(p1); gr.hplot(p1, 0, 0, 279, 191); gr.clear(p2)
+{WAIT9}p2.mem.copy(0, p1.mem)
+let n = 0; let same = true
+for (let i = 0; i < 8192; i += 64) {LBRACE} let v = hw.peek(16384 + i); same = same && v == hw.peek(8192 + i); if (v != 0) {LBRACE} n += 1 {RBRACE} {RBRACE}
+{WAIT9}[same, n]
+' \
+'>let p1 = gr.page(1)
+>let p2 = gr.page(2)
+>gr.clear(p1); gr.hplot(p1, 0, 0, 279,
++  191); gr.clear(p2)
+>p2.mem.copy(0, p1.mem)
+>let n = 0; let same = true
+>for (let i = 0; i < 8192; i += 64) {
++  let v = hw.peek(16384 + i); same =
++  same && v == hw.peek(8192 + i);
++  if (v != 0) { n += 1 } }
+>[same, n]
+[true, 10]'
+
 # hw.button: Open-Apple, held during a loop that reads both buttons, is
 # button 0 alone; Solid-Apple is button 1.  (The loop takes the key typed
 # with it, so that the prompt doesn't.)  None is down after.
@@ -3785,7 +3839,7 @@ let h = gr.page(2)
 >for (let i = 0; i < 400; i += 1) {
 +  j = [i, i, i, i, i] }
 >[k[49][1], p(243), k.length()]
-["t199", 75, 50]
+["t199", 76, 50]
 >g = null; t = null
 >let h = gr.page(2)
 >[p(133), p(134), p(243), k[0][1]]
