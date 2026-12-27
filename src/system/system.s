@@ -1459,7 +1459,7 @@ HWTAB2:         .byte   4, "peek", 1, 1
                 .byte   0
 
 ; con's table: the ROM's (CONTAB, pkgs.s), but get, which may have a
-; timeout here (CGETT), and clreol.
+; timeout here (CGETT), and clreol and clreop.
 CONTAB2:        .byte   5, "print", 0, 255
                 .word   CPRINT
                 .byte   5, "write", 0, 255
@@ -1478,12 +1478,20 @@ CONTAB2:        .byte   5, "print", 0, 255
                 .word   CTEXT
                 .byte   6, "clreol", 0, 0
                 .word   CCLREOL
+                .byte   6, "clreop", 0, 0
+                .word   CCLREOP
                 .byte   0
 
 ; con.clreol(): clears the row from the cursor to its end (the Monitor's
 ; CLREOL); the cursor stays.  Gives null.
 CLREOL  = $FC9C
 CCLREOL:        jsr     CLREOL
+                jmp     ENULL
+; con.clreop(): clears the screen from the cursor to its end: the rest
+; of the row, and every row below it (the Monitor's CLREOP, CALL -958);
+; the cursor stays.  Gives null.
+CLREOP  = $FC42
+CCLREOP:        jsr     CLREOP
                 jmp     ENULL
 
 ; hw.sleep(n): wait about n seconds, to a hundredth (n 0 to 655.35; a

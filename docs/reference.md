@@ -20,7 +20,7 @@ of `gr` or `math` beyond the ROM's, is an unknown name error.
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
 what to cut. The ROM language is about 12,000 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 59 bytes are free, in pieces (34 of them in
+ROM and the Monitor's free blocks; about 53 bytes are free, in pieces (27 of them in
 $D000–$F7FF). EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
@@ -88,7 +88,9 @@ In the editor:
   of these count in a string, or as the row's last character. With none of them in
   the row, typing in it beeps (as in `1+2+3+…` written without spaces): split a long
   line over rows yourself, after an operator or between statements. (A row isn't
-  wrapped anywhere else, as the end of a row can end a statement.)
+  wrapped anywhere else, as the end of a row can end a statement.) A space typed in
+  the row's last column fills it too: the next character wraps the row, so that the
+  space stays, between the words it separates.
 - The editor needs 40 columns. It keeps the entry's last row above the bottom of the
   screen, scrolling up as rows are added. An entry can be longer than the screen: the
   rows scrolled off it are kept in the free memory above the heap, 80 bytes for each
@@ -421,6 +423,7 @@ package doesn't have (`math.foo()`); either prints the name first, as for a vari
 | `con.home()` | clears the screen, with the cursor at the top left (HOME); gives null |
 | `con.text()` | text on the whole screen, after graphics, with the cursor on the bottom row (TEXT); gives null |
 | `con.clreol()` | clears the cursor's row from the cursor to its end (the Monitor's CLREOL); the cursor stays where it is. Gives null. Extended Eden only |
+| `con.clreop()` | clears the screen from the cursor to its end: the rest of the cursor's row and every row below it (the Monitor's CLREOP, `CALL -958`); the cursor stays where it is. Gives null. Extended Eden only |
 | `con.get()` | waits for one key and gives it as a one-character string, without showing it or waiting for Return (GET). Return is `to.chr(13)`, the arrows 8, 21, 10 and 11, Delete 127; Ctrl-C stops the program, as it does anywhere |
 | `con.get(t)` | as `con.get()`, but waits at most `t` seconds (0 to 655.35, to a hundredth) and gives null if no key comes: `con.get(0)` gives a key already typed, or null without waiting. A negative `t` is a bad quantity error. Extended Eden only |
 | `con.inverse(b)` | prints in inverse text from now on if `b` is true, normal if false (INVERSE, NORMAL); gives null. Every prompt and error message goes back to normal |
@@ -744,9 +747,9 @@ there:
 
 | Where | Used | Free | What can go there |
 |---|---|---|---|
-| $D000–$F7FF | 10,206 | 34 | anything |
+| $D000–$F7FF | 10,213 | 27 | anything |
 | The internal $Cxxx ROM | 1,286 | 18 | the collector, and what `MCALL` switches it in for: methods and package functions |
-| The Monitor's and the disassembler's free blocks | 495 | 7 | small pieces at fixed addresses, mostly the editor |
+| The Monitor's and the disassembler's free blocks | 494 | 8 | small pieces at fixed addresses, mostly the editor |
 
 Some features can't be cut without cutting the language:
 

@@ -95,10 +95,10 @@ From the linker's map (`build/eden.map`):
 
 | Where | Used | Free |
 |---|---|---|
-| $D000–$F7FF (with the entry points at $E000) | 10,172 | 68 |
+| $D000–$F7FF (with the entry points at $E000) | 10,213 | 27 |
 | The internal $Cxxx ROM: the collector, most of `math`, `length`, `pop`, and some package handlers | 1,286 | 18 |
-| The Monitor's and the disassembler's free blocks: the editor and more | 495 | 7 |
-| **All** | **11,953** | **93** |
+| The Monitor's and the disassembler's free blocks: the editor and more | 494 | 8 |
+| **All** | **11,993** | **53** |
 
 The floating point is about 2,400 bytes of it. `docs/reference.md`
 ("What each feature costs") estimates what each feature costs, and
@@ -843,8 +843,9 @@ it, with the range checked by the ROM's `ARGLT0`, as `hw.pdl`'s is.
 `con.get` (`CGETT`) takes a timeout. Without one it is the ROM's;
 with one it is `hw.sleep`'s loop, which, before each hundredth, looks
 at the keyboard and, with a key waiting, reads it with the ROM's
-`con.get`. `con.clreol` is the Monitor's `CLREOL` ($FC9C), which the
-//e's ROM sends to its 80-column firmware, as `con.home`'s `HOME` is.
+`con.get`. `con.clreol` is the Monitor's `CLREOL` ($FC9C), and `con.clreop` its
+`CLREOP` ($FC42), which the //e's ROM sends to its 80-column firmware,
+as `con.home`'s `HOME` is.
 
 **`math`** (`math.s`): EDEN.SYSTEM's table lists the ROM's four
 functions and its own `abs`, `sin`, `cos`, `tan`, `atn`, `log`, `exp`,

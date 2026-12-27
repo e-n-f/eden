@@ -2126,6 +2126,17 @@ check "editor, wrapping at column 38" '[1111, 2222, 3333, 4444, 5555, 666666,{LE
   8
 ]'
 
+# A space typed into column 38, the row's last, is kept: the next
+# character wraps the row rather than taking its place (return q became
+# returnq), though the space looks the same as the row's padding.
+check "editor, a space in column 38" 'fzzzzzzz = (x) => {LBRACE} let q = x; return q + 1 {RBRACE}
+fzzzzzzz(1)
+' \
+'>fzzzzzzz = (x) => { let q = x;
++  return q + 1 }
+>fzzzzzzz(1)
+2'
+
 # con.text: graphics off (49232 is TXTCLR; 49178 reads bit 7 set for
 # text), and the cursor on the bottom row (so [0, 23] is printed there,
 # away from its entry).
@@ -3151,7 +3162,8 @@ for (let i = 0; i < 9; i += 1) {LBRACE}
 +  os.open("F" + to.str(i)) }
 >let k = []
 >for (let i = 0; i < 9; i += 1) {
-+  k.push(os.open("F" + to.str(i), 0))}
++  k.push(os.open("F" + to.str(i),
++      0)) }
 >[k[8], os.error(), k[3].read()]
 [0, 66, "x"]' 12
 
@@ -3483,7 +3495,7 @@ s(0, 8)
 ' \
 '>let b = os.bload("GARAMOND", 24576)
 >let s = (o, n) => [for (let i in o,
-+    o+ n) hw.peek(b.addr() + i)]
++    o + n) hw.peek(b.addr() + i)]
 >b.copy(0, "ABCDEFGH"); b.copy(2, b,
 +  0, 4); b.copy(6, "xyz", 1); s(0, 8)
 [65, 66, 65, 66, 67, 68, 121, 122]
@@ -3636,7 +3648,8 @@ for (20) {LBRACE} n += s.split(" ").length() {RBRACE}
 ]
 >let s = "ab cd ".repeat(100) + "end"
 >let n = 0
->for (20) { n += s.split(" ").length()}
+>for (20) { n += s.split(" ").length(
++  ) }
 >let l = s.split(" ")
 >[n, l.length(), l[0], l[1], l[199],
 +  l[200]]
@@ -3689,6 +3702,17 @@ check "con.clreol" 'con.write("abcdefgh"); con.at(3); con.clreol(); con.print("|
 '>con.write("abcdefgh"); con.at(3);
 +con.clreol(); con.print("|")
 abc|'
+
+# con.clreop: the screen cleared from the cursor on (the rest of its
+# row, and the rows below).
+check "con.clreop" 'con.print("abcdef"); con.print("ghijkl"); con.print("mnopqr"); con.at(3, con.at()[1] - 2); con.clreop(); con.print("|")
+' \
+'>con.print("abcdef"); con.print(
++  "ghijkl"); con.print("mnopqr");
++con.at(3, con.at()[1] - 2);
++con.clreop(); con.print("|")
+abcdef
+ghi|'
 
 # Each context has its own last point, as g.x and g.y, where gr.hto
 # starts; g.f(args) is gr.f(g, args) (its class); b.addr() (a block's
