@@ -2227,18 +2227,24 @@ readfile
 
 check "gr without a disk" '[gr, os]
 gr.page(1)
+gr.lores()
 ' \
 '>[gr, os]
 [gr, os]
 >gr.page(1)
 page
+?unknown name error
+>gr.lores()
+lores
 ?unknown name error'
 
-# Lo-res is in the ROM: a row, a column, a diagonal with no block at its
+if [ -f "$DISK" ]; then
+SCREEN=diskscreen
+# Lo-res (EDEN.SYSTEM's lores.s): a row, a column, a diagonal with no block at its
 # corners and one up and to the left, across the column (floats
 # floored, as by math.floor), gr.mix (49179 reads bit 7 set for mixed), and range,
 # type and argument errors.
-checktail "gr lo-res without a disk" 'let s=(x,y)=>gr.scrn(30+x,30+y)
+checktail "gr lo-res" 'let s=(x,y)=>gr.scrn(30+x,30+y)
 let f=(y)=>[for (let x in 10) s(x,y)]
 let j=(y)=>f(y).join()
 let g=()=>[for (let y in 4) j(y)]
@@ -2288,8 +2294,6 @@ gr.mix(1)
 >gr.mix(1)
 ?type error' 3
 
-if [ -f "$DISK" ]; then
-SCREEN=diskscreen
 # Code blocks move at any collection, even one while their code runs:
 # gr.page collects, and g's list was before f's code.
 check "code blocks move" 'let g = [1, 2, 3, 4, 5, 6, 7, 8, 9]
@@ -3979,8 +3983,8 @@ os.write(8,"x")
 # a block over objects moves them up past it (gr.page(2) after the
 # others are given up).  The first gr.page(2), $4000-$5FFF, overlaps the
 # block at $5000, which is memory in use.  (After the loop of j's the
-# heap ends a few pages below that block, and the prompt collects, for
-# the editor's room: so it ends at page 71.)
+# heap ends just past that block, at page 114: where it ends depends on
+# where the collections fall, and so on the heap's size.)
 checktail "memory blocks in the heap" 'let p = (a) => hw.peek(a)
 let g = gr.page(1)
 {WAIT9}os.bsave(g.mem, "PIC")
@@ -4014,7 +4018,7 @@ let h = gr.page(2)
 >for (let i = 0; i < 400; i += 1) {
 +  j = [i, i, i, i, i] }
 >[k[49][1], p(243), k.length()]
-["t199", 71, 50]
+["t199", 114, 50]
 >g = null; t = null
 >let h = gr.page(2)
 >[p(133), p(134), p(243), k[0][1]]
@@ -4048,7 +4052,7 @@ check "memory blocks step over blocks" 'let g = gr.page(1)
 {WAIT9}{WAIT9}g = null
 let t = os.bload("pic", 16384)
 {WAIT9}let k = []
-for (let i = 0; i < 530; i += 1) {LBRACE}
+for (let i = 0; i < 520; i += 1) {LBRACE}
 k.push([i, "s" + to.str(i)]) {RBRACE}
 {WAIT9}{WAIT9}{WAIT9}gr.page(1)
 {WAIT9}k = [for (let x in 200, k) x]
@@ -4056,7 +4060,7 @@ k.push([i, "s" + to.str(i)]) {RBRACE}
 {WAIT9}g = gr.page(1)
 {WAIT9}{WAIT9}let s = 0
 for (let x in k) {LBRACE} s += f(x) {RBRACE}
-{WAIT9}{WAIT9}[s, k[329][1], hw.peek(134)]
+{WAIT9}{WAIT9}[s, k[319][1], hw.peek(134)]
 ' \
 '>let g = gr.page(1)
 >os.bsave(g.mem, "PIC")
@@ -4064,7 +4068,7 @@ true
 >g = null
 >let t = os.bload("pic", 16384)
 >let k = []
->for (let i = 0; i < 530; i += 1) {
+>for (let i = 0; i < 520; i += 1) {
 +  k.push([i, "s" + to.str(i)]) }
 >gr.page(1)
 ?memory in use error
@@ -4073,8 +4077,8 @@ true
 >g = gr.page(1)
 >let s = 0
 >for (let x in k) { s += f(x) }
->[s, k[329][1], hw.peek(134)]
-[120285, "s529", 96]' 6
+>[s, k[319][1], hw.peek(134)]
+[115040, "s519", 96]' 6
 
 check "memory blocks share no page" 'os.writefile("T", "abc")
 {WAIT9}let h=gr.page(1)

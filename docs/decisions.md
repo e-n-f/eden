@@ -795,3 +795,15 @@ weren't worth 1K of the heap. They are commit 02d0c03, on the branch
 drawing commands, say). Shape fills (an oval's or a convex polygon's
 rows, written a byte at a time) would be smaller and faster, but fill
 only shapes, not areas already on the screen.
+
+## Lo-res back out of the ROM, for 80 columns
+
+Lo-res (`gr.lores`, `gr.color`, `gr.plot`, `gr.scrn`, `gr.mix`) went
+into the ROM so that plain Eden had some graphics. It cost 256 bytes of
+ROM, which left too little for anything else: an editor that works in
+80 columns as well as 40 needs about 250-290 bytes there. Lo-res
+matters less than the editor, so it is EDEN.SYSTEM's again
+(`src/system/lores.s`), and plain Eden has no `gr`. That made the
+resident part 203 bytes bigger, so its code starts a page lower, at
+$9700, and Extended Eden's heap is 30K. The RAM build's resident part
+had the room.

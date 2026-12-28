@@ -10,10 +10,10 @@
 ; and draws on its page in its colour.  A page is a fixed memory block
 ; (system.s, MKBLOCK), which the heap goes round for as long as the block
 ; is kept.
-; Lo-res is the ROM's (src/lang/lores.s: gr.lores, gr.color, gr.plot,
-; gr.scrn and gr.mix, which plain Eden has too), but for gr.oval, whose
-; ellipses are the same ELLIPSE as hi-res's, plotted with the Monitor's
-; PLOT.  (The ROM's lines are GLINE's walk, below, done in bytes.)
+; Lo-res is lores.s's (gr.lores, gr.color, gr.plot, gr.scrn and
+; gr.mix), but for gr.oval, whose ellipses are the same ELLIPSE as
+; hi-res's, plotted with the Monitor's PLOT.  (lores.s's lines are
+; GLINE's walk, below, done in bytes.)
 ;
 ; The routines' zero page moves off the interpreter's: $15-$1F and $C9-$CF
 ; are free, and $26-$27 is the Monitor's lo-res scratch, as in Applesoft.
@@ -77,7 +77,7 @@ KH      = SHAPEH
 
 
 ; (TXTCLR, FULSET, MIXSET, LORES, PLOT, CLRTOP, SETCOL, SCRN and SETWND
-; are in zp.s, as the ROM's lo-res uses them too.)
+; are in zp.s, as the language uses some of them too.)
 TXTSET  = $C051                         ; text
 LOPAGE  = $C054                         ; page 1
 HIPAGE  = $C055                         ; page 2
@@ -115,15 +115,8 @@ GRTAB:          .byte   4, "page", 1, 2
                 .word   GDRAW
                 .byte   5, "xdraw", 3, 7
                 .word   GXDRAW
-.ifdef RAMBUILD
-GLORES  = L_GLORES                      ; (the language's: by their
-GCOLOR1 = L_GCOLOR1                     ; own names, L_)
-GPLOT   = L_GPLOT
-GSCRN   = L_GSCRN
-GMIX    = L_GMIX
-.endif
-                .byte   5, "lores", 0, 0 ; (the ROM's, lores.s,
-                .word   GLORES          ; but for oval)
+                .byte   5, "lores", 0, 0 ; (lores.s, but for oval)
+                .word   GLORES
                 .byte   5, "color", 1, 1
                 .word   GCOLOR1
                 .byte   4, "plot", 2, 255
@@ -173,8 +166,8 @@ GINTR0:         jsr     FLOORR0         ; (math.s; X = R0)
 
 GFCERR:         jmp     FCERR           ; (for branches)
 
-; gr.oval's start (the one lo-res function here: the rest are the ROM's,
-; lores.s): GXOR and ELXH lo-res, and arguments 0 and 1 as a point (GPT).
+; gr.oval's start (the one lo-res function here: the rest are
+; lores.s's): GXOR and ELXH lo-res, and arguments 0 and 1 as a point (GPT).
 GLO:            lda     #$40            ; (lo-res: GXOR's bit 6)
                 sta     GXOR
                 stz     ELXH
@@ -831,8 +824,8 @@ GSHOW:          jsr     GCTXP
                 bit     FULSET
 @null:          jmp     ENULL
 
-; (gr.lores, gr.mix, gr.color, gr.plot and gr.scrn are the ROM's, as
-; plain Eden has them: lores.s.)
+; gr.lores, gr.mix, gr.color, gr.plot and gr.scrn.
+        .include "lores.s"
 
 ; The ellipses' state (ELLIPSE, below), in EV: 32-bit values, then bytes.
 EERR    = 0
@@ -1313,7 +1306,7 @@ GLINEC:         pha
 
 ; A line from the last point (X0L/X0H, Y0) to y = A, x = X (low), Y
 ; (high), which becomes the last point, plotted with GDOT in GXOR's mode
-; (hi-res: lo-res lines are the ROM's LOLINE, lores.s, the same walk in
+; (hi-res: lo-res lines are LOLINE's, lores.s, the same walk in
 ; bytes).  It is Bresenham's, for any direction at once (as Alois
 ; Zingl's): each step moves across, or up or down, or both (a diagonal
 ; step, with no dot at the corner), so a line has one dot in each column
