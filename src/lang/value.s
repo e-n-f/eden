@@ -668,12 +668,6 @@ BOTHINT:        lda     R0
                 lda     R1
                 bra     ISINT
 
-; C clear if both R0 and R1 are numbers.  (R1's is checked by falling
-; into ISNUM.)
-BOTHNUM:        lda     R0
-                jsr     ISNUM
-                bcs     ISRTS
-                lda     R1
 ; C clear if the tag in A is a number (ISINT: an integer, 0 or $FF).
 ; Keeps X and Y.
 ISNUM:          cmp     #TG_FLOAT

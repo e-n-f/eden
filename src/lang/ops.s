@@ -69,18 +69,16 @@ COMPARE:        jsr     BOTHINT
                 ora     T0
                 bne     CMPGT
                 rts                     ; all zero: equal (A = 0)
-@notint:        jsr     BOTHNUM
-                bcs     @strings
-                jsr     LEFTRIGHT       ; floats
+@notint:        jsr     VIEW2           ; two strings?
+                bcc     STRCMP
+                jsr     LEFTRIGHT       ; else numbers (a type error if
+                                        ; either isn't one: VAL2FAC)
                 jsr     WFSUB           ; left - right
                 lda     M1              ; the sign of the mantissa
                 bmi     CMPLT
                 lda     X1              ; exponent 0: the FAC is 0 (and
                 bne     CMPGT           ; M1 too)
                 rts                     ; (A = 0)
-@strings:       jsr     VIEW2
-                bcs     TYPERR2
-                                        ; (on into STRCMP)
 ; Compare the strings at SA and SB, giving A as for COMPARE.  Uses up
 ; the views (and T0).  (COMPARE shares its endings: CMPGT, CMPLT and
 ; CMPEQ give A = 1, $FF and A as it is.)
