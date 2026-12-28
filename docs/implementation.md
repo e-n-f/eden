@@ -1016,8 +1016,10 @@ main memory (`BUFFIND`, marked $40 in `USED`) until the file is closed
 (`HFREE`). `os.open` collects and tries again once if no 4 pages are
 free.
 
-**The rest.** The editor reads and writes the screen through `SLDA` and
-`SSTA` (`edit.s`), which switch main memory in for one access.
+**The rest.** The editor reads and writes its rows through `SLDA` and
+`SSTA` (`edit.s`), which switch main memory in for one access to the
+screen, $0400–$07FF, and leave aux memory in for an entry's rows kept
+off the screen, in the heap's free memory.
 `hw.peek` and `hw.call` (`ROMPEEK`, `ROMCALL`) run with the ROM and main
 memory in, as under Applesoft, and `hw.poke` writes main memory.
 `con.input` copies its line from main memory's `IN`, where `GETLN` put
