@@ -391,10 +391,9 @@ BODY:           jsr     FIXBLK          ; (a block, not a dict)
                 beq     IF
                 cmp     #T_BLOCK
                 beq     BLOCK
-                ldx     LISTK           ; (not in a list: it needs a
+                lda     LISTK           ; (not in a list: it needs a
                 beq     SYN2            ; block)
-                lda     LISTK           ; key: value, or a value
-                jsr     KEYVAL          ; (expr.s)
+                jsr     KEYVAL          ; key: value, or a value (expr.s)
                 jsr     IFRUN           ; skipping: return from BODY
                 lda     LISTK           ; R2 = the value, R1 = the key
                 jsr     KEYPOP          ; (dicts.s)
