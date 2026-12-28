@@ -436,8 +436,8 @@ SETRTS:         rts                     ; (INTCHK's too)
 ; is a type error.
 ;
 ; (The operators are here, among the routines they use, so that those
-; are in a branch's reach: ADDC falls into INTCHK, and the others branch
-; to FLOATOP and CONCAT.)
+; are in a branch's reach: ADDC falls into INTCHK, OPMUL and OPDIV into
+; FLOATOP, and the others branch to FLOATOP and CONCAT.)
 
 ; a + b: integers, floats, or two strings (joined).
 OPADD:          jsr     BOTHINT
@@ -480,22 +480,6 @@ OPSUB:          jsr     BOTHINT
                 bpl     @not
                 sec                     ; a + ~b + 1
                 bra     ADDC
-
-; a * b and a / b: always in floating point (FAC2VAL makes a whole
-; result an integer again, so 6 / 2 is 3).  APPLY comes to each with X
-; already FLOATOP's 4 or 6 (its OPTAB offset); OPMUL sets it, for
-; math.floor's call (pkgs.s), but OPDIV has only APPLY's.
-; (FLOATOP checks that both are numbers itself: anything else is a type
-; error there, VAL2FAC.)
-OPMUL:          ldx     #4
-OPDIV:          bra     FLOATOP
-
-; Not two integers: two strings are joined, anything else must be two
-; numbers.
-ADDSTR:         jsr     VIEW2           ; two strings?
-                ldx     #0              ; (if not, FLOATOP's +)
-                bcs     FLOATOP
-                bra     CONCAT
 
 ; Make a string value in R0 from the view SA.
 MKSTR:          stz     SBL             ; (SB empty: nothing to add)
@@ -542,6 +526,21 @@ SETR0:          sta     R0
                 sta     R0 + 2
                 rts
 
+; Not two integers: two strings are joined, anything else must be two
+; numbers (FLOATOP's +, X = 0, skipping OPMUL's LDX with a $2C: a BIT of
+; $04A2, the screen).
+ADDSTR:         jsr     VIEW2           ; two strings?
+                ldx     #0              ; (if not, FLOATOP's +)
+                bcc     CONCAT
+                .byte   $2C             ; (skip the LDX)
+; a * b and a / b: always in floating point (FAC2VAL makes a whole
+; result an integer again, so 6 / 2 is 3).  APPLY comes to each with X
+; already FLOATOP's 4 or 6 (its OPTAB offset); OPMUL sets it, for
+; math.floor's call (pkgs.s), but OPDIV has only APPLY's.
+; (FLOATOP checks that both are numbers itself: anything else is a type
+; error there, VAL2FAC.)
+OPMUL:          ldx     #4
+OPDIV:                                  ; (on into FLOATOP)
 ; Do a floating-point operation on R0 and R1: X is 0 (+), 2 (-), 4 (*)
 ; or 6 (/).  The result goes in R0 (FAC2VAL, which it falls into).  (Both
 ; must be numbers: VAL2FAC gives a type error otherwise.)
