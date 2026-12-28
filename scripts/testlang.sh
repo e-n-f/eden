@@ -4089,6 +4089,43 @@ else
     echo "SKIP: os on a disk ($DISK not built: make disk)"
 fi
 
+# gr.dpage (the RAM build's): a double hi-res page, whose aux half the
+# heap goes round.  k's objects, in the way of page 1, move past it, and
+# lists made after step over both (VSFLR, 134, is $60, past page 2); a
+# page in use can't be had again; and once both contexts are given up,
+# page 1 can be had again, and page 2's memory is the heap's again
+# (VSFLR $40).
+if [ -n "$RAMB" ]; then
+check "gr.dpage" 'let k = [for (let i in 0, 300) [i, "s" + to.str(i)]]
+{WAIT9}let d = gr.dpage(1)
+{WAIT9}{WAIT9}let e = gr.dpage(2)
+{WAIT9}{WAIT9}[e.aux, gr.dpage(1, 0), gr.page(2, 1)]
+{WAIT9}{WAIT9}let g = (m) => {LBRACE} for (m) {LBRACE} let j = [for (let i in 0, 99) i] {RBRACE} {RBRACE}
+g(3)
+{WAIT9}{WAIT9}[k[299], hw.peek(134)]
+d = null; e = null
+{WAIT9}[gr.dpage(1).aux, hw.peek(134), k[7]]
+' \
+'>let k = [for (let i in 0, 300) [i,
++    "s" + to.str(i)]]
+>let d = gr.dpage(1)
+>let e = gr.dpage(2)
+>[e.aux, gr.dpage(1, 0), gr.page(2, 1)]
+[<8192 aux bytes at 16384>, 0, 1]
+>let g = (m) => { for (m) { let j = [
++      for (let i in 0, 99) i] } }
+>g(3)
+>[k[299], hw.peek(134)]
+[
+  [299, "s299"], 96
+]
+>d = null; e = null
+>[gr.dpage(1).aux, hw.peek(134), k[7]]
+[<8192 aux bytes at 8192>, 64,
+  [7, "s7"]
+]' 20
+fi
+
 # The RAM build's os.quit puts /RAM back (the language had its aux
 # memory): ProDOS's launcher (Bitsy Bye) can read the RAM disk's name
 # after Tab, and starts EDEN.SYSTEM again, which quits as well again.

@@ -120,6 +120,9 @@ NX:             .byte   1, "x"
 NY:             .byte   1, "y"
 NROT:           .byte   3, "rot"
 NSCALE:         .byte   5, "scale"
+.ifdef RAMBUILD
+NAUX:           .byte   3, "aux"        ; (gr.dpage's)
+.endif
 NPAGE           = >(NMEM - HDRLEN)
                 .assert >(* - 1) = NPAGE, error, "NPAGE"
         MIRROR_OFF

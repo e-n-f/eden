@@ -93,6 +93,10 @@ GCOLOR  = $30                           ; the Monitor's lo-res colour
         MIRROR_ON
 GRTAB:          .byte   4, "page", 1, 2
                 .word   GNEWPG
+.ifdef RAMBUILD
+                .byte   5, "dpage", 1, 2
+                .word   GDPAGE
+.endif
                 .byte   4, "show", 1, 1
                 .word   GSHOW
                 .byte   5, "clear", 1, 2
@@ -237,23 +241,11 @@ GLAST:          lda     #<(NY - HDRLEN)
 ; gr.page(n, f): the same, or f if the page can't be had.
 ; The page isn't cleared or shown: gr.clear and gr.show do that.
 ; (Here, by GFCERR, for the branch.)
-GNEWPG:         jsr     OBASE1          ; (where the fallback would be)
-                lda     #0
-                ldx     #3
-                jsr     GBYTE           ; n, 0-2
-                lsr     a               ; n * $2000: the start
-                ror     a
-                ror     a
-                ror     a               ; ($20 or $40, as the high byte)
-                beq     GFCERR          ; (0 for n = 0)
-                sta     RS + 1
-                stz     RS
-                stz     RL              ; 8192 bytes
-                lda     #$20
-                sta     RL + 1
+GNEWPG:         jsr     GPAGEN          ; RS, RL: page n's memory
                 jsr     MKBLOCK         ; R0 = the block
                 JCS     FAIL
-                ldx     #R0             ; (in R2, a root, while the dict
+; The context for the block R0 (GNEWPG's, and gr.dpage's, GDPAGE).
+GMKCTX:         ldx     #R0             ; (in R2, a root, while the dict
                 ldy     #R2             ; is made)
                 jsr     MOVR
                 jsr     NEWDICT         ; R0 = {}
@@ -278,6 +270,69 @@ GNEWPG:         jsr     OBASE1          ; (where the fallback would be)
                 ldy     #>(CLASSN - HDRLEN)
                 jsr     GSETY
                 jmp     POP             ; R0 = the dict
+
+; RS, RL = the memory of page n, argument 0 (1 or 2): $2000 or $4000,
+; 8192 bytes.  (And OBASE: where the fallback would be.)
+GPAGEN:         jsr     OBASE1
+                lda     #0
+                ldx     #3
+                jsr     GBYTE           ; n, 0-2
+                lsr     a               ; n * $2000: the start
+                ror     a
+                ror     a
+                ror     a               ; ($20 or $40, as the high byte)
+                beq     GFCERR2         ; (0 for n = 0)
+                sta     RS + 1
+                stz     RS
+                stz     RL              ; 8192 bytes
+                lda     #$20
+                sta     RL + 1
+                rts
+GFCERR2:        jmp     FCERR
+
+.ifdef RAMBUILD
+; gr.dpage(n): a graphics context for double hi-res page n (1 or 2): as
+; gr.page(n)'s, whose "mem" is the main memory half of the page, and
+; with "aux", a block of the same memory in aux memory, the other half
+; (MKABLK, auxblk.s): the heap, which is in aux memory, goes round it
+; while it is kept, moving any objects there out of the way.  If either
+; can't be had, it is a "memory in use" error.
+; gr.dpage(n, f): the same, or f if the page can't be had.
+; The aux block is made first, and kept on the value stack while the
+; main one is (as one more argument, so the others are where they were).
+GDPAGE:         jsr     GPAGEN          ; the aux half
+                jsr     MKABLK          ; R0 = its block
+                JCS     FAIL
+                jsr     PUSH            ; (counted as an argument, after
+                inc     NARGS           ; the others: GETARG counts from
+                jsr     GPAGEN          ; the top) and the main half
+                jsr     MKBLOCK
+                bcc     @ctx
+                pha                     ; (the arguments as they were, for
+                jsr     @pop            ; FAIL)
+                pla
+                jmp     FAIL
+@pop:           dec     NARGS
+                jmp     POP
+@ctx:           jsr     GMKCTX          ; R0 = the context (the aux block
+                ldx     #R0             ; under it on the value stack)
+                ldy     #R2
+                jsr     MOVR            ; R2 = the context
+                jsr     @pop            ; R0 = the aux block
+                ldx     #R0
+                ldy     #R1
+                jsr     MOVR            ; R1 = it
+                ldx     #R2
+                ldy     #R0
+                jsr     MOVR            ; R0 = the context
+                ldx     #R1
+                ldy     #R2
+                jsr     MOVR            ; R2 = the aux block
+                jsr     PUSH            ; (the context: for GSET's PEEK)
+                lda     #<(NAUX - HDRLEN)
+                jsr     GSET            ; "aux": it (R0 = the context)
+                jmp     POP
+.endif
 ; Keep the last point (X0L/X0H, Y0) in the context, as g.x and g.y.
 ; (The keys are there, as gr.page made them, unless the program took
 ; them out: then they are added again.)

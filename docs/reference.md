@@ -759,8 +759,21 @@ Everything above, Extended Eden's packages included, works the same, except:
 - **More memory.** The heap is in aux memory, 36.25K of it ("Memory"), and the 64K of
   main memory is left for the screen, ProDOS, EDEN.SYSTEM, memory blocks and file
   buffers. So a hi-res page that `gr` draws on, or a file loaded by `os.bload`, takes
-  nothing from the heap, and the heap never has to make room for a block.
-- **Memory blocks** are in main memory, from $2000 up to $93FF, or in page 3's free
+  nothing from the heap, and the heap never has to make room for a block, but for a
+  double hi-res page's aux half (below).
+- **Double hi-res.** `gr.dpage(n)` gives a graphics context for double hi-res page
+  `n`, 1 or 2: hi-res page `n`'s memory in both main and aux memory ($2000–$3FFF, or
+  $4000–$5FFF). It is `gr.page(n)`'s context, whose `"mem"` is the main memory half,
+  with `"aux"` too, a block of the aux memory half (printed as `<8192 aux bytes at
+  8192>`; no function reads or writes it yet). That half is the heap's memory: while
+  the context is kept, the heap goes round it, as Extended Eden's heap goes round its
+  blocks, moving any objects there out of its way when the page is made, so the heap
+  has 8K less. If the page can't be had (a block or another double page has it, or
+  there is no room to move the objects), it is a `?memory in use error`;
+  `gr.dpage(n, f)` gives `f` instead. Nothing shows or draws it yet: `gr.show` and the
+  hi-res functions, given the context, show and draw on its main memory half as on
+  an ordinary hi-res page.
+- **Memory blocks** are in main memory, from $2000 up to $8DFF, or in page 3's free
   bytes, $0300–$033F. A block outside those is a `?memory in use error`.
 - **Open files.** Each open file's 1K buffer is 4 pages of main memory's free pages,
   outside the heap. If no 4 pages are free, opening a file collects garbage (which

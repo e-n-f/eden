@@ -160,6 +160,8 @@
         AUXRD   RDSA, SA
         AUXRD   RDPTR1, PTR1
         AUXRD   RDVSP, VSP
+        AUXRD   RDHP, HP                ; (auxblk.s)
+        AUXRD   RDGV, GV
 
 ; Copy Y bytes (0: 256) from (HP) to (RP), reading aux memory if X's bit
 ; 7 is set (else main), and writing aux memory if its bit 6 is (else

@@ -928,7 +928,7 @@ keeps aux's either way.
 | $0200–$03FF | `IN`, page 3 and `PKGRAM`, as in the ROM | `IN` for `GETLN` and ProDOS; page 3's memory blocks ($0300–$033F) |
 | $0400–$07FF | Unused | The screen |
 | $0800–$1EFF | `CODEBUF`, the parser's tables and the collector's, as in the ROM | `RAMSAVE` ($0800–$09FF: /RAM's driver's aux part, kept); EDEN.SYSTEM's variables (`LOWV`, $1110); `BOUNCE` ($1400–$1FFF) |
-| $1F00–$AFFF | The heap, and the value stack down from $B000 | Memory blocks and file buffers ($2000–$93FF), EDEN.SYSTEM's resident code ($9400–$AFFF) |
+| $1F00–$AFFF | The heap, and the value stack down from $B000 | Memory blocks and file buffers ($2000–$8DFF), EDEN.SYSTEM's resident code ($8E00–$AFFF) |
 | $B000–$BBFF | `MIRROR` | `MIRROR` (the same) |
 | $BC00–$BEFF | `ramio.s` | `ramio.s` (the same) |
 | $BF00–$BFFF | | ProDOS's global page |
@@ -1015,6 +1015,27 @@ only its 8 bytes in the heap; ProDOS's 1K buffer is 4 free pages of
 main memory (`BUFFIND`, marked $40 in `USED`) until the file is closed
 (`HFREE`). `os.open` collects and tries again once if no 4 pages are
 free.
+
+**Aux blocks.** `gr.dpage` (`gr.s`) makes a block of aux memory, a
+double hi-res page's aux half, which is the heap's memory (`auxblk.s`).
+Its object is a block object with bit 15 of its length set: `MEMR0`
+takes it for no block (so nothing reads or writes it as main memory),
+`PRMEM` prints it with "aux", and `MARKMP` marks its pages in `AUSED`
+rather than `USED`. The heap goes round the pages in `AUSED` as the ROM
+build's goes round its blocks, with copies of its routines made simpler
+(no file buffer is in this heap), reading and writing the heap through
+`RDMP`, `RDHP`, `RDGV` and `AUXSTA`: `MKABLK` (`MKBLOCK`'s), `AINWAY`
+and `ASHIFT` (`INWAY` and `SHIFT`, with `RUNS` and `GAPS` in `BOUNCE`),
+`ASHMOVE` (`SHMOVE`; the runs are copied by `ACOPYDN`, in `MIRROR`, with
+aux memory in), `ASTEP` (`STEPBLK`) and `APLACE` (`PLACE`). `ASETLIM`
+sets `HEAPLIM` and `VSFLR` from `AUSED`, and points the two hooks in
+aux memory's `PKGRAM`, `HOLEHK` and `PLACEHK`, at `ASTEPH` and
+`APLACEH`, thunks in `MIRROR` to `ASTEP` and `APLACE`, while there is an
+aux block, and puts the ROM's `SEC`, `RTS` and `RTS` back when there is
+none, so a program without one pays nothing. The collector's calls to
+`ASHMOVE`'s routines go through thunks too (`ASHVALH`, `ASHOBJH`).
+`MEMHOOK` marks `AUSED` afresh after each collection, as `USED`, and
+sets `GPASS` back for `APLACE`.
 
 **The rest.** The editor reads and writes the screen through `SLDA` and
 `SSTA` (`edit.s`), which switch main memory in for one access.
@@ -1168,6 +1189,13 @@ bytes).
   first, then divides 1 by it, so `math.pow(2, -200)` is an overflow
   error rather than 0, and `math.pow(0.5, -200)` a div by zero error
   rather than an overflow.
+* The editor keeps the rows of an entry that are off the screen, and
+  the row a wrap adds, in the free memory at `HEAPNX` (`EROOM`), and
+  nothing collects garbage before an entry is edited. So when garbage
+  fills the heap nearly to the value stack, or to a block above
+  `HEAPNX` (a RAM build's double hi-res page, say), typing in a full
+  row beeps rather than wrapping it, until something collects. The
+  beeps also take time in which keys typed are lost.
 
 Fixed after they were found while commenting the code (`make test` has
 a test for each): `&&` and `||` skipping a right side that starts with
