@@ -46,7 +46,8 @@
 ; patches.s), with some of it in the Monitor's other free blocks and in
 ; $D000-$F7FF; the .segment lines say which.
 
-EMAXW   = 39                            ; characters in a row
+; A row's last column, EMAX, is 39, or 79 in 80 columns: one less than
+; the window's width (EGETLN sets it).  The comments count in 40.
 SP      = ' ' | $80                     ; a space on the screen
 BASL    = $28                           ; the Monitor's pointer to the
 BASH    = $29                           ; cursor's row in screen memory
@@ -71,86 +72,89 @@ XBEQ    = $F0                           ; the branch opcodes, for XB
 XBNE    = $D0
 XBCC    = $90
 XBCS    = $B0
-; A row's memory, from here: the screen's, or an entry's row kept off
-; the screen, in the heap's free memory (EADDR).  SLDA keeps the flags
-; LDA gives, and SSTA keeps them all.  (RAMBUILD: the screen is main
-; memory's, while the language runs with aux memory in, and the heap is
-; aux memory's: SRDBASL and the others switch main memory in for the
-; screen, $0400-$07FF, only.  This code is in the language card, which
-; RAMRD and RAMWRT don't change.)
+; A row's memory, from here: column Y of the screen's row at BASL or
+; BAS2L, or of an entry's row kept off the screen, in the heap's free
+; memory (EADDR).  SLDA and SSTA keep X, Y and the flags (so the flags
+; after SLDA aren't the LDA's: compare what it gives).
+; In 80 columns (80STORE on: con.text(80)) the screen's column Y is byte
+; Y / 2 of the row, in aux memory (HIPAGE) for an even Y and main memory
+; for an odd one; a row kept off the screen is its 80 bytes in a row.
+; (RAMBUILD: the screen is main memory's, while the language runs with
+; aux memory in, and the heap is aux memory's: in 40 columns these
+; switch main memory in for the screen, $0400-$07FF, only.  In 80
+; columns 80STORE says which memory that is, whatever RAMRD and RAMWRT
+; say.  This code is in the language card, which they don't change.)
 .macro  SLDA    ptr
-.ifdef RAMBUILD
                 jsr     .ident(.concat("SRD", .string(ptr)))
-.else
-                lda     (ptr),y
-.endif
 .endmacro
 .macro  SSTA    ptr
-.ifdef RAMBUILD
                 jsr     .ident(.concat("SWR", .string(ptr)))
-.else
-                sta     (ptr),y
-.endif
 .endmacro
-.ifdef RAMBUILD
         .pushseg
-        .segment "LANG2"
-SRDBASL:        php
-                lda     BASH
-                cmp     #$08            ; (the screen: below $0800)
-                bcs     @aux
-                plp
-                sta     RAMRDOFF
-                lda     (BASL),y
-                sta     RAMRDON
-                rts
-@aux:           plp
-                lda     (BASL),y
-                rts
-SRDBAS2L:       php
-                lda     BAS2H
-                cmp     #$08
-                bcs     @aux
-                plp
-                sta     RAMRDOFF
-                lda     (BAS2L),y
-                sta     RAMRDON
-                rts
-@aux:           plp
-                lda     (BAS2L),y
-                rts
-SWRBASL:        php
+.ifdef RAMBUILD
+        .segment "LANG2"                ; (for room)
+.else
+        .segment "LANG"
+.endif
+SRDBAS2L:       phx
+                ldx     #BAS2L
+                bra     SRD
+SRDBASL:        phx
+                ldx     #BASL
+SRD:            php
+                phy
+                jsr     SCOL
+                lda     (SCP)
+                bra     SEND
+SWRBAS2L:       phx
+                ldx     #BAS2L
+                bra     SWR
+SWRBASL:        phx
+                ldx     #BASL
+SWR:            php
+                phy
                 pha
-                lda     BASH
-                cmp     #$08
-                bcs     @aux
+                jsr     SCOL
                 pla
-                sta     RAMWRTOFF
-                sta     (BASL),y
+                sta     (SCP)
+SEND:           bit     RD80COL         ; (80 columns: main memory's
+                bpl     @40             ; half again)
+                sta     LOWSCR
+@40:
+.ifdef RAMBUILD
+                sta     RAMRDON         ; (aux memory again)
                 sta     RAMWRTON
+.endif
+                ply
                 plp
+                plx
                 rts
-@aux:           pla
-                sta     (BASL),y
-                plp
-                rts
-SWRBAS2L:       php
-                pha
-                lda     BAS2H
-                cmp     #$08
-                bcs     @aux
-                pla
+; SCP = the address of column Y of the row at (0,X), switching in the
+; memory it is in.  Uses A and Y.
+SCOL:           tya
+                ldy     1,x
+                cpy     #$08            ; (the screen: below $0800)
+                bcs     @add
+                bit     RD80COL
+                bpl     @40
+                lsr     a               ; 80 columns: byte Y / 2, in aux
+                bcs     @add            ; memory for an even column
+                sta     HIPAGE
+.ifdef RAMBUILD
+                bra     @add
+@40:            sta     RAMRDOFF        ; (40 columns: main memory)
                 sta     RAMWRTOFF
-                sta     (BAS2L),y
-                sta     RAMWRTON
-                plp
-                rts
-@aux:           pla
-                sta     (BAS2L),y
-                plp
+.else
+@40:
+.endif
+@add:           clc
+                adc     0,x
+                sta     SCP
+                lda     1,x
+                adc     #0
+                sta     SCP + 1
                 rts
         .popseg
-.endif
 XBRA    = $80
 
         .segment "LANGD1"
@@ -164,8 +168,7 @@ XBRA    = $80
 ; Tab $89 (the other control keys, ECTRL); $A0-$FE are characters to
 ; insert ('}' first goes to ECLOSE).  The handler for left arrow and
 ; Delete gets the key in A, to tell them apart.
-EDLOOP:         jsr     VTAB            ; (BASL is the cursor's row)
-                jsr     RDKEY
+EDLOOP:         jsr     EKEY            ; (BASL is the cursor's row)
                 cmp     #$95            ; right arrow
                 XB      XBEQ, EKRIGHT
                 cmp     #$8B            ; up arrow
@@ -192,9 +195,9 @@ EKEND:          jsr     EKDNX
 
         .segment "LANGD1B"
 
-; Insert a character, if there are fewer than EMAXW - 1 in the row (the
+; Insert a character, if there are fewer than EMAX - 1 in the row (the
 ; cursor may be after the last).
-; A is the key.  The test is that column EMAXW - 1 (38) is a space, with
+; A is the key.  The test is that column EMAX - 1 (38) is a space, with
 ; the cursor before column 39; if so, columns CH to 37 move right one,
 ; the character goes in column CH, and the cursor moves right (on into
 ; EKRIGHT).  Otherwise the row is wrapped (EWRAP), which comes back here,
@@ -204,9 +207,10 @@ EKEND:          jsr     EKDNX
 ; (return q would become returnq).  So the row counts as full; EWRAP
 ; moves the space with the text after the row's last break.
 EKINS:          tax                     ; X: the character
-                ldy     #EMAXW - 1
+                ldy     EMAX
+                dey
                 lda     CH
-                cmp     #EMAXW
+                cmp     EMAX
                 bcs     @full           ; (the cursor in column 39)
                 SLDA    BASL
                 cmp     #SP
@@ -223,9 +227,9 @@ EKINS:          tax                     ; X: the character
 @put:           txa                     ; (Y = CH)
                 SSTA    BASL
 ; Right arrow.
-; (Up to column EMAXW, one after the last a character can be in.)
+; (Up to column EMAX, one after the last a character can be in.)
 EKRIGHT:        lda     CH
-                cmp     #EMAXW
+                cmp     EMAX
                 bcs     EDLOOPB
                 inc     CH
 EDLOOPB:        XB      XBRA, EDLOOP    ; (in reach, back in LANGD1)
@@ -257,7 +261,7 @@ EKLEFT:         cmp     #$FF            ; C set for Delete, clear for left
                 sty     ER              ; Delete: columns CH+1 to 39 move
                 iny                     ; left one
                 sty     EF
-                lda     #EMAXW + 1
+                lda     WNDWDTH         ; (EMAX + 1)
                 sta     ELEND
                 ldx     CV
                 jsr     EMOVE
@@ -278,15 +282,6 @@ ENEWR2:         jsr     ENEWROW
 EBEEP:          jsr     BELL
                 bra     EDLOOPB
 
-; (BRK in the Monitor prints the PC with this, the disassembler's.)
-; The Monitor's BRK handler calls INSDS1 ($F882 before) to print the
-; address of the BRK, and patches.s points it here.  This one prints
-; only a Return, the address in hex and a '-' (PRYX2), with none of the
-; disassembler's work after it.
-        .export INSDS1
-INSDS1:         ldx     PCL
-                ldy     PCH
-                jmp     PRYX2
 
         .segment "LANGM5"
 
@@ -478,30 +473,15 @@ ENEWROW:        jsr     EROOM           ; (C set: no room for more rows)
 ; (A AND $18) + 0 or $80).
 ; (X is a screen character: '>' or '+' with the high bit, or SP.)
 ECLR:           jsr     BASCALC
-                ldy     #EMAXW
+                ldy     EMAX
                 lda     #SP
 @c:             SSTA    BASL           ; columns 39 down to 1
                 dey
                 bne     @c
                 txa
-.ifdef RAMBUILD
                 SSTA    BASL            ; column 0 (Y is 0)
-.else
-                sta     (BASL)          ; column 0
-.endif
                 rts
 
-; Before Return runs the entry (ERUNIT): if more than 20 of its rows are
-; on the screen, the first go above it (and stay on the screen), so that
-; the 3 rows a syntax error prints below the entry can't scroll any of it
-; off the top before EDERR finds it.
-EPRERUN:        lda     ELAST
-                sec
-                sbc     ETOPR
-                cmp     #20
-                bcc     ENWRTS          ; (an RTS)
-                jsr     EPUSHT
-                bra     EPRERUN
 
 ; A = screen row A, counted from the entry's first row (ENEXTL, EINDENT;
 ; the rows above the screen come first: EVROW).
@@ -509,7 +489,7 @@ EVOF:           sec
                 sbc     ETOPR
                 clc
                 adc     ENA
-ENWRTS:         rts                     ; (ENEWROW's and EPRERUN's too)
+ENWRTS:         rts                     ; (ENEWROW's too)
 
         .segment "LANG"
 
@@ -571,7 +551,10 @@ EINDENT:        stz     ETMP
 @open:          inc     ETMP
 ; A break for EWRAP, unless in column 38, the row's last (or Y $FF):
 ; nothing would come after it to move, and the row would still be full.
-@brk:           cpy     #EMAXW - 2
+@brk:           tya                     ; (column Y + 1)
+                inc     a
+                inc     a
+                cmp     EMAX
                 bcs     @code
                 sty     EWB
 @code:          iny                     ; outside a string
@@ -618,7 +601,7 @@ EINDENT:        stz     ETMP
 @col:           asl     a               ; (C clear: A was 0-127)
                 inc     a
                 sta     ETMP            ; 2 * depth + 1
-                lda     #EMAXW + 1      ; room: 39 - (ELEND - EF)
+                lda     WNDWDTH         ; room: 39 - (ELEND - EF)
                 adc     EF              ; (the SBC takes one more off,
                 sbc     ELEND           ; with C clear)
                 cmp     ETMP
@@ -656,12 +639,8 @@ EPRE:           dec     CV              ; (it printed nothing: ERUNIT)
                 beq     EPREOK          ; starts with '+'
                 txa
                 jsr     BASCALC
-.ifdef RAMBUILD
                 ldy     #0
                 SLDA    BASL
-.else
-                lda     (BASL)
-.endif
                 cmp     #'+' | $80
                 bne     @bad
                 dex
@@ -671,6 +650,8 @@ EPREBAD:        jsr     BELL            ; (the value stays printed, and a
                 jmp     LOOP            ; new prompt goes below it)
 EPREOK:         jmp     ENOMSG
 
+        .segment "LANG2"
+
 ; A = the room left on the row being printed: 255 less its length so far
 ; (CAPCOL, pkgs.s) while to.str or os.save takes the output (SAVCSW set),
 ; as to.val reads rows of up to 255; else 40 less the cursor's column,
@@ -678,10 +659,11 @@ EPREOK:         jmp     ENOMSG
 ; rows of a list (PRLIST, ops.s), a string (QSPLIT) and a function's code
 ; (MEASURE, listing.s) everywhere.  (CAPCOL wraps past 255, but a row that long
 ; can't be read back anyway.)  Uses X.
-; (40 - CH is ~(CH - 41), so both are an EOR #$FF at the end.)
-ROWROOM:        lda     CH
-                clc                     ; (CH - 41)
-                sbc     #40
+; (The width less CH, W - CH, is ~(CH - W - 1), so both are an EOR #$FF
+; at the end.)
+ROWROOM:        jsr     ECOL            ; (CH)
+                clc                     ; (CH - W - 1)
+                sbc     WNDWDTH
                 ldx     SAVCSW + 1
                 beq     @eor            ; the screen
                 lda     CAPCOL
@@ -707,7 +689,6 @@ QSPLIT:         ldx     SAL + 1         ; C set if SAL is 256 or more
                 clc                     ; measuring: no
 @rts:           rts
 
-        .segment "LANG2"
 
 ; The brackets, for EINDENT (EBRK): the closing ones (0-2), then the
 ; opening ones (3-5); then ',' and ';' (6-7), EWRAP's other breaks.
@@ -813,7 +794,7 @@ EJOIN:          bcc     EBEEPX          ; left arrow
                 clc                     ; (ER + its length must be at
                 adc     ELEND           ; most 39: C is clear, so this
                 sbc     EF              ; takes one more off)
-                cmp     #EMAXW
+                cmp     EMAX
                 bcs     EBEEPX
                 ldx     CV              ; from this row
                 jsr     EMOVE           ; (keeps X)
@@ -883,7 +864,7 @@ ESPLIT:         iny
 EWRAP:          phx                     ; (the key)
                 lda     CH              ; (and the cursor's column)
                 pha
-                lda     #EMAXW          ; the whole row
+                lda     EMAX            ; the whole row
                 sta     CH
                 jsr     EINDENT         ; EWB: its last break, or $FF
                 ldy     EWB
@@ -891,7 +872,8 @@ EWRAP:          phx                     ; (the key)
                 beq     @no             ; (none)
                 iny                     ; the text after it, to column 38
                 sty     CH
-                ldy     #EMAXW - 1
+                ldy     EMAX
+                dey
                 jsr     ESPLIT
                 bcs     @no             ; (no room for a row)
                 pla                     ; the cursor: in the text that
@@ -916,7 +898,7 @@ EWRAP:          phx                     ; (the key)
 
 ; Y = the last column of row BASL with a character, or 0 (with Z set).
 ; (Z is clear when one is found.)
-ELASTNS:        ldy     #EMAXW
+ELASTNS:        ldy     EMAX
 @l:             SLDA    BASL   
                 cmp     #SP
                 bne     @rts
@@ -945,26 +927,21 @@ EFIRST:         cpy     ELEND
 ; Move columns EF to ELEND - 1 of row X to row BASL, from column ER on,
 ; leaving spaces.  BASL is row X after; keeps X; C is set (EREIND relies
 ; on that).
-; (BAS2 = BASL + ER - EF first, so that (BAS2),Y is column ER of the
-; destination row for Y = EF, then BASL = row X.)  To the left it copies
-; from the first column, otherwise from the last, so that it can move
-; text within a row (but not by 0: that clears it).
-EMOVE:          lda     ER
-                sec
-                sbc     EF              ; (C clear: to the left)
-                ldy     #0
-                bcs     @pos
-                dey                     ; (Y: the high byte, $FF)
-@pos:           clc
-                adc     BASL
+; (BAS2 is the row it goes to, and EDLT = ER - EF: column Y of row X goes
+; to column Y + EDLT.)  To the left it copies from the first column,
+; otherwise from the last, so that it can move text within a row (but
+; not by 0: that clears it).
+EMOVE:          lda     BASL
                 sta     BAS2L
-                tya
-                adc     BASH
+                lda     BASH
                 sta     BAS2H
                 txa
-                jsr     BASCALC         ; (keeps Y)
-                tya
-                bne     @up
+                jsr     BASCALC
+                lda     ER
+                sec
+                sbc     EF
+                sta     EDLT
+                bcc     @up             ; (C clear: to the left)
                 ldy     ELEND           ; to the right: from the last
 @dn:            cpy     EF
                 beq     @rts
@@ -977,10 +954,18 @@ EMOVE:          lda     ER
                 jsr     @mv
                 iny
                 bra     @u
-@mv:            SLDA    BASL           ; column Y
-                SSTA    BAS2L   
+@mv:            SLDA    BASL            ; column Y
+                phy
+                pha
+                tya
+                clc
+                adc     EDLT
+                tay
+                pla
+                SSTA    BAS2L           ; to column Y + EDLT
+                ply
                 lda     #SP
-                SSTA    BASL   
+                SSTA    BASL
 @rts:           rts
 
 ; ---------------------------------------------------------------------------
@@ -988,16 +973,74 @@ EMOVE:          lda     ER
 ; its rows are above the screen's, and ENB below.  They are kept in the
 ; free memory above the heap, at HEAPNX: nothing allocates while an entry
 ; is edited, nor while it is parsed (which only checks it), and after
-; that they aren't needed.  Each is 40 bytes, the row as the screen
-; holds it (column 0's '>' or '+' too, and the high bits), so a pointer
-; to one reads like BASL does.  Row n above the screen is kept at HEAPNX
-; + 80 * n, and row n below at 40 bytes after that (EADDR); n < 120.
+; that they aren't needed.  Each is 40 bytes (80 in 80 columns: EMAX +
+; 1), the row's characters in order (column 0's '>' or '+' too, and the
+; high bits), so SLDA reads one as it reads the screen.  Row n above the
+; screen is kept at HEAPNX + 80 * n (160 in 80 columns), and row n
+; below at a row's bytes after that (EADDR); n < 120.
 ; Row n above is the entry's row n, counted from its first, and the
 ; screen's rows come after them (EVROW); the rows below are the nearest
 ; last.  ENB is 0 when the entry runs, since Return runs it only on its
 ; last row.
 
         .segment "LANG2"
+
+; Before Return runs the entry (ERUNIT): if more than 20 of its rows are
+; on the screen, the first go above it (and stay on the screen), so that
+; the 3 rows a syntax error prints below the entry can't scroll any of it
+; off the top before EDERR finds it.
+EPRERUN:        lda     ELAST
+                sec
+                sbc     ETOPR
+                cmp     #20
+                bcc     @rts
+                jsr     EPUSHT
+                bra     EPRERUN
+@rts:           rts
+
+; (BRK in the Monitor prints the PC with this, the disassembler's;
+; here for room.)
+; The Monitor's BRK handler calls INSDS1 ($F882 before) to print the
+; address of the BRK, and patches.s points it here.  This one prints
+; only a Return, the address in hex and a '-' (PRYX2), with none of the
+; disassembler's work after it.
+        .export INSDS1
+INSDS1:         ldx     PCL
+                ldy     PCH
+                jmp     PRYX2
+
+; A key for EDLOOP: RDKEY, with BASL the cursor's row, and the cursor's
+; column in CH before and after (ECOL).
+EKEY:           jsr     ECOL
+                jsr     VTAB
+                jsr     RDKEY
+                pha
+                jsr     ECOL
+                pla
+                rts
+
+; A = CH = the cursor's column, with Z set if it is 0.  In 80 columns
+; (80STORE on: con.text(80)) the firmware keeps the column as OURCH, and
+; leaves CH and OLDCH 0 after it prints or reads a key; a CH set since,
+; one that isn't OLDCH, is the column instead, as the firmware takes it
+; (its routines do the same first).  So here CH, OURCH and OLDCH all
+; become the column, and a CH set after this is taken unless it is the
+; same.  OURCV becomes CV, as its routines would make it if its mode
+; byte allowed (Reset sets it so that they don't).  Keeps X and Y.
+; (ERROR, ROWROOM, con.at and the prompt call this before reading CH.)
+ECOL:           bit     RD80COL
+                bpl     @ch
+                lda     CV
+                sta     OURCV
+                lda     CH
+                cmp     OLDCH
+                beq     @old
+                sta     OURCH
+@old:           lda     OURCH
+                sta     CH
+                sta     OLDCH
+@ch:            lda     CH
+                rts
 
 ; BASL = the entry's row A, counted from its first.  Uses X and BAS2.
 EVROW:          cmp     ENA
@@ -1013,7 +1056,8 @@ EVROW:          cmp     ENA
                 rts
 
 ; BAS2 = where row A above the screen (X = 0) or below it (X = 1) is
-; kept: HEAPNX + 40 * (2 * A + X).  It is in A (low) and Y (high) too.
+; kept: HEAPNX + (EMAX + 1) * (2 * A + X), a row being EMAX + 1 bytes
+; (40 or 80).  It is in A (low) and Y (high) too.
 ; Uses X.
 EADDR:          cpx     #1              ; (C = X)
                 rol     a
@@ -1023,8 +1067,8 @@ EADDR:          cpx     #1              ; (C = X)
                 inx
 @add:           dex
                 beq     @done
-                clc
-                adc     #EMAXW + 1
+                sec                     ; (+ EMAX + 1)
+                adc     EMAX
                 bcc     @add
                 iny
                 bra     @add
@@ -1044,7 +1088,7 @@ EROOM:          lda     ELAST           ; the rows: above and on the
                 bcs     ECHKR
                 ldx     #1
                 jsr     EADDR
-; C set if the 40 bytes at BAS2 aren't free heap: they must end on a page
+; C set if the row at BAS2 (40 or 80 bytes) isn't free heap: they must end on a page
 ; below HEAPLIM (where a memory block may start), and RESERVE below the
 ; value stack, as ALLOCH's would.  (By pages, to be simple.)  Y is BAS2H
 ; (EADDR leaves it so).
@@ -1074,7 +1118,7 @@ EPUSH:          jsr     BASCALC
                 plx
                 bcs     ECHKR
                 inc     ENA,x
-                ldy     #EMAXW          ; BASL to BAS2 (C stays clear)
+                ldy     EMAX            ; BASL to BAS2 (C stays clear)
 @c:             SLDA    BASL   
                 SSTA    BAS2L   
                 dey
@@ -1177,7 +1221,7 @@ ECPROW:         jsr     BASCALC         ; (keeps X and Y)
 ECPROWB:        jsr     BASCALC         ; BASL = row X
 ; Copy the 40 bytes at BAS2 to BASL.  (EPUSH has its own copy the other
 ; way.)
-ECOPY:          ldy     #EMAXW
+ECOPY:          ldy     EMAX
 @c:             SLDA    BAS2L   
                 SSTA    BASL   
                 dey

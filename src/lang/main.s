@@ -74,6 +74,7 @@ RESETTO         = WARM
 .endif
                 stz     SAVCSW + 1      ; (to.str isn't capturing output)
                 stz     ERUN            ; (nor is the editor running)
+                stz     E80             ; (con.text(): 40 columns)
                                         ; (EDITF may hold anything at
                                         ; power-on: harmless.  LOOP
                                         ; halves it twice before the
@@ -135,7 +136,11 @@ LOOP:           ldx     #$FF            ; drop whatever was on the 6502
                 jsr     ECHKA
                 bcc     @edit           ; (room)
                 jsr     COLLECT
-@edit:          jsr     EGETLN          ; edit an entry (edit.s), then
+@edit:          jsr     ECOL            ; (CH: the cursor's column)
+                ldx     WNDWDTH         ; (the editor's rows: as wide as
+                dex                     ; the window, 40 or 80, less 1)
+                stx     EMAX
+                jsr     EGETLN          ; edit an entry (edit.s), then
 ; check it as it is tokenized into CODEBUF, then evaluate it from the
 ; tokens.  PARSING is $81 for an entry from the editor.  (EGETLN only
 ; returns once the entry is to run: while it is being edited, Return
@@ -381,8 +386,8 @@ ERROR:          cld
                 phx                     ; (keep the error number)
                 jsr     NORMAL          ; (normal text; to.str may have
                                         ; been printing)
-                lda     CH              ; start a new row if the cursor
-                beq     @col0           ; isn't at its start
+                jsr     ECOL            ; start a new row if the cursor
+                beq     @col0           ; isn't at its start (CH)
                 jsr     CROUT
 @col0:          ldy     #MSGQ - MSGS    ; "?"
                 bit     PARSING         ; (not for to.val's string)

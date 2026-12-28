@@ -212,13 +212,15 @@ MSGBANNER = ERRBRK + 2                  ; "EDEN", at a cold start
 
 ; ---------------------------------------------------------------------------
 ; Temporaries for packed floats, and the language's variables in page 3
-; ($0340-$035D; $034A-$034C are free).
+; ($0340-$035D; $034B-$034C are free).
 TMPF2    = $6B                          ; a float, for math.pow
                                         ; (zero page, 4 bytes)
 SAVEV    = $0340                        ; string views saved by indexOf
                                         ; (SA to SBL, 8 bytes)
 SAVCSW   = $0348                        ; CSW while to.str captures output
                                         ; (high byte 0: not capturing)
+E80      = $034A                        ; bit 7: con.text's width is 80
+                                        ; (con.text() goes back to it)
 BBASE    = $034D                        ; parsing: the first of SCOPES's
                                         ; names that are in this block,
 SDEPTH   = $034E                        ; and how many blocks deep (at the

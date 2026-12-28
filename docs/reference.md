@@ -96,10 +96,11 @@ In the editor:
   wrapped anywhere else, as the end of a row can end a statement.) A space typed in
   the row's last column fills it too: the next character wraps the row, so that the
   space stays, between the words it separates.
-- The editor needs 40 columns. It keeps the entry's last row above the bottom of the
+- The editor works in 40 columns, or in 80 after `con.text(80)` (below), with rows as
+  wide as the screen. It keeps the entry's last row above the bottom of the
   screen, scrolling up as rows are added. An entry can be longer than the screen: the
   rows scrolled off it are kept in the free memory above the heap, 80 bytes for each
-  row on the screen or off it, up to 120 rows. With no room for another row, Return
+  row on the screen or off it (160 in 80 columns), up to 120 rows. With no room for another row, Return
   beeps.
 
 How the rows read:
@@ -212,7 +213,7 @@ write `({"a": 1})` to show a dict literal there.
 
 The same rules break every printed row that would be too long: at the prompt, by
 `con.print`, for Ctrl-E's editing, and in what `to.str` and `os.save` write. A row is 40
-columns on the screen, and 255 characters in `to.str`'s and `os.save`'s text, as
+columns on the screen (80 after `con.text(80)`), and 255 characters in `to.str`'s and `os.save`'s text, as
 `to.val` reads rows of up to 255. A list's or a dict's row breaks after a `,` when its
 next item (in a dict, the key and its value) doesn't fit on the row, onto a row indented
 two spaces for each bracket open; and then the `]` goes on a row of its own. A long
@@ -423,10 +424,11 @@ package doesn't have (`math.foo()`); either prints the name first, as for a vari
 | `con.print(a, b, …)` | prints each value with nothing between, then a Return; strings without quotes, anything else as the prompt prints it; gives null |
 | `con.write(a, b, …)` | the same without the Return |
 | `con.input()` | reads a line from the keyboard and gives it as a string (print a prompt first with `con.write`) |
-| `con.at(x, y)`, `con.at(x)` | moves the cursor to column `x` (0–39) of row `y` (0–23), or of its own row, for what is printed next (HTAB and VTAB, counting from 0); gives null. Either out of range is a bad quantity error, and the cursor stays put |
+| `con.at(x, y)`, `con.at(x)` | moves the cursor to column `x` (0–39, or 0–79 in 80 columns) of row `y` (0–23), or of its own row, for what is printed next (HTAB and VTAB, counting from 0); gives null. Either out of range is a bad quantity error, and the cursor stays put |
 | `con.at()` | where the cursor is, as a list `[x, y]` (POS, and the row too) |
 | `con.home()` | clears the screen, with the cursor at the top left (HOME); gives null |
-| `con.text()` | text on the whole screen, after graphics, with the cursor on the bottom row (TEXT); gives null |
+| `con.text()` | text on the whole screen, after graphics, with the cursor on the bottom row (TEXT); gives null. The text is as wide as `con.text(w)` set it last: 40 columns, unless it was 80 |
+| `con.text(w)` | text `w` columns wide, 40 or 80, on the whole screen, cleared, with the cursor at the top (TEXT, and PR#3 for 80, with the //e's 80-column firmware printing); gives null. Any other `w` is a bad quantity error. 80 columns needs an 80-column card in the //e's auxiliary slot (a //c and a IIgs have their own); graphics (`gr.lores`, `gr.show`) and Reset go back to 40 columns, and `con.text()` back to 80 (where text printed below the graphics, in 40 columns, comes back jumbled: `con.home()` clears it) |
 | `con.clreol()` | clears the cursor's row from the cursor to its end (the Monitor's CLREOL); the cursor stays where it is. Gives null. Extended Eden only |
 | `con.clreop()` | clears the screen from the cursor to its end: the rest of the cursor's row and every row below it (the Monitor's CLREOP, `CALL -958`); the cursor stays where it is. Gives null. Extended Eden only |
 | `con.get()` | waits for one key and gives it as a one-character string, without showing it or waiting for Return (GET). Return is `to.chr(13)`, the arrows 8, 21, 10 and 11, Delete 127; Ctrl-C stops the program, as it does anywhere |
@@ -610,7 +612,7 @@ they return. What else happens is the card's firmware's, as under PR# and IN#: a
 Super Serial Card in slot 2 echoes what it sends on the screen, and while
 `os.gets(2)` waits it takes keys typed at the keyboard as well as from the line.
 Slot 3 is the //e's 80-column firmware, which would take the screen from the editor,
-so it is a bad quantity error, as is 8 up. None has a fallback. Whole files by name are `os.readfile` and
+so it is a bad quantity error, as is 8 up (`con.text(80)` is 80 columns). None has a fallback. Whole files by name are `os.readfile` and
 `os.writefile`, as in Unix, where `read` and `write` take a descriptor; a name given to
 `os.read` or `os.write` is a type error.
 
@@ -819,9 +821,9 @@ there:
 
 | Where | Used | Free | What can go there |
 |---|---|---|---|
-| $D000–$F7FF | 9,958 | 282 | anything |
-| The internal $Cxxx ROM | 1,245 | 59 | the collector, and what `MCALL` switches it in for: methods and package functions |
-| The Monitor's and the disassembler's free blocks | 493 | 9 | small pieces at fixed addresses, mostly the editor |
+| $D000–$F7FF | 10,202 | 38 | anything |
+| The internal $Cxxx ROM | 1,237 | 67 | the collector, and what `MCALL` switches it in for: methods and package functions |
+| The Monitor's and the disassembler's free blocks | 477 | 25 | small pieces at fixed addresses, mostly the editor |
 
 Some features can't be cut without cutting the language:
 
@@ -866,7 +868,8 @@ These are the parts that could go, with the ROM they would free and what would b
 | `con.get` | 23 | $D000 | `hw.peek(49152)` and `hw.poke(49168, 0)` |
 | `hw.pdl` | 21 | $D000 | |
 | `con.home` | 15 | $D000 | `hw.call(64600)` |
-| `con.text` | 18 | $D000 | `hw.peek(49236)` and `hw.call(64313)` |
+| `con.text` (and 40 or 80 columns) | 62 | $D000 | `hw.peek(49236)` and `hw.call(64313)`, in 40 columns only |
+| The editor in 80 columns (`SLDA` and `SSTA`'s screen access, `ECOL`, and the row width `EMAX`) | ~180 | $D000 | 40 columns only |
 | `for` in list and dict literals | 78 | $D000 | `push` in a loop, or setting keys in a loop |
 | Classes (`"class"` in `d.f(x)`) | 74 | $D000 | `gr.hplot(g, …)` only; a dict's functions aren't passed the dict |
 | `hw` | 71 | $D000 | no way to reach the machine without EDEN.SYSTEM |

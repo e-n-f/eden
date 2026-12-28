@@ -287,11 +287,16 @@ ROMCALL:        sta     ROMIN
 
 ; Reset (SOFTEV): the //e switches ALTZP off and the language card to the
 ; ROM; switch them back, and 40-column video (gr.show's double hi-res),
-; and go to the prompt.
+; and go to the prompt.  (Reset itself turns 80STORE and 80VID off, so
+; con.text(80)'s text goes back to 40 columns.)
 ; The language runs with RAMRD and RAMWRT on: its data, the heap and
 ; the value stack are aux memory.  The screen is main memory's
 ; (80STORE is off, so that PAGE2 shows page 2): what uses it runs with
 ; main memory in (FWMAIN, SCREEN, SLOTW, and the editor's own, edit.s).
+; In 80-column text (con.text(80)) 80STORE is on, and its $0400-$07FF
+; is main or aux memory as PAGE2 says, whatever RAMRD and RAMWRT say:
+; aux memory's is the screen's even columns, and the language has
+; nothing else there.
 ; This code is in both main and aux memory (the loader puts it in both),
 ; so it runs whichever is read.
 RESETV:         sta     ALTZPON

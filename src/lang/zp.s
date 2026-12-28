@@ -35,7 +35,9 @@ INDEX   = $5E                           ; a pointer for the floating point
 ; ---------------------------------------------------------------------------
 ; Monitor locations.
 
-CH      = $24                           ; cursor column
+CH      = $24                           ; cursor column (0-79 in 80
+                                        ; columns: the firmware keeps it as
+                                        ; its own OURCH, and takes a change)
 CV      = $25                           ; the cursor's row
 INVFLG  = $32                           ; COUT1's mask: $FF normal, $3F
                                         ; inverse (con.inverse)
@@ -134,6 +136,17 @@ DHIRESON = $C05E                        ; (AN3 off) double hi-res
 DHIRESOFF = $C05F                       ; (AN3 on) single hi-res
 IOUDISON = $C07E                        ; (the //c's: $C05E-F are DHIRES)
 RD80VID = $C01F                         ; bit 7 set: 80-column video
+RD80COL = $C018                         ; bit 7 set: 80STORE on, which
+                                        ; 80-column text has (con.text(80))
+HIPAGE  = $C055                         ; page 2; with 80STORE, aux memory's
+                                        ; $0400-$07FF (LOWSCR: main's)
+WNDWDTH = $21                           ; the text window's width: 40, or
+                                        ; 80 with 80-column video
+MODE80  = $04FB                         ; the 80-column firmware's mode
+                                        ; byte (a screen hole)
+OURCH   = $057B                         ; and its cursor column, and the
+OLDCH   = $047B                         ; CH it last left (ECOL, edit.s),
+OURCV   = $05FB                         ; and its row
 FWIN    = MIRLO                         ; (RAMBUILD) EDEN.SYSTEM's DFWIN and
 FWOUT   = MIRLO + 3                     ; DFWOUT, for FWMAIN and FWBACK
                                         ; (ramio.s; dhgr.s)
@@ -226,6 +239,11 @@ NESTN   = $B2                           ; parsing: brackets open, and a bit
 NEST    = $B3                           ; for each (1: a block's {), 2 bytes
                                         ; (shifted in and out, newest in
                                         ; bit 0 of NEST: lex.s)
+EMAX    = $87                           ; the editor: a row's last column
+                                        ; (39, or 79 in 80 columns)
+EDLT    = $EA                           ; EMOVE: how far the text moves
+SCP     = $3C                           ; the editor's screen access (SCOL:
+                                        ; A1L-A1H, free while it edits)
 ETOPR   = $B5                           ; the editor (edit.s): its rows,
 ELAST   = $B6                           ; the first and the last;
 ELS     = $B7                           ; the next to run;
