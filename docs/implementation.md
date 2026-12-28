@@ -124,16 +124,16 @@ not. `src/lang/zp.s` has every address, with comments.
 | $0100–$01FF | The 6502 stack. `FOUT` builds a number's text at its bottom. Nesting stops with `too complex` well before it fills: with $40 left while running, $28 while parsing (`STKCHK`) |
 | $0200–$02FF | `IN`: the row being lexed, or a line `con.input` or `os.gets(slot)` reads (or keys `os.read(slot, n)` does), or what `to.str` captures |
 | $0340–$034E | `indexOf`'s saved views, `to.str`'s capture state, the parser's `BBASE` and `SDEPTH` ($034A–$034C are free) |
-| $0350–$0369 | `PKGRAM`: the six packages' tables, then `VSTOPH` and the hooks: `GCHOOK`, `PRHOOK`, `SIDXHK` (a string's `indexOf`), and the heap's for memory blocks, `HOLEHK` and `PLACEHK` (copied from the ROM by `COLD`, or put there by EDEN.SYSTEM) |
+| $0350–$036C | `PKGRAM`: the six packages' tables, then `VSTOPH` and the hooks: `GCHOOK`, `PRHOOK`, `SIDXHK` (a string's `indexOf`), `METHHK` (a list's or string's method `METHTAB` hasn't), and the heap's for memory blocks, `HOLEHK` and `PLACEHK` (copied from the ROM by `COLD`, or put there by EDEN.SYSTEM) |
 | $0400–$07FF | Text page 1: the screen, which is also the editor's text |
 | $0800–$0FFF | `CODEBUF`: the tokens of the entry being parsed and run (the limit on one entry; `to.val`'s code goes in the heap) |
 | $1000–$110F | The parser's tables: where each local's name is in the code (`SCOPES`) and where each nested function's names start (`FBASE`) |
 | $1110–$117F | Free in Eden; EDEN.SYSTEM keeps most of its variables there (`LOWV`), which its loader zeroes |
 | $1180–$11FF | The collector's variables |
 | $1200–$1EFF | The collector's mark stack: 1,664 object addresses |
-| $1F00–$BFFF | The heap, growing up from $1F00 (`HEAPLO`), and the value stack, growing down from `VSTOPH` × 256: $C000, or $9E00 with EDEN.SYSTEM, whose memory is $9E00–$BEFF. With EDEN.SYSTEM, memory blocks (a page `gr` draws on, or a file `os.bload` loaded) may be anywhere from $2000 up, and the heap goes round them |
+| $1F00–$BFFF | The heap, growing up from $1F00 (`HEAPLO`), and the value stack, growing down from `VSTOPH` × 256: $C000, or $9B00 with EDEN.SYSTEM, whose memory is $9B00–$BEFF. With EDEN.SYSTEM, memory blocks (a page `gr` draws on, or a file `os.bload` loaded) may be anywhere from $2000 up, and the heap goes round them |
 
-So the heap is about 40K in Eden and 31.75K in Extended Eden, less
+So the heap is about 40K in Eden and 31K in Extended Eden, less
 8K for each hi-res page `gr` has and about 1.25K for each open file
 (a one-shot function's too, while it runs). Aux
 memory (another 46K or so) would need the bank switched around the
@@ -480,6 +480,16 @@ in `R0`. A package function isn't a value: `con.print` without a call
 is an unknown name error. A string's `indexOf` is EDEN.SYSTEM's too, for room:
 `METHTAB` names `SIDXHK`, 3 bytes in `PKGRAM` that are a jump to the no
 method error until EDEN.SYSTEM puts a jump to its `SINDEXOF` there.
+A method `METHTAB` hasn't goes the same way, through `METHHK`: EDEN.SYSTEM's
+`METHX` looks for it in its own table, `METHTAB2`, laid out as `METHTAB`
+is (with `DMFIND`), for `toUpperCase`, `toLowerCase`, `repeat`,
+`padStart`, `padEnd` and `slice`. `METHX` tells a second miss, in its own
+table, from the first by where `DMFIND` stopped (below $C000: its own).
+`repeat`, `padStart` and `padEnd` make their strings with `MKREP`, which
+fills a new string of a given length by going round a view of another
+(the padding, then joined to the string with `CONCAT`, as `+` does);
+`slice` moves the view `SA` and copies it with `MKSTR`, and the case
+methods copy the string and change its letters in place.
 
 **The screen and keyboard** (`con.at`, `con.home`, `con.text`,
 `con.get`, `con.inverse`, `hw.pdl`) are the Monitor's: `CH` and `CV`
@@ -651,10 +661,10 @@ turns ld65's label file into equates), and `tools/prodos.py` makes a
 and the Eden code in `disk/`. ProDOS loads EDEN.SYSTEM at $2000 and runs
 it. It checks that the ROM's $E000 jumps to the `COLD` it was built with
 (otherwise it says so and quits), copies its resident part to
-$9E00–$BEFF, puts its own package tables in `PKGRAM` with `VSTOPH` $9E
+$9B00–$BEFF, puts its own package tables in `PKGRAM` with `VSTOPH` $9B
 (the value stack starts below its memory) and its hooks (below), and
 starts the language at `COLDOS`, which makes the heap, empty, over the
-loader. Its memory is its code ($9E00–$BEFF; `RUN` is the lowest page
+loader. Its memory is its code ($9B00–$BEFF; `RUN` is the lowest page
 it fits below) and most of its variables, at $1110–$117F (`LOWV`),
 which the loader zeroes; every file's buffer is in the heap (below).
 `os.cat` reads the directory a piece at a time (a block's links, an
@@ -800,6 +810,26 @@ own `hw.sleep`, which multiplies its argument by 100 and waits that
 many hundredths, each the Monitor's `WAIT` with A = 61 (10,184 cycles
 with the loop, 9.98 ms at the //e's 1.0205 MHz), checking for Ctrl-C
 (`CHKBRK`) between them.
+
+`hw.beep(f, s)` clicks the speaker (reading $C030) 2*f*s* times, a
+24-bit count, with a cycle-counted wait between: a fixed 45 cycles of
+loop (counting down, the click, a Ctrl-C check that costs the same
+whether or not a key is waiting) and `dex`/`dey` loops of 5*n* + 4*Y*
+cycles more. *n* has a fractional part, in 256ths, added up each half
+period; a carry costs 5 cycles more, so the average half period is
+exact to a fraction of a cycle and the pitch to about half a cent, from
+about 1.6 Hz (where *n* is 65,535) to 9,448 Hz (where it is 1). It is worked out in floating point
+from the //e's average clock, 1,020,484 Hz, with interrupts off and,
+on a IIgs (the Monitor's `IDROUT` at $FE1F clears C there), its speed
+register at $C036 set to 1 MHz meanwhile. The loop is all in one page,
+as a branch to another page would take a cycle more.
+
+**`con`**: EDEN.SYSTEM's table lists the ROM's functions, but its
+`con.get` (`CGETT`) takes a timeout. Without one it is the ROM's;
+with one it is `hw.sleep`'s loop, which, before each hundredth, looks
+at the keyboard and, with a key waiting, reads it with the ROM's
+`con.get`. `con.clreol` is the Monitor's `CLREOL` ($FC9C), which the
+//e's ROM sends to its 80-column firmware, as `con.home`'s `HOME` is.
 
 **`math`** (`math.s`): EDEN.SYSTEM's table lists the ROM's four
 functions and its own `abs`, `sin`, `cos`, `tan`, `atn`, `log`, `exp`,

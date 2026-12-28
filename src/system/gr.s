@@ -118,6 +118,8 @@ GRTAB:          .byte   4, "page", 1, 2
                 .word   GELL
                 .byte   4, "scrn", 2, 2
                 .word   GSCRN
+                .byte   5, "hscrn", 3, 3
+                .word   GHSCRN
                 .byte   3, "mix", 1, 1
                 .word   GMIX
                 .byte   0               ; (the end of the table)
@@ -397,6 +399,21 @@ GLINES:         lda     GNEXT           ; the next pair
                 bra     GLINES
 @done:          jsr     GKEEP
                 jmp     ENULL
+
+; gr.hscrn(g, x, y): whether the dot at (x, y) on g's page is on
+; (true) or off (false), whatever its colour, as xdraw would find it.
+; (g.hcolor is checked, as GCTX does, but doesn't count.)
+GHSCRN:         lda     #0              ; (hi-res, for HPOSN)
+                ldx     #1              ; (x, y)
+                jsr     GHI
+                jsr     HPOSN           ; (Y = the byte)
+                lda     HMASK
+                and     #$7F            ; (not the colour bit)
+                and     (HBASL),y
+                cmp     #1              ; (C: on)
+                lda     #C_FALSE        ; false, or (C_TRUE) true
+                adc     #0
+                jmp     ECONST
 
 ; A = draw's argument X, a byte, if the call gives it; otherwise g's
 ; field named at A, as GFIELD takes it, if g has one (so

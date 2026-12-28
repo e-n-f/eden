@@ -20,7 +20,7 @@ of `gr` or `math` beyond the ROM's, is an unknown name error.
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
 what to cut. The ROM language is about 12,000 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 65 bytes are free, in pieces (40 of them in
+ROM and the Monitor's free blocks; about 59 bytes are free, in pieces (34 of them in
 $D000–$F7FF). EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
@@ -168,7 +168,7 @@ add it, or what:
 
 A range and `join` stand in for slicing: `[for (let x in b, l) x]` is a list's
 elements from `b` on, and `[for (let i in b, e) s[i]].join()` a string's characters
-from `b` up to `e`.
+from `b` up to `e` (in Extended Eden, `s.slice(b, e)`).
 
 A dict literal may have a `for` too, whose body is a key and value:
 
@@ -376,6 +376,10 @@ that the rows read back as the same code; a long string in it is split as above.
 | `pop()` | list | removes and gives the last value; null if the list is empty |
 | `join()` | list | the elements one after another, as a string: a string as it is, anything else as `to.str` gives it (`["a", 1, [2]].join()` is `"a1[2]"`); `""` for an empty list |
 | `indexOf(v)` | list, string | the first position of `v`, or -1 (on a string, Extended Eden only) |
+| `slice(b, e)`, `slice(b)` | string | the characters from position `b` up to, not including, `e` (or to the end): `"Hello".slice(1, 3)` is `"el"`. Either counts from the end if negative (`"Hello".slice(-3)` is `"llo"`), and is kept within the string; `""` if `e` isn't after `b`. Extended Eden only |
+| `toUpperCase()`, `toLowerCase()` | string | a copy with `a`–`z` as capitals, or `A`–`Z` as small letters; anything else as it is. Extended Eden only |
+| `repeat(n)` | string | the string `n` times over: `"ab".repeat(3)` is `"ababab"`. A negative `n` is a bad quantity error, and over 65,535 characters a too long error. Extended Eden only |
+| `padStart(n, f)`, `padEnd(n, f)` | string | the string with copies of `f` before or after it to make it `n` long (the last copy cut short if need be): `"7".padStart(3, "0")` is `"007"`. `f` is `" "` if left out; the string itself if it is `n` long already, or longer, or `f` is `""`. Extended Eden only |
 
 Anything else, or a method on another type (`(5).length()`, a dict's `length()`), is a
 no method or type error.
@@ -386,7 +390,7 @@ no method or type error.
 |---|---|---|
 | integer, float | arithmetic `+ - * /`, unary `-`, comparison `< > <= >=`, `==`; as an index (if whole) | `.length()` and other methods |
 | integer | bitwise `& \| ^ ~` (signed) | bitwise on a float (a whole float in the integer range is already an integer) |
-| string | `+` joins two strings; `+=`; `< > <= >=` by character code; `==`; `s[i]` (a one-character string); `length()`, `indexOf()` (finds a substring; Extended Eden only); `for (c in s)` gives each character as a one-character string | `-`, `*` (no repeating), assigning `s[i] = …` (strings can't be changed) |
+| string | `+` joins two strings; `+=`; `< > <= >=` by character code; `==`; `s[i]` (a one-character string); `length()`, `indexOf()` (finds a substring), `slice()`, `toUpperCase()`, `toLowerCase()`, `repeat()`, `padStart()`, `padEnd()` (all but `length()` Extended Eden only); `for (c in s)` gives each character as a one-character string | `-`, `*` (`repeat()` repeats), assigning `s[i] = …` (strings can't be changed) |
 | list | `l[i]` and `l[i] = …`; `length()`, `push()`, `pop()`, `indexOf()`, `join()`; `for (x in l)` gives each value; `==` (same list only) | `+` (no joining), `<` and the other comparisons |
 | dict | `d[k]`, `d.k`, and assigning to either; `for (k in d)` gives each key, in the order added (removing one moves the last into its place); assigning null removes a key; `==` (same dict only); `d.f(x)` calls the function in field `f`, or its class's (`d.class.f(d, x)`) | methods such as `length()` |
 | boolean | `! && \|\|`, `c ? a : b`, conditions of `if` and `for`, `==` | arithmetic, comparison |
@@ -415,7 +419,9 @@ package doesn't have (`math.foo()`); either prints the name first, as for a vari
 | `con.at()` | where the cursor is, as a list `[x, y]` (POS, and the row too) |
 | `con.home()` | clears the screen, with the cursor at the top left (HOME); gives null |
 | `con.text()` | text on the whole screen, after graphics, with the cursor on the bottom row (TEXT); gives null |
+| `con.clreol()` | clears the cursor's row from the cursor to its end (the Monitor's CLREOL); the cursor stays where it is. Gives null. Extended Eden only |
 | `con.get()` | waits for one key and gives it as a one-character string, without showing it or waiting for Return (GET). Return is `to.chr(13)`, the arrows 8, 21, 10 and 11, Delete 127; Ctrl-C stops the program, as it does anywhere |
+| `con.get(t)` | as `con.get()`, but waits at most `t` seconds (0 to 655.35, to a hundredth) and gives null if no key comes: `con.get(0)` gives a key already typed, or null without waiting. A negative `t` is a bad quantity error. Extended Eden only |
 | `con.inverse(b)` | prints in inverse text from now on if `b` is true, normal if false (INVERSE, NORMAL); gives null. Every prompt and error message goes back to normal |
 | `gr.lores()`, `gr.color(c)`, `gr.plot(x, y, …)`, `gr.scrn(x, y)`, `gr.mix(b)` | lo-res graphics (GR, COLOR=, PLOT and lines, SCRN, and mixed or full screen): see "gr", under "Extended Eden", which has the rest of `gr` |
 | `os.new()` | forgets every global variable and goes straight back to the prompt, as BASIC's NEW: the rest of the entry isn't run, and what only the globals held is freed. The one `os` function without EDEN.SYSTEM (see "os", below) |
@@ -424,6 +430,7 @@ package doesn't have (`math.foo()`); either prints the name first, as for a vari
 | `hw.call(address)` | runs the machine code there (`JSR`); gives null |
 | `hw.pdl(n)` | paddle `n` (0–3), 0–255 (PDL). Read two paddles straight after each other and the second may be off: the timers need a moment to run down |
 | `hw.sleep(n)` | waits about `n` seconds, to a hundredth: `hw.sleep(0.5)` is half a second. `n` is 0 to 655.35; a negative `n` is a bad quantity error. Ctrl-C stops it, as it stops the program anywhere. Gives null. Extended Eden only |
+| `hw.beep(f, s)` | plays a tone of `f` hertz (about 1.6 to 9,448) for `s` seconds on the speaker, to within a fraction of a percent: `hw.beep(440, 0.5)` is half a second of A above middle C. A frequency out of range, a negative `s`, or 2^23 or more clicks (466 seconds at 9 kHz) is a bad quantity error. Interrupts are off meanwhile. Ctrl-C stops it. Gives null. Extended Eden only |
 | `to.str(x)` | `x` as the prompt would print it, so a string is quoted; functions are printed as their code. Of any length (up to 65,535 characters); a list's or dict's row is broken after a `,` once it is 128 long, so that `to.val` can read it back (see below) |
 | `to.str(x, plain)` | with `plain` true, a string `x` is itself, as `con.print` shows it, of any length: `"a" + to.str("b", true)` is `"ab"`. Anything else is as `to.str(x)` writes it, so a string in a list is still quoted. With `plain` false, as `to.str(x)`; neither is a type error |
 | `to.val(s)` | the value of the expression written in `s`, as `to.str` writes it: `to.val(to.str(x))` is a copy of `x`. `s` may have several rows, each ending with a Return (`to.chr(13)`); names in it are globals. A statement, or anything after the expression, is a syntax error. A function's copy has lost what it captured (see below). Extended Eden only |
@@ -476,10 +483,10 @@ of memory). When a new value doesn't fit, a garbage collector tidies the heap, w
 pause of about 2 seconds:
 
 - **Eden:** about 40K: $1F00 up to the value stack, which grows down from $C000.
-- **Extended Eden:** 31.75K: $1F00 up to the value stack, which grows down from $9E00,
+- **Extended Eden:** 31K: $1F00 up to the value stack, which grows down from $9B00,
   less any memory blocks (below), and about 1.25K for each open file (a file an `os`
   function opens and closes in one call too, while it runs). EDEN.SYSTEM takes
-  $9E00–$BEFF and ProDOS $BF00 up.
+  $9B00–$BEFF and ProDOS $BF00 up.
 
 **Memory blocks** (Extended Eden). A memory block is memory at a fixed address that a
 value stands for: a hi-res page from `gr.page`, or a file loaded by `os.bload`. It
@@ -698,6 +705,7 @@ Each function but `page`, `scrn` and the shapes gives null.
 | `gr.xoval(g, x, y, rx, ry)` | as `gr.hoval`, but each dot inverts the screen's, once |
 | `gr.draw(g, table, n)`, `gr.draw(g, table, n, x, y)`, `gr.draw(g, table, n, x, y, rot, scale)` | DRAW: shape `n` of a shape table at (x, y), or at `g`'s last point if they are left out (DRAW n, DRAW n AT x,y). The point where the shape ends, after its last move, becomes `g`'s last point, so shapes drawn one after another follow on. The table is Applesoft's (the number of shapes, a byte that isn't used, then each shape's offset from the table's start, 2 bytes, low first; each shape ends with a 0), as a string (`os.readfile(name)`, or built with `\x` escapes) or a memory block. `n` must be 1 to the number of shapes. `rot` 0–63 turns it (16 is a quarter turn clockwise; 0 if none), `scale` 1–255 (0 is 256); to give them, give x and y too (`g.x`, `g.y` for the last point). Left out, they are `g.rot` and `g.scale` if the context has them, so `g.rot = 16` and `g.scale = 2` last from one draw to the next (ROT= and SCALE=), or else 0 and 1. Gives Applesoft's collision count: the dots that were already that colour |
 | `gr.xdraw(…)` | XDRAW: the same, but each dot inverts the screen's, so drawing it twice at the same point removes it. Its collision count (Applesoft's) is the dots it turned on |
+| `gr.hscrn(g, x, y)` | whether the dot at (x, y) is on: true or false, whatever its colour (on is a dot a white line would light), so a program can test it without drawing |
 | `gr.lores()` | lo-res with four rows of text below, the graphics cleared to black (Applesoft's GR: `gr` itself is the package's name) |
 | `gr.color(c)` | the lo-res colour, 0–15 (COLOR=) |
 | `gr.plot(x, y, x2, y2, …)` | a lo-res block at (x, y), x 0–39 and y 0–47 (rows 40–47 are the text rows, in mixed mode), then lines to each point after it, in any direction, drawn as hi-res lines are (PLOT, and HLIN and VLIN for rows and columns) |
@@ -732,7 +740,7 @@ there:
 
 | Where | Used | Free | What can go there |
 |---|---|---|---|
-| $D000–$F7FF | 10,172 | 68 | anything |
+| $D000–$F7FF | 10,206 | 34 | anything |
 | The internal $Cxxx ROM | 1,286 | 18 | the collector, and what `MCALL` switches it in for: methods and package functions |
 | The Monitor's and the disassembler's free blocks | 495 | 7 | small pieces at fixed addresses, mostly the editor |
 

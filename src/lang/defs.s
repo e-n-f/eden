@@ -248,13 +248,18 @@ HOLEHK   = PKGRAM + 20                  ; ALLOCH's, when an object doesn't
                                         ; file's HOLEHK, which steps the
                                         ; heap over the memory block there
                                         ; and clears C (try again)
-PLACEHK  = PKGRAM + 23                  ; the collector's, for each object
+METHHK   = PKGRAM + 23                  ; DOMCALL's, for a method METHTAB
+                                        ; hasn't (3 bytes: a JMP to the
+                                        ; no method error, or to the
+                                        ; .system file's METHX, which
+                                        ; looks in its own table)
+PLACEHK  = PKGRAM + 26                  ; the collector's, for each object
                                         ; before it is placed (UNTHR, gc.s):
                                         ; an RTS, or a JMP to the .system
                                         ; file's PLACE, which moves GF past
                                         ; memory blocks the object doesn't
                                         ; fit below
-PKGRAMEND = PKGRAM + 26
+PKGRAMEND = PKGRAM + 29
 ; to.str's state, after PKGRAM: the row's length so far (up to 255).
 ; It counts its characters in CNT (zp.s), and where the next goes, CAPP,
 ; is A4L (zp.s): only the collector and MOVE use it, and neither runs
