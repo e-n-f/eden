@@ -43,6 +43,7 @@
         THUNK   ARGSERR
         THUNK   BRKERR
         THUNK   BYTER0
+        THUNK   CGET
         THUNK   CHKBRK
         THUNK   COLLECT
         THUNK   DIVIDE

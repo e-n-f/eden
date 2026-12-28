@@ -57,6 +57,9 @@ IN      = $0200                         ; GETLN's input buffer: the row
 ; FW_name is always the routine's own address.
 FWT     = $BC00                         ; (RAMBUILD) the trampolines (ram.cfg's
                                         ; MAIN)
+MIRLO   = $B000                         ; (RAMBUILD) EDEN.SYSTEM's MIRROR, in
+                                        ; both memories, up to FWT
+                                        ; (systemram.cfg)
 FWSTEP  = 13                            ; (each one's length: ramio.s)
 .macro  FWENTRY name, addr, num
         .ident(.concat("FW_", .string(name))) = addr

@@ -248,7 +248,8 @@ PRJOIN:         jsr     R0STR
 ; or os.f is an unknown method.  Then
 ; VSTOPH's starting value, $C0 (the value stack ends at $C000), and the
 ; hooks' (defs.s): COLLECT ends in an RTS, PRVAL prints anything else as
-; a function, s.indexOf is an unknown method, and with no memory blocks
+; a function, s.indexOf and any method METHTAB hasn't are no method
+; errors (SIDXHK, METHHK), and with no memory blocks
 ; there is nothing for the heap to step over: HOLEHK and PLACEHK are
 ; code in page 3 that does nothing (an object that doesn't fit below
 ; HEAPLIM, $FF, doesn't fit at all).
@@ -259,6 +260,7 @@ PKGTABS:        .word   GRTABR, OSTABR, MATHTAB, TOTAB, HWTAB, CONTAB ; C_GR …
                 sec                     ; (HOLEHK: it doesn't fit)
                 rts
                 .byte   0
+                jmp     NOMETH          ; (METHHK)
                 rts                     ; (PLACEHK)
                 .byte   0, 0
 PKGEND:
@@ -630,12 +632,14 @@ STRR0:          jsr     R0STR
 ; ROMs.)  ERROR switches the internal ROM out too.  DOMCALL (lists.s)
 ; calls this.
 .ifdef RAMBUILD
-; (RAMBUILD: a handler from $0400 to $BFFF is EDEN.SYSTEM's, in main
-; memory: it runs with main memory switched in, ramio.s.  Page 3's,
+; (RAMBUILD: a handler from $0400 up to MIRLO is EDEN.SYSTEM's, in main
+; memory: it runs with main memory switched in, ramio.s.  One in MIRROR
+; (MIRLO up: the string methods) runs with aux memory in, as the
+; language's own do.  Page 3's,
 ; SIDXHK, goes to EDEN.SYSTEM's code in both memories.)
 MCALL:          lda     MH + 1
-                cmp     #$C0
-                bcs     MHJMP           ; (the language's own)
+                cmp     #>MIRLO
+                bcs     MHJMP           ; (the language's own, or MIRROR's)
                 cmp     #>SIDXHK + 1
                 bcc     MHJMP           ; (page 3: SIDXHK)
                 jsr     TOMAIN

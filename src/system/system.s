@@ -128,10 +128,10 @@ RP      = $8C                           ; a run or a gap (or XCOPY's
 .endif                                  ; language)
 
 .ifdef RAMBUILD
-RUN     = $9A00
-RUNEND  = $B400                         ; (MIRROR's memory, systemx.cfg)
+RUN     = $9400
+RUNEND  = MIRLO                         ; (MIRROR's memory, systemram.cfg)
 .else
-RUN     = $9E00
+RUN     = $9900
 RUNEND  = $BF00                         ; (ProDOS's global page)
 .endif
                 .assert <IN = 0, error, "IN"
@@ -314,8 +314,9 @@ WRONGMSG:       .byte   $0D, "EDEN.SYSTEM WAS BUILT FOR ANOTHER ROM", $0D, 0
 .endif
 
 ; For PKGRAM (defs.s): the tables, gr to con, then the value stack's top,
-; and the hooks: the collector's and printer's, s.indexOf's, and the
-; heap's, for stepping over memory blocks (STEPBLK and PLACE).
+; and the hooks: the collector's and printer's, s.indexOf's, the heap's,
+; for stepping over memory blocks (STEPBLK and PLACE), and the string
+; methods' (METHX).
 ; (The order is that of the packages' constants, C_GR to C_CON; hw and
 ; con are the ROM's own tables, and to is the ROM's with to.val.  The value stack's top is RUN's
 ; page: everything from RUN up is this file's or ProDOS's.)
@@ -324,21 +325,24 @@ WRONGMSG:       .byte   $0D, "EDEN.SYSTEM WAS BUILT FOR ANOTHER ROM", $0D, 0
 ; hooks go to main memory (auxcalls.s).  The blocks are never in the
 ; heap, so the heap's hooks are the ROM's.)
                 .import __MIRFLT_RUN__
-PKGINIT:        .word   GRTAB, OSTAB, MATHTAB2, TOTAB2, HWTAB2, CONTAB
+                .assert __MIRFLT_RUN__ = MIRLO, error, "MIRLO"
+PKGINIT:        .word   GRTAB, OSTAB, MATHTAB2, TOTAB2, HWTAB2, CONTAB2
                 .byte   >__MIRFLT_RUN__
                 .word   MHOOK, PHOOK
                 jmp     SINDEXOF
                 sec                     ; (HOLEHK: it doesn't fit)
                 rts
                 .byte   0
+                jmp     METHX           ; (METHHK: in MIRROR)
                 rts                     ; (PLACEHK)
                 .byte   0, 0
 .else
-PKGINIT:        .word   GRTAB, OSTAB, MATHTAB2, TOTAB2, HWTAB2, CONTAB
+PKGINIT:        .word   GRTAB, OSTAB, MATHTAB2, TOTAB2, HWTAB2, CONTAB2
                 .byte   >RUN
                 .word   MEMHOOK, PRMEM
                 jmp     SINDEXOF
                 jmp     STEPBLK
+                jmp     METHX
                 jmp     PLACE
 .endif
 PKGLEN          = * - PKGINIT
@@ -383,6 +387,8 @@ OSTAB:          .byte   4, "read", 1, 3
                 .word   OADDR
                 .byte   6, "length", 1, 1
                 .word   OLENGTH
+                .byte   4, "copy", 3, 5
+                .word   OCOPY
                 .byte   6, "delete", 1, 2
                 .word   ODELETE
                 .byte   3, "cat", 0, 1
@@ -764,6 +770,172 @@ OLENGTH:        ldy     #2              ; (RL)
                 lda     RS,y
                 ldx     RS + 1,y
                 jmp     SETINT
+
+; A = (PTR1),Y, src's byte, for os.copy.  (RAMBUILD: with CPAUX
+; nonzero, src is a string, in the heap, aux memory: read through CPRD,
+; in MIRROR.)
+.macro  CPLDA
+.ifdef RAMBUILD
+                jsr     CPRD
+.else
+                lda     (PTR1),y
+.endif
+.endmacro
+.ifdef RAMBUILD
+        MIRROR_ON
+CPRD:           bit     CPAUX
+                bpl     @main           ; (CPAUX: 0 or $FF)
+                sta     RAMRDON
+                lda     (PTR1),y
+                sta     RAMRDOFF
+                rts
+@main:          lda     (PTR1),y
+                rts
+        MIRROR_OFF
+.endif
+
+; os.copy(b, at, src), os.copy(b, at, src, from),
+; os.copy(b, at, src, from, n): copies n bytes of src, a block or a
+; string, from its position from (0 if not given), into block b at its
+; position at (n: all of src from from, if not given).  Both must be
+; wholly inside b and src: a bad quantity error if not (a negative one
+; too), and nothing is copied.  The two may overlap (b and src the same
+; block): the bytes are copied backwards if b's part is above src's, so
+; each is copied before it is written over.  Gives null.  Nothing here
+; allocates, so the raw pointers (RS, PTR1, PTR2) stay good.
+OCOPY:          lda     #0
+                jsr     MEMARG          ; RS, RL = b's: to CPB, CPBL
+                ldx     #3
+@b:             lda     RS,x
+                sta     CPB,x
+                dex
+                bpl     @b
+                lda     #2
+                jsr     ARGBYTES        ; RS, RL = src's
+.ifdef RAMBUILD
+                lda     RWAUX           ; (a string: in the heap, aux
+                stz     RWAUX           ; memory, CPRD)
+                sta     CPAUX
+.endif
+                lda     #3              ; CNT = from (0 if not given)
+                jsr     @arg0
+                clc                     ; PTR1 = src + from
+                lda     RS
+                adc     CNT
+                sta     PTR1
+                lda     RS + 1
+                adc     CNT + 1
+                sta     PTR1 + 1
+                ldx     #<RL            ; RL = RL - from: what is left
+                jsr     @less           ; (from past the end: an error)
+                lda     #4              ; CNT = n (or all that is left)
+                ldx     RL
+                ldy     RL + 1
+                jsr     @arg
+                ldx     #<RL            ; n fits in what is left?
+                jsr     @less
+                ldx     #3              ; (CNT = n, while RS = at)
+@save:          lda     CNT,x
+                pha
+                dex
+                bpl     @save
+                lda     #1              ; CNT = at
+                jsr     @arg0
+                clc                     ; PTR2 = b + at
+                lda     CPB
+                adc     CNT
+                sta     PTR2
+                lda     CPB + 1
+                adc     CNT + 1
+                sta     PTR2 + 1
+                ldx     #<CPBL          ; CPBL = what is left of b from at
+                jsr     @less
+                ldx     #0
+@rest:          pla
+                sta     CNT,x
+                inx
+                cpx     #4
+                bcc     @rest
+                ldx     #<CPBL          ; n fits there?
+                jsr     @less
+                lda     PTR1            ; backwards if PTR2 > PTR1
+                cmp     PTR2
+                lda     PTR1 + 1
+                sbc     PTR2 + 1
+                bcc     @back
+                ldy     #0              ; forwards: whole pages, then the
+                ldx     CNT + 1         ; rest
+                beq     @fpart
+@fpage:         CPLDA
+                sta     (PTR2),y
+                iny
+                bne     @fpage
+                inc     PTR1 + 1
+                inc     PTR2 + 1
+                dex
+                bne     @fpage
+@fpart:         ldx     CNT
+                beq     @done
+@fbyte:         CPLDA
+                sta     (PTR2),y
+                iny
+                dex
+                bne     @fbyte
+@done:          jmp     ENULL
+@back:          clc                     ; backwards: the part page last
+                lda     PTR1 + 1        ; (from the page after the whole
+                adc     CNT + 1         ; pages), then each whole page
+                sta     PTR1 + 1
+                clc
+                lda     PTR2 + 1
+                adc     CNT + 1
+                sta     PTR2 + 1
+                ldy     CNT
+                beq     @bpages
+@bbyte:         dey
+                CPLDA
+                sta     (PTR2),y
+                tya
+                bne     @bbyte
+@bpages:        ldx     CNT + 1
+                beq     @done
+@bpage:         dec     PTR1 + 1
+                dec     PTR2 + 1
+@bb:            dey                     ; (Y is 0: 255 down to 0)
+                CPLDA
+                sta     (PTR2),y
+                tya
+                bne     @bb
+                dex
+                bne     @bpage
+                bra     @done
+; CNT = argument A, an integer from 0 to 65,535: a bad quantity error
+; if it is negative.  If it isn't given, X, Y (@arg0: 0).
+@arg0:          ldx     #0
+                ldy     #0
+@arg:           cmp     NARGS
+                bcs     @set            ; (not given)
+                jsr     SARGINT
+                bit     R1
+                bmi     @fce
+                ldx     R1 + 1
+                ldy     R1 + 2
+@set:           stx     CNT
+                sty     CNT + 1
+                rts
+; The two bytes at $1100 + X (RL or CPBL) -= CNT: a bad quantity error
+; if CNT is more.
+                .assert >RL = $11 && >CPBL = $11 && >(CPBL + 1) = $11, error, "@less"
+@less:          sec
+                lda     $1100,x
+                sbc     CNT
+                sta     $1100,x
+                lda     $1101,x
+                sbc     CNT + 1
+                sta     $1101,x
+                bcc     @fce
+                rts
+@fce:           jmp     FCERR
 
 ; Read RL bytes of the open file to RS.  C set, with ProDOS error A, if
 ; it can't.  (None: nothing to read, and C clear.)
@@ -1572,8 +1744,67 @@ HWTAB2:         .byte   4, "peek", 1, 1
                 .word   HPDL
                 .byte   5, "sleep", 1, 1
                 .word   HSLEEP
+                .byte   4, "beep", 2, 2
+                .word   HBEEP
+                .byte   6, "button", 1, 1
+                .word   HBUTTON
                 .byte   0
         MIRROR_OFF
+
+; con's table: the ROM's (CONTAB, pkgs.s), but get, which may have a
+; timeout here (CGETT), and clreol and clreop.
+; (RAMBUILD: in MIRROR, as the other tables, with the language's
+; handlers by their own names, L_.)
+        MIRROR_ON
+.ifdef RAMBUILD
+CPRINT  = L_CPRINT
+CWRITE  = L_CWRITE
+CINPUT  = L_CINPUT
+CAT     = L_CAT
+CHOME   = L_CHOME
+CINV    = L_CINV
+CTEXT   = L_CTEXT
+.endif
+CONTAB2:        .byte   5, "print", 0, 255
+                .word   CPRINT
+                .byte   5, "write", 0, 255
+                .word   CWRITE
+                .byte   5, "input", 0, 0
+                .word   CINPUT
+                .byte   2, "at", 0, 2
+                .word   CAT
+                .byte   4, "home", 0, 0
+                .word   CHOME
+                .byte   3, "get", 0, 1
+                .word   CGETT
+                .byte   7, "inverse", 1, 1
+                .word   CINV
+                .byte   4, "text", 0, 0
+                .word   CTEXT
+                .byte   6, "clreol", 0, 0
+                .word   CCLREOL
+                .byte   6, "clreop", 0, 0
+                .word   CCLREOP
+                .byte   0
+        MIRROR_OFF
+
+; con.clreol(): clears the row from the cursor to its end (the Monitor's
+; CLREOL); the cursor stays.  Gives null.
+CLREOL  = $FC9C
+.ifdef RAMBUILD
+CCLREOL:        sta     ROMIN           ; (no trampoline: the Monitor's,
+                jsr     CLREOL          ; with the ROM in)
+                sta     LCBANK1
+.else
+CCLREOL:        jsr     CLREOL
+.endif
+                jmp     ENULL
+; con.clreop(): clears the screen from the cursor to its end: the rest
+; of the row, and every row below it (the Monitor's CLREOP, CALL -958);
+; the cursor stays.  Gives null.
+; (CLREOP: zp.s)
+CCLREOP:        jsr     CLREOP
+                jmp     ENULL
 
 ; hw.sleep(n): wait about n seconds, to a hundredth (n 0 to 655.35; a
 ; negative n is an illegal quantity error, and a bigger one a type error,
@@ -1582,14 +1813,24 @@ HWTAB2:         .byte   4, "peek", 1, 1
 ; / 2 = 10,139 cycles, and the loop's 45 or so: 10,184 cycles, 9.98 ms
 ; at the //e's 1.0205 MHz (on average, with its long cycles).
 ; (WAIT: the Monitor's delay, zp.s)
-HSLEEP:         jsr     NUMARG          ; FAC = n
+; (HWAIT: the same for con.get(t), CGETT, with C set: a key waiting
+; ends it, read by the ROM's con.get, CGET, which gives it.  The key is
+; looked for before each hundredth, so con.get(0) looks once.)
+HSLEEP:         clc
+HWAIT:          ror     HKEYQ           ; (bit 7: a key ends it)
+                jsr     NUMARG          ; FAC = n
                 lda     M1
                 bmi     @fcerr          ; (negative)
                 lda     #<HUNDRED
                 jsr     FMULA
                 jsr     FAC2VAL         ; R0 = 100 n
                 jsr     GINTR0          ; floored: hundredths, in R0 + 1
-@loop:          lda     R0 + 1          ; and R0 + 2: one fewer, or done
+@loop:          bit     HKEYQ           ; con.get, with a key waiting?
+                bpl     @n
+                bit     KBD
+                bpl     @n
+                jmp     CGET            ; (R0 = it)
+@n:             lda     R0 + 1          ; and R0 + 2: one fewer, or done
                 bne     @low
                 lda     R0 + 2
                 beq     @done
@@ -1601,6 +1842,160 @@ HSLEEP:         jsr     NUMARG          ; FAC = n
                 bra     @loop
 @done:          jmp     ENULL
 @fcerr:         jmp     FCERR
+HKEYQ:          .byte   0               ; (HWAIT's: bit 7, con.get)
+
+; con.get(t): as the ROM's con.get (CGET), but given t, it waits at most
+; t seconds (0 to 655.35, to a hundredth, as hw.sleep) for a key, and
+; gives null if none comes; con.get(0) only looks.  Ctrl-C stops it.
+CGETT:          lda     NARGS
+                bne     @t
+                jmp     CGET            ; (no timeout)
+@t:             sec
+                bra     HWAIT
+
+; hw.beep(f, s): a tone of f hertz (about 1.6 to 9448) for s seconds (0 or
+; more), on the speaker.  Gives null.  Ctrl-C stops it.
+; Each half period reads SPKR (a click), then waits: X and Y count 5n
+; cycles in all, n = 256 (Y - 1) + X (X 0 is 256), and 4 more for each
+; time round the Y loop after the first.  With the rest of the loop
+; (45 cycles), a half period is 5n + 4Y + 45, and 5 more when BA, which
+; gains BF (n's fraction, in 256ths) each time, carries.  So on average
+; it is 5x + 4Y + 45 cycles, x = n + BF / 256, which is
+; CLK / 2f at the //e's average clock, CLK = 1,020,484 Hz: x is
+; CLK / 10f - 9.8 - 0.8 (Y - 1) (BEEPK, BEEPC and MFOUR5, math.s; the
+; Y loop's part is taken off once Y is known).  The number of half
+; periods, 2fs, is counted down in BN.  (n first, as s's argument is
+; got into R1.)  Interrupts are off meanwhile,
+; and a IIgs runs at 1 MHz (its CYAREG's bit 7 clear), as its ID routine,
+; IDROUT, tells it from a //e or //c.
+BN      = M1                            ; the half periods left (3 bytes,
+                                        ; high first, as TOINT leaves them)
+BX      = R2                            ; n, low (X)
+BY      = R2 + 1                        ; Y
+BF      = R2 + 2                        ; n's fraction, in 256ths
+BA      = R0                            ; the fractions, added up
+SPKR    = $C030                         ; (reading it clicks the speaker)
+CYAREG  = $C036                         ; the IIgs's speed: bit 7 fast
+IDROUT  = $FE1F                         ; the Monitor's: an RTS, but a
+                                        ; IIgs's clears C
+HBEEP:          jsr     NUMARG          ; FAC = f
+                lda     X1
+                beq     @fcerr          ; (0)
+                lda     M1
+                bmi     @fcerr          ; (negative)
+                jsr     STFX            ; FX = f
+                lda     #<BEEPK
+                jsr     FDIVA
+                lda     #<BEEPC
+                jsr     FADDA           ; x, for Y = 1
+                jsr     STFT            ; (FT = it)
+                jsr     @steps
+                ldx     BY              ; Y - 1 (BY 0: 256)
+                dex
+                beq     @s
+                stx     IV + 1          ; FAC = Y - 1
+                stz     IV
+                stz     IV + 2
+                ldx     #IV
+                jsr     INT2FAC
+                lda     #<MFOUR5
+                jsr     FMULA
+                lda     #<FT
+                jsr     FADDA           ; x - 0.8 (Y - 1)
+                jsr     @steps
+@s:             jsr     ARG1FAC         ; FAC = s
+                lda     M1
+                bmi     @fcerr          ; (negative)
+                jsr     FMULFX
+                inc     X1              ; 2fs, the half periods (its
+                beq     @fcerr          ; exponent + 1: too big at 0)
+                jsr     TOINT           ; (a whole number, 24 bits, in M1:
+                bcc     @go             ; BN)
+                lda     X1              ; under 1/2: none
+                bmi     @fcerr          ; (2^23 or more: too long)
+                jmp     ENULL
+@fcerr:         jmp     FCERR
+@go:            php
+                sei
+.ifdef RAMBUILD
+                sta     ROMIN           ; (the Monitor's, with the ROM in)
+.endif
+                sec                     ; a IIgs?
+                jsr     IDROUT
+.ifdef RAMBUILD
+                sta     LCBANK1         ; (C is kept)
+.endif
+                ror     BGSQ            ; (bit 7 clear if so)
+                bmi     @half
+                lda     CYAREG          ; 1 MHz
+                sta     BSPD
+                and     #$7F
+                sta     CYAREG
+; A half period: 45 cycles, and the wait, X and Y (and 5 more when the
+; fractions carry).  (Each 256th time, BN's low byte is 0, and the borrow
+; takes 10 cycles more.)
+@half:          lda     BN + 2          ; 3   BN = 0: the end
+                bne     @lo             ; 3
+                lda     BN + 1
+                bne     @mid
+                lda     BN
+                beq     @end
+                dec     BN
+@mid:           dec     BN + 1
+@lo:            dec     BN + 2          ; 5
+                lda     SPKR            ; 4   a click
+                lda     KBD             ; 4   Ctrl-C?
+                cmp     #$83            ; 2
+                beq     @brk            ; 2
+                clc                     ; 2   the fractions
+                lda     BA              ; 3
+                adc     BF              ; 3
+                sta     BA              ; 3
+                bcc     @wait           ; 3   (2 and 6: 5 more)
+                nop
+                nop
+                nop
+@wait:          ldx     BX              ; 3
+                ldy     BY              ; 3
+@d:             dex                     ; 5 X - 1, and 5 for each 256
+                bne     @d              ; more, 5 more for each 256 more
+                dey                     ; with Y, then 4 for each Y but
+                bne     @d              ; the last
+                bra     @half           ; 3
+; (A branch to another page takes a cycle more: none may.)
+                .assert >@half = >*, error, "hw.beep's loop crosses a page"
+@brk:           sta     KBDSTRB         ; (take the Ctrl-C)
+                jsr     @undo
+                plp                     ; (interrupts as they were)
+                jmp     BRKERR
+@end:           jsr     @undo
+                plp
+                jmp     ENULL
+@undo:          bit     BGSQ            ; the IIgs's speed back
+                bmi     @1
+                lda     BSPD
+                sta     CYAREG
+@1:             rts
+; n (BX, BY) and BF from the FAC, x: n 1 to 65535.
+@steps:         jsr     TOINT
+                bcs     @fce2
+                lda     M1
+                bne     @fce2          ; (65536 or more, or negative)
+                lda     M1 + 2
+                sta     BX
+                cmp     #1              ; (C set if not 0)
+                lda     M1 + 1
+                adc     #0              ; Y: the high byte, + 1 if the
+                bne     @y              ; low one isn't 0 (65535: 0, which
+                bcc     @fce2          ; is 256; n = 0: too high)
+@y:             sta     BY
+                lda     FE              ; (the fraction's top byte)
+                sta     BF
+                stz     BA
+                rts
+@fce2:         jmp     FCERR
+BGSQ:           .byte   0               ; (bit 7 clear: a IIgs)
+BSPD:           .byte   0               ; (its speed, before)
 
 ; to.val(s) (here, not in the ROM, for room): the value of the expression
 ; written in s, which may take
@@ -2956,36 +3351,76 @@ MEMARG:         jsr     ARGR0
                 bcs     MTYPE
                 beq     MTYPE
                 rts
+; R1 = argument A (SARGINT0: the first), which must be an integer: a
+; type error if not.  (Its tag, R1, is 0, or $FF if it is negative.)
+SARGINT0:       lda     #0
+SARGINT:        jsr     GETARG
+                lda     R1
+                jsr     ISINT
+                bcs     MTYPE
+                rts
 MTYPE:          jmp     TYPERR
 
-; s.indexOf(t), through SIDXHK (defs.s; the ROM's METHTAB names it):
-; where t first appears in s, or -1.  A type error if t
-; isn't a string.  At each position of s (the view SA), the next SBL
-; characters are compared with t (SB), saving both views in SAVEV
-; around STRCMP, which uses them up.
+; The string methods (s.indexOf, and METHTAB2's, through METHX).
 ; (RAMBUILD: in MIRROR, and run with aux memory in, as the language's
-; own code is: so the language's routines by their own names, L_.)
+; own code is, MCALL running a handler from MIRLO up there: so the
+; language's routines by their own names, L_, and a copy of SARGINT.)
         MIRROR_ON
-.proc   SINDEXOF
 .ifdef RAMBUILD
+.scope  STRM
 GETARG0 = L_GETARG0
+GETARG  = L_GETARG
 VIEW    = L_VIEW
 STRCMP  = L_STRCMP
 GETCH   = L_GETCH
 MINUS1  = L_MINUS1
 RETIDX  = L_RETIDX
 TYPERR  = L_TYPERR
+DMFIND  = L_DMFIND
+NOMETH  = L_NOMETH
+MKSTR   = L_MKSTR
+VIEWR0  = L_VIEWR0
+VIEWR1B = L_VIEWR1B
+FCERR   = L_FCERR
+LONGERR = L_LONGERR
+NEWSTR  = L_NEWSTR
+SETR0   = L_SETR0
+IVTOR0  = L_IVTOR0
+STRARG  = L_STRARG
+CONCAT  = L_CONCAT
+NEWLIST = L_NEWLIST
+PUSH    = L_PUSH
+POP     = L_POP
+ADDLIST = L_ADDLIST
+R0TOR2  = L_R0TOR2
+PEEK    = L_PEEK
+ARGR0   = L_ARGR0
+ISINT   = L_ISINT
+SARGINT0:       lda     #0
+SARGINT:        jsr     GETARG
+                lda     R1
+                jsr     ISINT
+                bcs     MTYPE
+                rts
+MTYPE:          jmp     TYPERR
 .endif
-                jsr     GETARG0
+; s.indexOf(t), through SIDXHK (defs.s; the ROM's METHTAB names it):
+; where t first appears in s, or -1.  A type error if t
+; isn't a string.  At each position of s (the view SA), the next SBL
+; characters are compared with t (SB), saving both views in SAVEV
+; around STRCMP, which uses them up.
+SINDEXOF:       jsr     GETARG0
                 ldx     #R1
                 ldy     #SB - SA
                 jsr     VIEW
-.ifdef RAMBUILD
-                bcs     @type
-.else
                 bcs     MTYPE
-.endif
-                stz     IDX
+                jsr     SFIND
+                bcs     @found
+                jmp     MINUS1
+@found:         jmp     RETIDX
+; C set if t (SB) is in s (SA), at IDX; C clear if not.  SA ends where
+; the search did.
+SFIND:          stz     IDX
                 stz     IDX + 1
 @try:           lda     SAL             ; is what's left of s long enough?
                 cmp     SBL
@@ -3016,13 +3451,367 @@ TYPERR  = L_TYPERR
                 bne     @try
                 inc     IDX + 1
                 bra     @try
-@none:          jmp     MINUS1
-@found:         jmp     RETIDX
-.ifdef RAMBUILD
+@found:         sec
+@none:          rts                     ; (C clear from the BCC)
+
+; Methods METHTAB (lists.s) hasn't, through METHHK (defs.s): looked for
+; in METHTAB2, as METHTAB is (DMFIND, with COL still the receiver's
+; column).  PTR1 is at the end of the table searched: METHTAB's, in the
+; language, $C000 up, the first time; METHTAB2's, below it, the second:
+; no method.  (Not by METHTAB2's own page, which its end may be past.)
+METHX:          lda     PTR1 + 1
+                cmp     #$C0
+                bcc     @no
+                lda     #<METHTAB2
+                ldx     #>METHTAB2
+                ldy     #7              ; (entries: length + 7 bytes)
+                jmp     DMFIND
+@no:            jmp     NOMETH
+
+; As METHTAB: name length, name, fewest and most arguments, then the
+; handler for a list (none) and for a string.  Each string handler has
+; the string in R0, viewed by SA, and its length in LEN (DOMCALL).
+METHTAB2:       .byte   11, "toUpperCase", 0, 0
+                .word   0, SUPPER
+                .byte   11, "toLowerCase", 0, 0
+                .word   0, SLOWER
+                .byte   6, "repeat", 1, 1
+                .word   0, SREPEAT
+                .byte   8, "padStart", 1, 2
+                .word   0, SPADST
+                .byte   6, "padEnd", 1, 2
+                .word   0, SPADEND
+                .byte   5, "slice", 0, 2
+                .word   0, SSLICE
+                .byte   5, "split", 1, 1
+                .word   0, SSPLIT
+                .byte   0
+                .assert >* < $C0, error, "METHX: METHTAB2 in the ROM's range"
+
+SQ      = MSTEP                         ; the string methods' (DMFIND's
+PADQ    = MSTEP                         ; MSTEP is done with once a
+                                        ; handler runs)
+; s.toUpperCase(), s.toLowerCase(): a copy of s with a-z as A-Z, or A-Z
+; as a-z; anything else as it is.
+SLOWER:         lda     #'A'
+                .byte   $2C             ; (skip the LDA)
+SUPPER:         lda     #'a'
+                sta     SQ              ; (the first letter to change)
+                jsr     MKSTR           ; R0 = a copy
+                jsr     VIEWR0          ; (SA: its characters)
+@loop:          lda     SAL
+                ora     SAL + 1
+                beq     @rts
+                lda     (SA)
+                sec
+                sbc     SQ
+                cmp     #26
+                bcs     @next           ; (not one to change)
+                lda     (SA)
+                eor     #$20            ; (the other case)
+                sta     (SA)
+@next:          ldx     #0              ; one on
+                jsr     GETCH
+                bra     @loop
+@rts:           rts
+
+; s.repeat(n): s n times over, as one string: a too long error if that
+; is more than 65,535 characters.  n negative is a bad quantity error.
+SREPEAT:        jsr     SARGINT0        ; R1 = n
+                lda     R1
+                bne     SFCERR          ; (negative)
+                lda     R1 + 1          ; CNT = n * LEN, from n's top
+                sta     T0              ; bit down
+                lda     R1 + 2
+                sta     T1
+                stz     CNT
+                stz     CNT + 1
+                ldx     #16
+@bit:           asl     CNT
+                rol     CNT + 1
+                bcs     @long
+                asl     T0
+                rol     T1
+                bcc     @next
+                clc
+                lda     CNT
+                adc     LEN
+                sta     CNT
+                lda     CNT + 1
+                adc     LEN + 1
+                sta     CNT + 1
+                bcs     @long
+@next:          dex
+                bne     @bit
+                bra     MKREP           ; (SA: s)
+@long:          jmp     LONGERR
+SFCERR:         jmp     FCERR
+
+; s.padStart(n, f), s.padEnd(n, f): s with copies of f (" " if not
+; given) before or after it, to make it n long, the last copy cut short
+; if need be: s itself if it is n long or more already, or f is "".
+SPADEND:        lda     #$80
+                .byte   $2C             ; (skip the LDA)
+SPADST:         lda     #0
+                sta     PADQ            ; (bit 7: after)
+                jsr     SARGINT0        ; R1 = n
+                lda     R1              ; (negative: s)
+                bne     @rts
+                sec                     ; CNT = n - LEN, the padding
+                lda     R1 + 1
+                sbc     LEN
+                sta     CNT
+                lda     R1 + 2
+                sbc     LEN + 1
+                sta     CNT + 1
+                bcc     @rts            ; (s is longer: s)
+                ora     CNT
+                beq     @rts            ; (as long: s)
+                lda     #<SPACE         ; SA = f: " "
+                sta     SA
+                lda     #>SPACE
+                sta     SA + 1
+                lda     #1
+                sta     SAL
+                stz     SAL + 1
+                lda     NARGS
+                dec     a
+                beq     @pad
+                lda     #1              ; or argument 1 (in R0: s is
+                jsr     STRARG          ; got again below)
+                lda     SAL
+                ora     SAL + 1
+                bne     @pad
+                stz     CNT             ; ("": no padding)
+                stz     CNT + 1
+@pad:           jsr     MKREP           ; R0 = the padding
+                lda     #$FF            ; R1 = s again: the object, under
+                jsr     GETARG          ; the arguments
+                ldx     #R0             ; R0 = the padding and s, as +
+                ldy     #0              ; joins them (MKREP has used SA
+                bit     PADQ            ; and SB)
+                bpl     @first
+                ldx     #R1
+@first:         phx
+                jsr     VIEW            ; SA = the first,
+                pla
+                eor     #R0 ^ R1
+                tax
+                ldy     #SB - SA
+                jsr     VIEW            ; SB = the second
+                jmp     CONCAT
+@rts:           rts
+
+; R0 = a string of CNT characters (0 to 65,535): SA's, over and over
+; (SA isn't empty unless CNT is 0).  Uses SB.  May allocate (SA is moved
+; with its object, if the collector moves it).
+MKREP:          lda     CNT + 1
+                bne     @heap
+                lda     CNT
+                cmp     #3
+                bcs     @heap
+                adc     #TG_STR0        ; 0-2: inline, in IV, then R0
+                sta     IV
+                stz     IV + 1
+                stz     IV + 2
+                lda     #IV + 1
+                sta     PTR2
+                stz     PTR2 + 1
+                jsr     @fill
+                jmp     IVTOR0
+@heap:          jsr     NEWSTR          ; PTR1 the string, PTR2 its
+                jsr     @fill           ; characters
+                lda     (PTR1)          ; (its tag)
+                jmp     SETR0
+@again:         ldx     #3              ; SB = SA: from its start again
+@sb:            lda     SA,x
+                sta     SB,x
+                dex
+                bpl     @sb
+@fill:          lda     CNT             ; CNT more
+                ora     CNT + 1
+                beq     @rts
+                ldx     #SB - SA
+                jsr     GETCH
+                bcs     @again          ; (SB used up)
+                sta     (PTR2)
+                inc     PTR2
+                bne     @1
+                inc     PTR2 + 1
+@1:             lda     CNT
+                bne     @2
+                dec     CNT + 1
+@2:             dec     CNT
+                bra     @fill
+@rts:           rts
+
+; s.slice(b, e): the characters of s from position b up to, not
+; including, e (b 0 and e s's length if not given); either counts from
+; the end if it is negative, as an index does, and is kept within s.
+; "" if e isn't after b.
+SSLICE:         lda     NARGS
+                beq     @copy           ; (all of s)
+                lda     #0
+                jsr     SPOS            ; b
+                stx     IDX
+                sty     IDX + 1
+                ldx     LEN             ; e: s's length
+                ldy     LEN + 1
+                lda     NARGS
+                dec     a
+                beq     @e
+                lda     #1
+                jsr     SPOS
+@e:             txa                     ; SAL = e - b
+                sec
+                sbc     IDX
+                sta     SAL
+                tya
+                sbc     IDX + 1
+                sta     SAL + 1
+                bcs     @1
+                stz     SAL             ; (e before b: "")
+                stz     SAL + 1
+@1:             clc                     ; SA on b characters
+                lda     SA
+                adc     IDX
+                sta     SA
+                lda     SA + 1
+                adc     IDX + 1
+                sta     SA + 1
+@copy:          jmp     MKSTR
+; Argument A, an integer, as a position in s (LEN long), in X (low), Y:
+; from the end if it is negative, then kept within 0 to LEN.
+SPOS:           jsr     SARGINT
+                lda     R1 + 1
+                ldy     R1 + 2
+                bit     R1
+                bpl     @pos
+                clc                     ; negative: LEN more
+                adc     LEN
+                tax
+                tya
+                adc     LEN + 1
+                tay
+                bcs     @rts            ; (0 or more)
+                ldx     #0              ; (still negative: 0)
+                ldy     #0
+@rts:           rts
+@pos:           tax
+                cpx     LEN             ; past the end: LEN
+                tya
+                sbc     LEN + 1
+                bcc     @rts
+                ldx     LEN
+                ldy     LEN + 1
+                rts
+SPACE:          .byte   ' '             ; (padStart's and padEnd's f)
+
+; s.split(t): a list of the pieces of s that the copies of t separate,
+; in order: one more piece than there are copies of t, so "a,,b" gives
+; ["a", "", "b"] and "" gives [""].  If t is "", each character of s is
+; a piece ("" gives []).  A type error if t isn't a string.  The list is
+; on the value stack while it is built (so the arguments are one deeper:
+; NARGS is one more until the end), and s and t are fetched and viewed
+; again for each piece, as a string of 0-2 characters is inline in a
+; register (R0 and R1 here), which making a piece changes.  SPLITP is
+; where the next piece starts in s.
+SSPLIT:         jsr     GETARG0         ; t, which must be a string
+                ldx     #R1
+                ldy     #SB - SA
+                jsr     VIEW
+                bcs     @type
+                stz     SPLITP
+                stz     SPLITP + 1
+                stz     CNT             ; the list, empty, on the stack
+                stz     CNT + 1
+                jsr     NEWLIST
+                jsr     PUSH
+                inc     NARGS
+@piece:         jsr     @views
+                lda     SBL             ; t "": one character, if any
+                ora     SBL + 1
+                bne     @find
+                lda     SAL
+                ora     SAL + 1
+                beq     @done
+                lda     #1
+                sta     IDX
+                stz     IDX + 1
+                bra     @found
+@find:          jsr     SFIND           ; the next t
+                bcs     @found
+                jsr     @views          ; none: the rest is the last piece
+                jsr     @add
+@done:          dec     NARGS
+                jmp     POP             ; R0 = the list
 @type:          jmp     TYPERR
+@found:         jsr     @views          ; the piece: IDX characters, and
+                lda     IDX             ; the next starts after the t
+                sta     SAL             ; after it
+                clc
+                adc     SPLITP
+                tax
+                lda     IDX + 1
+                sta     SAL + 1
+                adc     SPLITP + 1
+                tay
+                txa
+                clc
+                adc     SBL
+                sta     SPLITP
+                tya
+                adc     SBL + 1
+                sta     SPLITP + 1
+                jsr     @add
+                bra     @piece
+; R0 = a string of the view SA, added to the list on the stack.
+@add:           jsr     MKSTR
+                jsr     R0TOR2
+                jsr     PEEK
+                jmp     ADDLIST
+; SA = s from SPLITP on (in R0), SB = t (in R1).
+@views:         lda     #$FF
+                jsr     ARGR0
+                jsr     VIEWR0
+                clc
+                lda     SA
+                adc     SPLITP
+                sta     SA
+                lda     SA + 1
+                adc     SPLITP + 1
+                sta     SA + 1
+                sec
+                lda     SAL
+                sbc     SPLITP
+                sta     SAL
+                lda     SAL + 1
+                sbc     SPLITP + 1
+                sta     SAL + 1
+                jsr     GETARG0
+                jmp     VIEWR1B
+SPLITP:         .word   0
+
+.ifdef RAMBUILD
+.endscope
+SINDEXOF        = STRM::SINDEXOF
+METHX           = STRM::METHX
 .endif
-.endproc
         MIRROR_OFF
+
+; hw.button(n): true while button n (0 to 2) is down, false if not: bit
+; 7 of $C061 + n (PEEK(-16287) and on).  On a //e, button 0 is also the
+; Open-Apple key and button 1 the Solid-Apple; on a //c, Open-Apple and
+; Option.
+BUTN0   = $C061
+HBUTTON:        ldx     #3
+                jsr     ARGLT0          ; X = n
+                tax
+                lda     BUTN0,x
+                asl     a               ; (C: down)
+                lda     #C_FALSE        ; false, or (C_TRUE) true
+                adc     #0
+                jmp     ECONST
 
 ; The printer's hook (PRHOOK, defs.s): print the block in R0 as
 ; <length bytes at start>, in decimal; anything else is a function.
@@ -3163,7 +3952,8 @@ PTYPE:          jmp     TYPERR          ; (for branches)
 ; RS, RL = argument 1's bytes, for os.writefile and h.write: a memory
 ; block's, or a string's, a view of it.  A type error if it is neither.
 ARG1BYTES:      lda     #1
-                jsr     ARGR0
+; (ARGBYTES: argument A's, for os.copy.)
+ARGBYTES:       jsr     ARGR0
                 jsr     MEMR0           ; a block: RS, RL
                 bcc     ARG1RTS
 ; A string is viewed in a copy in R2: GETPATH fetches the path with
@@ -3580,8 +4370,11 @@ SPP     = LOWV + 76                     ; goes, where this one goes, its
 SPS     = LOWV + 78                     ; size, the page of its end + 2,
 SPE     = LOWV + 80
 SHO     = LOWV + 81                     ; and how far it moves
-LOWLEN  = 83                            ; (LOWV + 3 (RAMBUILD: OCOL), 4, 24, 56, 58, 61, 63 to 66,
-                                        ; 72 and 73 are free)
+CPAUX   = LOWV + 4                      ; (RAMBUILD) os.copy: src in aux
+CPB     = LOWV + 63                     ; os.copy: b's part's start
+CPBL    = LOWV + 65                     ; and length
+LOWLEN  = 83                            ; (LOWV + 3 (RAMBUILD: OCOL), 4 (CPAUX), 24, 56, 58,
+                                        ; 61, 72 and 73 are free)
                 .assert LOWV + LOWLEN <= DSLOT, error, "LOWV"
 NPAGES          = >RUN                  ; (no block is at RUN or above)
 BLKLO           = $2000                 ; (RAMBUILD) the lowest block's

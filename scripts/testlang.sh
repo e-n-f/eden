@@ -20,7 +20,7 @@ BOOT=${EDEN_TESTBOOT:-10}
 # EDEN_TESTRAM: set when testing the RAM build (make testram), whose heap
 # is laid out differently (a few results that show its layout differ).
 RAMB=${EDEN_TESTRAM:-}
-if [ -n "$RAMB" ]; then HEAPEND=71; else HEAPEND=152; fi
+if [ -n "$RAMB" ]; then HEAPEND=71; else HEAPEND=76; fi
 # The tests of the ROM alone, without EDEN.SYSTEM (or its memory use):
 # not for the RAM build, which is always on its disk.
 NODISK="string methods|collector, more than 24K|the mark stack overflows|os without a disk|gr without a disk"
@@ -296,13 +296,20 @@ check "list methods" '[1,2,3].length()\n[1,2].push(3)\n[].push(1)\n[1,2,3].pop()
 >[1,"a",2.5].indexOf(2.5)
 2'
 
-# (A string's indexOf is EDEN.SYSTEM's: without it, no method.)
-check "string methods" '"hello".length()\n"banana".indexOf("nan")\n"ab".join()\n' \
+# (A string's indexOf, slice and the rest are EDEN.SYSTEM's: without it,
+# no method.)
+check "string methods" '"hello".length()\n"banana".indexOf("nan")\n"ab".join()\n"ab".slice(1)\n"ab".toUpperCase()\n"a b".split(" ")\n' \
 '>"hello".length()
 5
 >"banana".indexOf("nan")
 ?no method error
 >"ab".join()
+?no method error
+>"ab".slice(1)
+?no method error
+>"ab".toUpperCase()
+?no method error
+>"a b".split(" ")
 ?no method error'
 
 check "method errors" '[1,2].foo()\n[1].push()\n(5).length()\n"ab".push(1)\n"x".y\nmath.foo()\ncon.print\n[,]\n{^X}' \
@@ -2168,6 +2175,17 @@ check "editor, wrapping at column 38" '[1111, 2222, 3333, 4444, 5555, 666666,{LE
   8
 ]'
 
+# A space typed into column 38, the row's last, is kept: the next
+# character wraps the row rather than taking its place (return q became
+# returnq), though the space looks the same as the row's padding.
+check "editor, a space in column 38" 'fzzzzzzz = (x) => {LBRACE} let q = x; return q + 1 {RBRACE}
+fzzzzzzz(1)
+' \
+'>fzzzzzzz = (x) => { let q = x;
++  return q + 1 }
+>fzzzzzzz(1)
+2'
+
 # con.text: graphics off (49232 is TXTCLR; 49178 reads bit 7 set for
 # text), and the cursor on the bottom row (so [0, 23] is printed there,
 # away from its entry).
@@ -3193,7 +3211,8 @@ for (let i = 0; i < 9; i += 1) {LBRACE}
 +  os.open("F" + to.str(i)) }
 >let k = []
 >for (let i = 0; i < 9; i += 1) {
-+  k.push(os.open("F" + to.str(i), 0))}
++  k.push(os.open("F" + to.str(i),
++      0)) }
 >[k[8], os.error(), k[3].read()]
 [0, 66, "x"]' 12
 
@@ -3500,6 +3519,267 @@ hw.sleep(1000)
 >hw.sleep(1000)
 ?type error'
 
+# hw.beep: short ones, Ctrl-C stopping a long one, and errors.  (Its
+# pitch and length, within 0.15% and 2 ms from 55 Hz to 7040 Hz, are
+# checked by hand, in a recording MAME's -wavwrite makes.)
+check "hw.beep" 'hw.beep(1000, 0.05); hw.beep(9000, 0)
+hw.beep(20, 0.1); hw.beep(440, 0.001)
+hw.beep(100, 60)
+{WAIT}{^C}{WAIT}hw.beep(0, 1)
+hw.beep(9500, 1)
+hw.beep(440, -1)
+hw.beep(1, 100000000)
+hw.beep("a", 1)
+' \
+'>hw.beep(1000, 0.05); hw.beep(9000, 0)
+>hw.beep(20, 0.1); hw.beep(440, 0.001)
+>hw.beep(100, 60)
+?break error
+>hw.beep(0, 1)
+?bad quantity error
+>hw.beep(9500, 1)
+?bad quantity error
+>hw.beep(440, -1)
+?bad quantity error
+>hw.beep(1, 100000000)
+?bad quantity error
+>hw.beep("a", 1)
+?type error'
+
+# b.copy: a string into a block, from and n, a copy within the block both
+# ways round (the second over more than two pages, backwards), and the
+# bounds (an error writes nothing).
+check "memory block copy" 'let b = os.bload("GARAMOND", 24576)
+{WAIT9}let s = (o, n) => [for (let i in o, o + n) hw.peek(b.addr() + i)]
+b.copy(0, "ABCDEFGH"); b.copy(2, b, 0, 4); b.copy(6, "xyz", 1); s(0, 8)
+b.copy(0, b, 3, 3); s(0, 8)
+b.copy(300, "LONGER STRING".repeat(40)); b.copy(301, b, 300, 520)
+to.str(s(299, 4)) + to.str(s(818, 4))
+b.copy(b.length() - 1, "ab")
+b.copy(-1, "ab")
+s(0, 8)
+' \
+'>let b = os.bload("GARAMOND", 24576)
+>let s = (o, n) => [for (let i in o,
++    o + n) hw.peek(b.addr() + i)]
+>b.copy(0, "ABCDEFGH"); b.copy(2, b,
++  0, 4); b.copy(6, "xyz", 1); s(0, 8)
+[65, 66, 65, 66, 67, 68, 121, 122]
+>b.copy(0, b, 3, 3); s(0, 8)
+[66, 67, 68, 66, 67, 68, 121, 122]
+>b.copy(300, "LONGER STRING".repeat(
++    40)); b.copy(301, b, 300, 520)
+>to.str(s(299, 4)) + to.str(s(818, 4))
+"[150, 76, 76, 79][73, 78, 71, 9]"
+>b.copy(b.length() - 1, "ab")
+?bad quantity error
+>b.copy(-1, "ab")
+?bad quantity error
+>s(0, 8)
+[66, 67, 68, 66, 67, 68, 121, 122]'
+
+# b.copy of a whole hi-res page into the other.
+check "memory block copy, a page" 'let p1 = gr.page(1)
+{WAIT9}let p2 = gr.page(2)
+{WAIT9}gr.clear(p1); gr.hplot(p1, 0, 0, 279, 191); gr.clear(p2)
+{WAIT9}p2.mem.copy(0, p1.mem)
+let n = 0; let same = true
+for (let i = 0; i < 8192; i += 64) {LBRACE} let v = hw.peek(16384 + i); same = same && v == hw.peek(8192 + i); if (v != 0) {LBRACE} n += 1 {RBRACE} {RBRACE}
+{WAIT9}[same, n]
+' \
+'>let p1 = gr.page(1)
+>let p2 = gr.page(2)
+>gr.clear(p1); gr.hplot(p1, 0, 0, 279,
++  191); gr.clear(p2)
+>p2.mem.copy(0, p1.mem)
+>let n = 0; let same = true
+>for (let i = 0; i < 8192; i += 64) {
++  let v = hw.peek(16384 + i); same =
++  same && v == hw.peek(8192 + i);
++  if (v != 0) { n += 1 } }
+>[same, n]
+[true, 10]'
+
+# hw.button: Open-Apple, held during a loop that reads both buttons, is
+# button 0 alone; Solid-Apple is button 1.  (The loop takes the key typed
+# with it, so that the prompt doesn't.)  None is down after.
+check "hw.button" 'let seen = [false, false]
+for (200) {LBRACE} seen = [seen[0] || hw.button(0), seen[1] || hw.button(1)]; con.get(0) {RBRACE}
+{OA-X}{WAIT9}{WAIT9}[seen, hw.button(0), hw.button(1), hw.button(2)]
+seen = [false, false]
+for (200) {LBRACE} seen = [seen[0] || hw.button(0), seen[1] || hw.button(1)]; con.get(0) {RBRACE}
+{SA-X}{WAIT9}{WAIT9}seen
+hw.button(3)
+hw.button(0.5)
+' \
+'>let seen = [false, false]
+>for (200) { seen = [seen[0] ||
++    hw.button(0), seen[1] ||
++    hw.button(1)]; con.get(0) }
+>[seen, hw.button(0), hw.button(1),
++  hw.button(2)]
+[
+  [true, false], false, false, false
+]
+>seen = [false, false]
+>for (200) { seen = [seen[0] ||
++    hw.button(0), seen[1] ||
++    hw.button(1)]; con.get(0) }
+>seen
+[false, true]
+>hw.button(3)
+?bad quantity error
+>hw.button(0.5)
+?type error'
+
+# con.get(t): no key in time is null, a key typed in time is given,
+# con.get(0) only looks, Ctrl-C stops a wait, and errors.
+check "con.get with a timeout" 'con.get(0) == null
+con.get(0.3) == null
+{WAIT}{WAIT}let t=con.get(30)
+{WAIT}x{WAIT}t
+con.get(30)
+{WAIT}{^C}{WAIT}con.get(-1)
+con.get("a")
+' \
+'>con.get(0) == null
+true
+>con.get(0.3) == null
+true
+>let t=con.get(30)
+>t
+"x"
+>con.get(30)
+?break error
+>con.get(-1)
+?bad quantity error
+>con.get("a")
+?type error'
+
+# Extended Eden's string methods: case, repeat and pad, inline
+# (0-2 characters) and heap results, and errors.
+check "string methods, extended" 'let s = "Hello, World"
+[s.toUpperCase(), s.toLowerCase(), "".toUpperCase(), "{`@[".toLowerCase()]
+["ab".repeat(3), "x".repeat(0), "".repeat(9), s.repeat(30).length()]
+["7".padStart(3, "0"), "7".padEnd(3), "abc".padStart(8, "12"), "abcd".padStart(2), "a".padEnd(4, "")]
+' \
+'>let s = "Hello, World"
+>[s.toUpperCase(), s.toLowerCase(),
++  "".toUpperCase(),
++  "{`@[".toLowerCase()]
+["HELLO, WORLD", "hello, world", "",
+  "{`@["
+]
+>["ab".repeat(3), "x".repeat(0),
++  "".repeat(9), s.repeat(30).length()]
+["ababab", "", "", 360]
+>["7".padStart(3, "0"), "7".padEnd(3),
++  "abc".padStart(8, "12"),
++  "abcd".padStart(2), "a".padEnd(4,
++    "")]
+["007", "7  ", "12121abc", "abcd", "a"]'
+
+# slice: from, from and to, from the end, e before b, all, past the ends.
+check "string slice" 'let s = "Hello, World"
+[s.slice(7), s.slice(0, 5), s.slice(-5), s.slice(-5, -2), s.slice(3, 1), s.slice(), s.slice(-99, 2)]
+' \
+'>let s = "Hello, World"
+>[s.slice(7), s.slice(0, 5), s.slice(
++    -5), s.slice(-5, -2), s.slice(3,
++    1), s.slice(), s.slice(-99, 2)]
+["World", "Hello", "World", "Wor", "",
+  "Hello, World", "He"
+]'
+
+# s.split: empty pieces, "" as either, a 2-character (inline) s and t,
+# and a long s split many times, so that the collector runs while the
+# list is being built.
+check "string split" '["a,b,,c".split(","), "".split(","), "".split(""), "abc".split(""), "ab".split("ab")]
+let s = "ab cd ".repeat(100) + "end"
+let n = 0
+for (20) {LBRACE} n += s.split(" ").length() {RBRACE}
+{WAIT9}{WAIT9}{WAIT9}{WAIT9}{WAIT9}let l = s.split(" ")
+{WAIT9}[n, l.length(), l[0], l[1], l[199], l[200]]
+"a".split(1)
+' \
+'>["a,b,,c".split(","), "".split(","),
++  "".split(""), "abc".split(""),
++  "ab".split("ab")]
+[
+  ["a", "b", "", "c"],
+  [""],
+  [],
+  ["a", "b", "c"],
+  ["", ""]
+]
+>let s = "ab cd ".repeat(100) + "end"
+>let n = 0
+>for (20) { n += s.split(" ").length(
++  ) }
+>let l = s.split(" ")
+>[n, l.length(), l[0], l[1], l[199],
++  l[200]]
+[4020, 201, "ab", "cd", "cd", "end"]
+>"a".split(1)
+?type error'
+
+check "string method errors" '"ab".repeat(40000)
+"ab".repeat(-1)
+"ab".slice("a")
+"a".padEnd(3, 1)
+[1].slice(1)
+' \
+'>"ab".repeat(40000)
+?too long error
+>"ab".repeat(-1)
+?bad quantity error
+>"ab".slice("a")
+?type error
+>"a".padEnd(3, 1)
+?type error
+>[1].slice(1)
+?no method error'
+
+# gr.hscrn: dots on and off, in white and in green (on only at odd x),
+# the screen's last dot, and one off the screen.
+check "gr.hscrn" 'let g=gr.page(1)
+{WAIT9}gr.clear(g); gr.hplot(g, 10, 20, 279, 191)
+[g.hscrn(10, 20), g.hscrn(11, 20), g.hscrn(10, 21), g.hscrn(279, 191)]
+g.hcolor = 1; g.hplot(10, 30); g.hplot(11, 30)
+[g.hscrn(10, 30), g.hscrn(11, 30)]
+gr.hscrn(g, 280, 0)
+' \
+'>let g=gr.page(1)
+>gr.clear(g); gr.hplot(g, 10, 20, 279,
++  191)
+>[g.hscrn(10, 20), g.hscrn(11, 20),
++  g.hscrn(10, 21), g.hscrn(279, 191)]
+[true, false, false, true]
+>g.hcolor = 1; g.hplot(10, 30);
++g.hplot(11, 30)
+>[g.hscrn(10, 30), g.hscrn(11, 30)]
+[false, true]
+>gr.hscrn(g, 280, 0)
+?bad quantity error'
+
+# con.clreol: the row cleared from the cursor on.
+check "con.clreol" 'con.write("abcdefgh"); con.at(3); con.clreol(); con.print("|")
+' \
+'>con.write("abcdefgh"); con.at(3);
++con.clreol(); con.print("|")
+abc|'
+
+# con.clreop: the screen cleared from the cursor on (the rest of its
+# row, and the rows below).
+check "con.clreop" 'con.print("abcdef"); con.print("ghijkl"); con.print("mnopqr"); con.at(3, con.at()[1] - 2); con.clreop(); con.print("|")
+' \
+'>con.print("abcdef"); con.print(
++  "ghijkl"); con.print("mnopqr");
++con.at(3, con.at()[1] - 2);
++con.clreop(); con.print("|")
+abcdef
+ghi|'
+
 # Each context has its own last point, as g.x and g.y, where gr.hto
 # starts; g.f(args) is gr.f(g, args) (its class); b.addr() (a block's
 # methods are os's) and os.length.
@@ -3719,7 +3999,7 @@ check "memory blocks step over blocks" 'let g = gr.page(1)
 {WAIT9}{WAIT9}g = null
 let t = os.bload("pic", 16384)
 {WAIT9}let k = []
-for (let i = 0; i < 560; i += 1) {LBRACE}
+for (let i = 0; i < 540; i += 1) {LBRACE}
 k.push([i, "s" + to.str(i)]) {RBRACE}
 {WAIT9}{WAIT9}{WAIT9}gr.page(1)
 {WAIT9}k = [for (let x in 200, k) x]
@@ -3727,7 +4007,7 @@ k.push([i, "s" + to.str(i)]) {RBRACE}
 {WAIT9}g = gr.page(1)
 {WAIT9}{WAIT9}let s = 0
 for (let x in k) {LBRACE} s += f(x) {RBRACE}
-{WAIT9}{WAIT9}[s, k[359][1], hw.peek(134)]
+{WAIT9}{WAIT9}[s, k[339][1], hw.peek(134)]
 ' \
 '>let g = gr.page(1)
 >os.bsave(g.mem, "PIC")
@@ -3735,7 +4015,7 @@ true
 >g = null
 >let t = os.bload("pic", 16384)
 >let k = []
->for (let i = 0; i < 560; i += 1) {
+>for (let i = 0; i < 540; i += 1) {
 +  k.push([i, "s" + to.str(i)]) }
 >gr.page(1)
 ?memory in use error
@@ -3744,8 +4024,8 @@ true
 >g = gr.page(1)
 >let s = 0
 >for (let x in k) { s += f(x) }
->[s, k[359][1], hw.peek(134)]
-[136620, "s559", 96]' 6
+>[s, k[339][1], hw.peek(134)]
+[125630, "s539", 96]' 6
 
 check "memory blocks share no page" 'os.writefile("T", "abc")
 {WAIT9}let h=gr.page(1)

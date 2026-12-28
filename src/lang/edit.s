@@ -137,17 +137,24 @@ EKEND:          jsr     EKDNX
 
 ; Insert a character, if there are fewer than EMAXW - 1 in the row (the
 ; cursor may be after the last).
-; A is the key.  The test is that column EMAXW - 1 (38) is a space; if
-; so, columns CH to 37 move right one, the character goes in column CH,
-; and the cursor moves right (on into EKRIGHT).  (With the cursor in
-; column 39, the character goes in column 38.)  Otherwise the row is
-; wrapped (EWRAP), which comes back here, or beeps.
+; A is the key.  The test is that column EMAXW - 1 (38) is a space, with
+; the cursor before column 39; if so, columns CH to 37 move right one,
+; the character goes in column CH, and the cursor moves right (on into
+; EKRIGHT).  Otherwise the row is wrapped (EWRAP), which comes back here,
+; or beeps.  With the cursor in column 39, a space in column 38 is the
+; entry's (typed there, or moved past), though it looks the same as the
+; row's padding: writing the character over it would join two words
+; (return q would become returnq).  So the row counts as full; EWRAP
+; moves the space with the text after the row's last break.
 EKINS:          tax                     ; X: the character
                 ldy     #EMAXW - 1
-                SLDA    BASL   
+                lda     CH
+                cmp     #EMAXW
+                bcs     @full           ; (the cursor in column 39)
+                SLDA    BASL
                 cmp     #SP
                 beq     @r
-                jmp     EWRAP           ; the row is full
+@full:          jmp     EWRAP           ; the row is full
 @r:             dey                     ; move columns Y = 37 down to CH
                 cpy     CH              ; right one
                 bcc     @put
@@ -219,6 +226,8 @@ ENEWR2:         jsr     ENEWROW
 EBEEP:          jsr     BELL
                 bra     EDLOOPB
 
+        .pushseg
+        .segment "LANG2"                ; (for room)
 ; (BRK in the Monitor prints the PC with this, the disassembler's.)
 ; The Monitor's BRK handler calls INSDS1 ($F882 before) to print the
 ; address of the BRK, and patches.s points it here.  This one prints
@@ -228,6 +237,7 @@ EBEEP:          jsr     BELL
 INSDS1:         ldx     PCL
                 ldy     PCH
                 jmp     PRYX2
+        .popseg
 
         .segment "LANGM5"
 

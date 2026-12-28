@@ -95,10 +95,10 @@ From the linker's map (`build/eden.map`):
 
 | Where | Used | Free |
 |---|---|---|
-| $D000–$F7FF (with the entry points at $E000) | 10,172 | 68 |
+| $D000–$F7FF (with the entry points at $E000) | 10,213 | 27 |
 | The internal $Cxxx ROM: the collector, most of `math`, `length`, `pop`, and some package handlers | 1,286 | 18 |
-| The Monitor's and the disassembler's free blocks: the editor and more | 495 | 7 |
-| **All** | **11,953** | **93** |
+| The Monitor's and the disassembler's free blocks: the editor and more | 494 | 8 |
+| **All** | **11,993** | **53** |
 
 The floating point is about 2,400 bytes of it. `docs/reference.md`
 ("What each feature costs") estimates what each feature costs, and
@@ -125,16 +125,16 @@ card's RAM are not. (The RAM build uses them: see "The RAM build".)
 | $0100–$01FF | The 6502 stack. `FOUT` builds a number's text at its bottom. Nesting stops with `too complex` well before it fills: with $40 left while running, $28 while parsing (`STKCHK`) |
 | $0200–$02FF | `IN`: the row being lexed, or a line `con.input` or `os.gets(slot)` reads (or keys `os.read(slot, n)` does), or what `to.str` captures |
 | $0340–$034E | `indexOf`'s saved views, `to.str`'s capture state, the parser's `BBASE` and `SDEPTH` ($034A–$034C are free) |
-| $0350–$0369 | `PKGRAM`: the six packages' tables, then `VSTOPH` and the hooks: `GCHOOK`, `PRHOOK`, `SIDXHK` (a string's `indexOf`), and the heap's for memory blocks, `HOLEHK` and `PLACEHK` (copied from the ROM by `COLD`, or put there by EDEN.SYSTEM) |
+| $0350–$036C | `PKGRAM`: the six packages' tables, then `VSTOPH` and the hooks: `GCHOOK`, `PRHOOK`, `SIDXHK` (a string's `indexOf`), `METHHK` (a list's or string's method `METHTAB` hasn't), and the heap's for memory blocks, `HOLEHK` and `PLACEHK` (copied from the ROM by `COLD`, or put there by EDEN.SYSTEM) |
 | $0400–$07FF | Text page 1: the screen, which is also the editor's text |
 | $0800–$0FFF | `CODEBUF`: the tokens of the entry being parsed and run (the limit on one entry; `to.val`'s code goes in the heap) |
 | $1000–$110F | The parser's tables: where each local's name is in the code (`SCOPES`) and where each nested function's names start (`FBASE`) |
 | $1110–$117F | Free in Eden; EDEN.SYSTEM keeps most of its variables there (`LOWV`), which its loader zeroes |
 | $1180–$11FF | The collector's variables |
 | $1200–$1EFF | The collector's mark stack: 1,664 object addresses |
-| $1F00–$BFFF | The heap, growing up from $1F00 (`HEAPLO`), and the value stack, growing down from `VSTOPH` × 256: $C000, or $9E00 with EDEN.SYSTEM, whose memory is $9E00–$BEFF. With EDEN.SYSTEM, memory blocks (a page `gr` draws on, or a file `os.bload` loaded) may be anywhere from $2000 up, and the heap goes round them |
+| $1F00–$BFFF | The heap, growing up from $1F00 (`HEAPLO`), and the value stack, growing down from `VSTOPH` × 256: $C000, or $9900 with EDEN.SYSTEM, whose memory is $9900–$BEFF. With EDEN.SYSTEM, memory blocks (a page `gr` draws on, or a file `os.bload` loaded) may be anywhere from $2000 up, and the heap goes round them |
 
-So the heap is about 40K in Eden and 31.75K in Extended Eden, less
+So the heap is about 40K in Eden and 30.5K in Extended Eden, less
 8K for each hi-res page `gr` has and about 1.25K for each open file
 (a one-shot function's too, while it runs). In the ROM, aux memory
 (another 46K or so) would need the bank switched around the roughly
@@ -482,6 +482,22 @@ in `R0`. A package function isn't a value: `con.print` without a call
 is an unknown name error. A string's `indexOf` is EDEN.SYSTEM's too, for room:
 `METHTAB` names `SIDXHK`, 3 bytes in `PKGRAM` that are a jump to the no
 method error until EDEN.SYSTEM puts a jump to its `SINDEXOF` there.
+A method `METHTAB` hasn't goes the same way, through `METHHK`: EDEN.SYSTEM's
+`METHX` looks for it in its own table, `METHTAB2`, laid out as `METHTAB`
+is (with `DMFIND`), for `toUpperCase`, `toLowerCase`, `repeat`,
+`padStart`, `padEnd`, `slice` and `split`. `METHX` tells a second miss, in its own
+table, from the first by where `DMFIND` stopped (below $C000: its own).
+`repeat`, `padStart` and `padEnd` make their strings with `MKREP`, which
+fills a new string of a given length by going round a view of another
+(the padding, then joined to the string with `CONCAT`, as `+` does);
+`slice` moves the view `SA` and copies it with `MKSTR`, and the case
+methods copy the string and change its letters in place. `split` shares
+`indexOf`'s search (`SFIND`) and builds its list on the value stack, as
+`os.cat` does, with `NARGS` one more meanwhile so that `GETARG` still
+finds the arguments under it. It fetches the string and the separator
+again for each piece, keeping only an offset into the string
+(`SPLITP`): a string of 2 characters or fewer is held in its register,
+not on the heap, and making a piece changes `R0`.
 
 **The screen and keyboard** (`con.at`, `con.home`, `con.text`,
 `con.get`, `con.inverse`, `hw.pdl`) are the Monitor's: `CH` and `CV`
@@ -653,10 +669,10 @@ turns ld65's label file into equates), and `tools/prodos.py` makes a
 and the Eden code in `disk/`. ProDOS loads EDEN.SYSTEM at $2000 and runs
 it. It checks that the ROM's $E000 jumps to the `COLD` it was built with
 (otherwise it says so and quits), copies its resident part to
-$9E00–$BEFF, puts its own package tables in `PKGRAM` with `VSTOPH` $9E
+$9900–$BEFF, puts its own package tables in `PKGRAM` with `VSTOPH` $99
 (the value stack starts below its memory) and its hooks (below), and
 starts the language at `COLDOS`, which makes the heap, empty, over the
-loader. Its memory is its code ($9E00–$BEFF; `RUN` is the lowest page
+loader. Its memory is its code ($9900–$BEFF; `RUN` is the lowest page
 it fits below) and most of its variables, at $1110–$117F (`LOWV`),
 which the loader zeroes; every file's buffer is in the heap (below).
 `os.cat` reads the directory a piece at a time (a block's links, an
@@ -744,6 +760,12 @@ reads the file's type and aux type (`GET_FILE_INFO`) and length, makes
 the block and reads the file into it; `os.bsave` destroys any old file
 and creates a binary one with the block's address as its aux type.
 `os.writefile` takes a string or a block (`ARG1BYTES`).
+`os.copy` takes the same for its source (`ARGBYTES`), checks both ranges
+against their lengths before it writes anything, and copies a page at a
+time with Y as the index: forwards, or backwards if the destination is
+above the source, so that overlapping bytes in one block are copied as
+they were. It allocates nothing, so the raw pointers it copies through
+stay good.
 `os.write` to a slot points `CSW` at $Cn00, as PR# does, and `os.gets`
 and `os.read` from one point `KSW` at it while `GETLN` reads a line or
 `RDKEY` keys, as IN# does (slot 0 leaves both hooks alone); each puts the hook back before it returns, so the card's firmware
@@ -802,6 +824,30 @@ own `hw.sleep`, which multiplies its argument by 100 and waits that
 many hundredths, each the Monitor's `WAIT` with A = 61 (10,184 cycles
 with the loop, 9.98 ms at the //e's 1.0205 MHz), checking for Ctrl-C
 (`CHKBRK`) between them.
+
+`hw.beep(f, s)` clicks the speaker (reading $C030) 2*f*s* times, a
+24-bit count, with a cycle-counted wait between: a fixed 45 cycles of
+loop (counting down, the click, a Ctrl-C check that costs the same
+whether or not a key is waiting) and `dex`/`dey` loops of 5*n* + 4*Y*
+cycles more. *n* has a fractional part, in 256ths, added up each half
+period; a carry costs 5 cycles more, so the average half period is
+exact to a fraction of a cycle and the pitch to about half a cent, from
+about 1.6 Hz (where *n* is 65,535) to 9,448 Hz (where it is 1). It is worked out in floating point
+from the //e's average clock, 1,020,484 Hz, with interrupts off and,
+on a IIgs (the Monitor's `IDROUT` at $FE1F clears C there), its speed
+register at $C036 set to 1 MHz meanwhile. The loop is all in one page,
+as a branch to another page would take a cycle more.
+
+`hw.button(n)` is bit 7 of $C061 + *n*, as `PEEK(-16287)` and on read
+it, with the range checked by the ROM's `ARGLT0`, as `hw.pdl`'s is.
+
+**`con`**: EDEN.SYSTEM's table lists the ROM's functions, but its
+`con.get` (`CGETT`) takes a timeout. Without one it is the ROM's;
+with one it is `hw.sleep`'s loop, which, before each hundredth, looks
+at the keyboard and, with a key waiting, reads it with the ROM's
+`con.get`. `con.clreol` is the Monitor's `CLREOL` ($FC9C), and `con.clreop` its
+`CLREOP` ($FC42), which the //e's ROM sends to its 80-column firmware,
+as `con.home`'s `HOME` is.
 
 **`math`** (`math.s`): EDEN.SYSTEM's table lists the ROM's four
 functions and its own `abs`, `sin`, `cos`, `tan`, `atn`, `log`, `exp`,
@@ -882,8 +928,8 @@ keeps aux's either way.
 | $0200–$03FF | `IN`, page 3 and `PKGRAM`, as in the ROM | `IN` for `GETLN` and ProDOS; page 3's memory blocks ($0300–$033F) |
 | $0400–$07FF | Unused | The screen |
 | $0800–$1EFF | `CODEBUF`, the parser's tables and the collector's, as in the ROM | `RAMSAVE` ($0800–$09FF: /RAM's driver's aux part, kept); EDEN.SYSTEM's variables (`LOWV`, $1110); `BOUNCE` ($1400–$1FFF) |
-| $1F00–$B3FF | The heap, and the value stack down from $B400 | Memory blocks and file buffers ($2000–$99FF), EDEN.SYSTEM's resident code ($9A00–$B3FF) |
-| $B400–$BBFF | `MIRROR` | `MIRROR` (the same) |
+| $1F00–$AFFF | The heap, and the value stack down from $B000 | Memory blocks and file buffers ($2000–$93FF), EDEN.SYSTEM's resident code ($9400–$AFFF) |
+| $B000–$BBFF | `MIRROR` | `MIRROR` (the same) |
 | $BC00–$BEFF | `ramio.s` | `ramio.s` (the same) |
 | $BF00–$BFFF | | ProDOS's global page |
 | $D000–$FFFF | The language (bank 1) | ProDOS |
@@ -891,7 +937,7 @@ keeps aux's either way.
 `ram.cfg` links `LANG` into the card's $D000–$DFFF as in the ROM, and
 everything else, the parts the ROM build puts in the $Cxxx ROM and the
 Monitor's free blocks too, into $E000–$FFF9; `RAMMAIN`, `ramio.s`, is
-linked at $BC00–$BEFF. So the heap and stack have $1F00–$B3FF, 37.25K,
+linked at $BC00–$BEFF. So the heap and stack have $1F00–$AFFF, 36.25K,
 and blocks and file buffers never meet them.
 
 **Loading.** EDEN.SYSTEM carries the language (`part.lc1`, `part.lce`
@@ -903,7 +949,7 @@ memory (`RAMSAVE`, through the firmware's `AUXMOVE`); disconnects /RAM,
 whose memory the language takes, as the ProDOS Technical Reference
 Manual says to, keeping its driver's address and its place in the
 device list; copies
-`ramio.s` to $BC00 and `MIRROR` to $B400, in both memories; copies the
+`ramio.s` to $BC00 and `MIRROR` to $B000, in both memories; copies the
 language into the aux card (reading the ROM while writing the card's
 RAM); points Reset (`SOFTEV`, in main memory's page 3) at `RESETV`; and
 starts the language at `COLDOS` with aux memory in (`AUXGO`).
@@ -936,13 +982,17 @@ are kept in both memories (`SETTGT`).
 
 **EDEN.SYSTEM and the language.** EDEN.SYSTEM is linked with
 `systemram.cfg`. What the language reads or runs of it is in `MIRROR`,
-$B400–$BBFF, in both memories: the package tables, the floats `math`'s
-routines name (`MIRFLT`, first, so they start a page), `s.indexOf`, the
-hooks, and the thunks below. `romsyms.py --prefix L_` gives the
+$B000–$BBFF, in both memories: the package tables, the floats `math`'s
+routines name (`MIRFLT`, first, so they start a page), the string
+methods (`s.indexOf`, `METHX` and `METHTAB2`'s, which use the language's
+routines by their `L_` names, as its own code does), the hooks, and the
+thunks below. `romsyms.py --prefix L_` gives the
 language's routines `L_` names, and each that EDEN.SYSTEM calls has a
 thunk with its plain name (`auxcalls.s`): `TOAUX`, the routine, `TOMAIN`.
-The language's `MCALL` calls a handler from $0400 to $BFFF (EDEN.SYSTEM's)
-with main memory in, and switches back after. EDEN.SYSTEM reads the heap
+The language's `MCALL` calls a handler from $0400 up to `MIRLO` ($B000:
+EDEN.SYSTEM's) with main memory in, and switches back after; one in
+`MIRROR` runs as the language's own do. `b.copy` reads a string source
+through `CPRD`, in `MIRROR`. EDEN.SYSTEM reads the heap
 and the value stack through helpers in `MIRROR` (`AUXLDA`: `RDMP`,
 `RDSA`, `RDVSP` and the like, which switch `RAMRD` on for one `LDA`) and
 writes them with `RAMWRT` on around each `STA` (`AUXSTA`). Strings made
