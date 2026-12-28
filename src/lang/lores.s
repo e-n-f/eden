@@ -176,7 +176,8 @@ GPLOT:          jmp     GPLOTX          ; gr.plot(x, y, x2, y2, …)
 ; gr.scrn(x, y): the lo-res colour there.
 GSCRN:          jsr     LOPT0           ; A = y, Y = x
                 jsr     SCRN
-                jmp     BYTER0          ; R0 = it, 0-15
+                bra     CXBYTE          ; R0 = it, 0-15 (BYTER0: TCODE's
+                                        ; JMP, pkgs.s, in this segment)
 
         .segment "LANGCF"
 ; gr.color(c): the lo-res colour, 0-15.
