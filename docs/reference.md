@@ -20,7 +20,7 @@ of `gr` or `math` beyond the ROM's, is an unknown name error.
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
 what to cut. The ROM language is about 12,000 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 59 bytes are free, in pieces (34 of them in
+ROM and the Monitor's free blocks; about 53 bytes are free, in pieces (27 of them in
 $D000–$F7FF). EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
@@ -88,7 +88,9 @@ In the editor:
   of these count in a string, or as the row's last character. With none of them in
   the row, typing in it beeps (as in `1+2+3+…` written without spaces): split a long
   line over rows yourself, after an operator or between statements. (A row isn't
-  wrapped anywhere else, as the end of a row can end a statement.)
+  wrapped anywhere else, as the end of a row can end a statement.) A space typed in
+  the row's last column fills it too: the next character wraps the row, so that the
+  space stays, between the words it separates.
 - The editor needs 40 columns. It keeps the entry's last row above the bottom of the
   screen, scrolling up as rows are added. An entry can be longer than the screen: the
   rows scrolled off it are kept in the free memory above the heap, 80 bytes for each
@@ -377,6 +379,7 @@ that the rows read back as the same code; a long string in it is split as above.
 | `join()` | list | the elements one after another, as a string: a string as it is, anything else as `to.str` gives it (`["a", 1, [2]].join()` is `"a1[2]"`); `""` for an empty list |
 | `indexOf(v)` | list, string | the first position of `v`, or -1 (on a string, Extended Eden only) |
 | `slice(b, e)`, `slice(b)` | string | the characters from position `b` up to, not including, `e` (or to the end): `"Hello".slice(1, 3)` is `"el"`. Either counts from the end if negative (`"Hello".slice(-3)` is `"llo"`), and is kept within the string; `""` if `e` isn't after `b`. Extended Eden only |
+| `split(t)` | string | a list of the pieces of the string that the copies of `t` separate, in order: `"a,b,,c".split(",")` is `["a", "b", "", "c"]`. There is always one more piece than copies of `t`, so `"".split(",")` is `[""]`. If `t` is `""`, each character is a piece: `"abc".split("")` is `["a", "b", "c"]`. A type error if `t` isn't a string. Extended Eden only |
 | `toUpperCase()`, `toLowerCase()` | string | a copy with `a`–`z` as capitals, or `A`–`Z` as small letters; anything else as it is. Extended Eden only |
 | `repeat(n)` | string | the string `n` times over: `"ab".repeat(3)` is `"ababab"`. A negative `n` is a bad quantity error, and over 65,535 characters a too long error. Extended Eden only |
 | `padStart(n, f)`, `padEnd(n, f)` | string | the string with copies of `f` before or after it to make it `n` long (the last copy cut short if need be): `"7".padStart(3, "0")` is `"007"`. `f` is `" "` if left out; the string itself if it is `n` long already, or longer, or `f` is `""`. Extended Eden only |
@@ -390,7 +393,7 @@ no method or type error.
 |---|---|---|
 | integer, float | arithmetic `+ - * /`, unary `-`, comparison `< > <= >=`, `==`; as an index (if whole) | `.length()` and other methods |
 | integer | bitwise `& \| ^ ~` (signed) | bitwise on a float (a whole float in the integer range is already an integer) |
-| string | `+` joins two strings; `+=`; `< > <= >=` by character code; `==`; `s[i]` (a one-character string); `length()`, `indexOf()` (finds a substring), `slice()`, `toUpperCase()`, `toLowerCase()`, `repeat()`, `padStart()`, `padEnd()` (all but `length()` Extended Eden only); `for (c in s)` gives each character as a one-character string | `-`, `*` (`repeat()` repeats), assigning `s[i] = …` (strings can't be changed) |
+| string | `+` joins two strings; `+=`; `< > <= >=` by character code; `==`; `s[i]` (a one-character string); `length()`, `indexOf()` (finds a substring), `slice()`, `split()`, `toUpperCase()`, `toLowerCase()`, `repeat()`, `padStart()`, `padEnd()` (all but `length()` Extended Eden only); `for (c in s)` gives each character as a one-character string | `-`, `*` (`repeat()` repeats), assigning `s[i] = …` (strings can't be changed) |
 | list | `l[i]` and `l[i] = …`; `length()`, `push()`, `pop()`, `indexOf()`, `join()`; `for (x in l)` gives each value; `==` (same list only) | `+` (no joining), `<` and the other comparisons |
 | dict | `d[k]`, `d.k`, and assigning to either; `for (k in d)` gives each key, in the order added (removing one moves the last into its place); assigning null removes a key; `==` (same dict only); `d.f(x)` calls the function in field `f`, or its class's (`d.class.f(d, x)`) | methods such as `length()` |
 | boolean | `! && \|\|`, `c ? a : b`, conditions of `if` and `for`, `==` | arithmetic, comparison |
@@ -420,6 +423,7 @@ package doesn't have (`math.foo()`); either prints the name first, as for a vari
 | `con.home()` | clears the screen, with the cursor at the top left (HOME); gives null |
 | `con.text()` | text on the whole screen, after graphics, with the cursor on the bottom row (TEXT); gives null |
 | `con.clreol()` | clears the cursor's row from the cursor to its end (the Monitor's CLREOL); the cursor stays where it is. Gives null. Extended Eden only |
+| `con.clreop()` | clears the screen from the cursor to its end: the rest of the cursor's row and every row below it (the Monitor's CLREOP, `CALL -958`); the cursor stays where it is. Gives null. Extended Eden only |
 | `con.get()` | waits for one key and gives it as a one-character string, without showing it or waiting for Return (GET). Return is `to.chr(13)`, the arrows 8, 21, 10 and 11, Delete 127; Ctrl-C stops the program, as it does anywhere |
 | `con.get(t)` | as `con.get()`, but waits at most `t` seconds (0 to 655.35, to a hundredth) and gives null if no key comes: `con.get(0)` gives a key already typed, or null without waiting. A negative `t` is a bad quantity error. Extended Eden only |
 | `con.inverse(b)` | prints in inverse text from now on if `b` is true, normal if false (INVERSE, NORMAL); gives null. Every prompt and error message goes back to normal |
@@ -431,6 +435,7 @@ package doesn't have (`math.foo()`); either prints the name first, as for a vari
 | `hw.pdl(n)` | paddle `n` (0–3), 0–255 (PDL). Read two paddles straight after each other and the second may be off: the timers need a moment to run down |
 | `hw.sleep(n)` | waits about `n` seconds, to a hundredth: `hw.sleep(0.5)` is half a second. `n` is 0 to 655.35; a negative `n` is a bad quantity error. Ctrl-C stops it, as it stops the program anywhere. Gives null. Extended Eden only |
 | `hw.beep(f, s)` | plays a tone of `f` hertz (about 1.6 to 9,448) for `s` seconds on the speaker, to within a fraction of a percent: `hw.beep(440, 0.5)` is half a second of A above middle C. A frequency out of range, a negative `s`, or 2^23 or more clicks (466 seconds at 9 kHz) is a bad quantity error. Interrupts are off meanwhile. Ctrl-C stops it. Gives null. Extended Eden only |
+| `hw.button(n)` | true while button `n` (0–2) is down, false if not (`PEEK(-16287)` and on, bit 7). On a //e, button 0 is also the Open-Apple key and button 1 the Solid-Apple key; on a //c, Open-Apple and Option. Read it as a key comes in to see whether one was held with it: `con.get()`, then `hw.button(0)`. Extended Eden only |
 | `to.str(x)` | `x` as the prompt would print it, so a string is quoted; functions are printed as their code. Of any length (up to 65,535 characters); a list's or dict's row is broken after a `,` once it is 128 long, so that `to.val` can read it back (see below) |
 | `to.str(x, plain)` | with `plain` true, a string `x` is itself, as `con.print` shows it, of any length: `"a" + to.str("b", true)` is `"ab"`. Anything else is as `to.str(x)` writes it, so a string in a list is still quoted. With `plain` false, as `to.str(x)`; neither is a type error |
 | `to.val(s)` | the value of the expression written in `s`, as `to.str` writes it: `to.val(to.str(x))` is a copy of `x`. `s` may have several rows, each ending with a Return (`to.chr(13)`); names in it are globals. A statement, or anything after the expression, is a syntax error. A function's copy has lost what it captured (see below). Extended Eden only |
@@ -483,10 +488,10 @@ of memory). When a new value doesn't fit, a garbage collector tidies the heap, w
 pause of about 2 seconds:
 
 - **Eden:** about 40K: $1F00 up to the value stack, which grows down from $C000.
-- **Extended Eden:** 31K: $1F00 up to the value stack, which grows down from $9B00,
+- **Extended Eden:** 30.5K: $1F00 up to the value stack, which grows down from $9900,
   less any memory blocks (below), and about 1.25K for each open file (a file an `os`
   function opens and closes in one call too, while it runs). EDEN.SYSTEM takes
-  $9B00–$BEFF and ProDOS $BF00 up.
+  $9900–$BEFF and ProDOS $BF00 up.
 
 **Memory blocks** (Extended Eden). A memory block is memory at a fixed address that a
 value stands for: a hi-res page from `gr.page`, or a file loaded by `os.bload`. It
@@ -536,6 +541,7 @@ address: read one with `os.readfile`, or load it with `os.bload(name, address)`.
 | `DRAW.TEXT` | `os.load("DRAW.TEXT")()` | a demonstration: writes "Hello world" in `GARAMOND` on hi-res page 1, which it clears and shows, and waits 2 seconds (`con.text()` for text again) |
 | `WALKING.LINES` | `os.load("WALKING.LINES")()` | a demonstration: 40 lines on hi-res page 1, which it clears and shows, each drawn with `gr.xplot` a step on from the one before and erased 40 lines later, their ends bouncing off the edges, until Ctrl-C (`con.text()` for text again) |
 | `XTYPER` | `let xt = os.load("XTYPER")`, then `xt.run()` | a port of Beagle Bros' XTYPER (Bert Kersey, 1982, from *Apple Mechanic*): type onto hi-res page 1 in up to three shape-table fonts in Beagle's layout, such as `GARAMOND`, from a menu that also clears, loads and saves the picture and lists the disk. Return from the menu starts typing; Ctrl-R goes back to it. While typing: the arrows (or Ctrl-H and Ctrl-U) move a character, Ctrl-K and Ctrl-L a dot left and right, Ctrl-A and Ctrl-Z a line up and down, Ctrl-S and Ctrl-X a dot; Esc switches capitals to small letters; Ctrl-P, Ctrl-Q and Ctrl-T type `[`, `\` and `_`; Ctrl-B erases a column of dots and moves back one, Ctrl-E the character the cursor touches, Ctrl-W the line; Ctrl-F changes the font, Ctrl-O the colour, and Ctrl-G draws a grid, or removes it. Q in the menu returns; `xt.run()` again goes on with the fonts loaded, which are in `xt`'s fields, as the rest of its state is. (The original's drive number is the prefix here, and it can't lock files) |
+| `MAGICMENU` | `let mm = os.load("MAGICMENU")`, then `mm.run()` | a port of MAGIC MENU (Bruce Tognazzini, Apple, 1982), the Applesoft programming example of a computer identifier, a word-wrapping screen formatter, a menu maker, a flashing-underline input routine and a wait for Return, as an introduction and a sample menu. Each is a method of `mm`: `mm.say(s, left)` prints `s` a word at a time, wrapping at column 39 to column `left`; `mm.input(default, n)` reads a field of up to `n` characters, with the arrows, Delete, Esc and the Apple keys (in `mm.esc`, `mm.oa`, `mm.sa`); `mm.wait()` waits for Return; and `mm.menu(title, sub, from, items, help)` shows a menu and gives the choice. In 40 columns only |
 
 ### os
 
@@ -571,6 +577,7 @@ of the wrong type (type error).
 | `b.bload_into(name)`, `os.bload_into(b, name)` | reads the file into block `b`, from its start; a file longer than the block is a file too big error. True | `b.bload_into(name, f)` |
 | `b.bsave(name)`, `os.bsave(b, name)` | writes block `b` as a binary file whose aux type is its address, replacing any file of that name; true | `b.bsave(name, f)` |
 | `b.addr()`, `b.length()` (or `os.addr(b)`, `os.length(b)`) | block `b`'s address, and its length in bytes (an open file's buffer isn't a block to these, nor to `os.bsave` and `os.bload_into`: a type error) | |
+| `b.copy(at, src)`, `b.copy(at, src, from)`, `b.copy(at, src, from, n)` (or `os.copy(b, …)`) | copies `n` bytes of `src`, a block or a string, starting at its position `from` (0 if not given), into block `b` at its position `at`; without `n`, all of `src` from `from` on. Both ranges must lie wholly inside `b` and `src`: anything else, a negative number included, is a bad quantity error, and nothing is written. The two may overlap, in one block: the bytes are copied as they were before, as memmove copies them. A page of hi-res takes about a seventh of a second: `p2.mem.copy(0, p1.mem)` copies page 1 to page 2. Gives null | |
 | `os.delete(name)` | removes the file; true | `os.delete(name, f)` |
 | `os.cat()` | a list of the names of the files (and subdirectories) in the prefix's directory | `os.cat(f)` |
 | `os.gets(slot)` | a line read from slot 0, the keyboard (as `con.input` reads one), or from the card in slot 1–7 (as IN# reads one): what comes is shown on the screen, and the line is given without its Return | |
@@ -740,9 +747,9 @@ there:
 
 | Where | Used | Free | What can go there |
 |---|---|---|---|
-| $D000–$F7FF | 10,206 | 34 | anything |
+| $D000–$F7FF | 10,213 | 27 | anything |
 | The internal $Cxxx ROM | 1,286 | 18 | the collector, and what `MCALL` switches it in for: methods and package functions |
-| The Monitor's and the disassembler's free blocks | 495 | 7 | small pieces at fixed addresses, mostly the editor |
+| The Monitor's and the disassembler's free blocks | 494 | 8 | small pieces at fixed addresses, mostly the editor |
 
 Some features can't be cut without cutting the language:
 
