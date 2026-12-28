@@ -98,7 +98,7 @@ DIGBUF  = $0119                         ; and the digits here (7, and
 ; ABSWAP into WSWAP; WFSUB into WFADD into RNDE into ADDEND; INT2FAC
 ; (not Woz's) into NORM into NORME; RTAR into RTLOG into RTLOG1; TRUNC
 ; (not Woz's) into MDEND into NORMX into FCOMPL, which goes back to
-; ADDEND; WFMUL into MNORM into MROUND.
+; ADDEND; WFMUL into MNORM into MROUND; and, below, SCALE into ZEROF.
 
 ; M1 = M1 + M2
 ; (The mantissas only.  C and V are those of the high byte's addition:
@@ -436,6 +436,59 @@ MROUND:         jsr     RNDE
 ; ---------------------------------------------------------------------------
 ; The language's entries.
 
+; FAC = FAC * 10^A (A from -63 to 63; beyond, overflow, or zero if A is
+; negative or the FAC is 0).
+; A is a signed byte.  For each bit of its size, lowest first, the FAC
+; is multiplied by that power of ten from POW10 (X stepping 4 bytes at a
+; time), or divided by it if A is negative: each step is one rounding,
+; and 10^1 to 10^8 are exact.  Clobbers the ARG, X and Y.  (Here, away
+; from the other decimal routines below, to fall into ZEROF and be in
+; reach of OVFL.)
+; SDV is the operation, as an index into FOPTAB (value.s): 4 for WFMUL
+; or 6 for DIVIDE (which, as the power of ten is never 0, goes on to
+; WFDIV).
+SCALE:          ldx     #4              ; multiply,
+                tay                     ; (Y = A, for its sign at @big)
+                bpl     @pos
+                eor     #$FF            ; (A = -A)
+                inc     a
+                ldx     #6              ; or divide
+@pos:           stx     SDV
+                cmp     #64
+                bcs     @big
+                sta     SN2
+                ldx     #0
+@bit:           lsr     SN2
+                bcc     @next
+                phx                     ; (WFMUL clobbers X)
+                jsr     WSWAP           ; ARG = the number (keeps C)
+                pla                     ; FAC = the power of ten, at
+                pha                     ; POW10 + X (C is set: the + 1)
+                adc     #<(POW10 - 1)
+                ldy     #>POW10
+                jsr     MOVFM
+                ldx     SDV             ; FAC = ARG * or / FAC
+                jsr     FOPJMP
+                plx
+@next:          inx                     ; the next power
+                inx
+                inx
+                inx
+                lda     SN2
+                bne     @bit
+                rts
+@big:           lda     X1              ; 0 stays 0 (0e99 is 0)
+                beq     ZEROF
+                tya                     ; 10^64 or more: overflow; 10^-64
+                bpl     OVFL            ; or less: 0 (on into ZEROF)
+
+; FAC = 0.  Clobbers X.
+ZEROF:          ldx     #EXN - X1       ; (and E, FD, DPF and EXN, for
+@z:             stz     X1,x            ; FIN)
+                dex
+                bpl     @z
+                rts
+
 ; Load the FAC from FSAVE (RESTF), the ARG from the zero page at A
 ; (LOADZ), or the FAC (MOVFM) or the zero page at X (LOADF) from A (low),
 ; Y.
@@ -476,59 +529,6 @@ MOVMF:          stx     INDEX
                 sta     (INDEX),y
                 dey
                 bpl     @1
-                rts
-
-; FAC = FAC * 10^A (A from -63 to 63; beyond, overflow, or zero if A is
-; negative or the FAC is 0).
-; A is a signed byte.  For each bit of its size, lowest first, the FAC
-; is multiplied by that power of ten from POW10 (X stepping 4 bytes at a
-; time), or divided by it if A is negative: each step is one rounding,
-; and 10^1 to 10^8 are exact.  Clobbers the ARG, X and Y.  (Here, away
-; from the other decimal routines below, to be in reach of ZEROF.)
-; SDV is the operation, as an index into FOPTAB (value.s): 4 for WFMUL
-; or 6 for DIVIDE (which, as the power of ten is never 0, goes on to
-; WFDIV).
-SCALE:          ldx     #4              ; multiply,
-                tay                     ; (Y = A, for its sign at @big)
-                bpl     @pos
-                eor     #$FF            ; (A = -A)
-                inc     a
-                ldx     #6              ; or divide
-@pos:           stx     SDV
-                cmp     #64
-                bcs     @big
-                sta     SN2
-                ldx     #0
-@bit:           lsr     SN2
-                bcc     @next
-                phx                     ; (WFMUL clobbers X)
-                jsr     WSWAP           ; ARG = the number (keeps C)
-                pla                     ; FAC = the power of ten, at
-                pha                     ; POW10 + X (C is set: the + 1)
-                adc     #<(POW10 - 1)
-                ldy     #>POW10
-                jsr     MOVFM
-                ldx     SDV             ; FAC = ARG * or / FAC
-                jsr     FOPJMP
-                plx
-@next:          inx                     ; the next power
-                inx
-                inx
-                inx
-                lda     SN2
-                bne     @bit
-                rts
-@big:           lda     X1              ; 0 stays 0 (0e99 is 0)
-                beq     ZEROF
-                tya                     ; 10^64 or more: overflow; 10^-64
-                bmi     ZEROF           ; or less: 0
-                jmp     OVFL
-
-; FAC = 0.  Clobbers X.
-ZEROF:          ldx     #EXN - X1       ; (and E, FD, DPF and EXN, for
-@z:             stz     X1,x            ; FIN)
-                dex
-                bpl     @z
                 rts
 
 ; Shift the FAC right until it is a 24-bit integer in M1 (X1 = $96), with
