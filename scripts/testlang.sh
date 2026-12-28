@@ -1962,6 +1962,26 @@ checktail "editor, long entries, splitting" 'let s = 0\n{WAIT}{LBRACE} s += 100\
 +  s += 23
 +  s += 24' 3
 
+# The editor keeps an entry's rows off the screen in the heap's free
+# memory, and nothing collects while they are kept.  Here the heap is
+# full to the top (out of memory, on a small list) and then all garbage
+# (k = null): the prompt collects before the next entry, so its second
+# row has room.
+checktail "editor, room after out of memory" 'let k = null
+for (let i = 0; i < 9999; i += 1) {LBRACE} k = [k] {RBRACE}
+{WAIT9}{WAIT9}{WAIT9}k = null
+{WAIT9}{WAIT9}[11111, 22222, 33333, 44444, 55555, 66666, 77777]
+{WAIT9}1 + 2
+' \
+'>k = null
+>[11111, 22222, 33333, 44444, 55555,
++  66666, 77777]
+[11111, 22222, 33333, 44444, 55555,
+  66666, 77777
+]
+>1 + 2
+3' 4
+
 check "package errors" 'let con = 1
 {^X}to.foo(1)
 to.int(1)
@@ -3046,10 +3066,7 @@ checktail "closing with the disk out" 'let h = os.creat("T1")
 # it keeps the handle and its buffer for a later collection, so that the
 # buffer's pages (still ProDOS's) don't go to the heap, nor another
 # file's buffer onto them (ProDOS would refuse to move it there, and go
-# on using the old one, which the list k is then put over).  (The
-# second loop is one row: the first leaves the heap full of garbage up
-# to where the editor keeps an entry's second row, and nothing collects
-# before it.)
+# on using the old one, which the list k is then put over).
 checktail "a dropped handle the collector can't close" 'let s = "0123456789"
 for (let i = 0; i < 6; i += 1) {LBRACE}
 {WAIT}s += s {RBRACE}
@@ -3060,7 +3077,8 @@ for (let i = 0; i < 6; i += 1) {LBRACE}
 {WAIT6}h = null
 {EJECT}{WAIT6}for (let i = 0; i < 60; i += 1) {LBRACE}
 {WAIT}let x = s + s {RBRACE}
-{WAIT9}{WAIT9}{WAIT9}{INSERT}{WAIT6}for (let i in 0, 60) {LBRACE}let x = s + s{RBRACE}
+{WAIT9}{WAIT9}{WAIT9}{INSERT}{WAIT6}for (let i = 0; i < 60; i += 1) {LBRACE}
+{WAIT}let x = s + s {RBRACE}
 {WAIT9}{WAIT9}{WAIT9}let k = []
 for (let i = 0; i < 600; i += 1) {LBRACE}
 {WAIT}k.push(-1) {RBRACE}
@@ -3859,7 +3877,9 @@ os.write(8,"x")
 # page.  The heap steps over the block at $5000 when it is full below it;
 # a block over objects moves them up past it (gr.page(2) after the
 # others are given up).  The first gr.page(2), $4000-$5FFF, overlaps the
-# block at $5000, which is memory in use.
+# block at $5000, which is memory in use.  (After the loop of j's the
+# heap ends a few pages below that block, and the prompt collects, for
+# the editor's room: so it ends at page 71.)
 checktail "memory blocks in the heap" 'let p = (a) => hw.peek(a)
 let g = gr.page(1)
 {WAIT9}os.bsave(g.mem, "PIC")
@@ -3893,7 +3913,7 @@ let h = gr.page(2)
 >for (let i = 0; i < 400; i += 1) {
 +  j = [i, i, i, i, i] }
 >[k[49][1], p(243), k.length()]
-["t199", 78, 50]
+["t199", 71, 50]
 >g = null; t = null
 >let h = gr.page(2)
 >[p(133), p(134), p(243), k[0][1]]

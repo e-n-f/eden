@@ -181,7 +181,16 @@ Ctrl-Reset comes back to. An entry goes through it like this:
    `ENB` below, the nth above at `HEAPNX` + 80n and the nth below 40
    bytes after it (`EADDR`). Nothing allocates while an entry is edited
    or checked, so that memory stays free until it runs; `EROOM` checks
-   there is room below `HEAPLIM` and the value stack. Scrolling copies a
+   there is room below `HEAPLIM` and the value stack. Nor may anything
+   collect, since a collection moves `HEAPNX`, so `LOOP` collects before
+   a new entry (`ERUN` clear) if the free memory is short of about 4
+   pages (`ECHK`'s test), while nothing but the variables refers to
+   anything: garbage up to the top of the heap would otherwise leave no
+   room for the entry's second row, and typing in a full row would beep.
+   (With the heap that full of live objects, or ending within 4 pages
+   below a memory block, each prompt collects, which takes a time in
+   proportion to the live objects.)
+   Scrolling copies a
    row between the screen and there (`EPUSH`, `EPOP`); the lexer and
    `EDERR` count rows from the entry's first, above the screen or not
    (`EVROW`). Return runs the entry only on its last row, so `ENB` is 0

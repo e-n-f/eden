@@ -975,7 +975,7 @@ EROOM:          lda     ELAST           ; the rows: above and on the
 ; value stack, as ALLOCH's would.  (By pages, to be simple.)  Y is BAS2H
 ; (EADDR leaves it so).
 ECHK:           tya
-                inc     a
+ECHKA:          inc     a               ; (LOOP: A = BAS2H)
                 cmp     HEAPLIM
                 bcs     ECHKR
                 adc     #>RESERVE

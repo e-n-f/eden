@@ -109,7 +109,23 @@ LOOP:           ldx     #$FF            ; drop whatever was on the 6502
                 sta     FENV            ; (FENV = null: LOOPZ clears its
                                         ; payload)
                 jsr     FORGET          ; (nor OBJ, SA and SB: pkgs.s)
-                jsr     EGETLN          ; edit an entry (edit.s), then
+; Room for the editor: it keeps an entry's rows that are off the screen
+; in the heap's free memory, at HEAPNX (edit.s), and nothing may collect
+; while they are kept, so if the free memory is short of 4 pages or so
+; (ECHK's test, for an address 4 pages past HEAPNX: a dozen rows above
+; and below), collect now, while nothing refers to anything but the
+; variables.  (A heap that full of live objects is then collected at
+; each prompt, a pause, but it would be at most allocations anyway.)
+; Only for a new entry (ERUN clear): this LOOP also comes before an
+; entry is parsed, while its rows are kept.
+                lda     ERUN
+                bne     @edit
+                lda     HEAPNX + 1
+                adc     #4
+                jsr     ECHKA
+                bcc     @edit           ; (room)
+                jsr     COLLECT
+@edit:          jsr     EGETLN          ; edit an entry (edit.s), then
 ; check it as it is tokenized into CODEBUF, then evaluate it from the
 ; tokens.  PARSING is $81 for an entry from the editor.  (EGETLN only
 ; returns once the entry is to run: while it is being edited, Return
