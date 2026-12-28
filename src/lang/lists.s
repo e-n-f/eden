@@ -100,6 +100,7 @@ BLKSA:          jsr     BLKPTR
                 sta     SA
                 sty     SA + 1
 BSRTS:          rts
+NLMEM:          jmp     MEMERR          ; (NEWLIST's)
 
 ; R0 = a new list of CNT elements, with room for exactly that many (and
 ; OBJ points at it, LEN = CNT).  PTR2 points at its first element.  The
@@ -110,7 +111,7 @@ NEWLIST:        lda     #TG_LIST
                 jsr     NEWOBJ          ; length 0, block null
                 lda     CNT + 1         ; LEN = CNT (NEWOBJ made it 0)
                 cmp     #$40            ; 3 * $4000 + 3 is past 64K
-                bcs     @mem
+                bcs     NLMEM
                 sta     LEN + 1
                 ora     CNT
                 beq     BSRTS           ; (BLKSA's RTS, just before)
@@ -122,8 +123,7 @@ NEWLIST:        lda     #TG_LIST
                 jsr     PAYLD           ; payload)
                 sta     T0
                 sty     T1
-                bra     NEWBLK
-@mem:           jmp     MEMERR
+                                        ; (on into NEWBLK)
 
 ; Give the list at OBJ a new block of T0, T1 bytes; PTR2 points at its
 ; first value.  (OBJ is moved by a collection, so it is still good after
@@ -182,9 +182,9 @@ GETC:           lda     R0
                 cmp     #TG_CONST       ; pkg.name: an unknown name (a
                 bne     DOINDEX         ; package's functions are only
                 lda     R0 + 1          ; called: DOMCALL); a list or
-                cmp     #C_GR           ; string: DOINDEX
-                bcc     DOINDEX
-                jmp     UNDEF
+                cmp     #C_GR           ; string: DOINDEX (with A its
+                bcc     NOTSTR          ; tag); null, false, true: a
+                jmp     UNDEF           ; type error
 @dict:          jsr     RFIND
                 bcs     GETNEXT
                 jmp     ENULL
@@ -253,9 +253,9 @@ LIRTS:          rts
 ; Evaluating lists, indexes and method calls.
 
 ; R0[R1]: an element of a list, or a 1-character string.  Anything else
-; is a type error (GETC, above, handles dicts before coming here).
-DOINDEX:        lda     R0
-                cmp     #TG_LIST
+; is a type error (GETC, above, handles dicts before coming here, and
+; branches here with A = R0's tag).
+DOINDEX:        cmp     #TG_LIST
                 bne     @str
                 jsr     LIDXR1
                 bra     GETELEM
@@ -475,17 +475,7 @@ DMFIND:         sta     PTR1
                 bra     @entry
 @end:           lda     MSTEP           ; not in a package's table: an
                 cmp     #5              ; unknown name
-                beq     UNKNOWN
-NOMETH:         ldx     #ERRMETH        ; (SIDXHK's default, pkgs.s)
-                .byte   $2C             ; (skip the LDX)
-ARGSERR:        ldx     #ERRARGS
-                jmp     ERROR
-; Find the global variable named R1, in the global dict (ENV): OBJ, LEN
-; and IDX as for DFIND (dicts.s).  An error if there is none.  (Here,
-; with UNDEF, so that UNKNOWN falls into it.)
-LOOKUP:         jsr     ENVFIND
-                bcc     UNDEF
-                rts
+                bne     NOMETH
 ; An unknown name error for the method name at MNAME: a package has no
 ; such function, or a dict no such field and no class.
 UNKNOWN:        jsr     MNAMER1
@@ -493,7 +483,17 @@ UNKNOWN:        jsr     MNAMER1
 UNDEF:          jsr     R1TOR0          ; say which name, on a row of
                 jsr     PRRAW           ; its own before the message
                 ldx     #ERRUNDEF
+                .byte   $2C             ; (skip the LDX)
+NOMETH:         ldx     #ERRMETH        ; (SIDXHK's default, pkgs.s)
+                .byte   $2C             ; (skip the LDX)
+ARGSERR:        ldx     #ERRARGS
                 jmp     ERROR
+; Find the global variable named R1, in the global dict (ENV): OBJ, LEN
+; and IDX as for DFIND (dicts.s).  An error if there is none.  (Here,
+; in reach of UNDEF.)
+LOOKUP:         jsr     ENVFIND
+                bcc     UNDEF
+                rts
 
 ; Put R0 under the dict and the NARGS arguments on the value stack,
 ; moving them up, and count the dict as an argument (NARGS + 1).

@@ -149,8 +149,8 @@ NEXTP:          jsr     LEX
                 bne     @rts            ; the rest: no operands (Z clear)
 ; A name: its text is IN from TOKS (where it started) up to LEXP.
                 lda     LEXP            ; the length, then the characters
-                sec                     ; from TOKS to LEXP (at least one)
-                sbc     TOKS
+                sbc     TOKS            ; from TOKS to LEXP (at least one;
+                                        ; C is set, as T_NAME matched)
                 jsr     EMIT
                 ldy     TOKS
 @tc:            lda     IN,y
@@ -243,13 +243,14 @@ NUMBER:         jsr     FIN             ; into the FAC; Y past it
                 jsr     FACINT          ; a whole number that fits?
                 bcc     @isfloat
                 lda     IV              ; (FIN's result is never negative)
-                bne     @isfloat        ; (IV: 0 or $FF, then low, high)
-                lda     #N_INT
-                bra     SETTOK
+                beq     @int            ; (IV: 0 or $FF, then low, high)
 @isfloat:       jsr     NORM            ; (FIN may leave a whole number
                 ldx     #TOKF           ; unnormalized) the FAC, packed,
                 jsr     MOVMFZ          ; at TOKF
                 lda     #N_FLOAT
+                .byte   $2C             ; (skip the LDA: a BIT of $01A9,
+                .assert N_INT = 1, error, "NUMBER's BIT" ; the stack page)
+@int:           lda     #N_INT
                 bra     SETTOK
 
 ; A syntax error (for NEXTP, HEXDIG, STRING and LEX's branches).
@@ -488,11 +489,9 @@ KWTAB:          .byte   "true", N_TRUE
                 .byte   "continue", T_CONTINUE
                 .byte   "return", T_RETURN
                 .assert T_RETURN < 'a' && T_CONTINUE < 'a' && N_GR < 'a', error, "KWTAB's tokens"
-; The 0 that ends KWTAB.  As a table of names, it is an empty one: the
-; package table of a package that has no functions (PKGTABS, pkgs.s, for
-; os and gr without EDEN.SYSTEM); and as a name, the empty name that
-; SCOPEOUT (stmt.s) points a hidden local at, so that it can't be found.
-NOTAB:          .byte   0               ; (also an empty package table)
+; The 0 that ends KWTAB: as a name, the empty name that SCOPEOUT
+; (stmt.s) points a hidden local at, so that it can't be found.
+NOTAB:          .byte   0
 
 
 ; SEMIQ: at the end of a row: C set if a ; ends a statement here, because

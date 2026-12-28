@@ -116,9 +116,8 @@ LET:            jsr     NEXT
                 jsr     DECLN           ; a name (parse time: a slot if
                                         ; local)
                 jsr     NAMER0          ; R0 = the name, as a TG_NAME
-                jsr     PUSHNX          ; push it; past the name
-                jsr     NAMEOFS         ; (as an offset: dicts.s)
-                lda     TOK
+                jsr     PUSHNAME        ; push it (as an offset: dicts.s)
+                jsr     NEXT            ; past the name (A = TOK)
                 cmp     #T_IN
                 bne     @init
                 jsr     PUSHNAME        ; the name again, for FORIN
@@ -169,13 +168,12 @@ RETURN:         jsr     ENULL           ; (NEXT keeps R0)
 ; clears it).
 BRKST:          ldx     LOOPD           ; only in a loop
                 beq     SYN
-                pha
-                jsr     NEXT
-                pla
-                clc                     ; (no block: C clear for STMT)
-                jsr     IFRUN           ; skipping: return from STMT
+                ldx     SKIPN           ; (skipping: only past it)
+                bne     @next
                 sta     LOOPF
                 inc     SKIPN           ; skip the rest of the body
+@next:          jsr     NEXT            ; (SKIPN doesn't change NEXT)
+                clc                     ; (no block: C clear for STMT)
                 rts
 
 SYN:            jmp     SYNERR
@@ -238,26 +236,21 @@ STMT:           jsr     STKCHK          ; leave room on the 6502 stack
 ; literal's closing token (T_RB for a list, T_RBRACE for a dict), and the
 ; list or dict being built is on top of the value stack (unless
 ; skipping).  LISTK = A and LISTV = where that value is on the value
-; stack, so that BODY can add each pass's element to it; both are saved
-; on the 6502 stack and put back afterwards, so these can nest.
-; (LISTV + 1 is never 0 here, as the value stack is high in memory;
-; BODY takes LISTV + 1 = 0 to mean "not in a literal".)
+; stack (the low byte: BODY needs no more), so that BODY can add each
+; pass's element to it; both are saved on the 6502 stack and put back
+; afterwards, so these can nest.  (LISTK, LISTV + 1, is never 0 here;
+; BODY takes LISTK = 0 to mean "not in a literal", which LOOP sets.)
+        .assert LISTK = LISTV + 1, error, "LFOR"
 LFOR:           ldx     LISTK
                 phx
                 ldx     LISTV
                 phx
-                ldx     LISTV + 1
-                phx
                 sta     LISTK
                 lda     VSP
                 sta     LISTV
-                lda     VSP + 1
-                sta     LISTV + 1
                 jsr     FORS
                 stz     QUIET           ; (a let in it set it: the list
                 pla                     ; is a value, to print)
-                sta     LISTV + 1
-                pla
                 sta     LISTV
                 pla
                 sta     LISTK
@@ -299,18 +292,20 @@ SKIPQR:         rts
 ; new token, so nothing changes.
 FIXBLK:         ldx     #T_LBRACE
                 lda     #T_BLOCK
+; FIXTOKA: the same, when the current token is known to be the one to
+; change (FUNCDEF's ().
 FIXTOK:         cpx     TOK
-                bne     @done
-                sta     TOK
+                bne     FIXTOKR
+FIXTOKA:        sta     TOK
                 ldx     PARSING
-                beq     @done
+                beq     FIXTOKR
                 ldx     CODEW           ; it was the last byte written
-                bne     @1
+                bne     FIXTOK1
                 dec     CODEW + 1
                 inc     CODEPG          ; (EMIT crosses the page again)
-@1:             dec     CODEW
+FIXTOK1:        dec     CODEW
                 jsr     EMIT            ; write A over it
-@done:          lda     TOK
+FIXTOKR:        lda     TOK
                 rts
 
 ; A block's names (or a for's), while parsing.  SCOPEIN: they start at
@@ -390,20 +385,20 @@ MAYRTS:         rts                     ; (IF's too)
 ; literal ([for (x in l) if (x > 0) x * 2], from LFOR) it may also be an
 ; element, which goes on the list at LISTV, or in a dict literal
 ; ({for (k in l) k: 0}) a key and value, which go in the dict there.
-; Outside a literal (LISTV + 1 = 0) anything else is a syntax error.
+; Outside a literal (LISTK = 0) anything else is a syntax error.
 BODY:           jsr     FIXBLK          ; (a block, not a dict)
                 cmp     #T_IF
                 beq     IF
                 cmp     #T_BLOCK
                 beq     BLOCK
-                ldx     LISTV + 1       ; (not in a list: it needs a
+                ldx     LISTK           ; (not in a list: it needs a
                 beq     SYN2            ; block)
                 lda     LISTK           ; key: value, or a value
                 jsr     KEYVAL          ; (expr.s)
                 jsr     IFRUN           ; skipping: return from BODY
                 lda     LISTK           ; R2 = the value, R1 = the key
                 jsr     KEYPOP          ; (dicts.s)
-; R0 = the list or dict: LISTV is its address on the value stack, so
+; R0 = the list or dict: LISTV is its address on the value stack (low), so
 ; LISTV - VSP + 2 is the offset of its last byte from the top, for PEEKY.
 ; (Only the low bytes: the loop's own values above it are far fewer than
 ; 256 bytes.)
@@ -583,11 +578,11 @@ FOR:            jsr     NEXTLP          ; past "for (" (A = TOK)
                 bne     @semi
 @bare:          lda     QUIET           ; (not an assignment: SEMIHERE
                 bne     @semi           ; finds the ) or , a syntax error)
-                jsr     R0TOR1          ; null in the name's place, under
-                jsr     ENULL           ; the value, and on in FORIN
-                jsr     PUSHV           ; (with the value in R0, as after
-                jsr     R1TOR0          ; its EXPR1)
-                bra     FORVAL
+                jsr     PUSHV           ; the value itself in the name's
+                bra     FORVAL          ; place (a value is never a
+                                        ; TG_NAME), and on in FORIN
+                                        ; (with the value in R0, as after
+                                        ; its EXPR1)
 @in:            lda     STMTOK          ; in after a name or "let name"
                 bne     FORIN           ; (after anything else, SEMIHERE
                                         ; finds the in a syntax error)
@@ -636,14 +631,17 @@ FOR:            jsr     NEXTLP          ; past "for (" (A = TOK)
 
 ; FORIN: for (name in coll) block, or for (name in start, coll) block;
 ; or (FORVAL, with the collection or start in R0) for (coll) block or
-; for (start, coll) block, with no name: FOR pushes null in its place.
+; for (start, coll) block, with no name: FOR pushes the collection or
+; start in its place, which, being a value, is no TG_NAME.
 ; The name is on the value stack (as a TG_NAME value, pushed by POSTFIX
 ; or by STMT's let), and the current token is in.  The position in the
 ; collection (an integer: start, or 0) and the collection are pushed
-; above the name, so the value stack has, from the top: the collection
+; above the name (0 is pushed as null, whose payload is 0 too: only the
+; payload is looked at, and its tag stays a constant's as the position is
+; counted up), so the value stack has, from the top: the collection
 ; (bytes 0-2), the position (3-5), the name (6-8).  The 6502 stack has
 ; where the body starts (low, high).  Each pass sets the variable to
-; the next element (NEXTEL) and runs the body.  When skipping, nothing
+; the next element and runs the body.  When skipping, nothing
 ; was pushed (PUSHV and PUSHNX do nothing then), and the body is only
 ; read through.
 FORIN:          jsr     NEXT            ; past in
@@ -651,10 +649,8 @@ FORIN:          jsr     NEXT            ; past in
 FORVAL:         jsr     COMMAQ          ; (past a ,)
                 beq     @from
                 jsr     R0TOR1          ; (the collection)
-                stz     R0              ; position 0
-                stz     R0 + 1
-                stz     R0 + 2
-                jsr     PUSHV
+                jsr     ENULL           ; position 0: null, whose payload
+                jsr     PUSHV           ; bytes are 0, as 0's are
                 jsr     R1TOR0
                 bra     @coll
 @from:          jsr     STARTV          ; the start: the position, pushed
@@ -666,36 +662,15 @@ FORVAL:         jsr     COMMAQ          ; (past a ,)
                 phy
 @iter:          lda     SKIPN
                 bne     @last
-                jsr     NEXTEL          ; R0 = the next element
-                bcs     @last           ; (none left)
-                jsr     R0TOR2          ; set the variable
-                ldy     #8              ; (R1 = the name, the value
-                jsr     PEEKY           ; whose last byte is 8 from the
-                cmp     #TG_NAME        ; top; A = its tag; null: there
-                bne     @run            ; is none, for (coll))
-                jsr     R0TOR1
-                jsr     NAMEABS         ; (an address again: dicts.s)
-                jsr     SETVAR
-@run:           jsr     RUNBODY
-                beq     @done           ; break
-                jsr     GOTOTOP         ; back to the body's start
-                bra     @iter
-@last:          jsr     SKIPBODY
-@done:          pla                     ; drop the body's address
-                pla
-                lda     #9              ; drop the name, the collection
-                jsr     IFRUN           ; and the position, unless
-                jmp     DROP            ; skipping (nothing was pushed)
-
-; NEXTEL: R0 = the next element of the collection on the value stack (a
-; list's values, a string's characters as 1-character strings, a dict's
-; keys, or for an integer n, 0 to n - 1: none if n is negative), and
-; move the position on by one.  The collection is on top of the value
-; stack, and the position under it (an integer, so its low and high
-; bytes are at 4 and 5).  C set if there are no more.  Other
-; types are a type error.  Positions are counted afresh each pass, so a
-; list that grows during the loop gives its new values too.
-NEXTEL:         ldy     #2
+; The next element: R0 = the next element of the collection on the value
+; stack (a list's values, a string's characters as 1-character strings,
+; a dict's keys, or for an integer n, 0 to n - 1: none if n is negative),
+; and the position moved on by one.  The collection is on top of the
+; value stack, and the position under it (an integer, so its low and
+; high bytes are at 4 and 5).  None left: @last.  Other types are a type
+; error.  Positions are counted afresh each pass, so a list that grows
+; during the loop gives its new values too.
+                ldy     #2
                 jsr     PEEKY           ; R0 = the collection
                 ldy     #4              ; IDX = the position, and add 1
                 ldx     #2              ; to the one on the value stack
@@ -719,24 +694,42 @@ NEXTEL:         ldy     #2
                 rol     IDX + 1
 @list:          jsr     LISTINFO        ; OBJ, LEN = the list (or dict)
                 jsr     IDXGE
-                bcs     @done           ; past the end
+                bcs     @last           ; past the end
                 jsr     GETELEM         ; R0 = element IDX
-                clc
-@done:          rts
+                bra     @set
 @str:           tax                     ; an integer, 0-65535 (tag 0):
                 bne     @neg            ; the position, while it is below
                 lda     IDX             ; it
                 cmp     R0 + 1
                 lda     IDX + 1
                 sbc     R0 + 2
-                bcs     @done
-                jmp     RETIDX          ; R0 = IDX (lists.s; C clear)
-@neg:           cmp     #$FF            ; a negative one: none (C set)
-                beq     @done
+                bcs     @last
+                jsr     RETIDX          ; R0 = IDX (lists.s)
+                bra     @set
+@neg:           cmp     #$FF            ; a negative one: none
+                beq     @last
                 jsr     STRR0           ; SA, LEN = the string (a type
                 jsr     IDXGE           ; error if it isn't one)
-                bcs     @done
-                jmp     STRCHAR         ; R0 = character IDX (C clear)
+                bcs     @last
+                jsr     STRCHAR         ; R0 = character IDX
+@set:           jsr     R0TOR2          ; set the variable
+                ldy     #8              ; (R1 = the name, the value
+                jsr     PEEKY           ; whose last byte is 8 from the
+                cmp     #TG_NAME        ; top; A = its tag; a value: there
+                bne     @run            ; is none, for (coll))
+                jsr     R0TOR1
+                jsr     NAMEABS         ; (an address again: dicts.s)
+                jsr     SETVAR
+@run:           jsr     RUNBODY
+                beq     @done           ; break
+                jsr     GOTOTOP         ; back to the body's start
+                bra     @iter
+@last:          jsr     SKIPBODY
+@done:          pla                     ; drop the body's address
+                pla
+                lda     #9              ; drop the name, the collection
+                jsr     IFRUN           ; and the position, unless
+                jmp     DROP            ; skipping (nothing was pushed)
 
 ; IDXGE: C set if IDX >= LEN (unsigned 16-bit).
 IDXGE:          lda     IDX

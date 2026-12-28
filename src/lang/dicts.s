@@ -50,11 +50,10 @@ LFIND:          lda     #1
 ; rather than found from IDX each time.  (SB and PTR1 stay put: nothing
 ; here allocates, R1 doesn't change, and only a heap string's view uses
 ; PTR2, while it is made.)
-                jsr     VIEWR1B         ; SB = R1 (ops.s)
+                jsr     VIEWR1B         ; SB = R1 (value.s)
                 bcs     @loop           ; not a string: EQUAL for each
-                jsr     ELEMAT          ; PTR1 = value 0
-                lda     PTR2
-                sta     PTR1
+                jsr     ELEMAT          ; PTR1 = value 0 (A = PTR2's low
+                sta     PTR1            ; byte, from ADDP2)
                 lda     PTR2 + 1
                 sta     PTR1 + 1
 @str:           jsr     IDXGE
@@ -84,16 +83,15 @@ LFIND:          lda     #1
                 bcc     @str
                 inc     PTR1 + 1
                 bra     @str
+@lnext:         jsr     @step
 @loop:          jsr     IDXGE           ; past the end: not there
                 bcs     @no
                 jsr     GETELEM         ; R0 = key or element IDX
                 jsr     EQUAL
-                beq     @yes
-                jsr     @step
-                bra     @loop
-@no:            clc
-                rts
+                bne     @lnext
 @yes:           sec
+                rts
+@no:            clc
                 rts
 @step:          lda     IDX             ; IDX += T3
                 clc

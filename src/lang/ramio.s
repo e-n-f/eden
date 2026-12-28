@@ -64,6 +64,7 @@
         FWT_    SCRN,    19
         FWT_    SETWND,  20
         FWT_    WAIT,    21
+        FWT_    SETGR,   22
         .assert * = FWT + FWSTEP * FWN, error, "FWN"
 
 ; A trampoline's first step (JSR FWMAIN): the rest of it (the firmware's
@@ -126,8 +127,7 @@ FWBACK:         php
 ; and Y.
 MCOUNT:         dec     MLIM
                 bne     @rts
-                sta     RAMRDON
-                sta     RAMWRTON
+                jsr     TOAUX
                 sta     LCBANK1
                 jmp     MNOFIT
 @rts:           rts
@@ -320,17 +320,15 @@ ROMCALL:        sta     ROMIN
 ; so it runs whichever is read.
 RESETV:         sta     ALTZPON
                 sta     LCBANK1
-                sta     STOR80OFF
-                sta     RAMRDON         ; (from here, the aux copy)
-                sta     RAMWRTON
+                jsr     AUXIN           ; (from here, the aux copy)
                 jmp     WARM
 
 ; The loader's last step: the language's world on, and its start, with
 ; EDEN.SYSTEM's packages in place.
-AUXGO:          sta     STOR80OFF
-                sta     RAMRDON
-                sta     RAMWRTON
+AUXGO:          jsr     AUXIN
                 jmp     COLDOS
+AUXIN:          sta     STOR80OFF
+                jmp     TOAUX
 
 AUXSP:          .byte   0
 MAINSP:         .byte   0               ; (the loader sets it)
