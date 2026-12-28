@@ -5,7 +5,8 @@
 ; error and Ctrl-Reset comes back to.  It also has the routines that
 ; start parsing a line (PSTART), switch from parsing to running it (PEND,
 ; CODERUN, PENV), report errors (ERROR and the xxxERR stubs) and print
-; characters and messages (PRCH, PRSP, PRMSG, STROUT).
+; messages (PRMSG, STROUT; PRCH and PRSP, for characters, are in
+; listing.s).
 ;
 ; How an entry is handled.  An entry is parsed twice over, from the same
 ; routine (LINE, stmt.s), first to check it and then to run it
@@ -44,6 +45,8 @@
 ; WARM, make an empty heap and value stack, and a new, empty global
 ; environment (ENV), print the banner, and fall into WARM.  Variables made
 ; before a cold start are lost; WARM keeps them.
+SETPWRC         = $FB6F                 ; the Monitor's: PWREDUP =
+                                        ; SOFTEV's high byte EOR $A5
 COLD:           ldx     #PKGEND - PKGTABS - 1
 @pkg:           lda     PKGTABS,x       ; the ROM's tables, VSTOPH and
                                         ; the hooks
@@ -57,8 +60,8 @@ COLDOS:         cld
                 sta     SOFTEV
                 lda     #>WARM
                 sta     SOFTEV + 1
-                eor     #$A5            ; (the check byte the Monitor wants
-                sta     PWREDUP         ; for a warm Reset)
+                jsr     SETPWRC         ; (the check byte the Monitor wants
+                                        ; for a warm Reset, PWREDUP)
                 stz     SAVCSW + 1      ; (to.str isn't capturing output)
                 stz     ERUN            ; (nor is the editor running)
                                         ; (EDITF may hold anything at
@@ -70,8 +73,8 @@ COLDOS:         cld
                 stz     HEAPNX          ; and heap, with no memory blocks:
                 lda     #>HEAPLO        ; HEAPNX = HEAPLO (a page start),
                 sta     HEAPNX + 1      ; HEAPLIM = $FF and VSFLR = 0
-                lda     #$FF            ; (EDEN.SYSTEM keeps them after)
-                sta     HEAPLIM
+                stx     HEAPLIM         ; (X is still $FF, from the TXS;
+                                        ; EDEN.SYSTEM keeps them after)
                 stz     VSFLR
                 jsr     NEWENV          ; and the global environment
                 ldx     #MSGBANNER      ; the banner: "EDEN" on a row of
@@ -116,6 +119,8 @@ LOOP:           ldx     #$FF            ; drop whatever was on the 6502
                 stz     CODEW           ; the code goes at the start of
                 ldx     #>CODEBUF       ; CODEBUF
                 stx     CODEW + 1
+                ldx     #>(CODEEND - CODEBUF) ; (its pages: EMIT)
+                stx     CODEPG
                 ldx     #T_SEMI         ; (as at the start of a statement)
                 jsr     PSTART
                 beq     LOOP            ; nothing on the line
@@ -126,8 +131,9 @@ LOOP:           ldx     #$FF            ; drop whatever was on the 6502
                 iny                     ; high bytes) before the entry
                 lda     (ENV + 1),y     ; runs: globals added after that
                 sta     LETBASE + 1     ; were made by this entry
-                jsr     PEND            ; switch to running, at the start
-                jsr     PENV            ; an environment for its locals
+                jsr     PEND            ; switch to running, at the start,
+                                        ; with an environment for its
+                                        ; locals (PENV)
                 jsr     LINE            ; and run it
                 lda     EDITF           ; from Ctrl-E: the editor shows the
                 cmp     #$42            ; value after the entry instead
@@ -152,6 +158,9 @@ LOOPZ:          .byte   PARSING         ; (running, not parsing)
                 .byte   HASFN           ; and none made yet)
                 .byte   LMEAS           ; (the lister is printing, not
                                         ; measuring)
+                .byte   LDEP, LHB       ; (in no list or dict, and no
+                                        ; header: an error may stop a
+                                        ; print)
                 .byte   FENV + 1, FENV + 2
                 .byte   R0, R1, R2      ; nothing is kept from the last
                                         ; line but variables (tag 0: each
@@ -182,30 +191,6 @@ PSTART:         sta     PARSING
                 sta     CODEP + 1
                 jmp     NEXT
 
-; If the entry just parsed has locals (lets in its blocks, NNAMES of
-; them), an environment for them, as a call makes (funcs.s): FENV.  Its
-; parent and slots are 0 until set.
-;
-; The block is TG_BLK, with E_SLOTS bytes of header and parent and then
-; 3 bytes a local: SLOTOF (funcs.s) gives that size for NNAMES locals.
-; ALLOCH zeroes it, so its parent and slots read as the integer 0 (a
-; let sets its slot when it runs).  With no locals FENV stays null.
-; ALLOCH may collect or fail with out of memory.
-PENV:           lda     NNAMES
-                beq     PENVRTS         ; no locals: FENV stays null
-                jsr     SLOTOF          ; A = the block's size,
-                sta     T0              ; less than a page
-                stz     T1
-                lda     #TG_BLK
-                jsr     ALLOCH          ; PTR1 = the block (A kept)
-; FENV = the block of type A at PTR1.  (Also called by a function call,
-; funcs.s, for its new environment.)  Goes through R0, so R0 is lost.
-SETFENV:        jsr     SETR0           ; R0 = the value: tag A, PTR1
-                ldx     #R0
-                ldy     #FENV
-                jmp     MOVR
-PENVRTS:        rts
-
 ; Run the code just parsed, from CODEP to CODEW.  Read the first token.
 ;
 ; PEND clears PARSING and SKIPN (now evaluate, and read the tokens from
@@ -215,9 +200,10 @@ PENVRTS:        rts
 ; (CODEBV, CODEBLK, and CODEP at its first token); otherwise it runs
 ; where it is, in CODEBUF, with no code block (CODEBV and CODEBLK 0, as
 ; LOOP and TVAL leave them while parsing).  CODEBUF is reused by the next
-; entry.
-; Callers: LOOP, and TVAL (pkgs.s).
-; Out: as NEXT, the first token in A and TOK.
+; entry.  Then, having read the first token, it falls into PENV: an
+; environment for the entry's locals.
+; Caller: LOOP.
+; Out: the first token in TOK (A is PENV's).
 PEND:           stz     PARSING
                 stz     SKIPN
 CODERUN:        lda     HASFN
@@ -234,9 +220,12 @@ CODERUN:        lda     HASFN
                 sta     T0
                 bcc     @1
                 inc     T1
+                .assert CODEBLK = CODEBV + 1, error, "CODERUN: CODEBV"
 @1:             lda     #TG_BYTES       ; (the collector uses A1)
                 jsr     ALLOCH          ; PTR1 = the new block
-                sta     CODEBV          ; (A: its type) the code block
+                ldy     #CODEBV         ; the code block: CODEBV, and
+                jsr     SETVY           ; CODEBLK its address (through R0,
+                                        ; which the entry's run sets again)
 ; MOVE's pointers are set only now, after ALLOCH, since a collection
 ; there would use A1-A4 itself.  CODEP and CODEW are not in the heap, so
 ; they are still right.
@@ -245,20 +234,69 @@ CODERUN:        lda     HASFN
                 sta     A1L,x           ; (relies on CODEW = CODEP + 2,
                 dex                     ; and A2L = A1L + 2)
                 bpl     @a
-                lda     PTR1            ; CODEBLK = the block, and A4 =
-                sta     CODEBLK         ; CODEP = its first byte after the
-                clc                     ; header, where the code goes
-                adc     #HDRLEN
-                sta     A4L
+                ldx     #CODEBV         ; A4 = CODEP = its first byte
+                jsr     PAYLD           ; after the header, where the
+                sta     A4L             ; code goes
                 sta     CODEP
-                lda     PTR1 + 1
-                sta     CODEBLK + 1
-                adc     #0
-                sta     A4L + 1
-                sta     CODEP + 1
+                sty     A4L + 1
+                sty     CODEP + 1
                 ldy     #0              ; (MOVE wants Y = 0)
                 jsr     MOVE            ; copy CODEP..CODEW, inclusive
-@rts:           jmp     NEXT
+@rts:           jsr     NEXT
+                                        ; (on into PENV)
+
+; If the entry just parsed has locals (lets in its blocks, NNAMES of
+; them), an environment for them, as a call makes (funcs.s): FENV.  Its
+; parent and slots are 0 until set.
+;
+; The block is TG_BLK, with E_SLOTS bytes of header and parent and then
+; 3 bytes a local: SLOTOF (funcs.s) gives that size for NNAMES locals.
+; ALLOCH zeroes it, so its parent and slots read as the integer 0 (a
+; let sets its slot when it runs).  With no locals FENV stays null.
+; ALLOCH may collect or fail with out of memory.
+PENV:           lda     NNAMES
+                beq     PENVRTS         ; no locals: FENV stays null
+                jsr     SLOTOF          ; A = the block's size,
+                sta     T0              ; less than a page
+                stz     T1
+                lda     #TG_BLK
+                jsr     ALLOCH          ; PTR1 = the block (A kept)
+; FENV = the block of type A at PTR1.  Goes through R0, so R0 is lost.
+; (SETVY: the same for the value register at Y, for CODERUN.)  It ends
+; as R0TOR1 does, below, skipping R0TOR2's and R0TOR1's LDYs.
+SETFENV:        ldy     #FENV
+SETVY:          jsr     SETR0           ; R0 = the value: tag A, PTR1
+                .byte   $2C             ; (skip R0TOR2's LDY)
+
+; Copy R0 to R2 or R1 (in LANG for room).
+;
+; R0TOR2 skips the "ldy #R1" with a $2C (BIT absolute), whose operand is
+; then $xxA0 with xx = R1: page 5, the text screen, so reading it does
+; nothing (the .assert checks it isn't the I/O page; SETVY's $2C reads
+; $xxA0 with xx = R2).  Both end in MOVR (value.s), X = from, Y = to.
+                .assert R1 < $C0 && R2 < $C0, error, "BIT of I/O" ; (the $2Cs)
+R0TOR2:         ldy     #R2
+                .byte   $2C             ; (skip the LDY)
+R0TOR1:         ldy     #R1
+                ldx     #R0
+                jmp     MOVR
+
+; Leave room on the 6502 stack for the operators, ERROR and the firmware
+; (as at least $40 free at the call), or a "too complex" error.  While
+; parsing, $28 is enough: then no operator runs (SKIPN is 1) and no
+; number is printed (FOUT, whose text is at the stack page's bottom), and
+; only the lexer and ERROR go deeper.  So a program loaded (os.load,
+; to.val) from deep in a running one may nest more deeply.  (Below $40
+; is the slow path; above it, the same cycles as with one limit.)
+;
+; The 6502 stack is $0100-$01FF and S counts down from $FF, so S is
+; how many bytes are free.  Called by STMT and UNARY, which recurse for
+; nested statements and expressions.  Keeps A and Y.
+; (Its RTS is PENVRTS's; STKLOW is below, near CPXERR.)
+STKCHK:         tsx
+                cpx     #$40 - 2        ; (with this call's return address)
+                bcc     STKLOW
+PENVRTS:        rts
 
 ; End the line GETLN read (X long) with a zero, and clear the high bits.
 ; Keeps X.
@@ -267,9 +305,8 @@ CODERUN:        lda     HASFN
 ; has them; the lexer wants plain ASCII.  Used by con.input (pkgs.s).
 STRIP:          stz     IN,x            ; the terminator
                 phx
-@loop:          lda     IN,x            ; from the end down to IN[0]
-                and     #$7F
-                sta     IN,x
+@loop:          asl     IN,x            ; from the end down to IN[0]:
+                lsr     IN,x            ; bit 7 out, and a 0 in
                 dex
                 cpx     #$FF            ; (lines can be over 128)
                 bne     @loop           ; (so not BPL)
@@ -301,7 +338,8 @@ EMPTY:          stz     VSP
 ; output.  Then, on a fresh row, for an entry from the editor (PARSING
 ; bit 7), a ^ under the token where parsing stopped: IN[0] is shown in
 ; column 1, after the '>' or '+' in column 0, so the ^ goes TOKS + 1
-; columns in.  Then "?", the message and " error".
+; columns in, then a Return (MSGCARET has the ^, the Return and the "?").
+; Then "?" (MSGQ, unless MSGCARET printed it), the message and " error".
 ;
 ; (EDEN.SYSTEM's FAIL, system.s, does the same for ProDOS's errors,
 ; ending with MSGERROR and EDERR as this does.)
@@ -316,16 +354,14 @@ ERROR:          cld
                 lda     CH              ; start a new row if the cursor
                 beq     @col0           ; isn't at its start
                 jsr     CROUT
-@col0:          bit     PARSING         ; (not for to.val's string)
+@col0:          ldy     #MSGQ - MSGS    ; "?"
+                bit     PARSING         ; (not for to.val's string)
                 bpl     @msg
                 ldx     TOKS            ; the prompt is column 0
                 inx
                 jsr     PRBL2           ; TOKS + 1 spaces,
-                lda     #'^'            ; then the ^
-                jsr     PRCH
-                jsr     CROUT
-@msg:           lda     #'?'
-                jsr     PRCH
+                ldy     #MSGCARET - MSGS ; then the ^, a Return and the "?"
+@msg:           jsr     PRMSGY
                 plx
                 jsr     PRMSG           ; the message,
                 ldx     #MSGERROR       ; " error" and a Return
@@ -333,16 +369,20 @@ ERROR:          cld
                 jmp     EDERR           ; (edit.s: back to the editor or
                                         ; to LOOP)
 
-; Leave room on the 6502 stack for the operators, ERROR and the firmware
-; (as at least $40 free at the call), or a "too complex" error.
-;
-; The 6502 stack is $0100-$01FF and S counts down from $FF, so S is
-; how many bytes are free.  Called by STMT and UNARY, which recurse for
-; nested statements and expressions.  Keeps A and Y.
-STKCHK:         tsx
-                cpx     #$40 - 2        ; (with this call's return address)
-                bcc     CPXERR          ; under $40 free: too deep
+; STKCHK's slow path (above, before PENVRTS), under $40 free.
+STKLOW:         cpx     #$28 - 2        ; under $28 free: too deep
+                bcc     CPXERR
+                ldx     PARSING         ; under $40 and running: too deep
+                beq     CPXERR
 STKRTS:         rts
+
+; PRVAL's checks (ops.s), for each value it prints: at least $50 free on
+; the 6502 stack at PRVAL (it recurses for each level of lists in lists),
+; or a "too complex" error, and then CHKBRK.
+PRVCHK:         tsx
+                cpx     #$50 - 2        ; (with this call's return address)
+                bcc     CPXERR
+                                        ; (on into CHKBRK)
 
 ; CHKBRK: a Ctrl-C waiting at the keyboard is a "break" error, which
 ; stops the program and goes back to the editor as any error does.
@@ -393,41 +433,7 @@ STROUT:         sta     PTR2
                 bne     @loop
 @done:          rts
 
-; Copy R0 to R2 or R1 (in LANG for room).
-;
-; R0TOR2 skips the "ldy #R1" with a $2C (BIT absolute), whose operand is
-; then $xxA0 with xx = R1: page 5, the text screen, so reading it does
-; nothing (the .assert checks it isn't the I/O page).  Both end in MOVR
-; (value.s), X = from, Y = to.
-                .assert R1 < $C0, error, "BIT of I/O" ; (the $2C)
-R0TOR2:         ldy     #R2
-                .byte   $2C             ; (skip the LDY)
-R0TOR1:         ldy     #R1
-                ldx     #R0
-                jmp     MOVR
-
-; Print character A (high bit clear), or (PRSP) a space.
-;
-; COUT wants the high bit set for normal text; it goes through CSW, so
-; to.str can capture what is printed.  Keeps X and Y, as COUT and every
-; routine CSW is pointed at must (PRMSG and STROUT count on Y).
-PRSP:           lda     #' '
-; In inverse (INVFLG $3F: con.inverse, pkgs.s), lowercase goes out with
-; INVFLG $7F, which keeps bit 6: the alternate character set's inverse
-; lowercase ($60-$7F).  (The Monitor's COUT1 only masks with INVFLG, and
-; $3F would make it the primary set's inverse symbols.)  Uses ROL and LSR
-; so that A is kept.
-PRCH:           ora     #$80
-                cmp     #$E0            ; lowercase?
-                bcc     @out
-                bit     INVFLG
-                bmi     @out            ; (normal: $FF)
-                sec
-                rol     INVFLG          ; $3F to $7F
-                jsr     COUT
-                lsr     INVFLG          ; and back
-                rts
-@out:           jmp     COUT
+; (PRCH and PRSP, which print a character, are in listing.s.)
 
 ; Print message X of MSGS.
 ;
@@ -435,25 +441,28 @@ PRCH:           ora     #$80
 ; character whose high bit is set (as DCI makes them), so message X is
 ; found by skipping X such ends.  Y is the index into MSGS (so MSGS must
 ; be under 256 bytes).  Keeps nothing.
+; PRMSGY: print the message at MSGS + Y, with no search (for the messages
+; after MSGBANNER, which have labels: MSGQ and so on).
 PRMSG:          ldy     #0
 @skip:          dex                     ; skipped enough?
-                bmi     @print
-@find:          lda     MSGS,y          ; skip one message: up to and
-                iny                     ; including the byte with bit 7
-                asl     a               ; set (C = bit 7)
-                bcc     @find
+                bmi     PRMSGY
+@find:          iny                     ; skip one message: up to and
+                lda     MSGS - 1,y      ; including the byte with bit 7
+                bpl     @find           ; set
                 bra     @skip
-@print:         lda     MSGS,y
+PRMSGY:         lda     MSGS,y
                 pha                     ; (PRCH sets bit 7: keep the byte
                 jsr     PRCH            ; to see if it was the last)
                 iny
                 pla
-                bpl     @print          ; bit 7 clear: more to come
+                bpl     PRMSGY          ; bit 7 clear: more to come
                 rts
 
 ; The messages, each with the high bit set on its last character: the
 ; errors (in the order of their numbers in defs.s), then MSGERROR and
-; MSGBANNER (defs.s too).
+; MSGBANNER (defs.s too); and, printed with PRMSGY, MSGCARET and MSGQ
+; (for ERROR, above) and MSGCR and MSGCRPLUS (for the lister's LBREAK),
+; some of them the end of another.
 
 ; The same as edasm.inc's DCI: the last character with its high bit set.
 .macro MSG s
@@ -477,6 +486,16 @@ MSGS:           MSG     "syntax"                ; ERRSYN, 0
                 MSG     "unknown name"          ; ERRUNDEF
                 MSG     "dup name"              ; ERRDUP, 12
                 MSG     "break"                 ; ERRBRK, 13
-                .byte   " error", $0D | $80  ; (and a Return)
+                .byte   " error"        ; (and a Return: MSGCR, below)
+MSGCR:          .byte   $0D | $80
                 .byte   $0D, "EDEN", $0D | $80  ; MSGBANNER, on a row of
                                         ; its own
+; "^", a Return and "?", after the spaces up to where a syntax error was
+; found; and "?" alone (MSGQ, its end), which starts an error's message.
+MSGCARET:       .byte   "^", $0D
+MSGQ:           .byte   '?' | $80
+; A Return and "+", which end a row of a listing in the editor (LBREAK,
+; listing.s), or a Return alone (MSGCR, the end of " error", above).
+MSGCRPLUS:      .byte   $0D, '+' | $80
+                .assert * - MSGS <= 256, error, "PRMSG indexes MSGS with Y"
+                .assert MSGCR - MSGS <> $C0, error, "LBREAK's BIT of I/O"

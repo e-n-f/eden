@@ -29,11 +29,11 @@ Eden is 65C02 assembly for ca65. The language is one assembly,
 | `stmt.s` | Statements and blocks: `let`, `if`/`else`, both `for`s, `break`, `continue`, `for` in literals |
 | `funcs.s` | Functions: parsing them, closures, calls, `return`, finding variables |
 | `expr.s` | Expressions: one routine both checks and evaluates them |
-| `value.s` | The value stack, the heap allocator, type checks, numbers and strings |
-| `ops.s` | The binary operators, and printing values |
-| `lists.s` | Lists, indexing, and methods (`length`, `push`, `pop`, `slice`, `indexOf`) |
+| `value.s` | The value stack, the heap allocator, strings, numbers and the arithmetic operators, type checks |
+| `ops.s` | The bitwise and comparison operators, and printing values |
+| `lists.s` | Lists, indexing, and methods (`length`, `push`, `pop`, `indexOf`, `join`'s entry) |
 | `dicts.s` | Dicts, variables and assignment |
-| `pkgs.s` | The packages `con`, `hw`, `to` and the ROM's `math` |
+| `pkgs.s` | The packages `con`, `hw`, `to` and the ROM's `math`; `join`, which is `to.str`'s capture |
 | `gc.s` | The garbage collector |
 | `edit.s` | The screen editor at the prompt |
 | `patches.s` | The bytes of the stock firmware that change |
@@ -62,8 +62,12 @@ Eden takes over:
   needs once the 80-column firmware's Pascal protocols, the
   mini-assembler, the cassette routines and the self-test are gone:
   $C34A, $C4C8–$C7FF, $C800, $C84A, $C9A8, $CE1F, $CED4 and
-  $CF37–$CFFE. They hold the collector, most of `math`, and the
-  `length` and `pop` methods. This ROM is visible at $C100–$CFFF only
+  $CF37–$CFFE. They hold the collector, most of `math`, the
+  `length` and `pop` methods and a list's `indexOf`, the entries of `gr`'s
+  lo-res handlers that take numbers (`lores.s`), and the `to.str`, `join` and
+  `con.home` handlers and what only `join` uses (`TSTRP`,
+  `LJOIN`, `CHOME`, `PRJOIN`): their output only ever goes to the capture, never
+  to a card's ROM, which this one hides while it is in. This ROM is visible at $C100–$CFFF only
   while it is switched in (`SETCXROM`), so code there runs only with it
   switched in: `COLLECT` switches it in to call the collector, `MCALL`
   for a method or package handler in $C000–$CFFF, and `ERROR` switches
@@ -91,10 +95,10 @@ From the linker's map (`build/eden.map`):
 
 | Where | Used | Free |
 |---|---|---|
-| $D000–$F7FF (with the entry points at $E000) | 10,064 | 176 |
-| The internal $Cxxx ROM: the collector, most of `math`, `length`, `pop`, and some package handlers | 1,263 | 41 |
-| The Monitor's and the disassembler's free blocks: the editor and more | 493 | 9 |
-| **All** | **11,820** | **226** |
+| $D000–$F7FF (with the entry points at $E000) | 10,213 | 27 |
+| The internal $Cxxx ROM: the collector, most of `math`, `length`, `pop`, and some package handlers | 1,286 | 18 |
+| The Monitor's and the disassembler's free blocks: the editor and more | 494 | 8 |
+| **All** | **11,993** | **53** |
 
 The floating point is about 2,400 bytes of it. `docs/reference.md`
 ("What each feature costs") estimates what each feature costs, and
@@ -108,28 +112,30 @@ not. `src/lang/zp.s` has every address, with comments.
 | Range | What |
 |---|---|
 | $00–$01 | The collector's mark stack pointer (`GSP`): the Monitor uses these only while it boots |
-| $02–$14 | The interpreter: the value registers `R0`–`R2`, `SKIPN`, `TOKP`, `IV`; the collector's `GV` |
-| $15–$1F | EDEN.SYSTEM's `gr` |
+| $02–$14 | The interpreter: the value registers `R0`–`R2`, `SKIPN`, `math.rnd`'s state (`RNDS`, $0C–$0D), `TOKP`, `IV`; the collector's `GV` |
+| $15–$1F | `gr`: the ROM's lo-res (`LOX`, `LOY`, a line's state and `LONX`, $15–$1C), and EDEN.SYSTEM's; neither keeps anything there between calls |
 | $20–$4F | The Monitor. ProDOS uses $3A–$4F as scratch, so nothing kept between calls may be there. The collector borrows A1–A4 ($3C–$43) and $4C–$4D, and `gr` uses $26–$27 as Applesoft does |
-| $50–$87 | The interpreter (Applesoft's old zero page): `ENV`, `FENV`, the method and loop state, `HEAPLIM` and `VSFLR` ($85, $86: the heap's and the value stack's limits at memory blocks), `LISTV` and `LISTK`; the running code (`CODEBV`, `CODEBLK`, `FRAMEV`) at $60–$62 and $65–$66; the collector's `GTAG` and `GQ` at $67–$69 and `fp.s`'s `INDEX` at $5E. EDEN.SYSTEM's `MP` (a memory block, or its heap walk) and `HP` (its hooks' pointer) at $88–$8B. The editor's `ENA` and `ENB` at $8E–$8F (and the lister's `LDEP` and `LBLK` at $EB–$EC). A few bytes are free ($54, $59–$5B, $63–$64, and $0C–$0D, $BC and $EA elsewhere; EDEN.SYSTEM uses $8C–$8D) |
+| $50–$87 | The interpreter (Applesoft's old zero page): `ENV`, `FENV`, the method and loop state, `HEAPLIM` and `VSFLR` ($85, $86: the heap's and the value stack's limits at memory blocks), `LISTV` and `LISTK` ($83, $84: `LISTK` is `LISTV + 1`); the running code (`CODEBV`, `CODEBLK`, `FRAMEV`) at $60–$62 and $65–$66; the collector's `GTAG` and `GQ` at $67–$69 and `fp.s`'s `INDEX` at $5E. EDEN.SYSTEM's `MP` (a memory block, or its heap walk) and `HP` (its hooks' pointer) at $88–$8B. The editor's `ENA` and `ENB` at $8E–$8F (and the lister's `LDEP` and `LBLK` at $EB–$EC, `LHB` at $6F and `LHF` at $F6). `JOINF` at $54 (bit 7 set while `to.str`'s capture is `join`'s). `LROWS` at $59 and `CODEPG` at $5B. `MSP` at $5A, the stack pointer of the lister's `MEASURE` (and its `MLIM` at $BC), and `QCNT` at $63, `PRQSTR`'s count of the characters before it asks `QSPLIT`. The editor's `EWB` at $64, `EINDENT`'s last place to wrap a row. A few bytes are free ($87, and $EA elsewhere; EDEN.SYSTEM uses $8C–$8D) |
 | $90–$AD | The floating point (`fp.s`); $A0, $A2, $AA and $AB in it are free |
 | $AE–$B0 | Free |
 | $B1–$C6 | The parser's brackets, the editor, the lister and `to.val` |
-| $C7–$CF | EDEN.SYSTEM: `os.cat`'s entry, `gr`'s point, colour and shape state |
+| $C7–$CF | EDEN.SYSTEM: `gr`'s point, colour and shape state ($C7–$C8 are free) |
 | $D0–$FF | The interpreter: pointers, string views, the value stack pointer, the heap's next free byte, the lexer, scratch; `GOVF` at $FF |
-| $0100–$01FF | The 6502 stack. `FOUT` builds a number's text at its bottom. Nesting stops with `too complex` well before it fills |
-| $0200–$02FF | `IN`: the row being lexed, or a line `con.input` or `os.read(slot)` reads, or what `to.str` captures |
-| $0340–$034E | `indexOf`'s saved views, `to.str`'s capture state, `math.rnd`'s state, the parser's `BBASE` and `SDEPTH` |
-| $0350–$0369 | `PKGRAM`: the six packages' tables, then `VSTOPH` and the hooks: `GCHOOK`, `PRHOOK`, `SIDXHK` (a string's `indexOf`), and the heap's for memory blocks, `HOLEHK` and `PLACEHK` (copied from the ROM by `COLD`, or put there by EDEN.SYSTEM) |
+| $0100–$01FF | The 6502 stack. `FOUT` builds a number's text at its bottom. Nesting stops with `too complex` well before it fills: with $40 left while running, $28 while parsing (`STKCHK`) |
+| $0200–$02FF | `IN`: the row being lexed, or a line `con.input` or `os.gets(slot)` reads (or keys `os.read(slot, n)` does), or what `to.str` captures |
+| $0340–$034E | `indexOf`'s saved views, `to.str`'s capture state, the parser's `BBASE` and `SDEPTH` ($034A–$034C are free) |
+| $0350–$036C | `PKGRAM`: the six packages' tables, then `VSTOPH` and the hooks: `GCHOOK`, `PRHOOK`, `SIDXHK` (a string's `indexOf`), `METHHK` (a list's or string's method `METHTAB` hasn't), and the heap's for memory blocks, `HOLEHK` and `PLACEHK` (copied from the ROM by `COLD`, or put there by EDEN.SYSTEM) |
 | $0400–$07FF | Text page 1: the screen, which is also the editor's text |
-| $0800–$0FFF | `CODEBUF`: the tokens of the entry being parsed and run (the limit on one entry) |
-| $1000–$117F | The parser's tables: where each local's name is in the code (`SCOPES`) and where each nested function's names start (`FBASE`) |
+| $0800–$0FFF | `CODEBUF`: the tokens of the entry being parsed and run (the limit on one entry; `to.val`'s code goes in the heap) |
+| $1000–$110F | The parser's tables: where each local's name is in the code (`SCOPES`) and where each nested function's names start (`FBASE`) |
+| $1110–$117F | Free in Eden; EDEN.SYSTEM keeps most of its variables there (`LOWV`), which its loader zeroes |
 | $1180–$11FF | The collector's variables |
 | $1200–$1EFF | The collector's mark stack: 1,664 object addresses |
-| $1F00–$BFFF | The heap, growing up from $1F00 (`HEAPLO`), and the value stack, growing down from `VSTOPH` × 256: $C000, or $9C00 with EDEN.SYSTEM, whose memory is $9C00–$BEFF. With EDEN.SYSTEM, memory blocks (a page `gr` draws on, or a file `os.bload` loaded) may be anywhere from $2000 up, and the heap goes round them |
+| $1F00–$BFFF | The heap, growing up from $1F00 (`HEAPLO`), and the value stack, growing down from `VSTOPH` × 256: $C000, or $9800 with EDEN.SYSTEM, whose memory is $9800–$BEFF. With EDEN.SYSTEM, memory blocks (a page `gr` draws on, or a file `os.bload` loaded) may be anywhere from $2000 up, and the heap goes round them |
 
-So the heap is about 40K in Eden and 31.25K in Extended Eden, less
-8K for each hi-res page `gr` has. Aux
+So the heap is about 40K in Eden and 30.25K in Extended Eden, less
+8K for each hi-res page `gr` has and about 1.25K for each open file
+(a one-shot function's too, while it runs). Aux
 memory (another 46K or so) would need the bank switched around the
 roughly 130 places that read or write heap objects, which there has
 not been room for.
@@ -247,7 +253,7 @@ entry's last statement is printed.
 then while the next token is a binary operator at least as tight as the
 current minimum, the left operand goes on the value stack, the right is
 read with a higher minimum, and `APPLY` dispatches through `OPTAB`
-(`ops.s`). `&&`, `||` and `?:` read the side they don't need with
+(to `value.s` and `ops.s`). `&&`, `||` and `?:` read the side they don't need with
 `SKIPN` raised, which checks it without evaluating, so skipping uses
 the same code as parsing. `IFRUN` is how a routine that does something
 only when running returns early while checking.
@@ -280,7 +286,11 @@ the loop bodies the parser is in, so that `break` and `continue`
 outside one are syntax errors.
 
 `for (x in c)` keeps the collection and a position on the value stack,
-and `NEXTEL` gives the next value, character or key each pass. `for` in
+and `FORIN` takes the next value, character or key each pass. The
+position (an integer) starts at 0, or at `b` in `for (x in b, c)`
+(`STARTV`: a negative `b` becomes a large position, past any end); a
+collection that is an integer is a count, and `FORIN` takes the
+position itself until it reaches it. `for` in
 a list or dict literal (`LFOR`) is the same loop, with `BODY` taking an
 element (or a key and value) instead of a block: `LISTV` says where the
 list or dict being built is on the value stack, and `LISTK` which kind
@@ -302,8 +312,35 @@ lists where in the code each name that can be a local is declared, and
 (`T_NAME`) has two bytes after its characters, which the parser fills
 with the variable's slot and how many functions out it is. A call makes
 an environment, a block of values: the closure's environment, then one
-slot per local, parameters first. So finding a local is a walk out a
-known number of environments and an index, with no search.
+slot per local. So finding a local is a walk out a known number of
+environments and an index, with no search.
+
+**`me`** is slot 0 of every function: `FUNCDEF` declares it before the
+parameters, from a name in the ROM (`MENAME`), as `SCOPEOUT` points a
+hidden name at `NOTAB`, and `CALL` puts the closure being called there.
+So `me` is found and read as any local is, and is listed and saved as
+the name it is, with nothing in the lexer, the evaluator or the lister.
+The parameters are slots 1 on. It costs 3 bytes an environment, and 34
+bytes of ROM; a keyword, the first try, would have cost 59.
+
+**A global made by assigning it** at the prompt: when `RESOLVE` finds
+no local for a name in an entry from the editor (`PARSING` bit 7)
+outside any function (`FDEPTH` 0), it writes $FF, 1 after the name in
+place of the lexer's $FF, 0. `LOCAL` reads that as it reads $FF, 0 (not
+known: search), leaving the 1 in X, so `name = value` (`SETNEW`, from
+`STORE`) adds the name to the global dict, as `let` does, when it
+isn't there. Everything else goes through `GLOBAL`, which gives the
+unknown name error: reading a name, `op=` (which reads first), and a
+`for`'s variable (`SETVAR`). 29 bytes, and nothing on the paths that
+find a variable already known.
+
+**`for (c)`**, with no variable: when `FOR`'s init statement is an
+expression (`QUIET` 0) followed by `)` or `,`, its value is the
+collection or the start. `FOR` pushes that value itself where `FORIN`
+expects the name (a value is never a `TG_NAME`), and goes on into
+`FORIN` after its `EXPR1` (`FORVAL`). `FORIN` sets the variable only when there is a name there
+(a `CMP`/`BNE` on the tag `PEEKY` leaves in A: 4 cycles a pass in the
+other loops). 30 bytes.
 
 **Block scope** costs nothing at run time. A block, or a `for` with its
 header, notes where its names start in `SCOPES` (`BBASE`, `SCOPEIN`) and
@@ -323,7 +360,7 @@ $80 added to the high byte, so it can't be taken for a local), and
 later runs of that code use the entry directly (`LOOKUP`, `GLOBAL`).
 That is safe because entries are never removed from the global dict.
 The bytes are written in the code block itself, so every later run of
-the code finds the global at once. `con.clear()` doesn't empty the
+the code finds the global at once. `os.new()` doesn't empty the
 dict: it makes a new one (`NEWENV`, as `COLD` does) and goes back to
 `LOOP`, so no code that knows the old entry numbers runs again (only
 the old globals held it). `to.keys()` copies the dict's keys into a
@@ -373,7 +410,7 @@ block moves:
 - **A method's name** waits on the 6502 stack as an offset while its
   arguments are worked out (`POSTFIX`).
 - **`to.val`** saves `CODEP` and `TOKP` as offsets, and the code block
-  on the value stack.
+  in its frame on the value stack, as a call does.
 - **`CODEP` and `TOKP`** themselves are offsets while the collector runs
   (`COLLECT` calls `UNBASE` before it and `REBASE` after, from
   `CODEBV`'s new address), and while EDEN.SYSTEM moves objects out of a
@@ -415,8 +452,11 @@ keyboard is looked at on each pass of a loop (`RUNBODY`) and in each
 call (`CALL`). With no key waiting the check is 19 cycles, against
 thousands for a pass or a call: the empty counting loop in "Speed" is
 0.4% slower for it, and `fib(15)` 0.2%. A key other than Ctrl-C is left
-waiting for the editor or `con.input`. A long built-in, such as `join` of a big
-list, isn't stopped until it ends. 29 bytes.
+waiting for the editor or `con.input`. Printing checks too, at each
+value (`PRVAL`) and each character of a string (`PRQSTR`, `PRSA`, and
+`join`'s), so a long print stops, whether to the screen, `to.str` or
+`os.save`. Otherwise a long built-in, such as `join` of a big list,
+isn't stopped until it ends. 29 bytes, and 12 for printing.
 
 ### Methods and packages
 
@@ -430,14 +470,32 @@ value is a constant, so `let con = 1` is a syntax error and no dict is
 built for a package. `con.print(x)` is a method call on the constant
 `con`: `DOMCALL` finds the package's table through `PKGRAM` in page 3,
 which `COLD` copies from the ROM's `PKGTABS` and EDEN.SYSTEM replaces
-with its own. The ROM's entries for `os` and `gr` point at an empty
-table, so without the disk their functions are unknown name errors. A
+with its own. The ROM's `gr` table has only lo-res (`GRTABR`, `lores.s`),
+and its `os` table only `os.new` (`OSTABR`); EDEN.SYSTEM's tables have
+them too, with the ROM's handlers, so without the disk the other
+functions are unknown name errors. A
 handler (`MCALL`) gets the number of arguments (already checked against
 the table) and the arguments on the value stack, and leaves its result
 in `R0`. A package function isn't a value: `con.print` without a call
 is an unknown name error. A string's `indexOf` is EDEN.SYSTEM's too, for room:
 `METHTAB` names `SIDXHK`, 3 bytes in `PKGRAM` that are a jump to the no
 method error until EDEN.SYSTEM puts a jump to its `SINDEXOF` there.
+A method `METHTAB` hasn't goes the same way, through `METHHK`: EDEN.SYSTEM's
+`METHX` looks for it in its own table, `METHTAB2`, laid out as `METHTAB`
+is (with `DMFIND`), for `toUpperCase`, `toLowerCase`, `repeat`,
+`padStart`, `padEnd`, `slice` and `split`. `METHX` tells a second miss, in its own
+table, from the first by where `DMFIND` stopped (below $C000: its own).
+`repeat`, `padStart` and `padEnd` make their strings with `MKREP`, which
+fills a new string of a given length by going round a view of another
+(the padding, then joined to the string with `CONCAT`, as `+` does);
+`slice` moves the view `SA` and copies it with `MKSTR`, and the case
+methods copy the string and change its letters in place. `split` shares
+`indexOf`'s search (`SFIND`) and builds its list on the value stack, as
+`os.cat` does, with `NARGS` one more meanwhile so that `GETARG` still
+finds the arguments under it. It fetches the string and the separator
+again for each piece, keeping only an offset into the string
+(`SPLITP`): a string of 2 characters or fewer is held in its register,
+not on the heap, and making a piece changes `R0`.
 
 **The screen and keyboard** (`con.at`, `con.home`, `con.text`,
 `con.get`, `con.inverse`, `hw.pdl`) are the Monitor's: `CH` and `CV`
@@ -453,12 +511,39 @@ where the primary one flashes, so there is no FLASH. `NORMAL` puts
 its rows back from the screen with the top bit cleared, and an error
 message in inverse is garbled.
 
-`to.str` points the Monitor's output hook (`CSW`) at a routine that
-stores into `IN`, and prints the value the usual way, so its result is
-at most 255 characters. `to.val` parses its string as an entry is
-parsed, to code after the running line's, then runs it there; the
-caller's place in the code is saved on the 6502 stack. Names in it are
-globals, whatever function calls it.
+`to.str` points the Monitor's output hook (`CSW`) at a routine of its
+own and prints the value the usual way, twice: first only counting the
+characters, then, with a string made that long (in `IN` for 255 or
+fewer, else on the heap), storing them in it. Printing allocates
+nothing, so nothing moves between the passes; the second stops at the
+count whatever happens, so it can't write past the string. In both
+passes the hook keeps `CAPCOL`, the row's length so far, which the
+printer breaks rows by as it does on the screen ("Printing", below), so
+that `to.val` can read the rows back; `OUTRST` sets it back to 0.
+Characters
+reach the hook with their top bit set, and it flips the bit back.
+`l.join()` is the same capture, printing each element in turn (`JALL`)
+in place of one value: a string goes to `COUT` a character at a time
+with its top bit flipped (`PRJOIN`), so all 8 bits come back, and
+anything else is printed as `to.str` prints it. The position is kept on
+the 6502 stack, and the list found afresh from the value stack each
+time, as `to.str` may collect between its passes. `to.val` parses its string as an entry is
+parsed, but into the heap rather than `CODEBUF`: into the free memory
+past `HEAPNX`, up to the next memory block or a page below the value
+stack (`TVROOM`), collecting first if that is less than the string's length and 4 pages more (its code is usually shorter than its text, and its frame may take a page). Nothing is
+allocated while it parses, so once it has, `TVAL` makes that memory a
+block of bytes there, as long as the code, and runs it as a code block,
+as a function's code runs. It parses and runs it as a call runs a
+function: `TVAL` saves the caller's state (`TVTAB`, which starts as
+`CALL`'s `SAVETAB` does, so that the collector reads the frame as a
+call's), moves the 6502 stack in use to the value stack as a frame, and
+parses and runs with the 6502 stack empty. So a string nests as deeply
+as an entry at the prompt, wherever `to.val` or `os.load` is called
+from. as a function's code runs. `EMIT` counts the pages the code may still
+start in `CODEPG` (8 for `CODEBUF`, set by `LOOP`). The caller's place in
+the code is saved on the 6502 stack, and its environment on the value
+stack: the string's code gets its own (`PENV`), for its locals. Names in
+it are otherwise globals, whatever function calls it.
 
 ### Printing
 
@@ -470,12 +555,44 @@ between them. It starts a new row after a block's `{`, before its `}`,
 and in place of a `;` whose innermost bracket is a block's (the end of
 the row then ends the statement, as the lexer reads it back), indenting each row two
 spaces for each bracket open (the lister counts them in `LDEP` as it lists each bracket, with a bit
-for each in `LBLK`: 1 for a block). Otherwise it breaks rows only after
+for each in `LBLK`: 1 for a block). A function inside a list or dict
+is indented inside it too: `PRLIST` counts its brackets in `LDEP`, which
+the lister starts from. An item (in a dict, a key) whose value is a list,
+a dict or a function (`NESTQ`: tags $A0–$C0) starts a row (`LBREAK`, or `COMMA` with C set), and
+a list or dict that took more than one row (`LBREAK` counts them in
+`LROWS`) ends with its `]` or `}` on a row of its own. The `)` of an `if`'s or a `for`'s header (a
+bit for each bracket in `LHB`, 1 for those; `LHF` marks the keyword
+before) is followed by a space, and what follows starts an expression,
+so `[for (x in l) -x]` doesn't list as `(x in l) - x`. Otherwise it breaks rows only after
 a token that can't end a statement (`ENDQ`, shared with the lexer), so
 that what it prints reads back as the same code: at each such place it
-measures what comes before the next one by listing it with `CSW`
-pointing at a counter (`LCOUNT`), and starts a new row if that doesn't
-fit.
+measures what comes before the next one, and starts a new row if that
+doesn't fit. `PRLIST` likewise measures each item after the first (in
+a dict, a key and its value) before its `, `, and puts `,` and a new row
+in its place if it doesn't fit. `PRQSTR` splits a string that doesn't
+(`QSPLIT`), asking only for the characters printed with fewer than 8
+columns left: a character is at most 4 columns (`\xHH`), so it counts
+down how many surely have more (`QCNT`). The room on a row is the same question everywhere
+(`ROWROOM`, `edit.s`): 40 less the cursor's column on the screen,
+which Ctrl-E's editing uses too, or 255 less `CAPCOL` while `to.str`
+or `os.save` takes the output.
+
+`MEASURE` (`listing.s`) measures by printing with `CSW` pointing at a
+counter (`LCOUNT`) that counts down the room left. When it runs out,
+the text doesn't fit, and the counter returns straight to `MEASURE`'s
+caller: the 6502 stack pointer is kept (`MSP`), and the zero-page bytes
+the printing moves (`LSAVES`: the lister's state, `PRLIST`'s `IDX` and
+`OBJ`, and `CODEP` and `TOKP`, which listing a function moves) are
+saved on the stack and put back. So measuring a long item costs no more
+than a row of it. When `LBREAK` would start a new row, what comes
+before fits, and it returns the same way. Measuring is never nested:
+while it measures, `MEASURE` says it fits. An error while it measures
+(Ctrl-C, or "too complex") finds the output going to the counter:
+`OUTRST`, which every error calls, sends it back to the screen
+(`SETVID`). Nor does it measure with 64
+columns or more left, which happens only in `to.str`'s rows: what can't
+break its own rows is shorter than that, and measuring every item there
+made `to.str` of a list about a third slower.
 
 ### The collector
 
@@ -550,13 +667,15 @@ turns ld65's label file into equates), and `tools/prodos.py` makes a
 and the Eden code in `disk/`. ProDOS loads EDEN.SYSTEM at $2000 and runs
 it. It checks that the ROM's $E000 jumps to the `COLD` it was built with
 (otherwise it says so and quits), copies its resident part to
-$A200–$BEFF, puts its own package tables in `PKGRAM` with `VSTOPH` $9C
+$9800–$BEFF, puts its own package tables in `PKGRAM` with `VSTOPH` $98
 (the value stack starts below its memory) and its hooks (below), and
 starts the language at `COLDOS`, which makes the heap, empty, over the
-loader. Its memory, from $9C00: a block for `os.cat`'s directory or
-`os.save`'s output ($9C00–$9DFF), ProDOS's buffer for the open file
-($9E00–$A1FF), and its code ($A200–$BEFF;
-`RUN`, the lowest page it fits below, sets the rest). These pages
+loader. Its memory is its code ($9800–$BEFF; `RUN` is the lowest page
+it fits below) and most of its variables, at $1110–$117F (`LOWV`),
+which the loader zeroes; every file's buffer is in the heap (below).
+`os.cat` reads the directory a piece at a time (a block's links, an
+entry, the rest of the block) into `IN`, and `os.save` collects its
+output there, 256 bytes at a time: the printer doesn't use `IN`. These pages
 aren't marked in ProDOS's memory map, since ProDOS refuses buffers in
 marked pages.
 
@@ -619,15 +738,17 @@ again. A block given up in that collection was still stepped over by
 it, so `MKBLOCK` collects again if one was (`FREED`). A flag skips the
 walk when no block can be live. `PRVAL` sends any value it doesn't know
 to `PRHOOK` (the ROM's is `PRFN`, which prints a function), where
-EDEN.SYSTEM prints a block as `<length bytes at start>`.
+EDEN.SYSTEM prints a block as `<length bytes at start>`, and an open
+file as `<file n>`.
 
 `MCALL` switches the internal $Cxxx ROM in only for a handler in
 $C000–$CFFF, not for one in RAM, since ProDOS's drivers may need a
 card's ROM; a handler in RAM that calls the ROM's $Cxxx code (as `gr`
 does `FLOOR`) switches it in itself.
 
-**`os`.** Each function closes any file an error left open, and opens,
-uses and closes its file within the call. A ProDOS failure is an error,
+**`os`.** Each function closes any file an error left open (its own:
+`ONEREF`), and opens, uses and closes its file within the call, with
+ProDOS's buffer at a fixed 1K. A ProDOS failure is an error,
 with a message from EDEN.SYSTEM's own table (`OSMSGS`), unless the call
 was given one more argument than it needs, its fallback, which it then
 gives instead (`FAIL`); either way `os.error()` gives the ProDOS error
@@ -636,24 +757,95 @@ long for one (225, file too big) is reported the same way. `os.bload`
 reads the file's type and aux type (`GET_FILE_INFO`) and length, makes
 the block and reads the file into it; `os.bsave` destroys any old file
 and creates a binary one with the block's address as its aux type.
-`os.write` and `os.append` take a string or a block (`ARG1BYTES`);
-`os.append` opens the file, sets the place to write (`SET_MARK`) to its
-length (`GET_EOF`), and writes the bytes there.
-`os.write` to a slot points `CSW` at $Cn00, as PR# does, and `os.read`
-from one points `KSW` at it while `GETLN` reads a line, as IN# does;
-each puts the hook back before it returns, so the card's firmware
+`os.writefile` takes a string or a block (`ARG1BYTES`).
+`os.copy` takes the same for its source (`ARGBYTES`), checks both ranges
+against their lengths before it writes anything, and copies a page at a
+time with Y as the index: forwards, or backwards if the destination is
+above the source, so that overlapping bytes in one block are copied as
+they were. It allocates nothing, so the raw pointers it copies through
+stay good.
+`os.write` to a slot points `CSW` at $Cn00, as PR# does, and `os.gets`
+and `os.read` from one point `KSW` at it while `GETLN` reads a line or
+`RDKEY` keys, as IN# does (slot 0 leaves both hooks alone); each puts the hook back before it returns, so the card's firmware
 starts afresh each time and the editor always has the keyboard and the
 40-column screen. `os.save` points `CSW` at its own routine, as `to.str` does, and
 writes 256 bytes at a time; it tracks strings and escapes so
 that it breaks a row only after a `, `, `; ` or `{ ` in code, none of
-which can end a statement. `os.load` reads the file, puts the string in
+which can end a statement, once the row is 128 long, as `to.str` does. `os.load` reads the file, puts the string in
 place of its argument and goes on into `to.val`.
+
+**Open files.** `os.open` and `os.creat` give a handle: a block object
+of 8 bytes, a block's 7 (start and length 0) and the file's reference
+number (0 once it is closed), which is how it is told from other
+blocks. After it in the heap is a dead object (a block of bytes) with
+ProDOS's 1K buffer for the file in it, at the first page at least 11
+bytes past the handle (`BUFPG`: the handle and the dead object's
+header). `HADDR` has each open handle's address, by reference number.
+The collector's hook `PLACE` keeps the buffer after its handle: it
+notes each handle as the collector comes to it (`NEXTH`, the next in
+the heap, from `HADDR`), lets the ROM move the 8 bytes, and once the
+collector is past the old buffer moves `GF` past the new one, makes the
+space a dead object and, with ProDOS's bitmap freed under the old
+buffer, has ProDOS copy it (`PENDGO`, `BUFMOVE`: `SET_BUF`, which
+copies from the first byte up, so the new buffer, never above the old,
+may overlap it). If the heap ends with a handle and its buffer,
+`MEMHOOK` finishes the move. In its first pass `PLACE` closes the file
+of a handle that isn't live, keeping `GF` across the call (it is $42,
+where ProDOS puts a driver call's command and unit); if ProDOS can't
+close it, the handle is marked live and kept, with its buffer, for a
+later collection to try again. `OCLOSE` likewise leaves a handle open if
+ProDOS does. `SHIFT` moves a handle that is in a new
+block's way (or whose buffer is: `INWAY`) $500 up at least, as a run of
+its own, drops the old dead object, leaves a gap to the new buffer's
+end, and has ProDOS copy the buffer as soon as the run is copied
+(`SHHAND`). `os.open` and `os.creat` collect and try again once if
+ProDOS says the file is open already or too many are. The functions
+that open a file, use it and close it in one call (`os.readfile`,
+`os.bload` and the others) open it the same way (`OPENF`, `HMAKE`),
+with nothing keeping the handle; while it is the one-shot file
+(`ONEREF`), `PLACE` keeps it as if it were live, until `CLOSE1` closes
+it (if ProDOS can't, it is left in `HADDR` as a dropped handle is, for
+the collector). So the heap may move while one runs: `os.writefile`
+takes its view of a string after opening the file. Its methods are `os`'s
+functions, as any block's are; `os.read` and `os.write` with a handle
+first read and write at the file's mark, `h.read(n)` asks for no more
+than is left (`GET_EOF` less `GET_MARK`), so the string is the right
+size before it is read, and `h.gets()` reads into `IN` with ProDOS's
+newline mode (`NEWLINE`) on for that read. `h.lseek` takes a 24-bit
+offset from the FAC (`TOINT`), and gives a place of 64K or more as a
+float. The other functions close
+only their own file, so handles stay open through them and through
+errors; `os.quit` closes everything.
 
 **`hw`**: EDEN.SYSTEM's table lists the ROM's four functions and its
 own `hw.sleep`, which multiplies its argument by 100 and waits that
 many hundredths, each the Monitor's `WAIT` with A = 61 (10,184 cycles
 with the loop, 9.98 ms at the //e's 1.0205 MHz), checking for Ctrl-C
 (`CHKBRK`) between them.
+
+`hw.beep(f, s)` clicks the speaker (reading $C030) 2*f*s* times, a
+24-bit count, with a cycle-counted wait between: a fixed 45 cycles of
+loop (counting down, the click, a Ctrl-C check that costs the same
+whether or not a key is waiting) and `dex`/`dey` loops of 5*n* + 4*Y*
+cycles more. *n* has a fractional part, in 256ths, added up each half
+period; a carry costs 5 cycles more, so the average half period is
+exact to a fraction of a cycle and the pitch to about half a cent, from
+about 1.6 Hz (where *n* is 65,535) to 9,448 Hz (where it is 1). It is worked out in floating point
+from the //e's average clock, 1,020,484 Hz, with interrupts off and,
+on a IIgs (the Monitor's `IDROUT` at $FE1F clears C there), its speed
+register at $C036 set to 1 MHz meanwhile. The loop is all in one page,
+as a branch to another page would take a cycle more.
+
+`hw.button(n)` is bit 7 of $C061 + *n*, as `PEEK(-16287)` and on read
+it, with the range checked by the ROM's `ARGLT0`, as `hw.pdl`'s is.
+
+**`con`**: EDEN.SYSTEM's table lists the ROM's functions, but its
+`con.get` (`CGETT`) takes a timeout. Without one it is the ROM's;
+with one it is `hw.sleep`'s loop, which, before each hundredth, looks
+at the keyboard and, with a key waiting, reads it with the ROM's
+`con.get`. `con.clreol` is the Monitor's `CLREOL` ($FC9C), and `con.clreop` its
+`CLREOP` ($FC42), which the //e's ROM sends to its 80-column firmware,
+as `con.home`'s `HOME` is.
 
 **`math`** (`math.s`): EDEN.SYSTEM's table lists the ROM's four
 functions and its own `abs`, `sin`, `cos`, `tan`, `atn`, `log`, `exp`,
@@ -668,8 +860,13 @@ can be.
 
 **`gr`** (`gr.s`): hi-res is Wozniak's routines from the Programmer's
 Aid #1 manual, with a faster clear and `DRAW` and `XDRAW` sharing their
-start; lo-res is the Monitor's `PLOT` and `SCRN`. Lines, hi-res and
-lo-res, are one walk (`GLINE`), in place of Woz's `HLIN`, which moves
+start; lo-res is the Monitor's `PLOT` and `SCRN`, and but for `gr.oval`
+is the ROM's (`lores.s`, which plain Eden has too): its lines (`LOLINE`)
+are the same walk as `GLINE`, below, with bytes for lo-res's small
+numbers. Its handlers that take numbers start in the internal $Cxxx
+ROM, so that `MCALL` switches it in for the whole call and `FLOOR`
+(which is there) can floor float coordinates as `gr.s`'s do. Hi-res
+lines are one walk (`GLINE`), in place of Woz's `HLIN`, which moves
 only across or only up or down at each step and so plots a dot at each
 corner. `GLINE` is Bresenham's for any direction at once, as Alois
 Zingl's is: from the deltas and one error term it decides before each
@@ -683,7 +880,8 @@ a quarter is walked from (a, 0) to (0, b), moving across, down or both
 at each step from a 32-bit error term, and each point is plotted in the
 four quarters (`EDOT4`), once where two of them are the same dot (on an
 axis), and not where it is off the screen. The terms (`EV`) are kept in
-`os.cat`'s directory buffer, which is free while `gr` draws, and set up
+the collector's mark stack (`MSTK`), which is free while `gr` draws, as
+drawing allocates nothing, and set up
 by repeated adding (`ESTEPS`), since the radii are bytes. In green,
 violet, orange and blue (`GXOR`'s bit 5, set by `GCTXC`), both walk the
 140 colour cells, pairs of dots: `GLINEC` halves the line's x's for
@@ -702,7 +900,7 @@ only, so its x and y at the end are worked out from those (`HWHERE`,
 the inverse of `HPOSN`). The keys
 are looked up with `GETC`, the names being kept in EDEN.SYSTEM as the
 code keeps them, as `TG_NAME` values. `gr.show()` for page 1,
-`gr.lores()` and `con.text()` (in the ROM: the Monitor's `SETTXT`) set the text window as Applesoft does and
+`gr.lores()` (in the ROM: the Monitor's `SETGR`, as GR) and `con.text()` (the Monitor's `SETTXT`) set the text window as Applesoft does and
 put the cursor on the bottom row, so the editor works in the four rows
 of text. A shape is found in its table in place, a string or a block,
 after the arguments that could allocate (and so move a string) are
@@ -807,19 +1005,32 @@ The routines that took the most:
 | `LOCAL`, `EXPR` | 2–6% | every program |
 | `DOMCALL` | 5% | method calls |
 | `VIEW`, `GETCH`, `STRCMP` (comparing a name with a dict's keys) | 4%, 3%, 2% | dict fields |
-| `ALLOCH`, `APPEND`, `ROOM` | 2–4% | making garbage |
+| `VIEW`, `GETCH`, `GETP2`, `LFIND` | 9%, 7%, 6%, 5% | XTYPER's Ctrl-E, which finds fields by name for each dot it probes |
+| `ALLOCH`, `APPEND`, `ROOM` (now part of `APPEND`) | 2–4% | making garbage |
 | `DIGITS` (the digits of the number in M1) | 14% | `to.str(i)` |
 | `NORME` (normalizing), `DIV3` and `DIV1` (dividing), `WFMUL`, `WSWAP` | 12%, 6%, 5%, 3%, 3% | `(i * 7) / 3` |
 | `PUSH`, `PEEKY`, `MOVR`, `IFRUN`, `GETP2` | 1–4% | every program |
 | The collector (`FIELDS`, `GSIZE`, `UNTHR`, `GC`, `FINDOBJ`, `ADDGS`), and the Monitor's `MOVE` it slides objects with | about 12% together | with 300 lists live; 3% with nothing live |
 
 Every routine that took 1.5% or more of any of these programs has a
-`HOT:` comment above it in the source, saying how much and where: 51 of
+`HOT:` comment above it in the source, saying how much and where: 50 of
 them. Check with `scripts/profile.sh` before making one slower, even by
 a cycle or two, and say what it costs in the pull request. Some hot
 paths already have code copied in for speed rather than shared:
-`RDTOK` has its own copy of `GETB`, `GOTO` of `ADDBASE`, `LOCAL` of
-`SLOTOF`, `NAMEABS` of `ONEBASE` and `INTCHK` of `ISINT`.
+`RDTOK` reads its bytes and moves `CODEP` on by itself, and `GOTO` has
+its own copy of `ADDBASE`, `LOCAL` of `SLOTOF`, `NAMEABS` of `ONEBASE`
+and `INTCHK` of `ISINT`.
+
+Finding a key in a dict (`LFIND`, `dicts.s`) has a path of its own for
+a string or name key, the usual case: it views the key once, steps a
+pointer through the entries rather than finding each from its index,
+and compares the characters only of keys of the same length. Most keys
+differ in length from the one looked for, so most cost a view and two
+compares. With it, `d.dd += 1` with four keys takes 13% less time, a
+method found through a class 5% less, and XTYPER's Ctrl-E 17% less
+(3.55 to 2.96 seconds; the original, in Applesoft, takes 2.0). It costs
+86 bytes; `==` on two strings compares their lengths first too (14
+bytes).
 
 ## Known problems
 
@@ -834,7 +1045,7 @@ a dict literal (the test of the right side took the carry `NEXT` left); the coll
 rescan after its mark stack overflows, which walked nothing after the
 first collection (`WALK`); −1.0 not taken as whole (`TOINT`); exponents
 of 128 or more wrapping round, and a third exponent digit dropped
-(`FIN`), and `0e64` and more an overflow (`SCALE`); `os.write` of a 1-
+(`FIN`), and `0e64` and more an overflow (`SCALE`); `os.write` (now `os.writefile`) of a 1-
 or 2-character string writing the path's bytes; and `math.pow(x,
 -65536)` giving 1.
 

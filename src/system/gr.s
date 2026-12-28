@@ -10,8 +10,10 @@
 ; and draws on its page in its colour.  A page is a fixed memory block
 ; (system.s, MKBLOCK), which the heap goes round for as long as the block
 ; is kept.
-; Lo-res is the Monitor's PLOT and SCRN, with lines from the same walk
-; (GLINE) as hi-res's, and ellipses from the same ELLIPSE.
+; Lo-res is the ROM's (src/lang/lores.s: gr.lores, gr.color, gr.plot,
+; gr.scrn and gr.mix, which plain Eden has too), but for gr.oval, whose
+; ellipses are the same ELLIPSE as hi-res's, plotted with the Monitor's
+; PLOT.  (The ROM's lines are GLINE's walk, below, done in bytes.)
 ;
 ; The routines' zero page moves off the interpreter's: $15-$1F and $C9-$CF
 ; are free, and $26-$27 is the Monitor's lo-res scratch, as in Applesoft.
@@ -67,30 +69,22 @@ COLLSN  = $CF                           ; dots a shape drew over
 ; SHAPEL/SHAPEH is also BKGND's pointer, and a line's K, KL/KH.  EL/EH
 ; are also DRAW's two step accumulators.  COUNTH is the high byte of a
 ; line's move count.  HSCALE is a shape's scale.  HNDX and HMASK are also
-; a lo-res line's current block, LX and LY.)
+; the lo-res block gr.oval plots, LX and LY.)
 LX      = HNDX
 LY      = HMASK
 KL      = SHAPEL
 KH      = SHAPEH
 
 
-TXTCLR  = $C050                         ; graphics
+; (TXTCLR, FULSET, MIXSET, LORES, PLOT, CLRTOP, SETCOL, SCRN and SETWND
+; are in zp.s, as the ROM's lo-res uses them too.)
 TXTSET  = $C051                         ; text
-FULSET  = $C052                         ; the whole screen
-MIXSET  = $C053                         ; four rows of text at the bottom
 LOPAGE  = $C054                         ; page 1
 HIPAGE  = $C055                         ; page 2
-LORES   = $C056
 HIRESSW = $C057
 
 WNDTOP  = $22
 GCOLOR  = $30                           ; the Monitor's lo-res colour
-PLOT    = $F800                         ; the Monitor's lo-res routines
-                                        ; (a block at y = A, x = Y)
-CLRTOP  = $F836                         ; (lo-res rows 0-39 to black)
-SETCOL  = $F864                         ; (COLOR = colour A, 0-15)
-SCRN    = $F871                         ; (A = the colour at y = A, x = Y)
-SETWND  = $FB4B                         ; top row A; the cursor to the bottom
 
 ; gr's table, as the ROM's are (pkgs.s): name length, name, fewest and
 ; most arguments, handler.
@@ -114,8 +108,8 @@ GRTAB:          .byte   4, "page", 1, 2
                 .word   GDRAW
                 .byte   5, "xdraw", 3, 7
                 .word   GXDRAW
-                .byte   5, "lores", 0, 0
-                .word   GLORES
+                .byte   5, "lores", 0, 0 ; (the ROM's, lores.s,
+                .word   GLORES          ; but for oval)
                 .byte   5, "color", 1, 1
                 .word   GCOLOR1
                 .byte   4, "plot", 2, 255
@@ -124,6 +118,8 @@ GRTAB:          .byte   4, "page", 1, 2
                 .word   GELL
                 .byte   4, "scrn", 2, 2
                 .word   GSCRN
+                .byte   5, "hscrn", 3, 3
+                .word   GHSCRN
                 .byte   3, "mix", 1, 1
                 .word   GMIX
                 .byte   0               ; (the end of the table)
@@ -132,10 +128,12 @@ GRTAB:          .byte   4, "page", 1, 2
 ; Arguments.
 
 ; A = argument A as an integer 0-255 below X (any byte if X is 0; a float
-; is floored), or a range error.  (GBYTER0: R0 rather than an argument.)
+; is floored), or a range error.  (GBYTER0: R0 rather than an argument;
+; GBYTE0: any byte.)
 ; (The range error is "illegal quantity", FCERR: a negative number is
 ; 65536 more, so it is out of range too.  A value that isn't a number, or
 ; a float too big to be an integer, is a type error, from GINT.)
+GBYTE0:         ldx     #0
 GBYTE:          stx     GLIM
                 jsr     GINT
                 bra     GBYTE1
@@ -150,14 +148,9 @@ GBYTE1:         bne     GFCERR          ; (256 or more)
 
 ; A (low), X (high) = argument A as an unsigned integer (a float is
 ; floored, a negative number is 65536 more).  Z set if X is 0.
-; Leaves R0 the integer.  (GINTR0: R0 rather than an argument.)  FLOOR
-; is in the internal $Cxxx ROM, which MCALL doesn't switch in for a
-; handler in RAM, so it is switched in around it.
+; Leaves R0 the integer.  (GINTR0: R0 rather than an argument.)
 GINT:           jsr     ARGR0
-GINTR0:         sta     SETCXROM        ; (FLOOR is in the $Cxxx ROM)
-                jsr     FLOOR
-                sta     CLRCXROM
-                ldx     #R0
+GINTR0:         jsr     FLOORR0         ; (math.s; X = R0)
                 jsr     INTX            ; (an integer, as 16 bits; type
                 lda     R0 + 1          ; error if it isn't one)
                 ldx     R0 + 2
@@ -165,31 +158,66 @@ GINTR0:         sta     SETCXROM        ; (FLOOR is in the $Cxxx ROM)
 
 GFCERR:         jmp     FCERR           ; (for branches)
 
-; Arguments A and A + 1 as a hi-res point: A = y, X = x low, Y = x high.
-; x must be 0-279 and y 0-191, or it is an illegal quantity error.
-GXY:            pha
-                inc     a
-                ldx     #192
-                jsr     GBYTE           ; y, 0-191
+; gr.oval's start (the one lo-res function here: the rest are the ROM's,
+; lores.s): GXOR and ELXH lo-res, and arguments 0 and 1 as a point (GPT).
+GLO:            lda     #$40            ; (lo-res: GXOR's bit 6)
+                sta     GXOR
+                stz     ELXH
+                lda     #0
+                bra     GPT
+; The start of gr.hplot, gr.xplot, gr.hto, gr.hoval and gr.xoval: GXOR
+; = A (the mode), an odd number of arguments (GPAIRS), the context (GCTX)
+; and the point from argument X (GPT).
+GHI:            sta     GXOR
+                phx
+                jsr     GPAIRS
+                jsr     GCTXC           ; (and colour cells)
+                pla
+; Arguments A and A + 1 as a point: A = y, X = x low, Y = x high; GNEXT
+; = A.  On hi-res (ELXH 1, from GCTX) x must be 0-279 and y 0-191, and on
+; lo-res (ELXH 0, from GLO) 0-39 and 0-47, or it is an illegal quantity
+; error.  (A = $FF: the context's last point, GLAST.)  (ELXH is in EV,
+; the collector's mark stack, but no argument fetched here allocates,
+; but for a float too big to be an integer, which is a type error.)
+GPT:            sta     GNEXT
+                inc     a               ; (y: argument A + 1)
+                beq     GLAST
+                pha
+                ldy     ELXH
+                ldx     ELIMY,y
+                jsr     GBYTE           ; y
                 plx
                 pha
                 txa
-                jsr     GINT            ; x
-; (GLAST: the same, from x in A, X, with y pushed.)
-GXCHK:          beq     @ok             ; x < 280
-                cpx     #1              ; (256-279: a high byte of 1 and
-                bne     GFCERR          ; a low byte below 24)
-                cmp     #280 - 256
+                dec     a
+                jsr     GINT            ; x (and R0)
+; (GLAST: the same, from x in R0 and in A, X, with y pushed.)
+GXCHK:          ldy     ELXH            ; x below the width (ELXH is
+                cmp     ELIMX,y         ; its high byte)
+                txa
+                sbc     ELXH
                 bcs     GFCERR
-@ok:            phx                     ; (X = 0 or 1)
-                tax                     ; (A, X = x low, high: to X, Y)
-                ply
+                ldx     R0 + 1          ; X, Y = x
+                ldy     R0 + 2
                 pla                     ; A = y
                 rts
 
+; The context's last point, g.x and g.y, as GPT gives a point (A = y,
+; X = x low, Y = x high); an illegal quantity error if it is off the
+; screen.
+GLAST:          lda     #<(NY - HDRLEN)
+                jsr     GFIELD          ; R0 = g.y
+                ldx     #192
+                jsr     GBYTER0         ; 0-191
+                pha
+                lda     #<(NX - HDRLEN)
+                jsr     GFIELD          ; R0 = g.x
+                jsr     GINTR0
+                bra     GXCHK           ; (0-279, then as GPT)
+
 ; gr.page(n): a graphics context for hi-res page n (1 or 2): a dict,
 ; {"mem": the page's block, "hcolor": 3, "x": 0, "y": 0, "class": gr}:
-; x and y are the last point (GSAVE), where gr.hto starts, and the class
+; x and y are the last point (GKEEP), where gr.hto starts, and the class
 ; makes g.hplot(x, y) gr.hplot(g, x, y).  The block is the page's 8192
 ; bytes, $2000 or $4000 (MKBLOCK, system.s), which the heap goes round
 ; while the block is kept, moving any objects there out of the way; if
@@ -222,12 +250,10 @@ GNEWPG:         jsr     OBASE1          ; (where the fallback would be)
                 lda     #<(NMEM - HDRLEN)
                 jsr     GSET            ; "mem": the block (and R0 = the
                                         ; dict again)
-                lda     #3              ; "hcolor": 3 (white)
-                sta     R2 + 1
-                stz     R2
-                stz     R2 + 2
+                ldx     #3              ; "hcolor": 3 (white)
+                ldy     #0
                 lda     #<(NHCOLOR - HDRLEN)
-                jsr     GSET
+                jsr     GSETI
                 stz     R2 + 1          ; "x" and "y": 0 (RDSET leaves R2
                 lda     #<(NX - HDRLEN) ; as it is)
                 jsr     GSET
@@ -241,8 +267,24 @@ GNEWPG:         jsr     OBASE1          ; (where the fallback would be)
                 ldy     #>(CLASSN - HDRLEN)
                 jsr     GSETY
                 jmp     POP             ; R0 = the dict
-; Set the name at A (as for GFIELD; GSETY: at A, Y) to R2 in the dict R0;
-; then R0 = the value stack's top (PEEK: for gr.page, the dict again).
+; Keep the last point (X0L/X0H, Y0) in the context, as g.x and g.y.
+; (The keys are there, as gr.page made them, unless the program took
+; them out: then they are added again.)
+GKEEP:          jsr     ARG0R0          ; R0 = g
+                ldx     X0L
+                ldy     X0H
+                lda     #<(NX - HDRLEN)
+                jsr     GSETI
+                jsr     ARG0R0
+                ldx     Y0
+                ldy     #0
+                lda     #<(NY - HDRLEN)
+; Set the name at A (as for GFIELD; GSETY: at A, Y) to R2 in the dict R0
+; (GSETI: R2 = the integer X (low), Y); then R0 = the value stack's top
+; (PEEK: for gr.page, the dict again).
+GSETI:          stz     R2
+                stx     R2 + 1
+                sty     R2 + 2
 GSET:           ldy     #NPAGE
 GSETY:          sta     R1 + 1
                 sty     R1 + 2
@@ -251,29 +293,17 @@ GSETY:          sta     R1 + 1
                 jsr     RDSET
                 jmp     PEEK
 
-; Arguments A and A + 1 as a lo-res point: A = y, Y = x.
-; x must be 0-39 and y 0-47, or it is an illegal quantity error.
-GLXY:           pha
-                inc     a
-                ldx     #48
-                jsr     GBYTE           ; y
-                plx
-                pha
-                txa
-                ldx     #40
-                jsr     GBYTE           ; x
-                tay
-                pla
-                rts
-
 ; Argument 0, a graphics context (gr.page): HPAGV = its page, and
 ; (GCTX) HCOLOR = the pattern of its colour, g.hcolor.
 ; A context is a dict whose "mem" is a block of exactly hi-res page 1 or
 ; 2 ($2000 or $4000, 8192 bytes long); anything else is a type error.
 ; g.hcolor must be 0-7.  (The dict's own keys are looked up each time,
 ; with names kept here as the code keeps them: TG_NAME values, which
-; match the string keys with the same characters.)
-GCTX:           jsr     GCTXP
+; match the string keys with the same characters.)  GCTX also sets ELXH
+; to 1, for hi-res points (GPT).
+GCTX:           ldx     #1
+                stx     ELXH
+                jsr     GCTXP
                 lda     #<(NHCOLOR - HDRLEN)
                 jsr     GFIELD          ; R0 = g.hcolor
 ; HCOLOR and A = the pattern of colour R0, 0-7.
@@ -321,49 +351,15 @@ GFIELD:         pha
 ; (The keys gr.page gives a context, NMEM to NSCALE, are in math.s, in
 ; FPAGE: they must be in one page, NPAGE.)
 
-; The context's last point, g.x and g.y, as GXY gives a point (A = y,
-; X = x low, Y = x high); an illegal quantity error if it is off the
-; screen.
-GLAST:          lda     #<(NY - HDRLEN)
-                jsr     GFIELD          ; R0 = g.y
-                ldx     #192
-                jsr     GBYTER0         ; 0-191
-                pha
-                lda     #<(NX - HDRLEN)
-                jsr     GFIELD          ; R0 = g.x
-                jsr     GINTR0
-                jmp     GXCHK           ; (0-279, then as GXY)
-
-; Keep the last point (X0L/X0H, Y0) in the context, as g.x and g.y; then
-; null (GKEEP: return).  (The keys are there, as gr.page made them,
-; unless the program took them out: then they are added again.)
-GSAVE:          jsr     GKEEP
-                jmp     ENULL
-GKEEP:          jsr     ARG0R0
-                stz     R2
-                lda     X0L
-                sta     R2 + 1
-                lda     X0H
-                sta     R2 + 2
-                lda     #<(NX - HDRLEN)
-                jsr     GSET
-                jsr     ARG0R0
-                stz     R2
-                lda     Y0
-                sta     R2 + 1
-                stz     R2 + 2
-                lda     #<(NY - HDRLEN)
-                jmp     GSET
-
 ; ---------------------------------------------------------------------------
 ; Hi-res.
 
 ; gr.clear(g, c): g's page to colour c (black if none), as HGR clears.
 GCLEAR:         jsr     GCTXP
                 lda     #0              ; (black)
-                ldx     NARGS
-                cpx     #2
-                bcc     @clr
+                ldx     NARGS           ; (1 or 2)
+                dex
+                beq     @clr
                 lda     #1
                 jsr     ARGR0
                 jsr     GHCOL           ; c, 0-7 (HCOLOR too: no matter)
@@ -376,118 +372,48 @@ GCLEAR:         jsr     GCTXP
 ; last point becomes g.x and g.y.  gr.xplot: the same, but each dot is
 ; inverted (GXOR's bit 7).
 GXPLOT:         lda     #$80
-                bra     GHPL1
+                .byte   $2C             ; (BIT: past the LDA)
 GHPLOT:         lda     #0
-GHPL1:          sta     GXOR            ; the mode, for GDOT
-                jsr     GPAIRS
-                jsr     GCTXC
-                lda     #1
-                jsr     GXY             ; (x, y)
-                jsr     HPOSNC          ; the current point
-                jsr     GDOT            ; and its dot
-                lda     #3              ; lines from argument 3 on
-                bra     GLINES
-
+                ldx     #1              ; (x, y)
+                bra     GHTO1
 ; gr.hto(g, x, y, …): lines from g's last point (g.x, g.y), as HPLOT
-; TO x,y TO …
-GHTO:           stz     GXOR            ; (plotting in g.hcolor)
-                jsr     GPAIRS
-                jsr     GCTXC
-                jsr     GLAST           ; (x, y)
-                jsr     HPOSNC          ; the current point
-                jsr     GDOT            ; and its dot, as HPLOT TO's
-                lda     #1              ; lines from argument 1 on
-; Lines from the current point to each point from argument A on, each
-; becoming the current point; then the last is g's (GSAVE), and null.
-GLINES:         sta     GNEXT
+; TO x,y TO …  (Its dot too, as HPLOT TO's.)
+GHTO:           lda     #0
+                ldx     #$FF            ; (g.x, g.y: lines from argument
+GHTO1:          jsr     GHI             ; 1 on)
+                bra     GDOT1
+
+; The point A = y, X = x low, Y = x high becomes the current point,
+; and its dot is plotted; then lines from it to each point after
+; argument GNEXT + 1, each becoming the current point in turn; then the
+; last is g's (GKEEP); and null.  (Hi-res: gr.plot is the ROM's.)
+GDOT1:          jsr     HPOSNC
+                jsr     GDOT
+GLINES:         lda     GNEXT           ; the next pair
+                inc     a
+                inc     a
                 cmp     NARGS
                 beq     @done           ; (no more points)
-                jsr     GXY
-                phy                     ; GLINE: A = x low, X = x high,
-                tay                     ; Y = y
-                txa
-                plx
+                jsr     GPT
                 jsr     GLINEC
-                lda     GNEXT           ; the next pair
-                inc     a
-                inc     a
                 bra     GLINES
-@done:          jmp     GSAVE
+@done:          jsr     GKEEP
+                jmp     ENULL
 
-; Colour cells.  A colour cell is a pair of dots, at x = 2k and 2k + 1
-; (k 0-139); green, violet, orange and blue each light one dot of a pair
-; (violet and blue the even one), white both and black neither.  Lines
-; and ovals in those four colours (not inverted) are walked on the 140
-; cells, plotting the colour's dot of each cell on the way, rather than
-; on the 280 dots through the pattern, which lights only every other dot
-; of the walk: so a steep line has no gaps, and a line or oval is one
-; cell thick and joined at its corners (so that a fill would stay inside
-; it).  GXOR's bit 5 is this mode.
-
-; GCTX, and then GXOR = $20 (cells) if it is 0 (plotting) and g.hcolor
-; alternates dots (bits 5 and 6 of the pattern differ).
-GCTXC:          jsr     GCTX
-                lda     GXOR
-                bne     @rts
-                lda     HCOLOR
-                asl     a
-                eor     HCOLOR
-                and     #$40
-                beq     @rts
-                lda     #$20
-                sta     GXOR
-@rts:           rts
-
-; HPOSN, at the colour's dot of x's cell in cell mode; X0L stays x.
-HPOSNC:         phx
-                pha
-                jsr     SNAPX
-                pla
-                jsr     HPOSN
-                pla
-                sta     X0L
-                rts
-
-; In cell mode, X (x's low byte) to the colour's dot of its cell: odd for
-; green and orange (pattern bit 0 clear), even for violet and blue.
-; (A is changed.)
-SNAPX:          lda     GXOR
-                and     #$20
-                beq     @rts
-                lda     HCOLOR
-                lsr     a               ; (C: violet or blue)
-                txa
-                ora     #1
-                bcc     @odd
-                eor     #1
-@odd:           tax
-@rts:           rts
-
-; GLINE, from cell X0 / 2 to cell x / 2 in cell mode (each move across
-; is two dots); then X0L/X0H is x, as GLINE leaves it otherwise.
-; (HSCALE and COLLSN keep x: they are DRAW's.)
-GLINEC:         pha
-                lda     GXOR
-                and     #$20
-                bne     @cell
-                pla
-                jmp     GLINE
-@cell:          pla
-                sta     HSCALE
-                stx     COLLSN
-                txa
-                lsr     a               ; x / 2 (x < 280: X is 0 after)
-                tax
-                lda     HSCALE
-                ror     a
-                lsr     X0H             ; and X0 / 2
-                ror     X0L
-                jsr     GLINE
-                lda     HSCALE
-                sta     X0L
-                lda     COLLSN
-                sta     X0H
-                rts
+; gr.hscrn(g, x, y): whether the dot at (x, y) on g's page is on
+; (true) or off (false), whatever its colour, as xdraw would find it.
+; (g.hcolor is checked, as GCTX does, but doesn't count.)
+GHSCRN:         lda     #0              ; (hi-res, for HPOSN)
+                ldx     #1              ; (x, y)
+                jsr     GHI
+                jsr     HPOSN           ; (Y = the byte)
+                lda     HMASK
+                and     #$7F            ; (not the colour bit)
+                and     (HBASL),y
+                cmp     #1              ; (C: on)
+                lda     #C_FALSE        ; false, or (C_TRUE) true
+                adc     #0
+                jmp     ECONST
 
 ; A = draw's argument X, a byte, if the call gives it; otherwise g's
 ; field named at A, as GFIELD takes it, if g has one (so
@@ -496,9 +422,8 @@ GLINEC:         pha
 GOPT:           cpx     NARGS
                 bcs     @field          ; (not given)
                 txa
-                ldx     #0
-                jsr     GBYTE
-                bra     @ok
+                jsr     ARGR0
+                bra     @byte
 @field:         jsr     GFIELD          ; R0 = the field, or null
                 lda     R0
                 cmp     #TG_CONST
@@ -508,7 +433,7 @@ GOPT:           cpx     NARGS
                 beq     @rts            ; (null: C_NULL is 0)
 @byte:          ldx     #0
                 jsr     GBYTER0
-@ok:            clc
+                clc
 @rts:           rts
 
 ; After the context, the arguments come in pairs (an odd number of
@@ -516,11 +441,10 @@ GOPT:           cpx     NARGS
 ; (An even number is an argument count error, as the table can only give
 ; the fewest and the most.)  (Here, by gr.draw, for its branch.)
 GPAIRS:         lda     NARGS
-                lsr     a               ; (C: the count's low bit)
+GPAIR1:         lsr     a               ; (C: the count's low bit)
                 bcc     GARGERR
                 rts
-GARGERR:        ldx     #ERRARGS
-                jmp     ERROR
+GARGERR:        jmp     ARGSERR
 
 ; gr.draw(g, table, n, x, y, rot, scale): shape n of the shape table at
 ; (x, y) on g's page in g.hcolor, as DRAW n AT x,y does; gr.draw(g,
@@ -529,7 +453,7 @@ GARGERR:        ldx     #ERRARGS
 ; last point.  The table is Applesoft's: the number of shapes, a byte
 ; that isn't used, then each shape's offset from the table's start (2
 ; bytes, low first), shape 1 first; each shape's bytes end with a 0.  It
-; may be a string (as os.read or os.bload(path, null) give) or a block
+; may be a string (as os.readfile or os.bload(path, null) give) or a block
 ; (os.bload).  rot is 0-63 (0 if none, 16 a quarter turn clockwise) and
 ; scale 1-255 (0 is 256): to give them, give x and y too.  Without them
 ; they are g.rot and g.scale, if g has them (as ROT= and SCALE= are kept
@@ -542,13 +466,14 @@ GARGERR:        ldx     #ERRARGS
 ; without a y is an argument count error.
 ; (More exactly: the count is the dots it plotted that were already the
 ; colour.  rot may be any byte, but only its low 6 bits count.)
-GDRAW:          clc
-                .byte   $24             ; (bit: skip the sec)
+GDRAW:          lda     #0
+                .byte   $2C             ; (BIT: past the LDA)
 ; gr.xdraw(g, table, n, x, y, rot, scale): as draw, but each dot inverts
 ; the screen's.
 ; (Its count is the dots that it turned on: those that were off.)
-GXDRAW:         sec
-                ror     GXOR            ; (bit 7 = C: which)
+GXDRAW:         lda     #$80
+                sta     GXOR            ; (bit 7: which; bit 6 clear for
+                                        ; HPOSN)
                 lda     NARGS           ; (x without y)
                 cmp     #4
                 beq     GARGERR
@@ -566,22 +491,17 @@ GXDRAW:         sec
                 lda     #1              ; (neither: 1)
 @scale:         sta     HSCALE
                 lda     #2              ; n
-                ldx     #0
-                jsr     GBYTE
-                cmp     #0
+                jsr     GBYTE0
+                tax
                 beq     @fcerr          ; (0)
                 sta     GSHAPE
-                lda     NARGS           ; (x, y), or g's last point
+                lda     NARGS           ; (x, y), or g's last point ($FF)
                 cmp     #5
-                bcc     @last
                 lda     #3
-                jsr     GXY
-                bra     @pt
-@fcerr:         jmp     FCERR           ; (for branches)
-@last:          jsr     GLAST
-@pt:            sta     Y0              ; (y, x low, x high, till HPOSN)
-                stx     X0L
-                sty     X0H
+                bcs     @pt
+                lda     #$FF
+@pt:            jsr     GPT
+                jsr     HPOSN           ; the shape's start
 ; The table last: anything before it could allocate (FLOOR makes a
 ; float), and the collector move a string.  SA, SAL = a view of the
 ; table, and SHAPEL/SHAPEH = the table.
@@ -595,6 +515,7 @@ GXDRAW:         sec
                 dex
                 bpl     @view
                 bra     @tab
+@fcerr:         jmp     FCERR           ; (for branches)
 @str:           jsr     VIEWR0          ; a string: SA, SAL
                 JCS     TYPERR
 @tab:           lda     SA
@@ -602,51 +523,43 @@ GXDRAW:         sec
                 lda     SA + 1
                 sta     SHAPEH
                 .assert SAL = SA + 2 && RL = RS + 2, error, "SA, RS"
-; Shape n: n must be at most the count, and its offset, at 2n, within
-; the table (2n + 1 below the length), and the offset below the length.
-; EL/EH (DRAW's, free until it starts) point at the offset.
-                lda     SAL             ; (a table of no bytes has no
-                ora     SAL + 1         ; count)
-                beq     @fcerr
-                lda     (SHAPEL)        ; the count
-                cmp     GSHAPE
-                bcc     @fcerr         ; (fewer than n)
-                lda     GSHAPE          ; EL/EH = 2n
+; Shape n: its offset, at 2n, within the table (2n + 1 below the length,
+; so the table isn't empty), n at most the count, and the offset below
+; the length.  The offset is at (EL/EH),Y: EL/EH (DRAW's, free until it
+; starts) is the table with 2n's high byte added, and Y 2n's low byte.
+                stz     EH              ; EH, Y = 2n
+                lda     GSHAPE
                 asl     a
-                sta     EL
-                lda     #0
-                rol     a
-                sta     EH
-                lda     EL              ; 2n + 1 (2n is even) below the
-                ora     #1              ; length?
-                cmp     SAL
+                rol     EH
+                tay
+                ora     #1              ; 2n + 1 (2n is even) below the
+                cmp     SAL             ; length?
                 lda     EH
                 sbc     SAL + 1
                 bcs     @fcerr
-                lda     EL              ; EL/EH = the table + 2n
+                lda     (SHAPEL)        ; the count
+                cmp     GSHAPE
+                bcc     @fcerr          ; (fewer than n)
+                lda     SHAPEL          ; EL/EH = the table + 2n's high
+                sta     EL              ; byte
                 clc
-                adc     SHAPEL
-                sta     EL
                 lda     EH
                 adc     SHAPEH
                 sta     EH
-                ldy     #1
-                lda     (EL)            ; the offset < the length?
-                cmp     SAL
-                lda     (EL),y
+                lda     (EL),y          ; the offset, X (low) and A, below
+                tax                     ; the length?
+                iny                     ; (2n's low byte is even: no
+                lda     (EL),y          ; carry)
+                cpx     SAL
                 sbc     SAL + 1
                 bcs     @fcerr
-                lda     (EL)            ; SHAPEL/SHAPEH = the shape
+                txa                     ; SHAPEL/SHAPEH = the shape
                 clc
                 adc     SHAPEL
                 sta     SHAPEL
                 lda     (EL),y
                 adc     SHAPEH
                 sta     SHAPEH
-                lda     Y0
-                ldx     X0L
-                ldy     X0H
-                jsr     HPOSN           ; the shape's start
                 lda     QDRNT
                 jsr     DRAW1
                 jsr     HWHERE          ; where it ended: g's last point
@@ -658,37 +571,25 @@ GXDRAW:         sec
 ; which DRAW1 moves without keeping its x and y.  The inverse
 ; of HPOSN: HBASH and HBASL are page + (y & 7) * $400 + ((y >> 3) & 7)
 ; * $80 + (y >> 6) * 40, and x is HNDX * 7 + the dot's bit in HMASK.
-HWHERE:         lda     HBASL           ; (y >> 3) & 7: HBASH's bits 0-1
-                asl     a               ; and HBASL's bit 7 (C)
-                lda     HBASH
-                and     #3
-                rol     a
-                asl     a               ; * 8
-                asl     a
-                asl     a
-                sta     GTMP
-                lda     HBASH           ; y & 7: HBASH's bits 2-4
+HWHERE:         lda     HBASH           ; y & 7: HBASH's bits 2-4
                 lsr     a
                 lsr     a
                 and     #7
-                ora     GTMP
-                sta     GTMP
-                lda     HBASL           ; y >> 6: HBASL's low 7 bits / 40
-                and     #$7F            ; (0, 40 or 80)
-                ldx     #$FF
-                sec
-@third:         inx
-                sbc     #40
-                bcs     @third
-                txa                     ; * 64 (X is 0-2)
-                lsr     a
-                ror     a
-                ror     a
-                ora     GTMP
                 sta     Y0
-                lda     HMASK           ; x: the dot's bit, 0-6,
-                and     #$7F
-                ldx     #$FF
+                lda     HBASL           ; y's bits 6-7: HBASL's bits 5-6
+                asl     a               ; (its low 7 bits are 0, 40 or
+                and     #$C0            ; 80: %0000000, %0101000 or
+                tsb     Y0              ; %1010000); C = its bit 7
+                lda     HBASH           ; y's bits 3-5: C and HBASH's
+                and     #3              ; bits 0-1
+                rol     a
+                asl     a
+                asl     a
+                asl     a
+                tsb     Y0
+                lda     HMASK           ; x: the dot's bit, 0-6 (HMASK's
+                asl     a               ; bit 7 shifted out, and its
+                ldx     #$FE            ; bit b counted from 2 below)
 @bit:           inx
                 lsr     a
                 bne     @bit
@@ -711,85 +612,23 @@ HWHERE:         lda     HBASL           ; (y >> 3) & 7: HBASH's bits 0-1
 ; gr.show(g): show g's page: page 1 with four rows of text below it (the
 ; text window becomes those rows, 20-23, with the cursor on the bottom
 ; one, as Applesoft's HGR does), or page 2 on the whole screen (as HGR2).
-; (Here, by GMIXED, for the branch.)
 GSHOW:          jsr     GCTXP
                 bit     HIRESSW         ; (reading a soft switch sets
                 bit     TXTCLR          ; it)
                 lda     HPAGV
                 cmp     #$40
-                bne     GMIXED          ; text below the graphics
-                bit     HIPAGE
-                bit     FULSET
-                bra     GNULL
-
-; gr.lores(): lo-res (Applesoft's GR) with four rows of text, cleared to
-; black.
-; The text window becomes rows 20-23, with the cursor on the bottom one.
-GLORES:         bit     LORES
-                bit     TXTCLR
-                jsr     CLRTOP
-; Page 1 with four rows of text below the graphics (the text window rows
-; 20-23); then null.
-GMIXED:         bit     LOPAGE
+                beq     @p2
+                bit     LOPAGE          ; page 1, with text below it
                 bit     MIXSET
                 lda     #20
-; The text window from row A to the bottom, the cursor on the bottom row;
-; then null.
-GWND:           jsr     SETWND
-GNULL:          jmp     ENULL
+                jsr     SETWND
+                bra     @null
+@p2:            bit     HIPAGE
+                bit     FULSET
+@null:          jmp     ENULL
 
-; gr.mix(b): four rows of text below the graphics (true), or none.
-; (Anything but true is none.)
-GMIX:           jsr     ARG0R0
-                ldx     #0              ; (FULSET)
-                lda     R0
-                cmp     #TG_CONST
-                bne     @f
-                lda     R0 + 1
-                cmp     #C_TRUE
-                bne     @f
-                inx                     ; (MIXSET)
-@f:             bit     FULSET,x
-                bra     GNULL
-
-; gr.color(c): the lo-res colour, 0-15.
-GCOLOR1:        lda     #0
-                ldx     #16
-                jsr     GBYTE
-                jsr     SETCOL
-                bra     GNULL
-
-; gr.plot(x, y, x2, y2, …): a lo-res block at (x, y) (x 0-39, y 0-47),
-; then lines to each point after it, as gr.hplot draws them on hi-res.
-; The arguments come in pairs (an even number of them).
-GPLOT:          lda     NARGS
-                lsr     a
-                bcc     @pairs
-                jmp     GARGERR
-@pairs:         lda     #$40            ; (lo-res: GXOR's bit 6)
-                sta     GXOR
-                lda     #0
-                jsr     GLXY            ; A = y, Y = x
-                sta     Y0              ; the current point, for GLINE
-                sta     LY              ; and GLINE
-                sty     X0L
-                sty     LX
-                stz     X0H
-                jsr     PLOT
-                lda     #2              ; lines from argument 2 on
-@line:          sta     GNEXT
-                cmp     NARGS
-                beq     GNULL           ; (no more points)
-                jsr     GLXY
-                pha                     ; GLINE: A = x, X = 0, Y = y
-                tya
-                ply
-                ldx     #0
-                jsr     GLINE
-                lda     GNEXT           ; the next pair
-                inc     a
-                inc     a
-                bra     @line
+; (gr.lores, gr.mix, gr.color, gr.plot and gr.scrn are the ROM's, as
+; plain Eden has them: lores.s.)
 
 ; The ellipses' state (ELLIPSE, below), in EV: 32-bit values, then bytes.
 EERR    = 0
@@ -802,21 +641,21 @@ EB4     = 24                            ; b, as 32 bits
 EA4     = 28                            ; a, as 32 bits: then u
 EONE    = 32                            ; 1 and 2, for ESTEPS's counts
 ETWO    = 33
-EV      = DBUF
+EV      = MSTK
 EY      = EV + 34                       ; y
 EVZERO  = 35                            ; (GELL2 zeroes EV up to here)
 ECXL    = EV + 35                       ; the centre
 ECXH    = EV + 36
 ECY     = EV + 37
 ELXL    = EV + 38                       ; the screen: x below ELXL/ELXH,
-ELXH    = EV + 39                       ; y below ELY
-ELY     = EV + 40
+ELXH    = EV + 39                       ; y below ELY (ELXH: 1 hi-res,
+ELY     = EV + 40                       ; 0 lo-res, for GPT too)
 ELQ     = EV + 41                       ; EDOT4's quarter
 EMODE   = EV + 42                       ; EOPM's: bit 7 subtract, bit 6
 ELCNT   = EV + 43                       ; keep
 EREP    = EV + 44                       ; ELLIPSE's count and step
 EIDX    = EV + 45
-                .assert EV + 46 <= FBUF, error, "EV"
+                .assert EV + 46 <= MSTKEND, error, "EV"
 
 ; gr.hoval(g, x, y, rx, ry): an ellipse on g's page in g.hcolor,
 ; centred at (x, y), with radii rx and ry, 0-255; gr.xoval inverts its
@@ -824,27 +663,16 @@ EIDX    = EV + 45
 ; The centre must be on the screen; dots off it aren't drawn.  (g.x and
 ; g.y stay as they are.)
 GXELL:          lda     #$80
-                bra     GHEL1
+                .byte   $2C             ; (BIT: past the LDA)
 GHELL:          lda     #0
-GHEL1:          sta     GXOR
-                jsr     GCTXC
-                lda     #1
-                jsr     GXY             ; A = y, X = x low, Y = x high
-                stx     ECXL
-                sty     ECXH
-                ldx     #1              ; (hi-res: ELIMS's second)
-                ldy     #3              ; rx is argument 3
+                ldx     #1
+                jsr     GHI             ; A = y, X = x low, Y = x high
                 bra     GELL2
-GELL:           lda     #$40            ; (lo-res: GXOR's bit 6)
-                sta     GXOR
-                lda     #0
-                jsr     GLXY            ; A = y, Y = x
-                sty     ECXL
-                stz     ECXH
-                ldx     #0
-                ldy     #2              ; rx is argument 2
-GELL2:          sta     ECY
-                stx     ELXH            ; the screen: 40 x 48, or 280 x
+GELL:           jsr     GLO
+GELL2:          stx     ECXL
+                sty     ECXH
+                sta     ECY
+                ldx     ELXH            ; the screen: 40 x 48, or 280 x
                 lda     ELIMX,x         ; 192 (ELXH 1)
                 sta     ELXL
                 lda     ELIMY,x
@@ -856,19 +684,19 @@ GELL2:          sta     ECY
                 inc     EV + EONE
                 lda     #2
                 sta     EV + ETWO
-                phy
-                tya
-                ldx     #0
-                jsr     GBYTE           ; rx (any byte)
+                lda     GNEXT           ; rx: the argument after y
+                inc     a
+                inc     a
+                pha
+                jsr     GBYTE0          ; rx (any byte)
                 sta     EV + EA4
                 pla
                 inc     a
-                ldx     #0
-                jsr     GBYTE           ; ry
+                jsr     GBYTE0          ; ry
                 sta     EV + EB4
                 lda     GXOR            ; cell mode: about cell x / 2,
                 and     #$20            ; with rx (rx + 1) / 2 cells, on
-                beq     @walk           ; 140 cells (EDOT4 turns them
+                beq     @walk           ; 140 cells (ECELL turns them
                 lsr     ECXH            ; back into dots)
                 ror     ECXL
                 stz     ELXH
@@ -883,12 +711,6 @@ GELL2:          sta     ECY
                 jmp     ENULL
 ELIMX:          .byte   40, <280
 ELIMY:          .byte   48, 192
-
-; gr.scrn(x, y): the lo-res colour there.
-GSCRN:          lda     #0
-                jsr     GLXY
-                jsr     SCRN
-                jmp     BYTER0          ; R0 = it, 0-15
 
 ; ---------------------------------------------------------------------------
 ; Woz's hi-res routines (Programmer's Aid #1), with the page in HPAGV
@@ -923,9 +745,15 @@ BKGND:          ldy     #0
 ; Sets the current point (Y0, X0L, X0H), the row's address (HBASL/HBASH),
 ; the byte (HNDX, and Y) and the dot's mask (HMASK), and HCOLOR1 from
 ; HCOLOR, shifted for an odd byte.  Doesn't plot.  Leaves Y = HNDX.
+; In lo-res (GXOR's bit 6), sets only the current point and the block,
+; LX and LY.
 HPOSN:          sta     Y0
                 stx     X0L
                 sty     X0H
+                stx     LX              ; (hi-res sets these again below)
+                sta     LY
+                bit     GXOR
+                bvs     HRTS0           ; (lo-res: done)
                 pha
                 and     #$C0            ; HBASL = the third (y >> 6) * 40
                 sta     HBASL           ; (as (y & $C0) + (y & $C0) / 4,
@@ -998,7 +826,7 @@ LFTRT:          bpl     RIGHT
                 bcs     LEFT1           ; (it was the byte's first dot)
                 eor     #$C0            ; (bit 7 back, and bit 6 off)
 LR1:            sta     HMASK
-                rts
+HRTS0:          rts
 ; Into the byte before (39 from 0), at its last dot ($C0: dot 6).
 LEFT1:         dey
                 bpl     LEFT2
@@ -1119,10 +947,86 @@ EQ4             = * - 1                 ; (the operand: a 4, for BIT)
 @down2:         ror     HBASL
                 bcc     UPDWN1          ; (always)
 
-; A line from the last point (X0L/X0H, Y0) to x = A (low), X (high), y
-; = Y, which becomes the last point, plotted with GDOT in GXOR's mode
-; (bit 6: lo-res, from (LX, LY), with X = 0; otherwise hi-res, from the
-; current dot).  It is Bresenham's, for any direction at once (as Alois
+; Colour cells.  A colour cell is a pair of dots, at x = 2k and 2k + 1
+; (k 0-139); green, violet, orange and blue each light one dot of a pair
+; (violet and blue the even one), white both and black neither.  Lines
+; and ovals in those four colours (not inverted) are walked on the 140
+; cells, plotting the colour's dot of each cell on the way, rather than
+; on the 280 dots through the pattern, which lights only every other dot
+; of the walk: so a steep line has no gaps, and a line or oval is one
+; cell thick and joined at its corners (so that a fill would stay inside
+; it).  GXOR's bit 5 is this mode.
+
+; GCTX, and then GXOR = $20 (cells) if it is 0 (plotting) and g.hcolor
+; alternates dots (bits 5 and 6 of the pattern differ).
+GCTXC:          jsr     GCTX
+                lda     GXOR
+                bne     @rts
+                lda     HCOLOR
+                asl     a
+                eor     HCOLOR
+                and     #$40
+                beq     @rts
+                lda     #$20
+                sta     GXOR
+@rts:           rts
+
+; HPOSN, at the colour's dot of x's cell in cell mode; X0L stays x.
+HPOSNC:         phx
+                pha
+                jsr     SNAPX
+                pla
+                jsr     HPOSN
+                pla
+                sta     X0L
+                rts
+
+; In cell mode, X (x's low byte) to the colour's dot of its cell: odd for
+; green and orange (pattern bit 0 clear), even for violet and blue.
+; (A is changed.)
+SNAPX:          lda     GXOR
+                and     #$20
+                beq     @rts
+                lda     HCOLOR
+                lsr     a               ; (C: violet or blue)
+                txa
+                ora     #1
+                bcc     @odd
+                eor     #1
+@odd:           tax
+@rts:           rts
+
+; GLINE, from cell X0 / 2 to cell x / 2 in cell mode (each move across
+; is two dots); then X0L/X0H is x, as GLINE leaves it otherwise.
+; (HSCALE and COLLSN keep x: they are DRAW's.)
+GLINEC:         pha
+                lda     GXOR
+                and     #$20
+                bne     @cell
+                pla
+                jmp     GLINE
+@cell:          stx     HSCALE
+                sty     COLLSN
+                tya
+                lsr     a               ; x / 2 (x < 280: Y is 0 after)
+                txa
+                ror     a
+                tax
+                ldy     #0
+                lsr     X0H             ; and X0 / 2
+                ror     X0L
+                pla
+                jsr     GLINE
+                lda     HSCALE
+                sta     X0L
+                lda     COLLSN
+                sta     X0H
+                rts
+
+; A line from the last point (X0L/X0H, Y0) to y = A, x = X (low), Y
+; (high), which becomes the last point, plotted with GDOT in GXOR's mode
+; (hi-res: lo-res lines are the ROM's LOLINE, lores.s, the same walk in
+; bytes).  It is Bresenham's, for any direction at once (as Alois
 ; Zingl's): each step moves across, or up or down, or both (a diagonal
 ; step, with no dot at the corner), so a line has one dot in each column
 ; or row along its length, each within half a dot of the true line (Woz's
@@ -1136,11 +1040,12 @@ EQ4             = * - 1                 ; (the operand: a 4, for BIT)
 ; DXL/DXH = |x - X0|, DY = -|y - Y0| - 1, QDRNT's bit 7 set going down and
 ; bit 6 going left; X and COUNTH count the moves (DX + |DY| of them) up
 ; to -1 ($FFFF).
-GLINE:          pha
+GLINE:          pha                     ; (y)
+                txa
                 sec
                 sbc     X0L
                 pha
-                txa
+                tya
                 sbc     X0H
                 sta     QDRNT           ; (bit 7: going left)
                 bcs     @hlin2
@@ -1153,10 +1058,10 @@ GLINE:          pha
 @hlin2:         sta     DXH
                 pla
                 sta     DXL
+                stx     X0L             ; the end: the current point
+                sty     X0H
                 pla
-                sta     X0L             ; the end: the current point
-                stx     X0H
-                tya
+                tay
                 clc
                 sbc     Y0              ; DY = -|y - Y0| - 1
                 bcc     @hlin3
@@ -1210,9 +1115,7 @@ GLINE:          pha
 @dot:           jsr     GDOT
                 bra     @step
 ; One move, F updated, and the count.
-@across:        bit     GXOR
-                bvs     @lacr
-                ldy     HNDX
+@across:        ldy     HNDX
                 lda     QDRNT
                 asl     a               ; (N: bit 6, left)
                 jsr     LFTRT
@@ -1222,12 +1125,6 @@ GLINE:          pha
                 lda     QDRNT
                 asl     a
                 jsr     LFTRT
-                bra     @a1
-@lacr:          bit     QDRNT           ; (V: left)
-                bvs     @left
-                inc     LX
-                bra     @a1
-@left:          dec     LX
 @a1:            sec                     ; F -= |DY| (DY + C)
                 lda     EL
                 adc     DY
@@ -1235,18 +1132,10 @@ GLINE:          pha
                 lda     EH
                 sbc     #0
                 bra     @end
-@updown:        bit     GXOR
-                bvs     @lud
-                lda     QDRNT           ; (N: bit 7, down)
+@updown:        lda     QDRNT           ; (N: bit 7, down)
                 clc
                 jsr     UPDWN
-                bra     @u1
-@lud:           bit     QDRNT           ; (N: down)
-                bmi     @down
-                dec     LY
-                bra     @u1
-@down:          inc     LY
-@u1:            clc
+                clc
                 lda     EL              ; F += DX
                 adc     DXL
                 sta     EL
@@ -1265,7 +1154,8 @@ GLINE:          pha
 ; both, from an error term; each point of the walk is plotted in the four
 ; quarters (EDOT4), but once only where u or y is 0, so that
 ; gr.xoval inverts each dot once.  The error term and its steps are
-; 32 bits (EV, in DBUF, os.cat's buffer: free while gr draws):
+; 32 bits (EV, in MSTK, the collector's mark stack: free while gr
+; draws, as drawing allocates nothing):
 ;   ERR  the error term, at first (1 - 2a) b^2 + a^2
 ;   SX   (1 - 2a) b^2 at first, and DSX = 2 b^2 more for each move of u
 ;   SY   a^2 at first, and DSY = 2 a^2 more for each move of y
@@ -1384,20 +1274,17 @@ EDOT4:          lda     #3
                 bcs     @next
 @dot:           cmp     ELY
                 bcs     @next           ; (below the bottom)
-                stx     LX              ; A = y: the lo-res block (HPOSN
-                sta     LY              ; sets these for hi-res)
-                bit     GXOR
-                bvs     @plot
                 jsr     ECELL
-                jsr     HPOSN
-@plot:          jsr     GDOT
+                jsr     HPOSN           ; A = y (lo-res: LX, LY)
+                jsr     GDOT
 @next:          dec     ELQ
                 bpl     @q
 EDRTS:          rts
 
-; In cell mode, the cell x (X, Y) to its colour's dot, 2x or 2x + 1;
-; then A = y (LY), for HPOSN.
-ECELL:          lda     GXOR
+; In cell mode, the cell x (X, Y) to its colour's dot, 2x or 2x + 1.
+; (A, y, is kept.)
+ECELL:          pha
+                lda     GXOR
                 and     #$20
                 beq     @rts
                 txa
@@ -1407,7 +1294,7 @@ ECELL:          lda     GXOR
                 rol     a
                 tay
                 jsr     SNAPX
-@rts:           lda     LY
+@rts:           pla
                 rts
 
 ; One move of u (X = ESX) or y (X = ESY): its term gets its step, and
@@ -1522,10 +1409,9 @@ DRAW1:          tax
 COLRTAB:        .byte   0, $2A, $55, $7F, $80, $AA, $D5, $FF
 
 GLIM:           .byte   0               ; GBYTE's limit
-GTMP:           .byte   0               ; scratch
 GNEXT:          .byte   0               ; hplot and hto: the next point
-GXOR:           .byte   0               ; bit 7: xdraw, or xplot; bit 6:
-                                        ; lo-res (GLINE, GDOT); bit 5:
-                                        ; colour cells (GCTXC)
+GXOR:           .byte   0               ; bit 5: colour cells (GCTXC);
+                                        ; bit 7: xdraw, or xplot; bit 6:
+                                        ; lo-res (GLINE, GDOT)
 GSHAPE:         .byte   0               ; draw's shape
 HPAGV:          .byte   $20             ; the page: $20 or $40 (GCTXP)

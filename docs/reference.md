@@ -7,19 +7,20 @@ Eden comes in two forms:
 
 - **Eden** is in the ROM, in place of Applesoft, and is there whenever the machine
   starts without booting a disk: the language, its editor, and the packages `con`,
-  `hw`, `to` and a small `math`. The sections before "Extended Eden" describe this
-  (with Extended Eden's smaller heap under "Memory").
+  `hw`, `to`, a small `math`, and `gr`'s lo-res graphics. The sections before
+  "Extended Eden" describe this (with Extended Eden's smaller heap under "Memory",
+  and lo-res with the rest of `gr`, under "gr").
 - **Extended Eden** is Eden with EDEN.SYSTEM loaded from its ProDOS disk (`make
-  disk`), which adds the packages `os` (files) and `gr` (graphics), and the rest of
-  `math`. It takes about 8K of the heap for itself and ProDOS, and a hi-res page that
+  disk`), which adds the package `os` (files), the rest of `gr` (hi-res graphics and
+  lo-res ellipses), and the rest of `math`. It takes about 8K of the heap for itself and ProDOS, and a hi-res page that
   `gr` draws on takes 8K more while it is in use. See "Extended Eden" below.
 
-A program that uses only the first works in both. In plain Eden, a function of `os` or
-`gr`, or of `math` beyond the ROM's, is an unknown name error.
+A program that uses only the first works in both. In plain Eden, a function of `os`, or
+of `gr` or `math` beyond the ROM's, is an unknown name error.
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
-what to cut. The ROM language is about 11,800 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 226 bytes are free, in pieces (176 of them in
+what to cut. The ROM language is about 12,000 bytes, in $D000–$F7FF, the internal $Cxxx
+ROM and the Monitor's free blocks; about 53 bytes are free, in pieces (27 of them in
 $D000–$F7FF). EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
@@ -72,15 +73,24 @@ In the editor:
   the function's code on as many rows as it needs. The code is listed the way the
   prompt prints a function (below): a statement to a row, indented. A function longer
   than the screen scrolls,
-  with its first rows above the screen. If a row doesn't fit even so (a value
-  that isn't a function, such as a long list, isn't broken into rows), or the code is
+  with its first rows above the screen. Its rows are broken as the prompt breaks them
+  (a long list after a `,`, a long string into pieces joined by `+`: "Values", above),
+  each starting with `+`, and Return runs them back as they were. If a row
+  doesn't fit even so (a name too long for what is left), or the code is
   too long (below), Ctrl-E beeps and leaves it printed, with a new prompt below.
   In any other entry, Ctrl-E only beeps.
 - Ctrl-X abandons the entry, as Ctrl-Reset does. After a syntax error, the message
   stays on the screen, and the new prompt goes below it.
-- Each row is a line, of up to 38 characters. When a row is full, typing in it beeps:
-  split a long line over rows instead, after a `(`, `[`, `{`, an operator or a `,`, or
-  between statements.
+- Each row is a line, of up to 38 characters. Typing in a full row wraps it: what
+  follows its last `,`, `;`, `(`, `[` or `{`, or operator followed by a space (`+ `,
+  `== `, `=> `), goes on a new row below, indented as Return would indent it, and the
+  typing goes on there (or stays where it was, if the cursor was before that). None
+  of these count in a string, or as the row's last character. With none of them in
+  the row, typing in it beeps (as in `1+2+3+…` written without spaces): split a long
+  line over rows yourself, after an operator or between statements. (A row isn't
+  wrapped anywhere else, as the end of a row can end a statement.) A space typed in
+  the row's last column fills it too: the next character wraps the row, so that the
+  space stays, between the words it separates.
 - The editor needs 40 columns. It keeps the entry's last row above the bottom of the
   screen, scrolling up as rows are added. An entry can be longer than the screen: the
   rows scrolled off it are kept in the free memory above the heap, 80 bytes for each
@@ -125,7 +135,7 @@ At the prompt:
 | boolean | `true`, `false` | `true`, `false` |
 | null | `null` | `null` |
 | list | `[1, "a", [2]]` | `[1, "a", [2]]` |
-| dict | `{"a": 1, "b c": 2, 7: true}` | `{"a": 1, "b c": 2, 7: true}` |
+| dict | `{"a": 1, "b c": 2, 7: true}` | as written (`{}` if empty); on rows of its own as a list is (below) |
 | function | `(x) => x * 2` | its own text: `(x) => x * 2`, with rows broken to fit (below) |
 
 **Numbers.** Integers run from -65536 to 65535. A result outside that range, or a
@@ -154,7 +164,13 @@ add it, or what:
 [for (let x in l) if (x > 0) x]
 [0, for (let i = 1; i < 4; i += 1) i, 9]      → [0, 1, 2, 3, 9]
 [for (let r in m) [for (let x in r) -x]]
+[for (let i in 2, 5) l[i]]                → l[2], l[3] and l[4]
+[for (let c in 1, s) c].join()            → s but its first character
 ```
+
+A range and `join` stand in for slicing: `[for (let x in b, l) x]` is a list's
+elements from `b` on, and `[for (let i in b, e) s[i]].join()` a string's characters
+from `b` up to `e` (in Extended Eden, `s.slice(b, e)`).
 
 A dict literal may have a `for` too, whose body is a key and value:
 
@@ -171,8 +187,45 @@ statement: `let d = {for …}` works, a bare `{for …}` at the prompt doesn't.
 Dict keys may be any value, and a key is an expression like any other, so a string
 key needs its quotes: `{"a": 1}`, while `{k: 1}` uses the value of `k`. Dicts keep
 their keys in the order added, except that removing a key moves the last key into its
-place. A `{` at the start of a statement opens a block, so
+place. Lists and dicts print by the same rules. An item of a list, or an entry of a
+dict, whose value is itself a list, a dict or a function starts a new row (the first too, right
+after the `[` or `{`), indented two spaces for each bracket open; other items stay on
+the row. A list or dict that takes more than one row ends with its `]` or `}` on a row
+of its own:
+
+```
+>[1, {"a": 2, "b": [3]}]
+[1,
+  {"a": 2,
+    "b": [3]
+  }
+]
+```
+
+ A `{` at the start of a statement opens a block, so
 write `({"a": 1})` to show a dict literal there.
+
+The same rules break every printed row that would be too long: at the prompt, by
+`con.print`, for Ctrl-E's editing, and in what `to.str` and `os.save` write. A row is 40
+columns on the screen, and 255 characters in `to.str`'s and `os.save`'s text, as
+`to.val` reads rows of up to 255. A list's or a dict's row breaks after a `,` when its
+next item (in a dict, the key and its value) doesn't fit on the row, onto a row indented
+two spaces for each bracket open; and then the `]` goes on a row of its own. A long
+string goes on onto the next row as `"…" +` and `"…"` when fewer than 8 columns are
+left, if the rest of it doesn't fit, which reads back as the same string. A function's
+code breaks the same way as a list, where what comes before the next place to break
+doesn't fit (below). (In `to.str`'s rows of 255, an item with 64 columns or more left
+isn't measured, for speed: if it is longer, it breaks its own rows, as only a list, a
+dict, a string or code can be that long.) The end of a row inside brackets, or after a `+`, reads back as a space, so
+everything printed reads back as it was:
+
+```
+>[for (let i in 12) i * 1111]
+[0, 1111, 2222, 3333, 4444,
+  5555, 6666, 7777, 8888, 9999,
+  11110, 12221
+]
+```
 
 ## Operators
 
@@ -216,9 +269,21 @@ string gives a one-character string.
 | `if (c) { … }` | with optional `else { … }` or `else if …` |
 | `for (init; cond; step) { … }` | every part optional; `cond` must be boolean |
 | `for (x in c) { … }` | over a list's values, a string's characters or a dict's keys; `let x` also allowed |
+| `for (x in n) { … }` | counts: `x` is 0, 1, … up to `n - 1` (`n` a whole number) |
+| `for (x in b, n) { … }` | counts from `b`: `x` is `b`, `b + 1`, … up to `n - 1` |
+| `for (x in b, c) { … }` | as `for (x in c)`, but from position `b` to the end: it skips the first `b` values, characters or keys |
+| `for (n) { … }` | any of the four above without `x in`: `for (10)` runs the body 10 times, `for (2, 10)` 8 times, `for (l)` once for each of `l`'s values |
 | `break`, `continue` | in a loop |
 | `return expr` | in a function; `return` alone returns null |
 | `{ … }` | a block |
+
+The two forms with `b` are one rule: `for (x in c)` keeps a position, from 0 up to
+`c`'s length, and `b` is where it starts instead of 0. For a count, the position is
+the value, so that is a range; for a list, a string or a dict, it skips the start.
+There is no form that stops before the end: count over the positions you want
+instead (`for (i in b, e)` with `l[i]` or `s[i]`). A `b` at or past the end runs
+nothing, and so does a negative one (it doesn't count from the end); a `b` that isn't
+a whole number is a type error.
 
 Bodies of `if`, `else` and `for` must be blocks in braces, or another `if` (so
 `else if` works, as does `for (x in l) if (x > 0) { … }`); in a list or dict literal
@@ -230,13 +295,17 @@ not an expression: `a = b = 1` is a syntax error, and so is `let a, b`.
 Variables declared at the prompt are global. They survive errors and Ctrl-Reset;
 only a cold start clears them.
 Declaring one twice is a dup name error. Only a `let` at the top level of an
-entry, outside any block, makes a global. Inside a function, `let` and parameters are
+entry, outside any block, makes a global. At the prompt, outside any function, assigning
+a name that doesn't exist makes it a global too, without a `let`, even in a block:
+`n = 5`. Nothing else does: anything else with a name that doesn't exist (`n += 1`,
+`n.x = 1`, reading it, `for (n in …)`, or assigning it in a function, or in what
+`to.val` and `os.load` read) is still an unknown name error. Inside a function, `let` and parameters are
 local, and a local must be declared before it is used. A `let` in a block, or in a
 `for`'s header, at the prompt or in a function, is only known until the block or loop
 ends, and may hide a variable of the same name outside it; twice in one block is a
 dup name error. So `for (let i = 0; …)` at the prompt leaves no `i` behind, and
-can be typed again; to create a global inside a block, declare it first, outside the
-block (`let g = null`), and assign it there. A closure made in the block keeps it. A
+can be typed again; to create a global inside a block at the prompt, assign it
+there without `let` (in a function, it must be declared first, at the top level of an entry). A closure made in the block keeps it. A
 loop's passes share the one variable (in JavaScript each pass has its own), so closures
 made in a loop all see its last value. Using a name that exists nowhere is an unknown
 name error. A `let` run again by a loop sets the variable again.
@@ -248,6 +317,13 @@ returns what `return` gives, or null. A one-parameter function still needs the
 parentheses: `x => x` is a syntax error. Functions are values: store them in variables, lists or dict fields. They
 are closures: they keep the variables of the functions they were made in. They may be
 recursive. Calling with the wrong number of arguments is an arg count error.
+
+**`me`** is the function running, whatever it is called, or if it has no name:
+`(n) => n < 2 ? 1 : n * me(n - 1)` works under any name it is given, and can pass
+itself on as a value. In a function made inside another, `me` is the inner one. It is
+a local of every function, declared before the parameters, so a parameter can't be
+called `me` (a dup name error); a `let me` in the body hides it. Outside any function
+it is an ordinary name.
 `d.f(x)` calls the function in field `f` of `d`, which isn't told about `d`.
 
 **Classes.** If `d` has no field `f` but has a field `"class"`, `d.f(x)` is
@@ -271,11 +347,10 @@ of their own: a new row starts after a block's `{` and in place of the `;` betwe
 statements, and its `}` is on a row of its own, lined up with the row its `{` is on,
 with what follows it (`} else {`, `}, 3)`). An empty block stays `{ }`, and a `;` just
 before a `}` is left out: a block has no value, so `return s; }` is `return s }`. Each
-row is indented two spaces for each bracket still open, as the editor indents. A row too long for the screen is broken, up to 39
-columns, only after something that can't end a statement (an operator, `,`, `=>`,
-`else`, an opening bracket), so that the rows read back as the same code. A part with
-no such place in it that is longer than a row (a long string, say) is wrapped by the
-screen.
+row is indented two spaces for each bracket still open, as the editor indents. A row too
+long (39 columns on the screen, 254 in `to.str`'s text) is broken only after something
+that can't end a statement (an operator, `,`, `=>`, `else`, an opening bracket), so
+that the rows read back as the same code; a long string in it is split as above.
 
 ```
 >let f = (n) => { let s = 0
@@ -301,8 +376,13 @@ screen.
 | `length()` | list, string | its length |
 | `push(v)` | list | adds `v` at the end; gives the new length |
 | `pop()` | list | removes and gives the last value; null if the list is empty |
-| `slice(start, end)` | list, string | a copy of that part; `end` optional, negatives count from the end |
+| `join()` | list | the elements one after another, as a string: a string as it is, anything else as `to.str` gives it (`["a", 1, [2]].join()` is `"a1[2]"`); `""` for an empty list |
 | `indexOf(v)` | list, string | the first position of `v`, or -1 (on a string, Extended Eden only) |
+| `slice(b, e)`, `slice(b)` | string | the characters from position `b` up to, not including, `e` (or to the end): `"Hello".slice(1, 3)` is `"el"`. Either counts from the end if negative (`"Hello".slice(-3)` is `"llo"`), and is kept within the string; `""` if `e` isn't after `b`. Extended Eden only |
+| `split(t)` | string | a list of the pieces of the string that the copies of `t` separate, in order: `"a,b,,c".split(",")` is `["a", "b", "", "c"]`. There is always one more piece than copies of `t`, so `"".split(",")` is `[""]`. If `t` is `""`, each character is a piece: `"abc".split("")` is `["a", "b", "c"]`. A type error if `t` isn't a string. Extended Eden only |
+| `toUpperCase()`, `toLowerCase()` | string | a copy with `a`–`z` as capitals, or `A`–`Z` as small letters; anything else as it is. Extended Eden only |
+| `repeat(n)` | string | the string `n` times over: `"ab".repeat(3)` is `"ababab"`. A negative `n` is a bad quantity error, and over 65,535 characters a too long error. Extended Eden only |
+| `padStart(n, f)`, `padEnd(n, f)` | string | the string with copies of `f` before or after it to make it `n` long (the last copy cut short if need be): `"7".padStart(3, "0")` is `"007"`. `f` is `" "` if left out; the string itself if it is `n` long already, or longer, or `f` is `""`. Extended Eden only |
 
 Anything else, or a method on another type (`(5).length()`, a dict's `length()`), is a
 no method or type error.
@@ -313,8 +393,8 @@ no method or type error.
 |---|---|---|
 | integer, float | arithmetic `+ - * /`, unary `-`, comparison `< > <= >=`, `==`; as an index (if whole) | `.length()` and other methods |
 | integer | bitwise `& \| ^ ~` (signed) | bitwise on a float (a whole float in the integer range is already an integer) |
-| string | `+` joins two strings; `+=`; `< > <= >=` by character code; `==`; `s[i]` (a one-character string); `length()`, `slice()`, `indexOf()` (finds a substring; Extended Eden only); `for (c in s)` gives each character as a one-character string | `-`, `*` (no repeating), assigning `s[i] = …` (strings can't be changed) |
-| list | `l[i]` and `l[i] = …`; `length()`, `push()`, `pop()`, `slice()`, `indexOf()`; `for (x in l)` gives each value; `==` (same list only) | `+` (no joining), `<` and the other comparisons |
+| string | `+` joins two strings; `+=`; `< > <= >=` by character code; `==`; `s[i]` (a one-character string); `length()`, `indexOf()` (finds a substring), `slice()`, `split()`, `toUpperCase()`, `toLowerCase()`, `repeat()`, `padStart()`, `padEnd()` (all but `length()` Extended Eden only); `for (c in s)` gives each character as a one-character string | `-`, `*` (`repeat()` repeats), assigning `s[i] = …` (strings can't be changed) |
+| list | `l[i]` and `l[i] = …`; `length()`, `push()`, `pop()`, `indexOf()`, `join()`; `for (x in l)` gives each value; `==` (same list only) | `+` (no joining), `<` and the other comparisons |
 | dict | `d[k]`, `d.k`, and assigning to either; `for (k in d)` gives each key, in the order added (removing one moves the last into its place); assigning null removes a key; `==` (same dict only); `d.f(x)` calls the function in field `f`, or its class's (`d.class.f(d, x)`) | methods such as `length()` |
 | boolean | `! && \|\|`, `c ? a : b`, conditions of `if` and `for`, `==` | arithmetic, comparison |
 | null | `==` | anything else |
@@ -338,19 +418,25 @@ package doesn't have (`math.foo()`); either prints the name first, as for a vari
 | `con.print(a, b, …)` | prints each value with nothing between, then a Return; strings without quotes, anything else as the prompt prints it; gives null |
 | `con.write(a, b, …)` | the same without the Return |
 | `con.input()` | reads a line from the keyboard and gives it as a string (print a prompt first with `con.write`) |
-| `con.clear()` | forgets every global variable and goes straight back to the prompt: the rest of the entry isn't run, and what only the globals held is freed (memory blocks too) |
 | `con.at(x, y)`, `con.at(x)` | moves the cursor to column `x` (0–39) of row `y` (0–23), or of its own row, for what is printed next (HTAB and VTAB, counting from 0); gives null. Either out of range is a bad quantity error, and the cursor stays put |
 | `con.at()` | where the cursor is, as a list `[x, y]` (POS, and the row too) |
 | `con.home()` | clears the screen, with the cursor at the top left (HOME); gives null |
 | `con.text()` | text on the whole screen, after graphics, with the cursor on the bottom row (TEXT); gives null |
+| `con.clreol()` | clears the cursor's row from the cursor to its end (the Monitor's CLREOL); the cursor stays where it is. Gives null. Extended Eden only |
+| `con.clreop()` | clears the screen from the cursor to its end: the rest of the cursor's row and every row below it (the Monitor's CLREOP, `CALL -958`); the cursor stays where it is. Gives null. Extended Eden only |
 | `con.get()` | waits for one key and gives it as a one-character string, without showing it or waiting for Return (GET). Return is `to.chr(13)`, the arrows 8, 21, 10 and 11, Delete 127; Ctrl-C stops the program, as it does anywhere |
+| `con.get(t)` | as `con.get()`, but waits at most `t` seconds (0 to 655.35, to a hundredth) and gives null if no key comes: `con.get(0)` gives a key already typed, or null without waiting. A negative `t` is a bad quantity error. Extended Eden only |
 | `con.inverse(b)` | prints in inverse text from now on if `b` is true, normal if false (INVERSE, NORMAL); gives null. Every prompt and error message goes back to normal |
+| `gr.lores()`, `gr.color(c)`, `gr.plot(x, y, …)`, `gr.scrn(x, y)`, `gr.mix(b)` | lo-res graphics (GR, COLOR=, PLOT and lines, SCRN, and mixed or full screen): see "gr", under "Extended Eden", which has the rest of `gr` |
+| `os.new()` | forgets every global variable and goes straight back to the prompt, as BASIC's NEW: the rest of the entry isn't run, and what only the globals held is freed. The one `os` function without EDEN.SYSTEM (see "os", below) |
 | `hw.peek(address)` | the byte at that address |
 | `hw.poke(address, byte)` | stores the byte; a value over 255 is an bad quantity error |
 | `hw.call(address)` | runs the machine code there (`JSR`); gives null |
 | `hw.pdl(n)` | paddle `n` (0–3), 0–255 (PDL). Read two paddles straight after each other and the second may be off: the timers need a moment to run down |
 | `hw.sleep(n)` | waits about `n` seconds, to a hundredth: `hw.sleep(0.5)` is half a second. `n` is 0 to 655.35; a negative `n` is a bad quantity error. Ctrl-C stops it, as it stops the program anywhere. Gives null. Extended Eden only |
-| `to.str(x)` | `x` as the prompt would print it, so a string is quoted; functions are printed as their code. At most 255 characters |
+| `hw.beep(f, s)` | plays a tone of `f` hertz (about 1.6 to 9,448) for `s` seconds on the speaker, to within a fraction of a percent: `hw.beep(440, 0.5)` is half a second of A above middle C. A frequency out of range, a negative `s`, or 2^23 or more clicks (466 seconds at 9 kHz) is a bad quantity error. Interrupts are off meanwhile. Ctrl-C stops it. Gives null. Extended Eden only |
+| `hw.button(n)` | true while button `n` (0–2) is down, false if not (`PEEK(-16287)` and on, bit 7). On a //e, button 0 is also the Open-Apple key and button 1 the Solid-Apple key; on a //c, Open-Apple and Option. Read it as a key comes in to see whether one was held with it: `con.get()`, then `hw.button(0)`. Extended Eden only |
+| `to.str(x)` | `x` as the prompt would print it, so a string is quoted; functions are printed as their code. Of any length (up to 65,535 characters); a list's or dict's row is broken after a `,` once it is 128 long, so that `to.val` can read it back (see below) |
 | `to.str(x, plain)` | with `plain` true, a string `x` is itself, as `con.print` shows it, of any length: `"a" + to.str("b", true)` is `"ab"`. Anything else is as `to.str(x)` writes it, so a string in a list is still quoted. With `plain` false, as `to.str(x)`; neither is a type error |
 | `to.val(s)` | the value of the expression written in `s`, as `to.str` writes it: `to.val(to.str(x))` is a copy of `x`. `s` may have several rows, each ending with a Return (`to.chr(13)`); names in it are globals. A statement, or anything after the expression, is a syntax error. A function's copy has lost what it captured (see below). Extended Eden only |
 | `to.keys(d)` | a list of the dict `d`'s keys, in the order they were added (until a key is removed: the last key takes its place). Anything but a dict is a type error |
@@ -374,7 +460,15 @@ editor can't read inverse capitals back if you move up into them.
 numbers, constants and functions. What the text can't hold: a function's captured
 variables (a copy of `mk(2)` from `let mk = (n) => (x) => x + n` has no `n`), shared
 structure (a list in two places becomes two lists), cycles (`too complex`), and float
-digits past the sixth. A row is at most 255 characters.
+digits past the sixth. `to.val` reads rows of at most 255 characters, so `to.str` and
+`os.save` break their rows to fit, by the same rules as the screen's ("Values", above)
+with rows of 255, and `to.val` and `os.load` read them back as they were. A typed entry's code must fit in 2K, but `to.val`'s and `os.load`'s goes
+in the heap: it can be as long as there is memory for it beside the text (past that,
+`too complex`). A file of 10K reads back with about 30K free, as EDEN.SYSTEM's heap is.
+`to.val` and `os.load` parse and run with the 6502 stack to themselves, as a function
+call runs, so what they read may nest as deeply as an entry at the prompt, wherever
+they are called from. Parsing may nest more deeply than running (it needs less room left
+on the 6502 stack), so a program whose functions nest deeply can still be loaded.
 
 ## Errors
 
@@ -394,9 +488,10 @@ of memory). When a new value doesn't fit, a garbage collector tidies the heap, w
 pause of about 2 seconds:
 
 - **Eden:** about 40K: $1F00 up to the value stack, which grows down from $C000.
-- **Extended Eden:** 31.25K: $1F00 up to the value stack, which grows down from $9C00,
-  less any memory blocks (below). EDEN.SYSTEM takes $9C00–$BEFF (its code, a file
-  buffer and a directory block) and ProDOS $BF00 up.
+- **Extended Eden:** 30.25K: $1F00 up to the value stack, which grows down from $9800,
+  less any memory blocks (below), and about 1.25K for each open file (a file an `os`
+  function opens and closes in one call too, while it runs). EDEN.SYSTEM takes
+  $9800–$BEFF and ProDOS $BF00 up.
 
 **Memory blocks** (Extended Eden). A memory block is memory at a fixed address that a
 value stands for: a hi-res page from `gr.page`, or a file loaded by `os.bload`. It
@@ -435,16 +530,18 @@ is smaller (see "Memory").
 
 The disk also holds Eden code, as text files that `os.load` reads: each is one value,
 usually a function. They come from `disk/*.eden` in the source (`disk/qsort.eden` is
-the file `QSORT`). A function that calls itself by a global name needs to be loaded
-into that name. Binary data comes from `disk/*.bin`, as binary files without a load
-address: read one with `os.read`, or load it with `os.bload(name, address)`.
+the file `QSORT`). A function that calls itself as `me` can be loaded into any name;
+one that calls itself by a global name needs to be loaded into that name. Binary data comes from `disk/*.bin`, as binary files without a load
+address: read one with `os.readfile`, or load it with `os.bload(name, address)`.
 
 | File | Load it with | Is |
 |---|---|---|
-| `QSORT` | `let qsort = os.load("QSORT")` | `qsort(a, lo, hi)`: sorts list `a` from `lo` up to but not including `hi` in place, by quicksort; numbers or strings. `qsort(a, 0, a.length())` sorts it all |
-| `GARAMOND` | `let font = os.read("GARAMOND")` | a shape-table font, Garamond, of 100 characters: shape `to.code(c) - 31` is character `c`, from space (shape 1) through all of printable ASCII, each in a cell 7 dots high from the pen down. A character leaves the pen 7 dots below the line, at its right edge; shape 99, which draws nothing, moves it 1 right and 7 up, to where the next character starts (97 and 98 are the same shape). So `g.xdraw(font, to.code(c) - 31)` then `g.xdraw(font, 99)` for each character writes a line, and the next line is 8 dots down. Shape 100 draws nothing and ends where it starts: Applesoft's `XDRAW 100 AT X,Y` put the pen at X,Y, which is `g.x = x; g.y = y` here |
-| `DRAW` | `os.load("DRAW")()` | a demonstration: writes "Hello world" in `GARAMOND` on hi-res page 1, which it clears and shows (`con.text()` for text again) |
+| `QSORT` | `let qsort = os.load("QSORT")`, or any name | `qsort(a, lo, hi)`: sorts list `a` from `lo` up to but not including `hi` in place, by quicksort; numbers or strings. `qsort(a, 0, a.length())` sorts it all |
+| `GARAMOND` | `let font = os.readfile("GARAMOND")` | a shape-table font, Garamond, of 100 characters: shape `to.code(c) - 31` is character `c`, from space (shape 1) through all of printable ASCII, each in a cell 7 dots high from the pen down. A character leaves the pen 7 dots below the line, at its right edge; shape 99, which draws nothing, moves it 1 right and 7 up, to where the next character starts (97 and 98 are the same shape). So `g.xdraw(font, to.code(c) - 31)` then `g.xdraw(font, 99)` for each character writes a line, and the next line is 8 dots down. Shape 100 draws nothing and ends where it starts: Applesoft's `XDRAW 100 AT X,Y` put the pen at X,Y, which is `g.x = x; g.y = y` here |
+| `DRAW.TEXT` | `os.load("DRAW.TEXT")()` | a demonstration: writes "Hello world" in `GARAMOND` on hi-res page 1, which it clears and shows, and waits 2 seconds (`con.text()` for text again) |
 | `WALKING.LINES` | `os.load("WALKING.LINES")()` | a demonstration: 40 lines on hi-res page 1, which it clears and shows, each drawn with `gr.xplot` a step on from the one before and erased 40 lines later, their ends bouncing off the edges, until Ctrl-C (`con.text()` for text again) |
+| `XTYPER` | `let xt = os.load("XTYPER")`, then `xt.run()` | a port of Beagle Bros' XTYPER (Bert Kersey, 1982, from *Apple Mechanic*): type onto hi-res page 1 in up to three shape-table fonts in Beagle's layout, such as `GARAMOND`, from a menu that also clears, loads and saves the picture and lists the disk. Return from the menu starts typing; Ctrl-R goes back to it. While typing: the arrows (or Ctrl-H and Ctrl-U) move a character, Ctrl-K and Ctrl-L a dot left and right, Ctrl-A and Ctrl-Z a line up and down, Ctrl-S and Ctrl-X a dot; Esc switches capitals to small letters; Ctrl-P, Ctrl-Q and Ctrl-T type `[`, `\` and `_`; Ctrl-B erases a column of dots and moves back one, Ctrl-E the character the cursor touches, Ctrl-W the line; Ctrl-F changes the font, Ctrl-O the colour, and Ctrl-G draws a grid, or removes it. Q in the menu returns; `xt.run()` again goes on with the fonts loaded, which are in `xt`'s fields, as the rest of its state is. (The original's drive number is the prefix here, and it can't lock files) |
+| `MAGICMENU` | `let mm = os.load("MAGICMENU")`, then `mm.run()` | a port of MAGIC MENU (Bruce Tognazzini, Apple, 1982), the Applesoft programming example of a computer identifier, a word-wrapping screen formatter, a menu maker, a flashing-underline input routine and a wait for Return, as an introduction and a sample menu. Each is a method of `mm`: `mm.say(s, left)` prints `s` a word at a time, wrapping at column 39 to column `left`; `mm.input(default, n)` reads a field of up to `n` characters, with the arrows, Delete, Esc and the Apple keys (in `mm.esc`, `mm.oa`, `mm.sa`); `mm.wait()` waits for Return; and `mm.menu(title, sub, from, items, help)` shows a menu and gives the choice. In 40 columns only |
 
 ### os
 
@@ -460,53 +557,100 @@ fallback: the function then gives it in place of the error, and `os.error()` say
 let qsort = os.load("QSORT")         → missing: ?file not found error
 let cfg = os.load("CONFIG", null)    → missing: null
 os.delete("TEMP", false)             → delete it if it is there
-if (os.read("NOTES", null) == null && os.error() == 70) { … }
+if (os.readfile("NOTES", null) == null && os.error() == 70) { … }
 ```
 
 The fallback is for ProDOS's failures, and for a memory block's (`?memory in use
 error`, 224 from `os.error()`, and `?file too big error`, 225). These are errors even
 with one: a file that `os.load` can't read as a value (a syntax error in it), a file too
-long for a string (`os.read` of 64K or more: too long), and a name or contents
+long for a string (`os.readfile` of 64K or more: too long), and a name or contents
 of the wrong type (type error).
 
 | Function | Gives | Fallback |
 |---|---|---|
-| `os.read(name)` | the file's contents, as a string (less than 64K), whatever the file's type | `os.read(name, f)` |
-| `os.write(name, x)` | writes `x`, a string or a memory block's bytes, as the file's contents (a new file is a text file; `b.bsave` writes a binary one, with the block's address); true | `os.write(name, x, f)` |
-| `os.append(name, x)` | adds `x`, a string or a memory block's bytes, to the end of the file, which must be there (a file not found error if it isn't); true | `os.append(name, x, f)` |
-| `os.save(name, x)` | writes `x` as `to.str` would, with no limit on length, a row broken after a `, `, `; ` or `{ ` once it is 200 characters long, and a Return at the end; true | `os.save(name, x, f)` |
+| `os.readfile(name)` | the file's contents, as a string (less than 64K), whatever the file's type | `os.readfile(name, f)` |
+| `os.writefile(name, x)` | writes `x`, a string or a memory block's bytes, as the file's contents (a new file is a text file; `b.bsave` writes a binary one, with the block's address); true | `os.writefile(name, x, f)` |
+| `os.save(name, x)` | writes `x` as `to.str` would, with no limit on length, a row broken after a `, `, `; ` or `{ ` once it is 128 characters long (as `to.str` breaks a list's rows), and a Return at the end; true | `os.save(name, x, f)` |
 | `os.load(name)` | `to.val` of the file: what `os.save` wrote | `os.load(name, f)` |
 | `os.bload(name)` | a memory block holding the file, at the address it was saved from (a binary file's aux type, as `os.bsave` and BSAVE write it); a file that isn't binary has no such address: a wrong file type error | `os.bload(name, true, f)` |
 | `os.bload(name, a)` | the same, at address `a`, for a file of any type | `os.bload(name, a, f)` |
 | `b.bload_into(name)`, `os.bload_into(b, name)` | reads the file into block `b`, from its start; a file longer than the block is a file too big error. True | `b.bload_into(name, f)` |
 | `b.bsave(name)`, `os.bsave(b, name)` | writes block `b` as a binary file whose aux type is its address, replacing any file of that name; true | `b.bsave(name, f)` |
-| `b.addr()`, `b.length()` (or `os.addr(b)`, `os.length(b)`) | block `b`'s address, and its length in bytes | |
+| `b.addr()`, `b.length()` (or `os.addr(b)`, `os.length(b)`) | block `b`'s address, and its length in bytes (an open file's buffer isn't a block to these, nor to `os.bsave` and `os.bload_into`: a type error) | |
+| `b.copy(at, src)`, `b.copy(at, src, from)`, `b.copy(at, src, from, n)` (or `os.copy(b, …)`) | copies `n` bytes of `src`, a block or a string, starting at its position `from` (0 if not given), into block `b` at its position `at`; without `n`, all of `src` from `from` on. Both ranges must lie wholly inside `b` and `src`: anything else, a negative number included, is a bad quantity error, and nothing is written. The two may overlap, in one block: the bytes are copied as they were before, as memmove copies them. A page of hi-res takes about a seventh of a second: `p2.mem.copy(0, p1.mem)` copies page 1 to page 2. Gives null | |
 | `os.delete(name)` | removes the file; true | `os.delete(name, f)` |
 | `os.cat()` | a list of the names of the files (and subdirectories) in the prefix's directory | `os.cat(f)` |
-| `os.read(slot)` | a line read from the card in that slot (1–7, but not 3), as IN# reads one: what comes is shown on the screen, and the line is given without its Return | |
-| `os.write(slot, x)` | prints `x` to the card in that slot (1–7, but not 3), as PR# would and as `con.write` prints it; add `"\n"` (a Return) for a new line. True | |
+| `os.gets(slot)` | a line read from slot 0, the keyboard (as `con.input` reads one), or from the card in slot 1–7 (as IN# reads one): what comes is shown on the screen, and the line is given without its Return | |
+| `os.read(slot, n)` | the next `n` characters (up to 255) from slot 0, the keyboard (as `con.get` reads keys: not shown, and Ctrl-C stops the program), or from the card in slot 1–7 | |
+| `os.write(slot, x)` | prints `x` to slot 0, the screen (as `con.write` does), or to the card in slot 1–7 (as PR# would, and as `con.write` prints it); add `"\n"` (a Return) for a new line. True | |
 | `os.prefix()`, `os.prefix(name)` | the prefix, as `"/EDEN/"` (`""` if none is set); or sets it (true) | `os.prefix(name, f)` (getting it has none) |
 | `os.error()` | the last `os` function's ProDOS error, or 0 if it worked (70 is "file not found"); 224 or 225 for a memory block's failure | |
 | `os.quit()` | leaves the language, for ProDOS's launcher | |
+| `os.new()` | forgets every global variable and goes straight back to the prompt, as BASIC's NEW forgets the program (here the globals hold it): the rest of the entry isn't run, and what only the globals held is freed (memory blocks too, and open files are closed at the next collection). The one `os` function Eden has without EDEN.SYSTEM | |
+| `os.open(name)` | an open file, `h`, that must be there (below) | `os.open(name, f)` |
+| `os.creat(name)` | an open file, `h`, made (a text file) if it isn't there and emptied if it is | `os.creat(name, f)` |
+| `h.read(n)`, `os.read(h, n)` | the next `n` bytes of the file as a string, or as many as are left (`""` at the end); `h.read()` the rest | `h.read(n, f)` |
+| `h.gets()` | the next line, up to a Return, without it; null at the end. A line longer than 255 characters comes in pieces of 255, so a piece of exactly 255 means the line goes on (a line of exactly 255 is that piece, then `""`) | `h.gets(f)` |
+| `h.write(x)`, `os.write(h, x)` | writes `x`, a string or a memory block's bytes, where the file is at, over what is there or at the end; true | `h.write(x, f)` |
+| `h.lseek(off, whence)` | moves to `off` bytes from the file's start (`whence` 0), from where it is (1) or from its end (2), and gives where that is: `h.lseek(0, 1)` is where it is, `h.lseek(0, 2)` its length. Before the start or past the end is `?position out of range error` | `h.lseek(off, whence, f)` |
+| `h.close()` | closes the file; true (again, too, once it is closed) | `h.close(f)` |
 
-A slot is only used for that call: `os.read(2)` and `os.write(1, x)` start the card's
-firmware afresh each time, and the keyboard and screen are back as soon as they
-return. What else happens is the card's firmware's, as under PR# and IN#: a Super
-Serial Card in slot 2 echoes what it sends on the screen, and while `os.read(2)` waits
-it takes keys typed at the keyboard as well as from the line. Slot 3 is the //e's 80-column firmware, which would take the screen from the
-editor, so it is a bad quantity error, as are 0 and 8 up. Neither has a fallback.
+Slots and open files take the same calls: `os.gets`, `os.read` and `os.write` work
+on either, with slot 0 the keyboard and screen (Unix's 0 and 1 in one). A
+card's slot is only used for that call: `os.gets(2)` and `os.write(1, x)` start the
+card's firmware afresh each time, and the keyboard and screen are back as soon as
+they return. What else happens is the card's firmware's, as under PR# and IN#: a
+Super Serial Card in slot 2 echoes what it sends on the screen, and while
+`os.gets(2)` waits it takes keys typed at the keyboard as well as from the line.
+Slot 3 is the //e's 80-column firmware, which would take the screen from the editor,
+so it is a bad quantity error, as is 8 up. None has a fallback. Whole files by name are `os.readfile` and
+`os.writefile`, as in Unix, where `read` and `write` take a descriptor; a name given to
+`os.read` or `os.write` is a type error.
+
+**Open files.** The other functions open their file, use it and close it again in one
+call (with a buffer in the heap while they run, as below, so they need about 1.25K
+free). `os.open` and `os.creat` give a file that stays open for as many reads and
+writes as you like, from where the last one left off, until `h.close()`. It prints as
+`<file 1>` (ProDOS's number for it), and as `<file closed>` once it is closed; using a
+closed one is `?file not open error` (67). Each open file has a 1K buffer of its own,
+which ProDOS keeps the file's current block in, in the heap: it moves with the heap's
+values, and out of a new memory block's way, as they do. To add to the end of a file, move to its end first: `let f = os.open(name)`,
+`f.lseek(0, 2)`, `f.write(x)`, `f.close()`. Writes reach the disk when the buffer is full and at `h.close()`, so close a
+file you have written before you switch the computer off. If ProDOS can't close it (the disk
+was taken out, say), `h.close` fails and the file stays open, to be closed again once
+it can. A file nothing refers to
+any more is closed by the next garbage collection, but close files yourself all the
+same: ProDOS has room for only 8 open files (`?too many files error`), and won't open
+one that is already open (`?file open error`, 80). `os.open` and `os.creat` collect
+garbage and try once more when ProDOS says either, so a file whose handle was dropped
+can be opened again; but `os.open("NOTES")` while an earlier `os.open("NOTES")` is
+still kept fails. There is no read-only mode: a file
+opened with `os.open` can be written too. A place of 64K or more is a float, exact up
+to ProDOS's limit of 16M.
+
+```
+let f = os.creat("LOG")
+f.write("one\n"); f.write("two\n")
+f.close()
+let g = os.open("LOG")
+let s = g.gets()
+while (s != null) {
+  con.print(s); s = g.gets()
+}
+g.close()
+```
 
 `os.bload`'s fallback is always its third argument, as its second can be left out;
 to give one for a file's own address, pass `true` as the second. Machine code loaded
 with `os.bload` runs where it was saved for: `hw.call(code.addr())`. For data
-that can go anywhere, such as a shape table, `os.read` gives the file as a string;
+that can go anywhere, such as a shape table, `os.readfile` gives the file as a string;
 code in a string, which can move, can't be called.
 
 ```
 let g = gr.page(1)
 g.mem.bload_into("MY.PIC")           → a picture on page 1
 g.mem.bsave("COPY.PIC")
-let shapes = os.read("SHAPES")       → a shape table, anywhere
+let shapes = os.readfile("SHAPES")       → a shape table, anywhere
 let code = os.bload("SOUND")         → at the address it was saved from
 ```
 
@@ -529,6 +673,10 @@ precise.
 | `math.pi()` | π |
 
 ### gr
+
+The lo-res functions (`gr.lores`, `gr.color`, `gr.plot`, `gr.scrn` and `gr.mix`) are
+in the ROM, so plain Eden has them too, and they work the same in both; the rest of
+`gr` is EDEN.SYSTEM's.
 
 Hi-res is Wozniak's routines from the Programmer's Aid #1 manual (the ones Applesoft
 uses), with some changes: a line is Bresenham's, centred, with one dot in each column or row
@@ -573,14 +721,15 @@ Each function but `page`, `scrn` and the shapes gives null.
 | `gr.xplot(g, x, y, x2, y2, …)` | as `gr.hplot`, but each dot inverts the screen's, so drawing the same again removes it. A point where two lines meet is inverted once |
 | `gr.hoval(g, x, y, rx, ry)` | an ellipse centred at (x, y), which must be on the screen, with radii `rx` and `ry`, 0–255 (a circle if they are the same, in dots: hi-res dots are a little taller than wide). Dots off the screen aren't drawn. In green, violet, orange or blue it is drawn on the colour cells, about the cell of `x`, with `rx` rounded up to a whole number of cells (pairs of dots). `g.x` and `g.y` stay as they are |
 | `gr.xoval(g, x, y, rx, ry)` | as `gr.hoval`, but each dot inverts the screen's, once |
-| `gr.draw(g, table, n)`, `gr.draw(g, table, n, x, y)`, `gr.draw(g, table, n, x, y, rot, scale)` | DRAW: shape `n` of a shape table at (x, y), or at `g`'s last point if they are left out (DRAW n, DRAW n AT x,y). The point where the shape ends, after its last move, becomes `g`'s last point, so shapes drawn one after another follow on. The table is Applesoft's (the number of shapes, a byte that isn't used, then each shape's offset from the table's start, 2 bytes, low first; each shape ends with a 0), as a string (`os.read(name)`, or built with `\x` escapes) or a memory block. `n` must be 1 to the number of shapes. `rot` 0–63 turns it (16 is a quarter turn clockwise; 0 if none), `scale` 1–255 (0 is 256); to give them, give x and y too (`g.x`, `g.y` for the last point). Left out, they are `g.rot` and `g.scale` if the context has them, so `g.rot = 16` and `g.scale = 2` last from one draw to the next (ROT= and SCALE=), or else 0 and 1. Gives Applesoft's collision count: the dots that were already that colour |
+| `gr.draw(g, table, n)`, `gr.draw(g, table, n, x, y)`, `gr.draw(g, table, n, x, y, rot, scale)` | DRAW: shape `n` of a shape table at (x, y), or at `g`'s last point if they are left out (DRAW n, DRAW n AT x,y). The point where the shape ends, after its last move, becomes `g`'s last point, so shapes drawn one after another follow on. The table is Applesoft's (the number of shapes, a byte that isn't used, then each shape's offset from the table's start, 2 bytes, low first; each shape ends with a 0), as a string (`os.readfile(name)`, or built with `\x` escapes) or a memory block. `n` must be 1 to the number of shapes. `rot` 0–63 turns it (16 is a quarter turn clockwise; 0 if none), `scale` 1–255 (0 is 256); to give them, give x and y too (`g.x`, `g.y` for the last point). Left out, they are `g.rot` and `g.scale` if the context has them, so `g.rot = 16` and `g.scale = 2` last from one draw to the next (ROT= and SCALE=), or else 0 and 1. Gives Applesoft's collision count: the dots that were already that colour |
 | `gr.xdraw(…)` | XDRAW: the same, but each dot inverts the screen's, so drawing it twice at the same point removes it. Its collision count (Applesoft's) is the dots it turned on |
+| `gr.hscrn(g, x, y)` | whether the dot at (x, y) is on: true or false, whatever its colour (on is a dot a white line would light), so a program can test it without drawing |
 | `gr.lores()` | lo-res with four rows of text below, the graphics cleared to black (Applesoft's GR: `gr` itself is the package's name) |
 | `gr.color(c)` | the lo-res colour, 0–15 (COLOR=) |
 | `gr.plot(x, y, x2, y2, …)` | a lo-res block at (x, y), x 0–39 and y 0–47 (rows 40–47 are the text rows, in mixed mode), then lines to each point after it, in any direction, drawn as hi-res lines are (PLOT, and HLIN and VLIN for rows and columns) |
 | `gr.oval(x, y, rx, ry)` | a lo-res ellipse, as `gr.hoval` draws them |
 | `gr.scrn(x, y)` | the lo-res colour there (SCRN) |
-| `gr.mix(b)` | four rows of text below the graphics if `b` is true, else graphics on the whole screen |
+| `gr.mix(b)` | four rows of text below the graphics if `b` is true, graphics on the whole screen if false (anything else is a type error) |
 
 ```
 let g = gr.page(1)
@@ -588,7 +737,7 @@ g.clear()
 g.show()
 g.hplot(0, 0, 279, 191)              → the same as gr.hplot(g, 0, 0, 279, 191)
 g.hcolor = 1
-let shapes = os.read("SHAPES")
+let shapes = os.readfile("SHAPES")
 g.xdraw(shapes, 3, 50, 50)           → shape 3 of the table at (50, 50)
 g.xdraw(shapes, 3)                   → and again, where that one ended
 con.text()
@@ -609,9 +758,9 @@ there:
 
 | Where | Used | Free | What can go there |
 |---|---|---|---|
-| $D000–$F7FF | 10,064 | 176 | anything |
-| The internal $Cxxx ROM | 1,263 | 41 | the collector, and what `MCALL` switches it in for: methods and package functions |
-| The Monitor's and the disassembler's free blocks | 493 | 9 | small pieces at fixed addresses, mostly the editor |
+| $D000–$F7FF | 10,213 | 27 | anything |
+| The internal $Cxxx ROM | 1,286 | 18 | the collector, and what `MCALL` switches it in for: methods and package functions |
+| The Monitor's and the disassembler's free blocks | 494 | 8 | small pieces at fixed addresses, mostly the editor |
 
 Some features can't be cut without cutting the language:
 
@@ -638,17 +787,20 @@ These are the parts that could go, with the ROM they would free and what would b
 | Splitting and joining rows, and indenting them (`EJOIN`, `EKRETX`, `EINDENT`) | 378 | $D000 | Return only runs the entry or adds a row; Delete doesn't join rows |
 | Methods: the dispatcher and its table | 366 | $D000 | (needed for any method or class) |
 | `for (x in c)` | ~180 | $D000 | only the counting `for` |
+| `for (x in n)` and `for (x in b, c)` | ~40 | $D000 | `for (let i = 0; i < n; i += 1)`, about five times slower for an empty body |
 | Error message text | 162 | $D000 | numbered errors (about 20 to print the number) |
 | `con` (`print`, `write`, `input`) | 117 | $D000 | |
-| `slice` | 115 | 67 in $D000, the rest $Cxxx | |
+| `join` | ~88 | $D000 | `s += x` in a loop, which takes time in proportion to the square of the length |
+| Wrapping a full row (`EWRAP`, and `ESPLIT` shared with Return) | ~76 | $D000 | typing in a full row beeps |
 | Ctrl-E | 110 | $D000 | no way to edit a function but typing it again |
 | Tab, and `}` indenting its row (`ECLOSE`, `EREIND`, and `ECTRL` for the control keys) | 100 | $D000 | rows indented by hand: Delete and Space |
 | Packages: the mechanism and argument checks | 97 | $D000 | (needed for any package) |
+| `gr`'s lo-res (`lores`, `color`, `plot` with its lines, `scrn`, `mix`) | ~257 | ~214 in $D000, ~43 in $Cxxx | no graphics without EDEN.SYSTEM but `hw.poke` and `hw.call` |
 | `math` (`floor`, `ceil`, `rnd`, `sqrt`) | 242 | 85 in $D000, the rest $Cxxx | |
 | `math.rnd` | 87 | 48 in $D000 | |
 | `math.sqrt` | 58 | $Cxxx | |
-| `to.keys` and `con.clear` | 124 | mostly $Cxxx | no way to list a dict's keys, or to list or forget the globals but a cold start |
-| `to.str` (with output capture, and `plain`) | ~105 | $D000 | |
+| `to.keys` and `os.new` | 123 | mostly $Cxxx | no way to list a dict's keys, or to list or forget the globals but a cold start |
+| `to.str` (with output capture, of any length, rows broken for `to.val`, and `plain`) | ~236 | $D000 | |
 | `con.at` (and the range check `hw.pdl` shares) | 80 | $D000 | no HTAB, VTAB or POS but `hw.poke` and `hw.peek` of 36 and 37 (`con.at(x, y)` also sets the row's address) |
 | `con.inverse` (with lowercase in `PRCH`, and the resets) | 55 | $D000 | no inverse text |
 | `con.get` | 23 | $D000 | `hw.peek(49152)` and `hw.poke(49168, 0)` |

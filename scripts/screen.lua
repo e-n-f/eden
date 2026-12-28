@@ -12,6 +12,8 @@
 --                   {OA-LEFT}  Open-Apple + key, {SA-...} Solid-Apple + key
 --                   {WAIT}     pause half a second; {WAIT9}, 9 seconds
 --                   {LBRACE} {RBRACE}  the characters { and }
+--                   {EJECT}    take the disk out of drive 1;
+--                   {INSERT}   put it back
 --   EDEN_AFTER  seconds to run after typing finishes (default 2)
 --   EDEN_PEEK   optional hex range (e.g. 6000-603F) to dump after the
 --                 screen
@@ -42,6 +44,16 @@ local function keyfield(k)
     if named[k] then return fields[named[k]] end
     if #k == 1 and k:match("%a") then
         return fields[k:upper() .. "  " .. k:lower()]
+    end
+    -- Other keys are named for both their characters ("/  ?"): an
+    -- Apple key and one of them is typed as {OA-/} or {OA-?}.
+    if #k == 1 then
+        for name, f in pairs(fields) do
+            if name:sub(1, 1) == k and name:sub(2, 3) == "  " or
+               name:sub(-1) == k and name:sub(-3, -2) == "  " then
+                return f
+            end
+        end
     end
     error("unknown key {" .. k .. "}")
 end
@@ -78,6 +90,8 @@ while pos <= #text do
     if code:match("^WAIT%d*$") then
         actions[#actions + 1] = { kind = "wait",
             t = tonumber(code:sub(5)) or 0.5 }
+    elseif code == "EJECT" or code == "INSERT" then
+        actions[#actions + 1] = { kind = code:lower() }
     elseif code == "LBRACE" or code == "RBRACE" then
         actions[#actions + 1] = { kind = "text",
             text = code == "LBRACE" and "{" or "}" }
@@ -127,6 +141,7 @@ local function dump()
     end
 end
 
+local flop, flopname    -- the disk {EJECT} took out
 local i = 0             -- current action
 local state = "boot"
 local t_next = wait
@@ -150,6 +165,16 @@ local function tick()
         end
         if a.kind == "text" then
             nat:post(a.text); state = "next"; t_next = t + 0.05
+        elseif a.kind == "eject" then
+            for _, img in pairs(machine.images) do
+                if img.exists then
+                    flop, flopname = img, img.filename; img:unload(); break
+                end
+            end
+            state = "next"; t_next = t + 0.5
+        elseif a.kind == "insert" then
+            flop:load(flopname)
+            state = "next"; t_next = t + 0.5
         elseif a.kind == "wait" then
             state = "next"; t_next = t + a.t
         else

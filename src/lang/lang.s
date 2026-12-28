@@ -81,6 +81,7 @@
         .include "lists.s"
         .include "dicts.s"
         .include "pkgs.s"
+        .include "lores.s"
 
 ; The collector starts in the internal ROM's $C4C8 block (where the
 ; self-test was).

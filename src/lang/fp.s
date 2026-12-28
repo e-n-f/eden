@@ -81,7 +81,7 @@ NK      = $A3                           ; FOUT: the significant digits
 ESG     = $A4                           ; FIN: the exponent's sign
 FSAVE   = $A6                           ; a saved FAC (4 bytes)
 RL      = $AC                           ; FOUT: X1 times 77, its low byte
-SDV     = $AD                           ; SCALE: $FF to divide
+SDV     = $AD                           ; SCALE: 4 to multiply, 6 to divide
 FBUFFR  = $0100                         ; FOUT builds its text here,
 DIGBUF  = $0119                         ; and the digits here (7, and
                                         ; one more before them)
@@ -95,9 +95,10 @@ DIGBUF  = $0119                         ; and the digits here (7, and
 ; the rounding.
 ;
 ; Several of them fall into one another, so their order matters: MD1 into
-; ABSWAP into WSWAP; WFSUB into WFADD; RNDE into ADDEND; NORM into
-; NORME; RTAR into RTLOG into RTLOG1; MDEND into NORMX into FCOMPL, which
-; goes back to ADDEND; WFMUL into MNORM into MROUND.
+; ABSWAP into WSWAP; WFSUB into WFADD into RNDE into ADDEND; INT2FAC
+; (not Woz's) into NORM into NORME; RTAR into RTLOG into RTLOG1; TRUNC
+; (not Woz's) into MDEND into NORMX into FCOMPL, which goes back to
+; ADDEND; WFMUL into MNORM into MROUND.
 
 ; M1 = M1 + M2
 ; (The mantissas only.  C and V are those of the high byte's addition:
@@ -147,8 +148,9 @@ WFSUB:          jsr     FCOMPL
 ; FAC (WSWAP), and shifted right (RTAR) until the exponents are the
 ; same, the bits it loses going into E, cleared first.  Then the
 ; mantissas are added: M1 and E are then the exact sum, as the ARG has
-; no bits below M2.  That is normalized with E (NORME), or shifted right
-; if it overflowed, and rounded on E (RNDE).
+; no bits below M2.  That is normalized with E (NORME), after a shift
+; right if it overflowed (which leaves it normalized, so that NORME
+; changes nothing then), and rounded on E (RNDE).
 WFADD:          lda     X2
                 cmp     X1
                 bcs     @low            ; (the FAC's is the smaller)
@@ -162,10 +164,9 @@ WFADD:          lda     X2
                 jsr     RTAR
                 bra     @line
 @add:           jsr     WADD
-                bvs     @ovf
-                jsr     NORME
-                bra     RNDE
-@ovf:           jsr     RTLOG           ; (C, from WADD: the true sign)
+                bvc     @norm
+                jsr     RTLOG           ; (C, from WADD: the true sign)
+@norm:          jsr     NORME
 ; Round M1 on E, the bits below it, half to even: up if E is more than
 ; half, or just half and M1 is odd.  Adding the 1 can overflow (from
 ; $7FFFFF) or leave a negative number unnormalized ($BFFFFF to $C00000):
@@ -189,6 +190,38 @@ RNDE:           asl     E               ; (E's top bit, the half, to C)
 ; carry, the true sign, coming in at the top; otherwise normalize.
 ADDEND:         bvc     NORM
                 bvs     RTLOG
+; Load the integer in the register at X into the FAC.
+; (Any 24-bit value: tag, low, high, the tag being bits 23-16.  INTCHK,
+; value.s, uses that for an integer result that is out of range.)
+; When the tag only repeats the sign of the high byte, as it does for
+; anything from -32768 to 32767, high and low go in a byte up, with X1 =
+; $8E, so that NORM has 8 fewer places to shift.  (The tag plus that
+; sign, from ASL, is 0 just then: $00 + 0 or $FF + 1.)  They are put
+; there first, and moved down a byte under the tag if it is needed.
+; (On the way to NORM, which is hot: a sum that comes out whole becomes
+; an integer and is converted back for the next float addition, every
+; integer operand of / comes through here, and so does every integer
+; printed.  Here, between ADDEND and NORM, to fall into NORM.)  Keeps X
+; and Y.
+INT2FAC:        lda     #$8E            ; a byte up: M1 = high, low, 0
+                sta     X1
+                lda     2,x
+                sta     M1
+                asl     a               ; (high's sign to C)
+                lda     1,x
+                sta     M1 + 1
+                stz     M1 + 2
+                lda     0,x
+                adc     #0
+                beq     NORM
+                lda     M1 + 1          ; the whole 24 bits: M1 = tag,
+                sta     M1 + 2          ; high, low
+                lda     M1
+                sta     M1 + 1
+                lda     0,x
+                sta     M1
+                lda     #$96
+                sta     X1
 ; Normalize the FAC: shift it left until bits 7 and 6 of M1 differ (ASL
 ; puts bit 6 in bit 7, and EOR compares them), or until the exponent is
 ; 0: then the number is too small (or was 0), and it is 0, with M1
@@ -220,11 +253,47 @@ NORME:          lda     M1
                 bra     NORME
 NORMED:         lda     X1              ; (once, at the end: C is the
                 bne     RTS1            ; sign, still)
+; FAC = 0, for TRUNC.  (X1 is 0 already when NORMED comes here.)
+ZFAC:           stz     X1
 NZERO:          stz     M1              ; exponent 0: 0 (positive)
                 stz     M1 + 1
                 stz     M1 + 2
                 clc
 RTS1:           rts
+; Round the FAC towards zero to a whole number.
+; Under 1 in size is 0; otherwise the number is made positive, its
+; fraction shifted out (TOINT), and the rest normalized with the sign put
+; back, as a product's is (MDEND, with WSIGN's low bit set if it was
+; negative).  (2^23 and more are whole already: TOINT leaves them.  -1.0
+; counts as under 1, so it gives 0, not -1.0: SINCOS, src/system/math.s,
+; counts on that.  -1.0 is never a value, as FACINT makes it -1.)
+; (It is here, before MDEND, to fall into it.)
+; (ABSWAP makes it positive and swaps it into the ARG, and WSWAP swaps
+; it back, so the ARG is kept.)
+TRUNC:          lda     X1              ; (under $80: under 1)
+                bpl     ZFAC
+                stz     WSIGN
+                jsr     ABSWAP
+                jsr     WSWAP
+                jsr     TOINT
+                                        ; (on into MDEND)
+; The sign of a product or quotient: negate it if WSIGN's low bit is set
+; (NORMX: if C is), otherwise normalize it.
+MDEND:          lsr     WSIGN
+NORMX:          bcc     NORM
+; FAC = -FAC
+; (0 - M1, from the low byte up, with X1 + 3 to X1 + 1 being M1's bytes
+; from the low one; then ADDEND, as negating -2.0 overflows.  RTAR,
+; RTLOG and RTLOG1 come after FCOMPL, and DIVIDE and OVFL after MD3, so
+; that ADDEND is in FCOMPL's reach and NORMX in MD2's.)
+FCOMPL:         sec
+                ldx     #3
+COMPL1:         lda     #0
+                sbc     X1,x
+                sta     X1,x
+                dex
+                bne     COMPL1
+                bra     ADDEND
 ; Shift the FAC right (arithmetic), into E.
 ; (C = the sign, from bit 7 of M1, comes in at the top.)
 ; HOT: 1.7% of the time in float additions.  Measure before making it
@@ -249,29 +318,6 @@ RTLOG1:         ror     M1              ; 6 bytes: M1 and E.  (Woz
                 ror     E + 1
                 ror     E + 2
                 rts
-; (Not Woz's: FAC = ARG / FAC, or a division by zero error.)
-DIVIDE:         lda     X1
-                bne     WFDIV
-                ldx     #ERRDV0
-                .byte   $2C             ; (skip the LDX)
-; ?overflow error.  (Woz's code had a BRK here.)
-OVFL:           ldx     #ERROV
-                jmp     ERROR
-; The sign of a product or quotient: negate it if WSIGN's low bit is set
-; (NORMX: if C is), otherwise normalize it.
-MDEND:          lsr     WSIGN
-NORMX:          bcc     NORM
-; FAC = -FAC
-; (0 - M1, from the low byte up, with X1 + 3 to X1 + 1 being M1's bytes
-; from the low one; then ADDEND, as negating -2.0 overflows.)
-FCOMPL:         sec
-                ldx     #3
-COMPL1:         lda     #0
-                sbc     X1,x
-                sta     X1,x
-                dex
-                bne     COMPL1
-                jmp     ADDEND
 ; FAC = ARG / FAC
 ; Long division, restoring, 24 times (not Woz's 23): the dividend (and
 ; then what is left of it) is in M2, the divisor, |FAC|'s mantissa, in
@@ -344,12 +390,19 @@ MD2:            stx     M1 + 2
                 pla                     ; underflow: zero
                 pla
                 bcc     NORMX
+OVCHK:          bmi     OVFL            ; (C set)
 MD3:            eor     #$80
                 sta     X1
                 ldy     #$17
                 rts
-OVCHK:          bpl     MD3
-                bra     OVFL
+; (Not Woz's: FAC = ARG / FAC, or a division by zero error.)
+DIVIDE:         lda     X1
+                bne     WFDIV
+                ldx     #ERRDV0
+                .byte   $2C             ; (skip the LDX)
+; ?overflow error.  (Woz's code had a BRK here.)
+OVFL:           ldx     #ERROV
+                jmp     ERROR
 ; FAC = ARG * FAC
 ; Shift and add, 24 times: the product builds up in M1 (MD2 clears it),
 ; and the multiplier, |FAC|'s mantissa, is in E.  Each RTLOG1 shifts the
@@ -383,14 +436,18 @@ MROUND:         jsr     RNDE
 ; ---------------------------------------------------------------------------
 ; The language's entries.
 
-; Load the ARG from the zero page at A (LOADZ), or the FAC (MOVFM) or the
-; zero page at X (LOADF) from A (low), Y.
-; 4 bytes, through INDEX.  Clobbers X and Y.  (The $2C makes LDX #X1 the
-; operand of a BIT of $95A2, a harmless read.)
-                .assert X1 < $C0, error, "BIT of I/O" ; (the $2C)
-LOADZ:          ldy     #0
-                ldx     #X2
-                .byte   $2C             ; (skip the LDX)
+; Load the FAC from FSAVE (RESTF), the ARG from the zero page at A
+; (LOADZ), or the FAC (MOVFM) or the zero page at X (LOADF) from A (low),
+; Y.
+; 4 bytes, through INDEX.  Clobbers X and Y.  (Each $2C makes the next
+; LDX the operand of a BIT of $91A2 or $95A2, a harmless read.)
+                .assert X1 < $C0 && X2 < $C0, error, "BIT of I/O"
+RESTF:          lda     #FSAVE
+                ldx     #X1
+                .byte   $2C             ; (skip the LDX #X2)
+LOADZ:          ldx     #X2
+                ldy     #0
+                .byte   $2C             ; (skip the LDX #X1)
 MOVFM:          ldx     #X1
 ; HOT: 3% of the time in float additions.  Measure before making it
 ; slower (docs/implementation.md, "Speed").
@@ -405,8 +462,10 @@ LOADF:          sta     INDEX
                 bne     @1
                 rts
 
-; Store the FAC in the zero page at X (MOVMFZ), or at X (low), Y.
+; Store the FAC in FSAVE (SAVEF), in the zero page at X (MOVMFZ), or at
+; X (low), Y.
 ; 4 bytes, through INDEX.  Clobbers A and Y.
+SAVEF:          ldx     #FSAVE
 MOVMFZ:         ldy     #0
 ; HOT: 2% of the time in float additions.  Measure before making it
 ; slower (docs/implementation.md, "Speed").
@@ -419,13 +478,6 @@ MOVMF:          stx     INDEX
                 bpl     @1
                 rts
 
-; The FAC to and from FSAVE.
-SAVEF:          ldx     #FSAVE
-                bra     MOVMFZ
-RESTF:          lda     #FSAVE
-                ldy     #0
-                bra     MOVFM
-
 ; FAC = FAC * 10^A (A from -63 to 63; beyond, overflow, or zero if A is
 ; negative or the FAC is 0).
 ; A is a signed byte.  For each bit of its size, lowest first, the FAC
@@ -433,12 +485,17 @@ RESTF:          lda     #FSAVE
 ; time), or divided by it if A is negative: each step is one rounding,
 ; and 10^1 to 10^8 are exact.  Clobbers the ARG, X and Y.  (Here, away
 ; from the other decimal routines below, to be in reach of ZEROF.)
-SCALE:          stz     SDV             ; (N already as A)
+; SDV is the operation, as an index into FOPTAB (value.s): 4 for WFMUL
+; or 6 for DIVIDE (which, as the power of ten is never 0, goes on to
+; WFDIV).
+SCALE:          ldx     #4              ; multiply,
+                tay                     ; (Y = A, for its sign at @big)
                 bpl     @pos
                 eor     #$FF            ; (A = -A)
                 inc     a
-                dec     SDV
-@pos:           cmp     #64
+                ldx     #6              ; or divide
+@pos:           stx     SDV
+                cmp     #64
                 bcs     @big
                 sta     SN2
                 ldx     #0
@@ -451,12 +508,9 @@ SCALE:          stz     SDV             ; (N already as A)
                 adc     #<(POW10 - 1)
                 ldy     #>POW10
                 jsr     MOVFM
-                bit     SDV
-                bpl     @mul
-                jsr     WFDIV
-                bra     @done
-@mul:           jsr     WFMUL
-@done:          plx
+                ldx     SDV             ; FAC = ARG * or / FAC
+                jsr     FOPJMP
+                plx
 @next:          inx                     ; the next power
                 inx
                 inx
@@ -464,9 +518,9 @@ SCALE:          stz     SDV             ; (N already as A)
                 lda     SN2
                 bne     @bit
                 rts
-@big:           ldy     X1              ; 0 stays 0 (0e99 is 0)
+@big:           lda     X1              ; 0 stays 0 (0e99 is 0)
                 beq     ZEROF
-                bit     SDV             ; 10^64 or more: overflow; 10^-64
+                tya                     ; 10^64 or more: overflow; 10^-64
                 bmi     ZEROF           ; or less: 0
                 jmp     OVFL
 
@@ -485,9 +539,11 @@ ZEROF:          ldx     #EXN - X1       ; (and E, FD, DPF and EXN, for
 ; down, with the fraction it lost in E.  X1 = $7F is from 1/2 up to 1 in
 ; size: the only whole number there is -1.0 ($7F $800000), which comes
 ; out as -1; the others come out as 0 or -1 with a fraction.)
-; HOT: 6% of the time in float additions (x += 1.5), with RTLOG1 5%
-; more.  (Before the byte step, 6% with RTLOG1 12%.)  Measure before
+; (SVTOINT: the same, saving the FAC in FSAVE first, for RESTF.)
+; HOT: TOINT, 6% of the time in float additions (x += 1.5), with RTLOG1
+; 5% more.  (Before the byte step, 6% with RTLOG1 12%.)  Measure before
 ; making it slower (docs/implementation.md, "Speed").
+SVTOINT:        jsr     SAVEF
 TOINT:          stz     E
                 stz     E + 1
                 stz     E + 2
@@ -508,11 +564,10 @@ TOINT:          stz     E
                 sta     M1,x
                 dex
                 bne     @byte
-                asl     a               ; (A is M1: its sign fills M1)
-                lda     #0
-                adc     #$FF
-                eor     #$FF
-                sta     M1
+                and     #$80            ; (A is M1: its sign fills M1,
+                bpl     @fill           ; 0 or $FF)
+                lda     #$FF
+@fill:          sta     M1
                 bra     @loop
 @bit:           jsr     RTAR
                 bra     @loop
@@ -524,24 +579,6 @@ TOINT:          stz     E
 @bad:           sec
                 rts
 
-; Round the FAC towards zero to a whole number.
-; Under 1 in size is 0; otherwise the number is made positive, its
-; fraction shifted out (TOINT), and the rest normalized with the sign put
-; back, as a product's is (MDEND, with WSIGN's low bit set if it was
-; negative).  (2^23 and more are whole already: TOINT leaves them.  -1.0
-; counts as under 1, so it gives 0, not -1.0: SINCOS, src/system/math.s,
-; counts on that.  -1.0 is never a value, as FACINT makes it -1.)
-TRUNC:          lda     X1
-                cmp     #$80
-                bcc     ZEROF
-                stz     WSIGN
-                bit     M1
-                bpl     @pos
-                jsr     FCOMPL
-                inc     WSIGN
-@pos:           jsr     TOINT
-                jmp     MDEND
-
 ; C set if the FAC holds a whole number from -65536 to 65535, which is
 ; then in IV as an integer value.  Otherwise the FAC is left as it was.
 ; (As an integer, M1's high byte is bits 23-16, which must be 0 or $FF to
@@ -552,8 +589,7 @@ FACINT:         lda     X1              ; (for speed: most floats have a
                 bcs     @try            ; 2^15 with any bit of it set)
                 lda     M1 + 2
                 bne     @frac
-@try:           jsr     SAVEF
-                jsr     TOINT
+@try:           jsr     SVTOINT
                 bcs     @no
                 bne     @no             ; (a fraction)
                 lda     M1
@@ -570,39 +606,6 @@ FACINT:         lda     X1              ; (for speed: most floats have a
 @no:            jsr     RESTF
 @frac:          clc
                 rts
-
-; Load the integer in the register at X into the FAC.
-; (Any 24-bit value: tag, low, high, the tag being bits 23-16.  INTCHK,
-; value.s, uses that for an integer result that is out of range.)
-; When the tag only repeats the sign of the high byte, as it does for
-; anything from -32768 to 32767, high and low go in a byte up, with X1 =
-; $8E, so that NORM has 8 fewer places to shift.  (The tag plus that
-; sign, from ASL, is 0 just then: $00 + 0 or $FF + 1.)
-; (On the way to NORM, which is hot: a sum that comes out whole becomes
-; an integer and is converted back for the next float addition, every
-; integer operand of / comes through here, and so does every integer
-; printed.)
-INT2FAC:        lda     2,x             ; high's sign to C
-                asl     a
-                lda     0,x
-                adc     #0
-                bne     @full
-                lda     2,x             ; a byte up
-                sta     M1
-                lda     1,x
-                sta     M1 + 1
-                stz     M1 + 2
-                lda     #$8E
-                bra     @x
-@full:          lda     0,x
-                sta     M1
-                lda     2,x
-                sta     M1 + 1
-                lda     1,x
-                sta     M1 + 2
-                lda     #$96
-@x:             sta     X1
-                jmp     NORM
 
 ; ---------------------------------------------------------------------------
 ; Decimal.
@@ -632,12 +635,11 @@ MUL10:          pha
                 jsr     WADD
                 jsr     SHL1
                 pla
-; M1 = M1 + A (ADDM1).
+; M1 = M1 + A (ADDM1), or M1 + A + C (ADDM1C).
 ADDM1:          clc
-                adc     M1 + 2
+ADDM1C:         adc     M1 + 2
                 sta     M1 + 2
-                bcs     INCM1H
-                rts
+                bcc     INCRTS
 ; ADDM1's carry: add 1 to M1's upper two bytes.
 INCM1H:         inc     M1 + 1
                 bne     INCRTS
@@ -695,24 +697,22 @@ FIN:            jsr     ZEROF           ; (FD, DPF and EXN too)
                 bcs     @full
                 txa
                 jsr     MUL10
-                lda     DPF
-                beq     @dig
-                dec     FD              ; after the point (down to -128)
-                bmi     @dig
-                inc     FD
-                bra     @dig
+                lda     #0              ; (after the point: FD - 1)
+                bra     @count
 @full:          lda     EXN             ; no room: round on the first
                 bne     @drop           ; digit dropped
                 dec     EXN
-                cpx     #5
-                bcc     @drop
-                lda     #1              ; (M1 is at most 8388599)
-                jsr     ADDM1
-@drop:          lda     DPF             ; (after the point: nothing to
-                bne     @dig            ; count)
-                inc     FD              ; before it (up to 127)
-                bpl     @dig
-                dec     FD
+                cpx     #5              ; (C set: 5 or more, up one)
+                lda     #0              ; (M1 is at most 8388599)
+                jsr     ADDM1C
+@drop:          lda     #1              ; (before the point: FD + 1)
+@count:         sec                     ; FD += A - DPF, but not past
+                sbc     DPF             ; -128 or 127 (V)
+                beq     @dig
+                clc
+                adc     FD
+                bvs     @dig
+                sta     FD
                 bra     @dig
 @exp:           lda     IN,y
                 and     #$DF            ; (e as E)
@@ -808,7 +808,7 @@ DIGITS:         ldx     #7
                 rts
 
 ; Add character A to FBUFFR (PUTD: digit A, PUTCDOT: '.', PUTC0: '0').
-; Keeps X.
+; Keeps X, and A (the character).
 ; (Clobbers Y.  Each $2C makes the next 2 bytes the operand of a harmless
 ; BIT.)
 PUTD:           ora     #'0'
@@ -845,8 +845,7 @@ FOUT:           stz     FBI
                 lda     #'-'            ; '-', then the size
                 jsr     PUTC
                 jsr     FCOMPL
-@pos:           jsr     SAVEF
-                jsr     TOINT           ; a whole number?
+@pos:           jsr     SVTOINT         ; a whole number?
                 bcs     @gen
                 bne     @gen
                 jsr     DIGITS
@@ -933,6 +932,7 @@ FOUT:           stz     FBI
                 jsr     PUTD
                 ldx     #1
                 jsr     FRAC1
+                dec     FBI             ; (over FRAC1's zero)
                 lda     #'E'
                 jsr     PUTC
                 ldx     #'+'
@@ -963,26 +963,24 @@ FOUT:           stz     FBI
                 inx
                 bcc     @ip
 
-; FOUT's ending: '.' and digits X to NK - 1, if there are any (@ip
-; falls in).
-FRAC:           jsr     FRAC1
-                bra     FOUTEND
+; FOUT's ending: '.' and digits X to NK - 1, if there are any (FRAC1:
+; @ip falls in, and @expo calls it, taking back the zero it ends with),
+; or digits X to NK - 1 (DIGS; DIGS7: X to 6); and the end.
 FRAC1:          cpx     NK
-                bcs     FRTS
+                bcs     FOUTEND
                 jsr     PUTCDOT
-FRAC1D:         lda     DIGBUF,x        ; (digits X to NK - 1)
+                bra     DIGS
+DIGS7:          lda     #7
+                sta     NK
+DIGS:           lda     DIGBUF,x
                 jsr     PUTD
                 inx
                 cpx     NK
-                bcc     FRAC1D
-FRTS:           rts
-; Digits X to NK - 1, and the end (DIGS7: X to 6).
-DIGS7:          lda     #7
-                sta     NK
-DIGS:           jsr     FRAC1D
-; The zero at the end, and A (low), Y = FBUFFR.
+                bcc     DIGS
+; The zero at the end, and A (low), Y = FBUFFR.  (PUTC keeps A, and
+; the zero is FBUFFR's low byte.)
+                .assert <FBUFFR = 0, error, "FOUTEND"
 FOUTEND:        lda     #0
                 jsr     PUTC
-                lda     #<FBUFFR
                 ldy     #>FBUFFR
                 rts

@@ -9,9 +9,10 @@
 ; Who owns which part of zero page (docs/implementation.md has the map):
 ;
 ;   $00-$01    the collector's mark stack pointer (GSP)
-;   $02-$14    the interpreter: value registers R0-R2, SKIPN, TOKP, IV,
-;              and the collector's GV
-;   $15-$1F    EDEN.SYSTEM's gr (src/system/gr.s)
+;   $02-$14    the interpreter: value registers R0-R2, SKIPN, RNDS
+;              (math.rnd's state), TOKP, IV, and the collector's GV
+;   $15-$1F    gr: EDEN.SYSTEM's (src/system/gr.s), and the ROM's
+;              lo-res (lores.s)
 ;   $20-$4F    the Monitor (cursor, prompt, A1-A4 and so on); ProDOS
 ;              uses $3A-$4F as scratch, so nothing kept between calls
 ;              may live there.  The collector borrows A1-A4, $40 and
@@ -48,6 +49,7 @@ IN      = $0200                         ; GETLN's input buffer: the row
                                         ; being lexed, zero-terminated
 
 HOME    = $FC58                         ; clear the screen, cursor top left
+SETVID  = $FE93                         ; output to the screen (CSW)
 SETTXT  = $FB39                         ; text, the whole screen as the
                                         ; window, the cursor on the bottom
 LOWSCR  = $C054                         ; text or graphics page 1
@@ -56,9 +58,22 @@ SETALT  = $C00F                         ; the alternate character set:
                                         ; inverse lowercase, not flashing
 GETLN   = $FD6A                         ; read a line into IN (X: length)
 GETLN1  = $FD6F                         ; GETLN without the prompt
+RDKEY   = $FD0C                         ; wait for a key, with the cursor
 COUT    = $FDED                         ; print A (high bit set), via CSW
 CROUT   = $FD8E                         ; print a Return
 PRBYTE  = $FDDA                         ; print A as two hex digits
+TXTCLR  = $C050                         ; graphics
+FULSET  = $C052                         ; graphics on the whole screen
+MIXSET  = $C053                         ; four rows of text at the bottom
+LORES   = $C056                         ; lo-res
+PLOT    = $F800                         ; the Monitor's lo-res routines
+                                        ; (a block at y = A, x = Y)
+CLRTOP  = $F836                         ; (lo-res rows 0-39 to black)
+SETCOL  = $F864                         ; (COLOR = colour A, 0-15)
+SCRN    = $F871                         ; (A = the colour at y = A, x = Y)
+SETGR   = $FB40                         ; graphics, mixed, rows 0-39 black,
+                                        ; the text window rows 20-23
+SETWND  = $FB4B                         ; top row A; the cursor to the bottom
 KBD     = $C000                         ; the last key; bit 7 set: not
                                         ; yet taken
 KBDSTRB = $C010                         ; take it (clears KBD's bit 7)
@@ -69,6 +84,8 @@ MOVE    = $FE2C                         ; copy A1 through A2 to A4 (Y = 0):
                                         ; A2 is the LAST byte, inclusive
 A1L     = $3C                           ; MOVE's source, its end, and its
 A2L     = $3E                           ; destination (2 bytes each); the
+CAPP    = $42                           ; (to.str: where the next character
+                                        ; goes, while it prints; defs.s)
 A4L     = $42                           ; collector uses them too
 
 ; ---------------------------------------------------------------------------
@@ -82,9 +99,25 @@ R2      = $08                           ; leave their value there, and the
                                         ; operands in R0 and R1
 SKIPN   = $0B                           ; nonzero: check, don't evaluate
                                         ; (a count: each skip adds one)
+RNDS    = $0C                           ; math.rnd's state (2 bytes:
+                                        ; MRND, pkgs.s, which needs it
+                                        ; just after SKIPN)
 TOKP    = $0E                           ; the current token's operands in
                                         ; the code (2 bytes)
 IV      = $12                           ; a scratch value (3 bytes)
+
+; The ROM's lo-res (lores.s), in gr's zero page ($15-$1F), which
+; EDEN.SYSTEM's gr (src/system/gr.s) uses too: neither keeps anything
+; there from one call to the next.
+LOX     = $15                           ; the current block: x (0-39)
+LOY     = $16                           ; and y (0-47)
+LODX    = $17                           ; a line's |x2 - x|
+LODY    = $18                           ; and |y2 - y|
+LOQD    = $19                           ; its directions: bit 7 right,
+                                        ; bit 6 down
+LOK     = $1A                           ; its K and its error term F
+LOF     = $1B                           ; (LOLINE)
+LONX    = $1C                           ; gr.plot's next argument
 
 ; Pointers and counts.  (Each of these is 2 bytes unless it says so.)
 CODEP   = $D0                           ; reading code: the next token
@@ -98,6 +131,7 @@ SAL     = $DA                           ; (SAL = SA + 2, SB = SA + 4)
 SB      = $DC
 SBL     = $DE
 LEN     = $E0                           ; length of a list or string
+JOINF   = $54                           ; to.str: bit 7 set for a.join()
 IDX     = $E2                           ; an index into it
 OBJ     = $E4                           ; the list being worked on
                                         ; (OBJ, SA and SB may point into
@@ -112,8 +146,13 @@ HEAPNX  = $F2                           ; next free byte of the heap
                                         ; (from HEAPLO up)
 LEXP    = $F4                           ; lexer position in IN (1 byte)
 TOK     = $F5                           ; current token (1 byte)
-TOKX    = $F6                           ; hex digit count, string length
-                                        ; (unused now: hex literals went)
+LHF     = $F6                           ; the lister: $80 after an if or
+                                        ; a for, for its ( (was TOKX)
+LROWS   = $59                           ; the lister: rows it has begun
+                                        ; (LBREAK), for a dict's } (PRLIST)
+LHB     = $6F                           ; the lister: a bit for each
+                                        ; bracket open, 1 for an if's or
+                                        ; a for's ( (listing.s)
 TOKS    = $F7                           ; where the token started in IN
                                         ; (ERROR puts its ^ under it)
 T0      = $F8                           ; scratch bytes (T0 and T1 are
@@ -134,6 +173,7 @@ ETMP    = $B9                           ; scratch;
 EEND    = $BA                           ; the row after an error message
 ELEND   = $BB                           ; editing: one past a row's text;
 ER      = $BD                           ; a row, or a column;
+EWB     = $64                           ; EINDENT's last break (EWRAP)
 EF      = $BE                           ; the first column to move
 CSW     = $36                           ; the output routine (the Monitor's
                                         ; output hook, 2 bytes)
@@ -143,8 +183,11 @@ EDITF   = $BF                           ; Ctrl-E: $85, then halved by LOOP
                                         ; (so $42 while its entry runs,
                                         ; $43 while EPRE lists its value)
 LTOK    = $C0                           ; the lister: the last token,
-LMEAS   = $C1                           ; $FF while measuring,
-LCOL    = $C2                           ; and the column measured to
+LMEAS   = $C1                           ; $FF while measuring
+MLIM    = $BC                           ; MEASURE (listing.s): the room
+MSP     = $5A                           ; left, and its stack pointer
+QCNT    = $63                           ; PRQSTR: characters before it
+                                        ; asks QSPLIT (edit.s), less 1
 LDEP    = $EB                           ; the lister: brackets open, and
 LBLK    = $EC                           ; a bit for each (1: a block's {)
 VSRC    = $C3                           ; to.val: the rest of its string
@@ -177,16 +220,20 @@ LETBASE = $7E                           ; ENV's count when the line started
                                         ; (a let may set a global added
                                         ; after that again: a loop's let)
 LISTV   = $83                           ; for in a list literal: where the
-                                        ; list is on the value stack (2)
-LISTK   = $87                           ; and its closing token: T_RB for a
-                                        ; list, T_RBRACE for a dict
+                                        ; list is on the value stack (its
+                                        ; low byte)
+LISTK   = LISTV + 1                     ; and its closing token: T_RB for a
+                                        ; list, T_RBRACE for a dict (0 when
+                                        ; not in one: LOOP clears it)
 FENV    = $80                           ; the running function's environment
                                         ; (a value: null at the prompt, or
                                         ; a block for an entry's locals)
 TOKF    = $50                           ; a float literal from the lexer
                                         ; (4 bytes, packed: fp.s)
-TMPF    = $55                           ; left operand of a float operation
+TMPF    = $55                           ; a float: x, in math.sqrt (pkgs.s)
                                         ; (4 bytes)
+CODEPG  = $5B                           ; EMIT: pages the code may still
+                                        ; start (LOOP, TVAL)
 NNAMES  = $5C                           ; parsing: names in SCOPES,
 FDEPTH  = $5D                           ; and how many functions deep
 ; The code being run.  Code runs from its code block, which the

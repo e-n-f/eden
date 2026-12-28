@@ -105,6 +105,13 @@ There is no `this`.
 * A named function is a variable holding an arrow function:
   `let square = (x) => x * x`. The function itself has no name; listing
   and editing go by the variable.
+* `me` is the function running, so a function can call itself, or pass
+  itself on, without knowing what it is called: one loaded from a file
+  into some other name (`os.load`) still works. (HyperTalk's
+  `me` was the object whose script ran; here, a function is the
+  object.) It is a local of every function rather than a keyword: that
+  costs no lexer, evaluator or lister code, which the ROM had no room
+  for, and outside a function the name is free.
 * A one-parameter function still needs its parentheses (`(x) => x`),
   and its parameters and `=>` must be on one row: the lexer decides
   whether a `(` starts a function by looking ahead in the row.
@@ -225,8 +232,7 @@ Indexing:
 
 * `s[i]` gives a 1-character string. Strings are immutable, so
   `s[i] = …` is an error.
-* Negative indexes count from the end (`a[-1]`), as in Python, and
-  `slice` takes them too, as in JavaScript.
+* Negative indexes count from the end (`a[-1]`), as in Python.
 
 ## Iteration
 
@@ -246,13 +252,19 @@ first put them in a list. (The plan was for removed entries to leave a
 marker, keeping the order and the positions; moving the last entry was
 smaller and faster.)
 
-There is no `range()`: counting loops use `for (let i = 0; i < n; i += 1)`,
-which allocates nothing.
+There is no `range()`, but `for (let i in n)` counts from 0 up to
+`n - 1`, and `for (let i in b, n)` from `b`. The same `b` before a
+list, string or dict, `for (x in b, c)`, skips its first `b` values,
+characters or keys: `b` is where the loop's position starts, and for a
+count the position is the value. Neither allocates anything, and the count is
+about five times faster than `for (let i = 0; i < n; i += 1)` for an
+empty body. With a list literal they take the place of `slice`:
+`[for (let x in 1, l) x]` is all of `l` but its first element.
 
 ## Methods
 
 Operations like `length` are methods on the value, not global
-functions: `a.length()`, `s.slice(1, 3)`. Lists and strings have no
+functions: `a.length()`, `l.join()`. Lists and strings have no
 fields of their own, so the name is looked up in a table in ROM, and
 nothing a program does can hide these. Every method is called with
 parentheses; `a.length` would need some built-ins marked "call when
