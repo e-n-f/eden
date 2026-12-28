@@ -56,7 +56,7 @@ MLI     = $BF00                         ; ProDOS's entry point
 MP      = $88                           ; a memory block, or the heap walk
 HP      = $8A                           ; the heap's hooks' pointer
 
-RUN     = $9900
+RUN     = $9800
                 .assert <IN = 0, error, "IN"
 RUNEND  = $BF00                         ; (ProDOS's global page)
 

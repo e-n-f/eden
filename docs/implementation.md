@@ -131,9 +131,9 @@ not. `src/lang/zp.s` has every address, with comments.
 | $1110–$117F | Free in Eden; EDEN.SYSTEM keeps most of its variables there (`LOWV`), which its loader zeroes |
 | $1180–$11FF | The collector's variables |
 | $1200–$1EFF | The collector's mark stack: 1,664 object addresses |
-| $1F00–$BFFF | The heap, growing up from $1F00 (`HEAPLO`), and the value stack, growing down from `VSTOPH` × 256: $C000, or $9900 with EDEN.SYSTEM, whose memory is $9900–$BEFF. With EDEN.SYSTEM, memory blocks (a page `gr` draws on, or a file `os.bload` loaded) may be anywhere from $2000 up, and the heap goes round them |
+| $1F00–$BFFF | The heap, growing up from $1F00 (`HEAPLO`), and the value stack, growing down from `VSTOPH` × 256: $C000, or $9800 with EDEN.SYSTEM, whose memory is $9800–$BEFF. With EDEN.SYSTEM, memory blocks (a page `gr` draws on, or a file `os.bload` loaded) may be anywhere from $2000 up, and the heap goes round them |
 
-So the heap is about 40K in Eden and 30.5K in Extended Eden, less
+So the heap is about 40K in Eden and 30.25K in Extended Eden, less
 8K for each hi-res page `gr` has and about 1.25K for each open file
 (a one-shot function's too, while it runs). Aux
 memory (another 46K or so) would need the bank switched around the
@@ -676,10 +676,10 @@ turns ld65's label file into equates), and `tools/prodos.py` makes a
 and the Eden code in `disk/`. ProDOS loads EDEN.SYSTEM at $2000 and runs
 it. It checks that the ROM's $E000 jumps to the `COLD` it was built with
 (otherwise it says so and quits), copies its resident part to
-$9900–$BEFF, puts its own package tables in `PKGRAM` with `VSTOPH` $99
+$9800–$BEFF, puts its own package tables in `PKGRAM` with `VSTOPH` $98
 (the value stack starts below its memory) and its hooks (below), and
 starts the language at `COLDOS`, which makes the heap, empty, over the
-loader. Its memory is its code ($9900–$BEFF; `RUN` is the lowest page
+loader. Its memory is its code ($9800–$BEFF; `RUN` is the lowest page
 it fits below) and most of its variables, at $1110–$117F (`LOWV`),
 which the loader zeroes; every file's buffer is in the heap (below).
 `os.cat` reads the directory a piece at a time (a block's links, an
@@ -891,7 +891,12 @@ four quarters (`EDOT4`), once where two of them are the same dot (on an
 axis), and not where it is off the screen. The terms (`EV`) are kept in
 the collector's mark stack (`MSTK`), which is free while `gr` draws, as
 drawing allocates nothing, and set up
-by repeated adding (`ESTEPS`), since the radii are bytes. Its zero page is $15–$1F and $C9–$CF. Its `HMASK` is not at $30, so lo-res
+by repeated adding (`ESTEPS`), since the radii are bytes. In green,
+violet, orange and blue (`GXOR`'s bit 5, set by `GCTXC`), both walk the
+140 colour cells, pairs of dots: `GLINEC` halves the line's x's for
+`GLINE`, whose moves across are then two dots, and puts the end's x
+back; `EDOT4` doubles a cell's x (`ECELL`); and the dot is the
+colour's of its pair (`SNAPX`: odd for green and orange). Its zero page is $15–$1F and $C9–$CF. Its `HMASK` is not at $30, so lo-res
 `COLOR` survives hi-res drawing. Each hi-res function starts by reading
 its graphics context (`GCTX`): the dict's `"mem"`, which must be a
 block of exactly page 1 or 2, sets the page the routines draw on
