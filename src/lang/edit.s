@@ -159,8 +159,8 @@ XBRA    = $80
 ; handlers are in LANGD1B, in an order that keeps them in reach.
 ; Each handler ends by jumping back here (EDLOOP or EDLOOPB), or goes to
 ; LOOP to run the entry or start a new one.  The //e's keys: right arrow
-; $95 (Ctrl-U), Return $8D, up arrow $8B (Ctrl-K), down arrow $8A
-; (Ctrl-J), Delete $FF, left arrow $88 (Ctrl-H), Ctrl-X $98, Ctrl-E $85,
+; $95 (Ctrl-U), up arrow $8B (Ctrl-K), down arrow $8A (Ctrl-J), Delete
+; $FF, left arrow $88 (Ctrl-H); Return $8D, Ctrl-X $98, Ctrl-E $85 and
 ; Tab $89 (the other control keys, ECTRL); $A0-$FE are characters to
 ; insert ('}' first goes to ECLOSE).  The handler for left arrow and
 ; Delete gets the key in A, to tell them apart.
@@ -168,8 +168,6 @@ EDLOOP:         jsr     VTAB            ; (BASL is the cursor's row)
                 jsr     RDKEY
                 cmp     #$95            ; right arrow
                 XB      XBEQ, EKRIGHT
-                cmp     #$8D            ; Return
-                XB      XBEQ, EKRET
                 cmp     #$8B            ; up arrow
                 XB      XBEQ, EKUP
                 cmp     #$8A            ; down arrow
@@ -187,7 +185,7 @@ EDLOOP:         jsr     VTAB            ; (BASL is the cursor's row)
                 jsr     ECLOSE          ; (C set: done; the cursor after it)
                 XB      XBCS, EKRIGHT
                 XB      XBRA, EKINS     ; (C clear: insert it, A the key)
-@ctl:           jmp     ECTRL           ; Ctrl-X, Ctrl-E, Tab
+@ctl:           jmp     ECTRL           ; Return, Ctrl-X, Ctrl-E, Tab
 ; Down arrow on the screen's last row of the entry (EKDOWN, EKDNX).
 EKEND:          jsr     EKDNX
                 bra     EDLOOP
@@ -214,17 +212,16 @@ EKINS:          tax                     ; X: the character
                 cmp     #SP
                 beq     @r
 @full:          jmp     EWRAP           ; the row is full
-@r:             dey                     ; move columns Y = 37 down to CH
-                cpy     CH              ; right one
-                bcc     @put
-                SLDA    BASL   
+@r:             cpy     CH              ; move columns 37 down to CH
+                beq     @put            ; right one (Y: the column
+                dey                     ; each goes to, 38 down)
+                SLDA    BASL
                 iny
-                SSTA    BASL   
+                SSTA    BASL
                 dey
                 bra     @r
-@put:           txa
-                iny                     ; (Y was CH - 1)
-                SSTA    BASL   
+@put:           txa                     ; (Y = CH)
+                SSTA    BASL
 ; Right arrow.
 ; (Up to column EMAXW, one after the last a character can be in.)
 EKRIGHT:        lda     CH
@@ -232,10 +229,6 @@ EKRIGHT:        lda     CH
                 bcs     EDLOOPB
                 inc     CH
 EDLOOPB:        XB      XBRA, EDLOOP    ; (in reach, back in LANGD1)
-
-; Return (EKRETX).
-; (A trampoline: EDLOOP's XB can't reach EKRETX.)
-EKRET:          jmp     EKRETX
 
 ; Up and down arrows.
 ; Up beeps on the entry's first row; down on the last row moves to the
@@ -285,8 +278,6 @@ ENEWR2:         jsr     ENEWROW
 EBEEP:          jsr     BELL
                 bra     EDLOOPB
 
-        .pushseg
-        .segment "LANG2"                ; (for room)
 ; (BRK in the Monitor prints the PC with this, the disassembler's.)
 ; The Monitor's BRK handler calls INSDS1 ($F882 before) to print the
 ; address of the BRK, and patches.s points it here.  This one prints
@@ -296,7 +287,6 @@ EBEEP:          jsr     BELL
 INSDS1:         ldx     PCL
                 ldy     PCH
                 jmp     PRYX2
-        .popseg
 
         .segment "LANGM5"
 
@@ -724,9 +714,11 @@ QSPLIT:         ldx     SAL + 1         ; C set if SAL is 256 or more
 EBRACK:         .byte   ")]}([{,;"
 EBRKEND:
 
-; The control keys that aren't arrows, Return or Delete (EDLOOP): Ctrl-X,
-; Ctrl-E and Tab.  Others do nothing.
-ECTRL:          cmp     #$98            ; Ctrl-X
+; The control keys that aren't arrows or Delete (EDLOOP): Return,
+; Ctrl-X, Ctrl-E and Tab.  Others do nothing.
+ECTRL:          cmp     #$8D            ; Return
+                beq     EKRETX
+                cmp     #$98            ; Ctrl-X
                 beq     ECTRLX
                 cmp     #$85            ; Ctrl-E
                 beq     ECTRLE
