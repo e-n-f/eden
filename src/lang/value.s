@@ -212,19 +212,17 @@ ALLOCH:         pha                     ; save the type
                 sta     (PTR1),y
                 bne     @byte
 @zeroed:        jsr     @here           ; PTR1 = the object again
-                clc                     ; and move HEAPNX past it
-                lda     T0
+                ldy     #1              ; write the header at PTR1: size
+                lda     T0              ; T0 (low), T1 (high), each added
+                sta     (PTR1),y        ; to HEAPNX as it goes, to move
+                clc                     ; HEAPNX past it
                 adc     HEAPNX
                 sta     HEAPNX
-                lda     T1
-                adc     HEAPNX + 1
-                sta     HEAPNX + 1
-                ldy     #1              ; write the header at PTR1: size
-                lda     T0              ; T0 (low), T1 (high),
-                sta     (PTR1),y
                 iny
                 lda     T1
                 sta     (PTR1),y
+                adc     HEAPNX + 1
+                sta     HEAPNX + 1
                 pla                     ; and the type (which is returned
                 sta     (PTR1)          ; in A)
                 rts
