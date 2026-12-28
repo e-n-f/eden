@@ -4138,6 +4138,70 @@ else
     echo "SKIP: os on a disk ($DISK not built: make disk)"
 fi
 
+# gr.dpage (the RAM build's): a double hi-res page, whose aux half the
+# heap goes round.  k's objects, in the way of page 1, move past it, and
+# lists made after step over both (VSFLR, 134, is $60, past page 2); a
+# page in use can't be had again; and once both contexts are given up,
+# page 1 can be had again, and page 2's memory is the heap's again
+# (VSFLR $40).
+if [ -n "$RAMB" ]; then
+check "gr.dpage" 'let k = [for (let i in 0, 300) [i, "s" + to.str(i)]]
+{WAIT9}let d = gr.dpage(1)
+{WAIT9}{WAIT9}let e = gr.dpage(2)
+{WAIT9}{WAIT9}[e.aux, gr.dpage(1, 0), gr.page(2, 1)]
+{WAIT9}{WAIT9}let g = (m) => {LBRACE} for (m) {LBRACE} let j = [for (let i in 0, 99) i] {RBRACE} {RBRACE}
+g(3)
+{WAIT9}{WAIT9}[k[299], hw.peek(134)]
+d = null; e = null
+{WAIT9}[gr.dpage(1).aux, hw.peek(134), k[7]]
+' \
+'>let k = [for (let i in 0, 300) [i,
++    "s" + to.str(i)]]
+>let d = gr.dpage(1)
+>let e = gr.dpage(2)
+>[e.aux, gr.dpage(1, 0), gr.page(2, 1)]
+[<8192 aux bytes at 16384>, 0, 1]
+>let g = (m) => { for (m) { let j = [
++      for (let i in 0, 99) i] } }
+>g(3)
+>[k[299], hw.peek(134)]
+[
+  [299, "s299"], 96
+]
+>d = null; e = null
+>[gr.dpage(1).aux, hw.peek(134), k[7]]
+[<8192 aux bytes at 8192>, 64,
+  [7, "s7"]
+]' 20
+fi
+
+# Double hi-res on a gr.dpage context (RAM build only): colour 3's
+# pattern over a cleared page (dots 0, 1, 28 on, 2 and 559 off; main
+# memory's bytes at $2000 and $2001, byte columns 1 and 3), a colour line
+# and oval on 4-dot cells (orange 9 the cell's dots 0 and 3, green 12
+# dots 2 and 3), xplot on single dots at the right edge, a shape (three
+# dots turned on), and gr.show switching 80-column video on (and 80STORE
+# kept off), con.text off.
+if [ -n "$RAMB" ]; then
+checktail "double hi-res" 'let d = gr.dpage(1)
+{WAIT9}{WAIT9}gr.clear(d, 3); let s = (x, y) => gr.hscrn(d, x, y) ? 1 : 0
+{WAIT6}let a = [s(0,9), s(1,9), s(2,9), s(28,9), s(559,9), hw.peek(8192), hw.peek(8193)]
+{WAIT6}gr.clear(d); d.hcolor = 9; gr.hplot(d, 100, 20, 103, 60)
+{WAIT6}d.hcolor = 12; gr.hoval(d, 280, 96, 100, 50); gr.xplot(d, 557, 3, 559, 3)
+{WAIT9}let b = [s(100,40), s(101,40), s(103,40), s(104,40), s(181,96), s(182,96), s(383,96), s(384,96), s(282,46), s(556,3), s(557,3)]
+{WAIT6}d.hcolor = 15; let u = "\x01\x00\x04\x00"
+{WAIT6}u += "\x12\x3F\x07\x00"
+{WAIT6}gr.show(d); let v = [hw.peek(49183) > 127, hw.peek(49176) > 127]; con.text()
+{WAIT6}[a, b, gr.xdraw(d,u,1,9,50), s(8,52), s(7,52), v, hw.peek(49183) > 127]
+' \
+'[
+  [1, 1, 0, 1, 0, 102, 25],
+  [1, 0, 1, 0, 0, 1, 1, 0, 1, 0, 1], 3,
+  1, 1,
+  [true, false], false
+]' 30
+fi
+
 # The RAM build's os.quit puts /RAM back (the language had its aux
 # memory): ProDOS's launcher (Bitsy Bye) can read the RAM disk's name
 # after Tab, and starts EDEN.SYSTEM again, which quits as well again.

@@ -440,8 +440,7 @@ SETCSW:         ldy     CSW
                 ldy     CSW + 1
                 sty     SAVCSW + 1
 .ifdef RAMBUILD
-                jsr     CSWWRAP         ; (what CSW points at for it:
-                                        ; ramio.s)
+                jsr     CSWWRAP         ; (what CSW points at for it)
 .endif
                 sta     CSW
                 stx     CSW + 1
@@ -591,7 +590,11 @@ CHOME:          jsr     HOME
 
 ; con.text(): text on the whole screen, page 1, with the cursor on the
 ; bottom row (Applesoft's TEXT, after gr's graphics).  Gives null.
-CTEXT:          bit     LOWSCR
+CTEXT:
+.ifdef RAMBUILD
+                jsr     DBLOFF          ; (not double hi-res: lores.s)
+.endif
+                bit     LOWSCR
                 jsr     SETTXT          ; (the window: all 24 rows)
                 bra     CNULL
 
@@ -668,7 +671,18 @@ MHJMP:          jmp     (MH)            ; ours to switch in)
 .ifdef RAMBUILD
 ; COUT: print A through CSW, as the Monitor's COUT does.  (The Monitor's
 ; is in the ROM, and CSW is reachable from either: ramio.s.)
-COUT:           jmp     (CSW)
+; With double hi-res shown (80-column video on), the firmware would take
+; the screen as 80 columns, and switch 80STORE on, which the language's
+; memory switching needs off (ramio.s): video is 40 columns while it
+; prints.  (FWMAIN does the same for the firmware's routines: DFWIN,
+; EDEN.SYSTEM's dhgr.s.)
+COUT:           bit     RD80VID
+                bpl     @go
+                sta     CLR80VID
+                jsr     @go
+                sta     SET80VID
+                rts
+@go:            jmp     (CSW)
 MCRTS:          rts                     ; (STRR0's)
 .endif
 
@@ -955,3 +969,34 @@ CPRINT:         jsr     CWRITE
 ESCTAB:         .byte   'r', $0D, 'n', $0D, 't', $09, 'a', $07
                 .byte   'e', $1B, '0', $00, '\', '\', '"', '"'
 ESCEND:
+
+.ifdef RAMBUILD
+        .pushseg
+        .segment "LANG"                 ; (for room)
+; For SETCSW (pkgs.s, LANG): A (low), X = an output routine; gives what CSW
+; points at for it: a routine in the language card through LCWRAP, a
+; card's through SLOTW, one in main memory through MAINW (but this
+; code's own as it is): ramio.s's.
+CSWWRAP:        cpx     #$D0
+                bcs     @lc
+                cpx     #$C1
+                bcs     @slot
+                cpx     #>FWT
+                bcs     @rts            ; (this code's)
+                ldy     #MNTGT - TGTS
+                jsr     SETTGT
+                lda     #<MAINW
+                ldx     #>MAINW
+                rts
+@slot:          ldy     #SLTGT - TGTS
+                jsr     SETTGT
+                lda     #<SLOTW
+                ldx     #>SLOTW
+                rts
+@lc:            sta     LCTGT
+                stx     LCTGT + 1
+                lda     #<LCWRAP
+                ldx     #>LCWRAP
+@rts:           rts
+        .popseg
+.endif

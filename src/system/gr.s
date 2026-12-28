@@ -93,6 +93,10 @@ GCOLOR  = $30                           ; the Monitor's lo-res colour
         MIRROR_ON
 GRTAB:          .byte   4, "page", 1, 2
                 .word   GNEWPG
+.ifdef RAMBUILD
+                .byte   5, "dpage", 1, 2
+                .word   GDPAGE
+.endif
                 .byte   4, "show", 1, 1
                 .word   GSHOW
                 .byte   5, "clear", 1, 2
@@ -174,6 +178,9 @@ GFCERR:         jmp     FCERR           ; (for branches)
 GLO:            lda     #$40            ; (lo-res: GXOR's bit 6)
                 sta     GXOR
                 stz     ELXH
+.ifdef RAMBUILD
+                stz     DFLAG           ; (not double hi-res: dhgr.s)
+.endif
                 lda     #0
                 bra     GPT
 ; The start of gr.hplot, gr.xplot, gr.hto, gr.hoval and gr.xoval: GXOR
@@ -237,23 +244,11 @@ GLAST:          lda     #<(NY - HDRLEN)
 ; gr.page(n, f): the same, or f if the page can't be had.
 ; The page isn't cleared or shown: gr.clear and gr.show do that.
 ; (Here, by GFCERR, for the branch.)
-GNEWPG:         jsr     OBASE1          ; (where the fallback would be)
-                lda     #0
-                ldx     #3
-                jsr     GBYTE           ; n, 0-2
-                lsr     a               ; n * $2000: the start
-                ror     a
-                ror     a
-                ror     a               ; ($20 or $40, as the high byte)
-                beq     GFCERR          ; (0 for n = 0)
-                sta     RS + 1
-                stz     RS
-                stz     RL              ; 8192 bytes
-                lda     #$20
-                sta     RL + 1
+GNEWPG:         jsr     GPAGEN          ; RS, RL: page n's memory
                 jsr     MKBLOCK         ; R0 = the block
                 JCS     FAIL
-                ldx     #R0             ; (in R2, a root, while the dict
+; The context for the block R0 (GNEWPG's, and gr.dpage's, GDPAGE).
+GMKCTX:         ldx     #R0             ; (in R2, a root, while the dict
                 ldy     #R2             ; is made)
                 jsr     MOVR
                 jsr     NEWDICT         ; R0 = {}
@@ -278,6 +273,69 @@ GNEWPG:         jsr     OBASE1          ; (where the fallback would be)
                 ldy     #>(CLASSN - HDRLEN)
                 jsr     GSETY
                 jmp     POP             ; R0 = the dict
+
+; RS, RL = the memory of page n, argument 0 (1 or 2): $2000 or $4000,
+; 8192 bytes.  (And OBASE: where the fallback would be.)
+GPAGEN:         jsr     OBASE1
+                lda     #0
+                ldx     #3
+                jsr     GBYTE           ; n, 0-2
+                lsr     a               ; n * $2000: the start
+                ror     a
+                ror     a
+                ror     a               ; ($20 or $40, as the high byte)
+                beq     GFCERR2         ; (0 for n = 0)
+                sta     RS + 1
+                stz     RS
+                stz     RL              ; 8192 bytes
+                lda     #$20
+                sta     RL + 1
+                rts
+GFCERR2:        jmp     FCERR
+
+.ifdef RAMBUILD
+; gr.dpage(n): a graphics context for double hi-res page n (1 or 2): as
+; gr.page(n)'s, whose "mem" is the main memory half of the page, and
+; with "aux", a block of the same memory in aux memory, the other half
+; (MKABLK, auxblk.s): the heap, which is in aux memory, goes round it
+; while it is kept, moving any objects there out of the way.  If either
+; can't be had, it is a "memory in use" error.
+; gr.dpage(n, f): the same, or f if the page can't be had.
+; The aux block is made first, and kept on the value stack while the
+; main one is (as one more argument, so the others are where they were).
+GDPAGE:         jsr     GPAGEN          ; the aux half
+                jsr     MKABLK          ; R0 = its block
+                JCS     FAIL
+                jsr     PUSH            ; (counted as an argument, after
+                inc     NARGS           ; the others: GETARG counts from
+                jsr     GPAGEN          ; the top) and the main half
+                jsr     MKBLOCK
+                bcc     @ctx
+                pha                     ; (the arguments as they were, for
+                jsr     @pop            ; FAIL)
+                pla
+                jmp     FAIL
+@pop:           dec     NARGS
+                jmp     POP
+@ctx:           jsr     GMKCTX          ; R0 = the context (the aux block
+                ldx     #R0             ; under it on the value stack)
+                ldy     #R2
+                jsr     MOVR            ; R2 = the context
+                jsr     @pop            ; R0 = the aux block
+                ldx     #R0
+                ldy     #R1
+                jsr     MOVR            ; R1 = it
+                ldx     #R2
+                ldy     #R0
+                jsr     MOVR            ; R0 = the context
+                ldx     #R1
+                ldy     #R2
+                jsr     MOVR            ; R2 = the aux block
+                jsr     PUSH            ; (the context: for GSET's PEEK)
+                lda     #<(NAUX - HDRLEN)
+                jsr     GSET            ; "aux": it (R0 = the context)
+                jmp     POP
+.endif
 ; Keep the last point (X0L/X0H, Y0) in the context, as g.x and g.y.
 ; (The keys are there, as gr.page made them, unless the program took
 ; them out: then they are added again.)
@@ -315,14 +373,28 @@ GSETY:          sta     R1 + 1
 GCTX:           ldx     #1
                 stx     ELXH
                 jsr     GCTXP
+.ifdef RAMBUILD
+                bit     DFLAG           ; (double hi-res: 560 dots)
+                bpl     @h
+                inc     ELXH
+@h:
+.endif
                 lda     #<(NHCOLOR - HDRLEN)
                 jsr     GFIELD          ; R0 = g.hcolor
 ; HCOLOR and A = the pattern of colour R0, 0-7.
 GHCOL:          ldx     #8
+.ifdef RAMBUILD
+                bit     DFLAG           ; (double hi-res: 0-15, as it is)
+                bpl     @h
+                ldx     #16
+                jsr     GBYTER0
+                bra     @c
+@h:
+.endif
                 jsr     GBYTER0         ; 0-7
                 tax
                 lda     COLRTAB,x       ; its pattern
-                sta     HCOLOR
+@c:             sta     HCOLOR
                 rts
 GCTXP:          lda     #<(NMEM - HDRLEN)
                 jsr     GFIELD          ; R0 = g.mem
@@ -340,7 +412,11 @@ GCTXP:          lda     #<(NMEM - HDRLEN)
                 cmp     #$40
                 bne     @type
 @ok:            sta     HPAGV
+.ifdef RAMBUILD
+                jmp     GDBL            ; (and DFLAG: dhgr.s)
+.else
                 rts
+.endif
 @type:
 GTYPE0:         jmp     TYPERR
 ; R0 = argument 0's value for the name at A (low; a TG_NAME value's
@@ -374,7 +450,15 @@ GCLEAR:         jsr     GCTXP
                 lda     #1
                 jsr     ARGR0
                 jsr     GHCOL           ; c, 0-7 (HCOLOR too: no matter)
-@clr:           sta     HCOLOR1
+@clr:
+.ifdef RAMBUILD
+                bit     DFLAG
+                bpl     @h
+                sta     HCOLOR
+                jmp     DCLEAR          ; (double hi-res: dhgr.s)
+@h:
+.endif
+                sta     HCOLOR1
                 jsr     BKGND
                 jmp     ENULL
 
@@ -418,9 +502,16 @@ GHSCRN:         lda     #0              ; (hi-res, for HPOSN)
                 ldx     #1              ; (x, y)
                 jsr     GHI
                 jsr     HPOSN           ; (Y = the byte)
-                lda     HMASK
+.ifdef RAMBUILD
+                bit     DFLAG
+                bpl     @h
+                jsr     DRD             ; (double hi-res: dhgr.s)
+                bra     @and
+@h:
+.endif
+                lda     (HBASL),y
+@and:           and     HMASK
                 and     #$7F            ; (not the colour bit)
-                and     (HBASL),y
                 cmp     #1              ; (C: on)
                 lda     #C_FALSE        ; false, or (C_TRUE) true
                 adc     #0
@@ -719,6 +810,13 @@ HWHERE:         lda     HBASH           ; y & 7: HBASH's bits 2-4
 ; text window becomes those rows, 20-23, with the cursor on the bottom
 ; one, as Applesoft's HGR does), or page 2 on the whole screen (as HGR2).
 GSHOW:          jsr     GCTXP
+.ifdef RAMBUILD
+                bit     DFLAG
+                bpl     @h
+                jmp     DSHOW           ; (double hi-res: dhgr.s)
+@h:             sta     CLR80VID        ; (or single)
+                sta     DHIRESOFF
+.endif
                 bit     HIRESSW         ; (reading a soft switch sets
                 bit     TXTCLR          ; it)
                 lda     HPAGV
@@ -810,15 +908,33 @@ GELL2:          stx     ECXL
                 stz     ELXH
                 lda     #140
                 sta     ELXL
+.ifdef RAMBUILD
+                bit     DFLAG           ; (double hi-res: about cell x
+                bpl     @h              ; / 4, with (rx + 3) / 4 cells)
+                lsr     ECXH
+                ror     ECXL
+                lda     EV + EA4
+                clc
+                adc     #3
+                ror     a
+                lsr     a
+                bra     @rx
+@h:
+.endif
                 lda     EV + EA4
                 clc
                 adc     #1
                 ror     a
-                sta     EV + EA4
+@rx:            sta     EV + EA4
 @walk:          jsr     ELLIPSE
                 jmp     ENULL
+.ifdef RAMBUILD
+ELIMX:          .byte   40, <280, <560  ; (by ELXH: lo-res, hi-res and
+ELIMY:          .byte   48, 192, 192    ; double hi-res's)
+.else
 ELIMX:          .byte   40, <280
 ELIMY:          .byte   48, 192
+.endif
 
 ; ---------------------------------------------------------------------------
 ; Woz's hi-res routines (Programmer's Aid #1), with the page in HPAGV
@@ -861,7 +977,13 @@ HPOSN:          sta     Y0
                 stx     LX              ; (hi-res sets these again below)
                 sta     LY
                 bit     GXOR
+.ifdef RAMBUILD
+                bvc     @hi             ; (lo-res: done)
+                rts
+@hi:
+.else
                 bvs     HRTS0           ; (lo-res: done)
+.endif
                 pha
                 and     #$C0            ; HBASL = the third (y >> 6) * 40
                 sta     HBASL           ; (as (y & $C0) + (y & $C0) / 4,
@@ -883,6 +1005,12 @@ HPOSN:          sta     Y0
                 and     #$1F
                 ora     HPAGV           ; (on the context's page)
                 sta     HBASH
+.ifdef RAMBUILD
+                bit     DFLAG
+                bpl     @h
+                jmp     DPOSN           ; (double hi-res: dhgr.s)
+@h:
+.endif
 ; The byte and the dot: x / 7 and x mod 7, by subtracting 7s.
                 txa                     ; (x low)
                 cpy     #0
@@ -909,7 +1037,14 @@ HPOSN:          sta     Y0
 ; dot's bit, and bit 7, change), or inverted (bit 7: its bit only); or
 ; with bit 6, the lo-res block at (LX, LY), in the Monitor's colour.
 ; (X is kept.)
-GDOT:           ldy     HNDX
+GDOT:
+.ifdef RAMBUILD
+                bit     DFLAG
+                bpl     @h
+                jmp     DDOT            ; (double hi-res: dhgr.s)
+@h:
+.endif
+                ldy     HNDX
                 bit     GXOR
                 bvs     @lo
                 bmi     @x
@@ -928,7 +1063,13 @@ GDOT:           ldy     HNDX
 
 ; Move the current dot one left (N set) or right (N clear), wrapping at
 ; the row's ends, with HMASK, HNDX (and Y) and HCOLOR1 kept in step.
-LFTRT:          bpl     RIGHT
+.ifdef RAMBUILD
+LFTRT:          jmp     LFTRTH          ; (or DLFTRT: GDBL sets it)
+LFTRTH:
+.else
+LFTRT:
+.endif
+                bpl     RIGHT
                 lda     HMASK           ; left
                 lsr     a
                 bcs     LEFT1           ; (it was the byte's first dot)
@@ -986,6 +1127,12 @@ LRUD1:          clc
 LRUD2:          lda     SHAPEX
                 and     #4
                 beq     LRUD4           ; (no plot)
+.ifdef RAMBUILD
+                bit     DFLAG
+                bpl     @h
+                jmp     DLRUD           ; (double hi-res: dhgr.s)
+@h:
+.endif
                 bit     GXOR
                 bmi     LRUDX           ; (xdraw)
                 lda     (HBASL),y
@@ -1070,12 +1217,22 @@ EQ4             = * - 1                 ; (the operand: a 4, for BIT)
 GCTXC:          jsr     GCTX
                 lda     GXOR
                 bne     @rts
+.ifdef RAMBUILD
+                bit     DFLAG           ; (double hi-res: colours 1-14)
+                bpl     @h
+                lda     HCOLOR
+                beq     @rts
+                cmp     #15
+                bne     @set
+                rts
+@h:
+.endif
                 lda     HCOLOR
                 asl     a
                 eor     HCOLOR
                 and     #$40
                 beq     @rts
-                lda     #$20
+@set:           lda     #$20
                 sta     GXOR
 @rts:           rts
 
@@ -1095,6 +1252,15 @@ HPOSNC:         phx
 SNAPX:          lda     GXOR
                 and     #$20
                 beq     @rts
+.ifdef RAMBUILD
+                bit     DFLAG           ; (double hi-res: the cell's
+                bpl     @h              ; first dot)
+                txa
+                and     #$FC
+                tax
+                rts
+@h:
+.endif
                 lda     HCOLOR
                 lsr     a               ; (C: violet or blue)
                 txa
@@ -1115,14 +1281,28 @@ GLINEC:         pha
                 jmp     GLINE
 @cell:          stx     HSCALE
                 sty     COLLSN
+.ifdef RAMBUILD
+                bit     DFLAG           ; (double hi-res: x / 4, x < 560,
+                bpl     @h              ; and X0 / 4)
+                sty     DTH
+                txa
+                lsr     DTH
+                ror     a
+                lsr     DTH
+                ror     a
+                lsr     X0H
+                ror     X0L
+                bra     @half
+@h:
+.endif
                 tya
                 lsr     a               ; x / 2 (x < 280: Y is 0 after)
                 txa
                 ror     a
+@half:          lsr     X0H             ; and X0 / 2
+                ror     X0L
                 tax
                 ldy     #0
-                lsr     X0H             ; and X0 / 2
-                ror     X0L
                 pla
                 jsr     GLINE
                 lda     HSCALE
@@ -1401,6 +1581,17 @@ ECELL:          pha
                 tya
                 rol     a
                 tay
+.ifdef RAMBUILD
+                bit     DFLAG           ; (double hi-res: 4x, the cell's
+                bpl     @h              ; first dot)
+                txa
+                asl     a
+                tax
+                tya
+                rol     a
+                tay
+@h:
+.endif
                 jsr     SNAPX
 @rts:           pla
                 rts
@@ -1514,6 +1705,10 @@ DRAW1:          tax
 
 ; A context's hcolor colours, 0-7, as byte patterns: black, green, violet,
 ; white, then the same with bit 7 set: black, orange, blue, white.
+.ifdef RAMBUILD
+        .include "dhgr.s"
+.endif
+
 COLRTAB:        .byte   0, $2A, $55, $7F, $80, $AA, $D5, $FF
 
 GLIM:           .byte   0               ; GBYTE's limit

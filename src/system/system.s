@@ -128,7 +128,7 @@ RP      = $8C                           ; a run or a gap (or XCOPY's
 .endif                                  ; language)
 
 .ifdef RAMBUILD
-RUN     = $9300
+RUN     = $8A00
 RUNEND  = MIRLO                         ; (MIRROR's memory, systemram.cfg)
 .else
 RUN     = $9800
@@ -2643,6 +2643,10 @@ MPEND:          lda     MP
                 sbc     HEAPNX + 1
                 rts
 
+.ifdef RAMBUILD
+                .include "auxblk.s"     ; (aux blocks: gr.dpage)
+.endif
+
 .ifndef RAMBUILD
 ; Carry out SHIFT's plan.  First every value that points into a run, in
 ; the roots and in the heap's objects, is moved as far as the run (SHVAL,
@@ -3240,7 +3244,9 @@ SETLIM:         ldx     HEAPNX + 1
 ; file ProDOS can't close (a disk taken out) stays open, to be closed at
 ; a later collection, or by os.quit.  MANY is 0 once a walk has found no
 ; block and no file is open: then the heap isn't walked.
-MEMHOOK:        lda     MANY
+MEMHOOK:        lda     #1              ; (APLACE: the next pass is 1)
+                sta     GPASS
+                lda     MANY
                 bne     @walk
                 rts
 @walk:          stz     MANY
@@ -3253,6 +3259,14 @@ MEMHOOK:        lda     MANY
 @c1:            inx
                 cpx     #NPAGES
                 bne     @clear
+                ldx     #0              ; and an aux block's
+@aclear:        lda     AUSED,x
+                beq     @a1
+                lda     #$80
+                sta     AUSED,x
+@a1:            inx
+                cpx     #HNP
+                bne     @aclear
                 ldx     #8              ; no handle seen
 @unseen:        stz     HADDRH,x
                 dex
@@ -3284,6 +3298,15 @@ MEMHOOK:        lda     MANY
 @p1:            inx
                 cpx     #NPAGES
                 bne     @page
+                ldx     #0              ; (and aux)
+@apage:         lda     AUSED,x
+                bpl     @ap1
+                sta     FREED
+                stz     AUSED,x
+@ap1:           inx
+                cpx     #HNP
+                bne     @apage
+                jsr     ASETLIM         ; (HEAPLIM, VSFLR, the hooks)
                 ldx     #8              ; the open files
 @file:          lda     HADDRL,x
                 beq     @fnext          ; (none)
@@ -3308,6 +3331,19 @@ SETLIM:         rts
 ; handle's object has none: its start and length are 0.)
 MARKMP:         ldx     #6              ; (MEMHOOK's RS, RL)
                 jsr     MEMCP
+.ifdef RAMBUILD
+                lda     RL + 7          ; an aux block (auxblk.s): AUSED
+                bpl     @main
+                and     #$7F
+                sta     RL + 7
+                ldx     #6
+                jsr     PAGES
+                lda     #1
+                sta     MANY
+                ldy     #6
+                jmp     AMARKY
+@main:
+.endif
                 ldx     #6
                 jsr     PAGES
                 lda     #1
@@ -3338,6 +3374,11 @@ MEMR0:          lda     R0
                 sta     MP + 1
                 ldx     #0
                 jsr     MEMCP
+.ifdef RAMBUILD
+                sec                     ; an aux block isn't one here
+                bit     RL + 1          ; (auxblk.s; PRMEM: RL's top bit)
+                bmi     @rts
+.endif
                 ldy     #1              ; a handle?
                 LDAMP  
                 cmp     #8
@@ -3817,6 +3858,18 @@ HBUTTON:        ldx     #3
 ; <length bytes at start>, in decimal; anything else is a function.
 PRMEM:          jsr     MEMR0
                 bcc     @mem
+.ifdef RAMBUILD
+                lda     R0              ; an aux block: <n aux bytes at a>
+                cmp     #TG_MEM
+                bne     @fn
+                lda     RL + 1
+                and     #$7F
+                sta     RL + 1
+                lda     #<AUXAT
+                ldy     #>AUXAT
+                bra     @msg
+@fn:
+.endif
                 jmp     PRFN
 @mem:           bne     @block          ; a file handle: <file n>, or
                 lda     #<FILEMSG       ; <file closed>
@@ -3830,13 +3883,17 @@ PRMEM:          jsr     MEMR0
                 ldy     #>CLOSEDMSG
                 jsr     STROUT
                 bra     @end
-@block:         lda     #'<'
+@block:         lda     #<BYTESAT
+                ldy     #>BYTESAT
+@msg:           pha
+                phy
+                lda     #'<'
                 jsr     PRCH
                 lda     RL
                 ldx     RL + 1
                 jsr     PRNUM
-                lda     #<BYTESAT
-                ldy     #>BYTESAT
+                ply
+                pla
                 jsr     STROUT
                 lda     RS
                 ldx     RS + 1
@@ -3845,6 +3902,9 @@ PRMEM:          jsr     MEMR0
                 jmp     PRCH
         MIRROR_ON                       ; (STROUT reads them)
 BYTESAT:        .byte   " bytes at ", 0
+.ifdef RAMBUILD
+AUXAT:          .byte   " aux bytes at ", 0
+.endif
 FILEMSG:        .byte   "<file ", 0
 CLOSEDMSG:      .byte   "closed", 0
         MIRROR_OFF
@@ -4384,6 +4444,9 @@ BOUNCEL         = $0C00                 ; heap's bytes on their way to or
                                         ; shapes (up to $1FFF, below the
                                         ; blocks)
 USED:           .res    NPAGES          ; nonzero: page X is a block's
+.ifdef RAMBUILD
+AUSED:          .res    HNP             ; and aux page X an aux block's
+.endif                                  ; (auxblk.s)
 
 ; The MLI calls' parameter lists, each starting with its number of
 ; parameters.

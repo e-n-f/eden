@@ -942,7 +942,7 @@ keeps aux's either way.
 | $0200–$03FF | `IN`, page 3 and `PKGRAM`, as in the ROM | `IN` for `GETLN` and ProDOS; page 3's memory blocks ($0300–$033F) |
 | $0400–$07FF | Unused | The screen |
 | $0800–$1EFF | `CODEBUF`, the parser's tables and the collector's, as in the ROM | `RAMSAVE` ($0800–$09FF: /RAM's driver's aux part, kept); EDEN.SYSTEM's variables (`LOWV`, $1110); `BOUNCE` ($1400–$1FFF) |
-| $1F00–$AFFF | The heap, and the value stack down from $B000 | Memory blocks and file buffers ($2000–$92FF), EDEN.SYSTEM's resident code ($9300–$AFFF) |
+| $1F00–$AFFF | The heap, and the value stack down from $B000 | Memory blocks and file buffers ($2000–$89FF), EDEN.SYSTEM's resident code ($8A00–$AFFF) |
 | $B000–$BBFF | `MIRROR` | `MIRROR` (the same) |
 | $BC00–$BEFF | `ramio.s` | `ramio.s` (the same) |
 | $BF00–$BFFF | | ProDOS's global page |
@@ -1029,6 +1029,57 @@ only its 8 bytes in the heap; ProDOS's 1K buffer is 4 free pages of
 main memory (`BUFFIND`, marked $40 in `USED`) until the file is closed
 (`HFREE`). `os.open` collects and tries again once if no 4 pages are
 free.
+
+**Aux blocks.** `gr.dpage` (`gr.s`) makes a block of aux memory, a
+double hi-res page's aux half, which is the heap's memory (`auxblk.s`).
+Its object is a block object with bit 15 of its length set: `MEMR0`
+takes it for no block (so nothing reads or writes it as main memory),
+`PRMEM` prints it with "aux", and `MARKMP` marks its pages in `AUSED`
+rather than `USED`. The heap goes round the pages in `AUSED` as the ROM
+build's goes round its blocks, with copies of its routines made simpler
+(no file buffer is in this heap), reading and writing the heap through
+`RDMP`, `RDHP`, `RDGV` and `AUXSTA`: `MKABLK` (`MKBLOCK`'s), `AINWAY`
+and `ASHIFT` (`INWAY` and `SHIFT`, with `RUNS` and `GAPS` in `BOUNCE`),
+`ASHMOVE` (`SHMOVE`; the runs are copied by `ACOPYDN`, in `MIRROR`, with
+aux memory in), `ASTEP` (`STEPBLK`) and `APLACE` (`PLACE`). `ASETLIM`
+sets `HEAPLIM` and `VSFLR` from `AUSED`, and points the two hooks in
+aux memory's `PKGRAM`, `HOLEHK` and `PLACEHK`, at `ASTEPH` and
+`APLACEH`, thunks in `MIRROR` to `ASTEP` and `APLACE`, while there is an
+aux block, and puts the ROM's `SEC`, `RTS` and `RTS` back when there is
+none, so a program without one pays nothing. The collector's calls to
+`ASHMOVE`'s routines go through thunks too (`ASHVALH`, `ASHOBJH`).
+`MEMHOOK` marks `AUSED` afresh after each collection, as `USED`, and
+sets `GPASS` back for `APLACE`.
+
+**Double hi-res.** `GCTXP` (`gr.s`) checks a context's `"aux"` too
+(`GDBL`, `dhgr.s`): an aux block of the page's aux half sets `DFLAG`'s
+bit 7, and then the hi-res routines go to `dhgr.s`'s from their
+start: `HPOSN` to `DPOSN` once it has the row (`HNDX` is the byte
+column, 0–79, `HMASK` the bit and `DPHASE` x mod 4), `GDOT` to `DDOT`,
+`LRUD2` (shapes) to `DLRUD`, `gr.clear` to `DCLEAR` and `gr.show` to
+`DSHOW`. `LFTRT` is a `JMP` that `GDBL` points at the hi-res one or at
+`DLFTRT`. Byte column c of a row is aux memory's for even c, main
+memory's for odd, at the row's address + c / 2: `DWR` writes aux memory
+with `RAMWRT` on (`STA` only, with nothing of EDEN.SYSTEM's touched
+meanwhile), and `DRD` reads it through `DAUXRD`, in `MIRROR`. Colour
+cells (`GCTXC`, `SNAPX`, `GLINEC`, `GELL2` and `ECELL`, as for hi-res)
+are 4 dots, and `DDOT` plots a whole cell; `DLFTRT` moves two dots for
+each of `GLINE`'s moves across in cell mode, which come in pairs.
+
+Showing it needs 80-column video (`SET80VID`), and with that on the
+firmware's text routines take the screen as 80 columns and switch
+`80STORE` on to reach its aux half, which would turn the language's
+switching of memory upside down. So the language's `COUT` (`pkgs.s`)
+turns 80-column video off while it prints, and `FWMAIN` (`ramio.s`)
+goes to main memory through `FWIN`, a `JMP` at `MIRLO` (`math.s`) to
+`DFWIN`, which does the same for the firmware's routines, `FWBACK`
+puts it back through `FWOUT` (`DFWOUT`), and while it is off the
+keyboard's `KSW` is `DKEYIN`, which waits for a key with it on and so
+with the picture shown. `con.text`, `gr.lores` and `gr.show` of a hi-res
+page turn 80-column video and `DHIRES` off, and Reset 80-column video
+(`RESETV`; the firmware's Reset turns `DHIRES` off). For room, `CSWWRAP`
+moved from `ramio.s` to the language card (`pkgs.s`), and the resident
+part starts at $8A00.
 
 **The rest.** The editor reads and writes its rows through `SLDA` and
 `SSTA` (`edit.s`), which switch main memory in for one access to the
@@ -1184,6 +1235,13 @@ bytes).
   first, then divides 1 by it, so `math.pow(2, -200)` is an overflow
   error rather than 0, and `math.pow(0.5, -200)` a div by zero error
   rather than an overflow.
+* The editor keeps the rows of an entry that are off the screen, and
+  the row a wrap adds, in the free memory at `HEAPNX` (`EROOM`), and
+  nothing collects garbage before an entry is edited. So when garbage
+  fills the heap nearly to the value stack, or to a block above
+  `HEAPNX` (a RAM build's double hi-res page, say), typing in a full
+  row beeps rather than wrapping it, until something collects. The
+  beeps also take time in which keys typed are lost.
 
 Fixed after they were found while commenting the code (`make test` has
 a test for each): `&&` and `||` skipping a right side that starts with

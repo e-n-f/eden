@@ -50,6 +50,11 @@ FPAGE   = >RUN
 
         MIRROR_ON "MIRFLT"              ; (the language reads these: in
                                         ; MIRROR's first page)
+.ifdef RAMBUILD
+                .assert * = FWIN, error, "FWIN"
+                jmp     DFWIN           ; (FWIN and FWOUT, MIRLO up, for
+                jmp     DFWOUT          ; the language's FWMAIN: dhgr.s)
+.endif
 ; sin(2 pi u) = u P(u^2), |u| <= 1/4
 FLOATS:
 SINC:
@@ -120,6 +125,9 @@ NX:             .byte   1, "x"
 NY:             .byte   1, "y"
 NROT:           .byte   3, "rot"
 NSCALE:         .byte   5, "scale"
+.ifdef RAMBUILD
+NAUX:           .byte   3, "aux"        ; (gr.dpage's)
+.endif
 NPAGE           = >(NMEM - HDRLEN)
                 .assert >(* - 1) = NPAGE, error, "NPAGE"
         MIRROR_OFF

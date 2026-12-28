@@ -31,10 +31,22 @@ GRTABR:         .byte   5, "lores", 0, 0
 ; cleared to black.  The text window becomes rows 20-23, with the cursor
 ; on the bottom one.  (The Monitor's SETGR does all but the first two, as
 ; for GR.)
-GLORES:         bit     LORES
+GLORES:
+.ifdef RAMBUILD
+                jsr     DBLOFF          ; (not double hi-res)
+.endif
+                bit     LORES
                 bit     LOWSCR
                 jsr     SETGR
                 bra     HNULL           ; (hw.call's JMP ENULL, pkgs.s)
+
+.ifdef RAMBUILD
+; The RAM build's gr.dpage shows double hi-res (EDEN.SYSTEM's gr.show):
+; 80-column video and DHIRES.  Text and lo-res switch both off.
+DBLOFF:         sta     CLR80VID
+                sta     DHIRESOFF
+                rts
+.endif
 
 ; gr.mix(b): four rows of text below the graphics (true), or none
 ; (false; anything else is a type error, as for con.inverse).
