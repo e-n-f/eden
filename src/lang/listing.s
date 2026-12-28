@@ -248,6 +248,27 @@ PRCH:           ora     #$80
                 rts
 @out:           jmp     COUT
 
+; Print a space, then (PROP) operator or punctuation token A, from the
+; lexer's table.
+; LEXOPS (lex.s) has 3-byte entries: two characters (the second 0 if
+; none) and the token; the first entry with token A is used.  The token
+; must be there.  Clobbers X.
+PROPSP:         pha
+                jsr     PRSP
+                pla
+PROP:           ldx     #0
+@find:          cmp     LEXOPS + 2,x
+                beq     @found
+                inx
+                inx
+                inx
+                bra     @find
+@found:         lda     LEXOPS,x        ; the first character
+                jsr     PRCH
+                lda     LEXOPS + 1,x    ; and the second, if any
+                bne     PRCH            ; (here, after PRCH, so that the
+                rts                     ; branch reaches it)
+
 ; Print ", ", for PRLIST (ops.s); or with C set, "," and a new row
 ; (LBREAK), as the next item doesn't fit on this one.  A Return after a ,
 ; doesn't end a statement, so to.val reads the rows back as one.
@@ -408,27 +429,6 @@ SAVEEND:
 LOPENS:         .byte   T_LB, T_FUNC, T_LP, T_LBRACE, T_BLOCK
 
         .popseg
-
-; Print a space, then (PROP) operator or punctuation token A, from the
-; lexer's table.
-; LEXOPS (lex.s) has 3-byte entries: two characters (the second 0 if
-; none) and the token; the first entry with token A is used.  The token
-; must be there.  Clobbers X.
-PROPSP:         pha
-                jsr     PRSP
-                pla
-PROP:           ldx     #0
-@find:          cmp     LEXOPS + 2,x
-                beq     @found
-                inx
-                inx
-                inx
-                bra     @find
-@found:         lda     LEXOPS,x        ; the first character
-                jsr     PRCH
-                lda     LEXOPS + 1,x    ; and the second, if any
-                beq     LRTS
-                jmp     PRCH
 
 ; List token A, a literal (N_INT to N_GR), a name or a keyword, after a
 ; space if after an operand (T3).  Clobbers X, Y, T0, R0, SA, SAL and the
