@@ -1037,8 +1037,10 @@ none, so a program without one pays nothing. The collector's calls to
 `MEMHOOK` marks `AUSED` afresh after each collection, as `USED`, and
 sets `GPASS` back for `APLACE`.
 
-**The rest.** The editor reads and writes the screen through `SLDA` and
-`SSTA` (`edit.s`), which switch main memory in for one access.
+**The rest.** The editor reads and writes its rows through `SLDA` and
+`SSTA` (`edit.s`), which switch main memory in for one access to the
+screen, $0400–$07FF, and leave aux memory in for an entry's rows kept
+off the screen, in the heap's free memory.
 `hw.peek` and `hw.call` (`ROMPEEK`, `ROMCALL`) run with the ROM and main
 memory in, as under Applesoft, and `hw.poke` writes main memory.
 `con.input` copies its line from main memory's `IN`, where `GETLN` put

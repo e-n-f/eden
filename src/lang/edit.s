@@ -71,27 +71,86 @@ XBEQ    = $F0                           ; the branch opcodes, for XB
 XBNE    = $D0
 XBCC    = $90
 XBCS    = $B0
-; The screen's memory, from here (RAMBUILD: main memory's, while the
-; language runs with aux memory in; this code is in the language card,
-; which RAMRD and RAMWRT don't change).  SLDA keeps the flags LDA gives.
+; A row's memory, from here: the screen's, or an entry's row kept off
+; the screen, in the heap's free memory (EADDR).  SLDA keeps the flags
+; LDA gives, and SSTA keeps them all.  (RAMBUILD: the screen is main
+; memory's, while the language runs with aux memory in, and the heap is
+; aux memory's: SRDBASL and the others switch main memory in for the
+; screen, $0400-$07FF, only.  This code is in the language card, which
+; RAMRD and RAMWRT don't change.)
 .macro  SLDA    ptr
 .ifdef RAMBUILD
-                sta     RAMRDOFF
-                lda     (ptr),y
-                sta     RAMRDON
+                jsr     .ident(.concat("SRD", .string(ptr)))
 .else
                 lda     (ptr),y
 .endif
 .endmacro
 .macro  SSTA    ptr
 .ifdef RAMBUILD
-                sta     RAMWRTOFF
-                sta     (ptr),y
-                sta     RAMWRTON
+                jsr     .ident(.concat("SWR", .string(ptr)))
 .else
                 sta     (ptr),y
 .endif
 .endmacro
+.ifdef RAMBUILD
+        .pushseg
+        .segment "LANG2"
+SRDBASL:        php
+                lda     BASH
+                cmp     #$08            ; (the screen: below $0800)
+                bcs     @aux
+                plp
+                sta     RAMRDOFF
+                lda     (BASL),y
+                sta     RAMRDON
+                rts
+@aux:           plp
+                lda     (BASL),y
+                rts
+SRDBAS2L:       php
+                lda     BAS2H
+                cmp     #$08
+                bcs     @aux
+                plp
+                sta     RAMRDOFF
+                lda     (BAS2L),y
+                sta     RAMRDON
+                rts
+@aux:           plp
+                lda     (BAS2L),y
+                rts
+SWRBASL:        php
+                pha
+                lda     BASH
+                cmp     #$08
+                bcs     @aux
+                pla
+                sta     RAMWRTOFF
+                sta     (BASL),y
+                sta     RAMWRTON
+                plp
+                rts
+@aux:           pla
+                sta     (BASL),y
+                plp
+                rts
+SWRBAS2L:       php
+                pha
+                lda     BAS2H
+                cmp     #$08
+                bcs     @aux
+                pla
+                sta     RAMWRTOFF
+                sta     (BAS2L),y
+                sta     RAMWRTON
+                plp
+                rts
+@aux:           pla
+                sta     (BAS2L),y
+                plp
+                rts
+        .popseg
+.endif
 XBRA    = $80
 
         .segment "LANGD1"
