@@ -540,7 +540,7 @@ EREIND:         jsr     ETEXT           ; (Y = EF)
 
 ; X = where A is in EBRACK, with Z set, or $FF with Z clear.  (Here,
 ; before EINDENT, for EREIND's branch.)
-EBRK:           ldx     #5
+EBRK:           ldx     #EBRKEND - EBRACK - 1
 @t:             cmp     EBRACK,x
                 beq     EBRKR
                 dex
@@ -589,12 +589,10 @@ EINDENT:        stz     ETMP
                 beq     @next
                 cmp     #'"'
                 beq     @str
-                cmp     #','
-                beq     @brk
-                cmp     #';'
-                beq     @brk
-                jsr     EBRK            ; a bracket?
+                jsr     EBRK            ; a bracket, ',' or ';'?
                 bne     @op
+                cpx     #6
+                bcs     @brk            ; (',' or ';')
                 cpx     #3
                 bcs     @open           ; (an opening one)
                 dec     ETMP
@@ -689,15 +687,15 @@ EPREOK:         jmp     ENOMSG
 ; on the screen (and for Ctrl-E's editing).  So the same rules break the
 ; rows of a list (PRLIST, ops.s), a string (QSPLIT) and a function's code
 ; (MEASURE, listing.s) everywhere.  (CAPCOL wraps past 255, but a row that long
-; can't be read back anyway.)
-ROWROOM:        lda     SAVCSW + 1
-                beq     @screen
+; can't be read back anyway.)  Uses X.
+; (40 - CH is ~(CH - 41), so both are an EOR #$FF at the end.)
+ROWROOM:        lda     CH
+                clc                     ; (CH - 41)
+                sbc     #40
+                ldx     SAVCSW + 1
+                beq     @eor            ; the screen
                 lda     CAPCOL
-                eor     #$FF
-                rts
-@screen:        lda     #40
-                sec
-                sbc     CH
+@eor:           eor     #$FF
                 rts
 
 ; For PRQSTR (ops.s), which asks only with fewer than 8 columns left
@@ -722,8 +720,9 @@ QSPLIT:         ldx     SAL + 1         ; C set if SAL is 256 or more
         .segment "LANG2"
 
 ; The brackets, for EINDENT (EBRK): the closing ones (0-2), then the
-; opening ones (3-5).
-EBRACK:         .byte   ")]}([{"
+; opening ones (3-5); then ',' and ';' (6-7), EWRAP's other breaks.
+EBRACK:         .byte   ")]}([{,;"
+EBRKEND:
 
 ; The control keys that aren't arrows, Return or Delete (EDLOOP): Ctrl-X,
 ; Ctrl-E and Tab.  Others do nothing.
