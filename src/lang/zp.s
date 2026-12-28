@@ -269,7 +269,8 @@ NARGS   = $73                           ; the number of arguments,
 COL     = $74                           ; the receiver's kind (METHTAB),
 MH      = $75                           ; and the handler (2 bytes)
 MSTEP   = $6A                           ; the size of a table entry, less
-                                        ; the name
+                                        ; the name (and DFIND's flag,
+                                        ; DFNS, dicts.s)
 ENV     = $77                           ; the environment (a dict value):
                                         ; the global variables, made by
                                         ; COLD and kept across errors
