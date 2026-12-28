@@ -52,13 +52,89 @@
         .include "defs.s"
         .include "rom.inc"
 
+.ifdef RAMBUILD
+MLI     = MLIX                          ; ProDOS, through main zero page
+                                        ; and stack (ramio.s)
+.else
 MLI     = $BF00                         ; ProDOS's entry point
+.endif
+; In the RAM build, what the language reads or runs of EDEN.SYSTEM's goes in
+; MIRROR (systemx.cfg), in both main and aux memory.
+.macro  MIRROR_ON seg
+.ifdef RAMBUILD
+.if .const(*)                           ; (after an .org, the resident
+        MIRPC   .set    *               ; part's: back to it after,
+        MIRABS  .set    1               ; MIRROR_OFF)
+.else
+        MIRABS  .set    0
+.endif
+        .pushseg
+.ifblank seg
+        .segment "MIRROR"
+.else
+        .segment seg
+.endif
+        .reloc                          ; (not the .org of the code)
+.endif
+.endmacro
+.macro  MIRROR_OFF
+.ifdef RAMBUILD
+        .popseg
+.if MIRABS
+        .org    MIRPC
+.endif
+.endif
+.endmacro
+
+; The heap from main memory: lda (P),Y and sta (P),Y for each pointer P
+; (RAMBUILD: with aux memory switched in, for reading through auxcalls.s).
+.macro  AUXLDA  ptr, rd
+.ifdef RAMBUILD
+                jsr     rd
+.else
+                lda     (ptr),y
+.endif
+.endmacro
+.macro  AUXSTA  ptr
+.ifdef RAMBUILD
+                sta     RAMWRTON
+                sta     (ptr),y
+                sta     RAMWRTOFF
+.else
+                sta     (ptr),y
+.endif
+.endmacro
+.define LDAMP   AUXLDA MP, RDMP
+.define STAMP   AUXSTA MP
+.define LDASA   AUXLDA SA, RDSA
+.define LDAVSP  AUXLDA VSP, RDVSP
+.define STAVSP  AUXSTA VSP
+; A = (PTR1) (RAMBUILD: and Y = 0).
+.macro  LDAPTR1
+.ifdef RAMBUILD
+                ldy     #0
+                jsr     RDPTR1
+.else
+                lda     (PTR1)
+.endif
+.endmacro
+
 MP      = $88                           ; a memory block, or the heap walk
 HP      = $8A                           ; the heap's hooks' pointer
+RP      = $8C                           ; a run or a gap (or XCOPY's
+                                        ; destination)
+.ifdef RAMBUILD
+        .include "auxcalls.s"           ; (EDEN.SYSTEM's calls into the
+.endif                                  ; language)
 
+.ifdef RAMBUILD
+RUN     = $9300
+RUNEND  = MIRLO                         ; (MIRROR's memory, systemram.cfg)
+.else
 RUN     = $9800
-                .assert <IN = 0, error, "IN"
 RUNEND  = $BF00                         ; (ProDOS's global page)
+.endif
+                .assert <IN = 0, error, "IN"
 
 ; MLI call numbers
 M_QUIT     = $65
@@ -129,6 +205,9 @@ E_TOOBIG   = $E1                        ; a file too long for its block
 LOADER:          bit     $C082           ; (the ROM)
                                         ; (read the ROM, not the language
                                         ; card's RAM, which holds ProDOS)
+.ifdef RAMBUILD
+                jsr     RAMCHK          ; a machine the RAM build runs on?
+.else
                 lda     $E001           ; the ROM this was built for?
                                         ; ($E000 is JMP COLD: its address
                                         ; must be the COLD of rom.inc)
@@ -137,23 +216,73 @@ LOADER:          bit     $C082           ; (the ROM)
                 lda     $E002
                 cmp     #>COLD
                 bne     WRONG
+.endif
+.ifdef RAMBUILD
+; MIRROR, to both main and aux memory (first: its bytes are the file's
+; last, which the resident part's copy could reach).
+                .import __MIRFLT_LOAD__, __MIRFLT_RUN__
+                .import __MIRFLT_SIZE__, __MIRROR_SIZE__
+                sec                     ; aux, then main
+                jsr     @mirror
+                clc
+                jsr     @mirror
+.endif
                 ldx     #MOVELEN - 1    ; the resident part, to RUN
 @mv:            lda     MOVEP,x         ; (MOVE: A1 the first byte, A2
                 sta     A1L,x           ; the last, A4 the destination)
                 dex
                 bpl     @mv
                 ldy     #0
-                jsr     MOVE
+                jsr     FW_MOVE         ; (the Monitor's own)
+.ifdef RAMBUILD
+                sta     RAMWRTON        ; (the language's page 3: aux's)
+.endif
                 ldx     #PKGLEN - 1     ; the package tables, VSTOPH
 @tab:           lda     PKGINIT,x       ; and the hooks
                 sta     PKGRAM,x
                 dex
                 bpl     @tab
+.ifdef RAMBUILD
+                sta     RAMWRTOFF
+.endif
                 ldx     #LOWLEN - 1     ; the variables at LOWV: 0
 @low:           stz     LOWV,x
                 dex
                 bpl     @low
+.ifdef RAMBUILD
+                jmp     RAMGO           ; the language into the aux
+                                        ; language card, and start it
+.else
                 jmp     COLDOS
+.endif
+.ifdef RAMBUILD
+; Copy MIRROR's pages (all its memory's: past its end too, harmlessly)
+; from where it was loaded to where it runs, in aux memory if C is set.
+; Self-modifying: so aux memory is written only once that is done.
+@mirror:        lda     #<__MIRFLT_LOAD__
+                sta     @src + 1
+                lda     #>__MIRFLT_LOAD__
+                sta     @src + 2
+                lda     #>__MIRFLT_RUN__
+                sta     @dst + 2
+                ldy     #>(__MIRFLT_SIZE__ + __MIRROR_SIZE__ + $FF)
+                ldx     #0
+                bcc     @src
+                sta     RAMWRTON
+@src:           lda     $FFFF,x
+@dst:           sta     $FF00,x
+                inx
+                bne     @src
+                sta     RAMWRTOFF       ; (for the INCs; on again after)
+                inc     @src + 2
+                inc     @dst + 2
+                bcc     @more
+                sta     RAMWRTON
+@more:          dey
+                bne     @src
+                sta     RAMWRTOFF
+                rts
+.endif
 
 ; Not the ROM this file was assembled against: say so, and quit to
 ; ProDOS's launcher.
@@ -161,10 +290,12 @@ WRONG:          ldx     #0
 @msg:           lda     WRONGMSG,x
                 beq     @quit           ; (the 0 at its end)
                 ora     #$80            ; (COUT wants the high bit set)
-                jsr     COUT
+                jsr     $FDED           ; (the Monitor's COUT)
                 inx
                 bne     @msg
-@quit:          MLICALL M_QUIT, QUITP0
+@quit:          jsr     $BF00           ; (ProDOS itself: in the RAM
+                .byte   M_QUIT          ; build, MLIX isn't there yet)
+                .word   QUITP0
                                         ; (QUIT doesn't come back)
 ; QUIT's parameters: 4 of them, the standard quit (0) and three unused.
 QUITP0:         .byte   4, 0, 0, 0, 0, 0, 0
@@ -174,7 +305,13 @@ MOVEP:          .word   RESSRC, RESSRC + RESLEN - 1, 0, RUN
 MOVELEN         = * - MOVEP
                 .assert A4L = A1L + 6, error, "MOVEP"
 
+.ifdef RAMBUILD
+WRONGMSG:       .byte   $0D, "EDEN NEEDS AN ENHANCED //E OR A //C,"
+                .byte   $0D, "WITH 128K", $0D, 0
+                .include "ramload.s"
+.else
 WRONGMSG:       .byte   $0D, "EDEN.SYSTEM WAS BUILT FOR ANOTHER ROM", $0D, 0
+.endif
 
 ; For PKGRAM (defs.s): the tables, gr to con, then the value stack's top,
 ; and the hooks: the collector's and printer's, s.indexOf's, the heap's,
@@ -183,6 +320,23 @@ WRONGMSG:       .byte   $0D, "EDEN.SYSTEM WAS BUILT FOR ANOTHER ROM", $0D, 0
 ; (The order is that of the packages' constants, C_GR to C_CON; hw and
 ; con are the ROM's own tables, and to is the ROM's with to.val.  The value stack's top is RUN's
 ; page: everything from RUN up is this file's or ProDOS's.)
+.ifdef RAMBUILD
+; (RAMBUILD: the value stack is below MIRROR, in aux memory, and the
+; hooks go to main memory (auxcalls.s).  The blocks are never in the
+; heap, so the heap's hooks are the ROM's.)
+                .import __MIRFLT_RUN__
+                .assert __MIRFLT_RUN__ = MIRLO, error, "MIRLO"
+PKGINIT:        .word   GRTAB, OSTAB, MATHTAB2, TOTAB2, HWTAB2, CONTAB2
+                .byte   >__MIRFLT_RUN__
+                .word   MHOOK, PHOOK
+                jmp     SINDEXOF
+                sec                     ; (HOLEHK: it doesn't fit)
+                rts
+                .byte   0
+                jmp     METHX           ; (METHHK: in MIRROR)
+                rts                     ; (PLACEHK)
+                .byte   0, 0
+.else
 PKGINIT:        .word   GRTAB, OSTAB, MATHTAB2, TOTAB2, HWTAB2, CONTAB2
                 .byte   >RUN
                 .word   MEMHOOK, PRMEM
@@ -190,6 +344,7 @@ PKGINIT:        .word   GRTAB, OSTAB, MATHTAB2, TOTAB2, HWTAB2, CONTAB2
                 jmp     STEPBLK
                 jmp     METHX
                 jmp     PLACE
+.endif
 PKGLEN          = * - PKGINIT
                 .assert PKGLEN = PKGRAMEND - PKGRAM, error, "PKGRAM"
 
@@ -213,6 +368,7 @@ RESSRC:
 ; none.
 ; (os.bload's second argument may be left out too, but the fallback is
 ; always the third.)
+        MIRROR_ON
 OSTAB:          .byte   4, "read", 1, 3
                 .word   OREAD
                 .byte   5, "write", 2, 3
@@ -260,6 +416,7 @@ OSTAB:          .byte   4, "read", 1, 3
                 .byte   9, "writefile", 2, 3
                 .word   OWFILE
                 .byte   0               ; (the end of the table)
+        MIRROR_OFF
 
 ; ---------------------------------------------------------------------------
 ; Results.  Each os handler ends in OTRUE or FAIL, or makes its own
@@ -490,7 +647,7 @@ OLOAD:          jsr     OREADF          ; R0 = the contents (a path, never
                                         ; less 3, as C is clear)
                 ldx     #2
 @arg:           lda     R0,x            ; copy R0's 3 bytes over it,
-                sta     (VSP),y         ; last first
+                STAVSP          ; last first
                 dey
                 dex
                 bpl     @arg
@@ -614,6 +771,29 @@ OLENGTH:        ldy     #2              ; (RL)
                 ldx     RS + 1,y
                 jmp     SETINT
 
+; A = (PTR1),Y, src's byte, for os.copy.  (RAMBUILD: with CPAUX
+; nonzero, src is a string, in the heap, aux memory: read through CPRD,
+; in MIRROR.)
+.macro  CPLDA
+.ifdef RAMBUILD
+                jsr     CPRD
+.else
+                lda     (PTR1),y
+.endif
+.endmacro
+.ifdef RAMBUILD
+        MIRROR_ON
+CPRD:           bit     CPAUX
+                bpl     @main           ; (CPAUX: 0 or $FF)
+                sta     RAMRDON
+                lda     (PTR1),y
+                sta     RAMRDOFF
+                rts
+@main:          lda     (PTR1),y
+                rts
+        MIRROR_OFF
+.endif
+
 ; os.copy(b, at, src), os.copy(b, at, src, from),
 ; os.copy(b, at, src, from, n): copies n bytes of src, a block or a
 ; string, from its position from (0 if not given), into block b at its
@@ -632,6 +812,11 @@ OCOPY:          lda     #0
                 bpl     @b
                 lda     #2
                 jsr     ARGBYTES        ; RS, RL = src's
+.ifdef RAMBUILD
+                lda     RWAUX           ; (a string: in the heap, aux
+                stz     RWAUX           ; memory, CPRD)
+                sta     CPAUX
+.endif
                 lda     #3              ; CNT = from (0 if not given)
                 jsr     @arg0
                 clc                     ; PTR1 = src + from
@@ -681,7 +866,7 @@ OCOPY:          lda     #0
                 ldy     #0              ; forwards: whole pages, then the
                 ldx     CNT + 1         ; rest
                 beq     @fpart
-@fpage:         lda     (PTR1),y
+@fpage:         CPLDA
                 sta     (PTR2),y
                 iny
                 bne     @fpage
@@ -691,7 +876,7 @@ OCOPY:          lda     #0
                 bne     @fpage
 @fpart:         ldx     CNT
                 beq     @done
-@fbyte:         lda     (PTR1),y
+@fbyte:         CPLDA
                 sta     (PTR2),y
                 iny
                 dex
@@ -708,7 +893,7 @@ OCOPY:          lda     #0
                 ldy     CNT
                 beq     @bpages
 @bbyte:         dey
-                lda     (PTR1),y
+                CPLDA
                 sta     (PTR2),y
                 tya
                 bne     @bbyte
@@ -717,7 +902,7 @@ OCOPY:          lda     #0
 @bpage:         dec     PTR1 + 1
                 dec     PTR2 + 1
 @bb:            dey                     ; (Y is 0: 255 down to 0)
-                lda     (PTR1),y
+                CPLDA
                 sta     (PTR2),y
                 tya
                 bne     @bb
@@ -805,6 +990,11 @@ OSAVE:          jsr     OBASE2
                 stz     OSERR           ; (0: no write has failed)
                 stz     WPOS            ; IN is empty, at the start of
                 stz     OCOL            ; a row
+.ifdef RAMBUILD
+                sta     RAMWRTON        ; (and the language's own, in
+                stz     CAPCOL          ; aux memory)
+                sta     RAMWRTOFF
+.endif
                 lda     #<SAVOUT        ; print into the file
                 ldx     #>SAVOUT
                 jsr     SETCSW
@@ -856,7 +1046,11 @@ OERROR:         lda     OSERR
 ; (QUIT doesn't come back: ProDOS runs its launcher.)
 OQUIT:          stz     ONEREF          ; every file, handles' too
                 MLICALL M_CLOSE, CLOSEP
+.ifdef RAMBUILD
+                jmp     RAMQUIT
+.else
                 MLICALL M_QUIT, QUITP
+.endif
 
 ; os.cat(): a list of the names of the files in the prefix's directory.
 ; os.cat(f): the same, or f if ProDOS fails (so OBASE is 0).
@@ -1225,9 +1419,13 @@ OCLOSE:         jsr     OBASE1
                 bcs     FAILH3          ; (still open)
                 ldx     GCLOSEP + 1     ; closed: the handle too (A = 0,
                 ldy     #HDRLEN + 4     ; from the MLI)
-                sta     (MP),y
+                STAMP
+.ifdef RAMBUILD
+                jsr     HFREE           ; (and its buffer)
+.else
                 stz     HADDRL,x
                 stz     HADDRH,x
+.endif
 @ok:            jmp     OTRUE
 
 ; Argument 0, a file handle that is open: its reference number in A, and
@@ -1238,11 +1436,11 @@ HREF:           jsr     ARG0R0
                 jsr     MEMR0           ; (C set: not a block)
                 bcs     @type
                 ldy     #1              ; a block, 8 bytes?
-                lda     (MP),y
+                LDAMP  
                 cmp     #8
                 bne     @type
                 ldy     #HDRLEN + 4     ; its reference number
-                lda     (MP),y
+                LDAMP  
                 bne     SETREF
                 lda     #E_NOTOPEN      ; (0: closed)
                 sec
@@ -1276,6 +1474,7 @@ HLEFT:          MLICALL M_GETMARK, EOFP
                 clc
 @rts:           rts
 
+.ifndef RAMBUILD
 ; Make a handle on PATH: R0 = it, open, with C clear; or C set, with
 ; ProDOS error A.  The handle is an 8-byte block object (its start and
 ; length 0, its reference number last), and after it a dead object (a
@@ -1331,6 +1530,76 @@ HMAKE:          stz     HTRY
                 clc
                 rts
 
+.else
+; (RAMBUILD: the handle alone is in the heap, and ProDOS's 1K buffer is
+; 4 free pages of main memory (BUFFIND), $40 in USED, its first page in
+; HADDRL by reference number, until the file is closed (HFREE).  If none
+; are free, or ProDOS says the file is open already or too many are, a
+; handle no longer kept may hold them: so collect (MEMHOOK closes their
+; files) and try once more.)
+HMAKE:          stz     HTRY
+@make:          lda     #HSIZE          ; the handle (zeroed: closed)
+                sta     T0
+                stz     T1
+                lda     #TG_MEM
+                jsr     ALLOCR0         ; R0 = it
+                lda     R0 + 1
+                sta     MP
+                lda     R0 + 2
+                sta     MP + 1
+                jsr     BUFFIND         ; A = the buffer's page
+                bcc     @buf
+                lda     #E_FULL         ; (no room for a buffer: as if
+                bra     @again          ; too many files were open)
+@buf:           sta     OPENP + 4
+                MLICALL M_OPEN, OPENP
+                bcc     @open
+                cmp     #E_FOPEN        ; open, or too many: collect and
+                beq     @again          ; try again, once
+                cmp     #E_FULL
+                bne     @fail
+@again:         ldx     HTRY
+                bne     @fail
+                inc     HTRY
+                jsr     COLLECT
+                bra     @make
+@fail:          sec
+                rts
+@open:          lda     OPENREF
+                jsr     SETREF          ; (C clear)
+                ldy     #HDRLEN + 4
+                STAMP
+                tax
+                lda     OPENP + 4       ; its buffer's pages
+                sta     HADDRL,x
+                tax
+                lda     #$40
+                sta     USED,x
+                sta     USED + 1,x
+                sta     USED + 2,x
+                sta     USED + 3,x
+                sta     MANY            ; (nonzero: MEMHOOK walks)
+                clc
+                rts
+
+; A = the first of 4 free pages of main memory for a file's buffer, as
+; high as they can be (leaving the low pages for gr's), C clear; or C
+; set if there are none.
+BUFFIND:        ldx     #NPAGES - 4
+@try:           lda     USED,x
+                ora     USED + 1,x
+                ora     USED + 2,x
+                ora     USED + 3,x
+                beq     @ok
+                dex
+                cpx     #>BLKLO
+                bcs     @try
+                rts                     ; (C set)
+@ok:            txa
+                clc
+                rts
+.endif
+
 ; HMAKE's bytes 1 to 10 of the handle: its size, 8 bytes (its start,
 ; length and reference number are 0); then the dead object's header, a
 ; block of bytes, the rest.
@@ -1339,6 +1608,23 @@ HINIT:          .word   HSIZE, 0, 0
                 .byte   TG_BYTES
                 .word   HALLOC - HSIZE
                 .assert * - HINIT = HSIZE + 2, error, "HINIT"
+
+; The file with reference number X is closed: no longer a handle's (and,
+; in the RAM build, its buffer's pages are free).  Keeps X.
+.ifdef RAMBUILD
+HFREE:          lda     HADDRL,x
+                beq     @none
+                phx
+                tax
+                stz     USED,x
+                stz     USED + 1,x
+                stz     USED + 2,x
+                stz     USED + 3,x
+                plx
+@none:          stz     HADDRL,x
+                stz     HADDRH,x
+                rts
+.endif
 
 ; A = the page of the buffer of a handle at A (low byte), X (high): the
 ; first page that starts at least 11 bytes after it (its 8 bytes and a
@@ -1349,6 +1635,7 @@ BUFPG:          clc
                 adc     #>266
                 rts
 
+.ifndef RAMBUILD
 ; File PREF's buffer, at page OWP, goes to page NWP (from the
 ; collector's PLACE, or SHIFT).  ProDOS's SET_BUF copies the old buffer
 ; to the new, from the first byte up, so the new may overlap the old if
@@ -1398,6 +1685,8 @@ BITMAP4:        stx     BMSET
                 rts
 BITS:           .byte   $80, $40, $20, $10, $08, $04, $02, $01
 
+.endif
+
 ; The internal $Cxxx ROM off (CXOFF) for an MLI call from the collector,
 ; which runs with it in: ProDOS may call a card's firmware there.  Then
 ; back as it was (CXON).  Keep A, X and Y (CXON keeps the carry too).
@@ -1412,6 +1701,7 @@ CXON:           bit     CXSAVE
                 sta     SETCXROM
 @rts:           rts
 
+.ifndef RAMBUILD
 ; C set, with X the reference number, if a handle is at HA (HADDR).
 HLOOK:          ldx     #8
 @loop:          lda     HADDRL,x
@@ -1424,11 +1714,13 @@ HLOOK:          ldx     #8
                 bne     @loop
                 clc
 @rts:           rts
+.endif
 
 ; ---------------------------------------------------------------------------
 ; to.val.
 
 ; to's table: the ROM's (TOTAB, pkgs.s), and to.val.
+        MIRROR_ON
 TOTAB2:         .byte   3, "str", 1, 2
                 .word   TSTRP
                 .byte   3, "chr", 1, 1
@@ -1457,9 +1749,22 @@ HWTAB2:         .byte   4, "peek", 1, 1
                 .byte   6, "button", 1, 1
                 .word   HBUTTON
                 .byte   0
+        MIRROR_OFF
 
 ; con's table: the ROM's (CONTAB, pkgs.s), but get, which may have a
 ; timeout here (CGETT), and clreol and clreop.
+; (RAMBUILD: in MIRROR, as the other tables, with the language's
+; handlers by their own names, L_.)
+        MIRROR_ON
+.ifdef RAMBUILD
+CPRINT  = L_CPRINT
+CWRITE  = L_CWRITE
+CINPUT  = L_CINPUT
+CAT     = L_CAT
+CHOME   = L_CHOME
+CINV    = L_CINV
+CTEXT   = L_CTEXT
+.endif
 CONTAB2:        .byte   5, "print", 0, 255
                 .word   CPRINT
                 .byte   5, "write", 0, 255
@@ -1481,16 +1786,23 @@ CONTAB2:        .byte   5, "print", 0, 255
                 .byte   6, "clreop", 0, 0
                 .word   CCLREOP
                 .byte   0
+        MIRROR_OFF
 
 ; con.clreol(): clears the row from the cursor to its end (the Monitor's
 ; CLREOL); the cursor stays.  Gives null.
 CLREOL  = $FC9C
+.ifdef RAMBUILD
+CCLREOL:        sta     ROMIN           ; (no trampoline: the Monitor's,
+                jsr     CLREOL          ; with the ROM in)
+                sta     LCBANK1
+.else
 CCLREOL:        jsr     CLREOL
+.endif
                 jmp     ENULL
 ; con.clreop(): clears the screen from the cursor to its end: the rest
 ; of the row, and every row below it (the Monitor's CLREOP, CALL -958);
 ; the cursor stays.  Gives null.
-CLREOP  = $FC42
+; (CLREOP: zp.s)
 CCLREOP:        jsr     CLREOP
                 jmp     ENULL
 
@@ -1500,7 +1812,7 @@ CCLREOP:        jsr     CLREOP
 ; Each hundredth is the Monitor's WAIT with A = 61, (26 + 27 A + 5 A^2)
 ; / 2 = 10,139 cycles, and the loop's 45 or so: 10,184 cycles, 9.98 ms
 ; at the //e's 1.0205 MHz (on average, with its long cycles).
-WAIT    = $FCA8                         ; the Monitor's delay
+; (WAIT: the Monitor's delay, zp.s)
 ; (HWAIT: the same for con.get(t), CGETT, with C set: a key waiting
 ; ends it, read by the ROM's con.get, CGET, which gives it.  The key is
 ; looked for before each hundredth, so con.get(0) looks once.)
@@ -1605,8 +1917,14 @@ HBEEP:          jsr     NUMARG          ; FAC = f
 @fcerr:         jmp     FCERR
 @go:            php
                 sei
+.ifdef RAMBUILD
+                sta     ROMIN           ; (the Monitor's, with the ROM in)
+.endif
                 sec                     ; a IIgs?
                 jsr     IDROUT
+.ifdef RAMBUILD
+                sta     LCBANK1         ; (C is kept)
+.endif
                 ror     BGSQ            ; (bit 7 clear if so)
                 bmi     @half
                 lda     CYAREG          ; 1 MHz
@@ -1741,14 +2059,14 @@ TVAL:           jsr     STRARG0
                 sta     T0
                 inc     a
                 jsr     VALLOC
-                lda     T0
-                sta     (VSP)
-                tsx
                 ldy     #0
+                lda     T0
+                STAVSP
+                tsx
 @spill:         inx
                 iny
                 lda     $0100,x
-                sta     (VSP),y
+                STAVSP
                 cpx     #$FF
                 bne     @spill
                 lda     VSP
@@ -1762,17 +2080,22 @@ TVAL:           jsr     STRARG0
                 sta     VSP             ; is dropped)
                 lda     FRAMEV + 1
                 sta     VSP + 1
-                lda     (VSP)           ; put the 6502 stack back
+                ldy     #0              ; put the 6502 stack back
+                LDAVSP
                 eor     #$FF
                 tax
-                ldy     #0
+                txs                     ; (S as it was first, so that a
+                                        ; JSR while it is put back, as
+                                        ; the RAM build's LDAVSP is, pushes below
+                                        ; it, not over what is put back)
 @unspill:       inx
                 iny
-                lda     (VSP),y
+                LDAVSP
                 sta     $0100,x
                 cpx     #$FF
                 bne     @unspill
-                lda     (VSP)           ; S as it was
+                ldy     #0              ; S as it was
+                LDAVSP
                 tay
                 eor     #$FF
                 tax
@@ -1827,7 +2150,8 @@ TVAL:           jsr     STRARG0
                 sta     CODEBLK + 1
                 lda     #TG_BYTES
                 sta     CODEBV
-                sta     (PTR1)
+                ldy     #0
+                AUXSTA  PTR1
                 sec                     ; T0, T1 = CODEW + 1 - HEAPNX
                 lda     CODEW
                 sbc     HEAPNX
@@ -1840,10 +2164,10 @@ TVAL:           jsr     STRARG0
                 inc     T1
 @size:          ldy     #1
                 lda     T0
-                sta     (PTR1),y
+                AUXSTA  PTR1
                 iny
                 lda     T1
-                sta     (PTR1),y
+                AUXSTA  PTR1
                 clc                     ; HEAPNX past it
                 lda     HEAPNX
                 adc     T0
@@ -1948,11 +2272,19 @@ MKBLOCK:        ldx     #0
                 cmp     #$41
                 bcs     MKFAIL
                 bra     @make
+.ifdef RAMBUILD
+@heap:          cmp     #>BLKLO         ; or main memory's free pages
+                bcc     MKFAIL
+                lda     REP
+                cmp     #NPAGES + 1
+                bcs     MKFAIL
+.else
 @heap:          cmp     #>HEAPLO + 1    ; or in the heap's memory
                 bcc     MKFAIL
                 lda     REP             ; (a page below the value stack:
                 cmp     VSP + 1         ; RESERVE)
                 bcs     MKFAIL
+.endif
 @make:          lda     #7              ; the object: start and length 0
                 sta     T0              ; until it has its memory (a block
                 stz     T1              ; of no pages)
@@ -1973,11 +2305,14 @@ MKBLOCK:        ldx     #0
                 bne     MKFAIL
                 inx
                 bra     @used
-@objs:          lda     RSP             ; in the heap's memory: out of
+@objs:
+.ifndef RAMBUILD
+                lda     RSP             ; in the heap's memory: out of
                 cmp     #3              ; the way, the objects in it
                 beq     @take
                 jsr     INWAY           ; (and SHIFT)
                 bcs     MKFAIL
+.endif
 @take:          lda     #1              ; the pages are the block's
                 jsr     MARKRS
                 sta     MANY
@@ -1988,7 +2323,7 @@ MKBLOCK:        ldx     #0
                 sta     MP + 1
                 ldy     #HDRLEN + 3
 @fill:          lda     RS - HDRLEN,y
-                sta     (MP),y
+                STAMP
                 dey
                 cpy     #HDRLEN
                 bcs     @fill
@@ -2027,6 +2362,7 @@ PAGES:          lda     RS + 1,x
                 sta     REP,x
 @rts:           rts
 
+.ifndef RAMBUILD
 ; Move the objects in the way of a block at pages RSP up to REP out of
 ; it (SHIFT), if there are any: the first object (walking the heap, after
 ; a collection) that ends after RSP * 256 - 3 (those 3 bytes are for the
@@ -2091,7 +2427,7 @@ RUNSEND = MSTK + $600                   ; (an entry may start below it)
 GAPS    = MSTK + $700
                 .assert <GAPS = 0, error, "GAPS"
 GAPSEND = MSTKEND                       ; (a whole number of entries)
-RP      = $8C                           ; a run or a gap
+                                        ; (RP: a run or a gap)
 
 SHIFT:          lda     #2              ; the new block's pages: 2
                 jsr     MARKRS
@@ -2281,6 +2617,8 @@ SHIFT:          lda     #2              ; the new block's pages: 2
                 clc
                 rts
 
+.endif
+
 ; MP = HEAPLO, the heap's first object (MPFIRST), or the object after
 ; MP's (MPNEXT); then C set if MP is at the heap's end, HEAPNX (MPEND).
 ; Uses Y.
@@ -2289,12 +2627,12 @@ MPFIRST:        stz     MP              ; (HEAPLO is a page start)
                 sta     MP + 1
                 bra     MPEND
 MPNEXT:         ldy     #1              ; MP += the object's size
-                lda     (MP),y
+                LDAMP
                 clc
                 adc     MP
                 pha
                 iny
-                lda     (MP),y
+                LDAMP
                 adc     MP + 1
                 sta     MP + 1
                 pla
@@ -2305,6 +2643,7 @@ MPEND:          lda     MP
                 sbc     HEAPNX + 1
                 rts
 
+.ifndef RAMBUILD
 ; Carry out SHIFT's plan.  First every value that points into a run, in
 ; the roots and in the heap's objects, is moved as far as the run (SHVAL,
 ; through the collector's ROOTS, WALK and FIELDS, in the internal $Cxxx
@@ -2819,6 +3158,9 @@ PENDGO:         stz     BPEND
                 sta     GF + 1
                 rts
 
+.endif
+
+.ifndef RAMBUILD
 ; The collector's hook (GCHOOK, defs.s): after a collection, mark the
 ; pages of the blocks that are live (if any may be), then HEAPLIM and
 ; VSFLR from them (SETLIM).  Keeps T0-T3, as COLLECT must.  Uses MP.
@@ -2886,6 +3228,82 @@ SETLIM:         ldx     HEAPNX + 1
                 stx     VSFLR
                 rts
 
+.else
+; (RAMBUILD: the heap is aux memory and the blocks main memory, so they
+; never meet, and HEAPLIM and VSFLR stay as COLDOS set them.  A file's
+; buffer is 4 pages of main memory, its pages $40 in USED.)
+; The collector's hook (GCHOOK, through MHOOK): after a collection, mark
+; the pages of the blocks that are live as 1 in USED (those given up
+; become 0, and FREED nonzero), and see which open files' handles are
+; live (HADDRH, by reference number): the others are closed (but the
+; one-shot file's, which CLOSE1 closes), and their buffers freed.  A
+; file ProDOS can't close (a disk taken out) stays open, to be closed at
+; a later collection, or by os.quit.  MANY is 0 once a walk has found no
+; block and no file is open: then the heap isn't walked.
+MEMHOOK:        lda     MANY
+                bne     @walk
+                rts
+@walk:          stz     MANY
+                ldx     #0              ; a block's pages: $80
+@clear:         lda     USED,x
+                cmp     #1
+                bne     @c1
+                lda     #$80
+                sta     USED,x
+@c1:            inx
+                cpx     #NPAGES
+                bne     @clear
+                ldx     #8              ; no handle seen
+@unseen:        stz     HADDRH,x
+                dex
+                bne     @unseen
+                jsr     MPFIRST         ; walk the heap, from HEAPLO
+@loop:          bcs     @walked         ; (at the end)
+                ldy     #0
+                LDAMP
+                cmp     #TG_MEM
+                bne     @next
+                ldy     #1              ; a handle (8 bytes)?
+                LDAMP
+                cmp     #HSIZE
+                bne     @block
+                ldy     #HDRLEN + 4     ; its file, if it is open
+                LDAMP
+                tax
+                lda     #1
+                sta     HADDRH,x        ; (X 0, closed: harmless)
+                bra     @next
+@block:         jsr     MARKMP
+@next:          jsr     MPNEXT
+                bra     @loop
+@walked:        ldx     #0              ; pages still $80: no block's now
+@page:          lda     USED,x
+                bpl     @p1
+                sta     FREED           ; (nonzero)
+                stz     USED,x
+@p1:            inx
+                cpx     #NPAGES
+                bne     @page
+                ldx     #8              ; the open files
+@file:          lda     HADDRL,x
+                beq     @fnext          ; (none)
+                lda     #1
+                sta     MANY
+                lda     HADDRH,x
+                bne     @fnext          ; (its handle is kept)
+                cpx     ONEREF
+                beq     @fnext
+                stx     GCLOSEP + 1
+                phx
+                MLICALL M_CLOSE, GCLOSEP
+                plx
+                bcs     @fnext          ; (still open)
+                jsr     HFREE
+@fnext:         dex
+                bne     @file
+SETLIM:         rts
+.endif
+
 ; Mark the pages of the block object at MP as used, and MANY.  (A file
 ; handle's object has none: its start and length are 0.)
 MARKMP:         ldx     #6              ; (MEMHOOK's RS, RL)
@@ -2899,7 +3317,7 @@ MARKMP:         ldx     #6              ; (MEMHOOK's RS, RL)
 
 ; RS + X, RL + X = the start and length in the block object at MP.
 MEMCP:          ldy     #HDRLEN
-@copy:          lda     (MP),y
+@copy:          LDAMP  
                 sta     RS,x
                 inx
                 iny
@@ -2921,7 +3339,7 @@ MEMR0:          lda     R0
                 ldx     #0
                 jsr     MEMCP
                 ldy     #1              ; a handle?
-                lda     (MP),y
+                LDAMP  
                 cmp     #8
                 clc
 @rts:           rts
@@ -2943,6 +3361,49 @@ SARGINT:        jsr     GETARG
                 rts
 MTYPE:          jmp     TYPERR
 
+; The string methods (s.indexOf, and METHTAB2's, through METHX).
+; (RAMBUILD: in MIRROR, and run with aux memory in, as the language's
+; own code is, MCALL running a handler from MIRLO up there: so the
+; language's routines by their own names, L_, and a copy of SARGINT.)
+        MIRROR_ON
+.ifdef RAMBUILD
+.scope  STRM
+GETARG0 = L_GETARG0
+GETARG  = L_GETARG
+VIEW    = L_VIEW
+STRCMP  = L_STRCMP
+GETCH   = L_GETCH
+MINUS1  = L_MINUS1
+RETIDX  = L_RETIDX
+TYPERR  = L_TYPERR
+DMFIND  = L_DMFIND
+NOMETH  = L_NOMETH
+MKSTR   = L_MKSTR
+VIEWR0  = L_VIEWR0
+VIEWR1B = L_VIEWR1B
+FCERR   = L_FCERR
+LONGERR = L_LONGERR
+NEWSTR  = L_NEWSTR
+SETR0   = L_SETR0
+IVTOR0  = L_IVTOR0
+STRARG  = L_STRARG
+CONCAT  = L_CONCAT
+NEWLIST = L_NEWLIST
+PUSH    = L_PUSH
+POP     = L_POP
+ADDLIST = L_ADDLIST
+R0TOR2  = L_R0TOR2
+PEEK    = L_PEEK
+ARGR0   = L_ARGR0
+ISINT   = L_ISINT
+SARGINT0:       lda     #0
+SARGINT:        jsr     GETARG
+                lda     R1
+                jsr     ISINT
+                bcs     MTYPE
+                rts
+MTYPE:          jmp     TYPERR
+.endif
 ; s.indexOf(t), through SIDXHK (defs.s; the ROM's METHTAB names it):
 ; where t first appears in s, or -1.  A type error if t
 ; isn't a string.  At each position of s (the view SA), the next SBL
@@ -2996,9 +3457,10 @@ SFIND:          stz     IDX
 ; Methods METHTAB (lists.s) hasn't, through METHHK (defs.s): looked for
 ; in METHTAB2, as METHTAB is (DMFIND, with COL still the receiver's
 ; column).  PTR1 is at the end of the table searched: METHTAB's, in the
-; ROM, the first time; METHTAB2's, below it, the second: no method.
+; language, $C000 up, the first time; METHTAB2's, below it, the second:
+; no method.  (Not by METHTAB2's own page, which its end may be past.)
 METHX:          lda     PTR1 + 1
-                cmp     #>METHTAB2 + 1
+                cmp     #$C0
                 bcc     @no
                 lda     #<METHTAB2
                 ldx     #>METHTAB2
@@ -3330,6 +3792,13 @@ SSPLIT:         jsr     GETARG0         ; t, which must be a string
                 jmp     VIEWR1B
 SPLITP:         .word   0
 
+.ifdef RAMBUILD
+.endscope
+SINDEXOF        = STRM::SINDEXOF
+METHX           = STRM::METHX
+.endif
+        MIRROR_OFF
+
 ; hw.button(n): true while button n (0 to 2) is down, false if not: bit
 ; 7 of $C061 + n (PEEK(-16287) and on).  On a //e, button 0 is also the
 ; Open-Apple key and button 1 the Solid-Apple; on a //c, Open-Apple and
@@ -3355,7 +3824,7 @@ PRMEM:          jsr     MEMR0
                 jsr     STROUT
                 ldx     #0              ; (its reference number, or 0)
                 ldy     #HDRLEN + 4
-                lda     (MP),y
+                LDAMP  
                 bne     @num
                 lda     #<CLOSEDMSG
                 ldy     #>CLOSEDMSG
@@ -3374,9 +3843,11 @@ PRMEM:          jsr     MEMR0
 @num:           jsr     PRNUM
 @end:           lda     #'>'
                 jmp     PRCH
+        MIRROR_ON                       ; (STROUT reads them)
 BYTESAT:        .byte   " bytes at ", 0
 FILEMSG:        .byte   "<file ", 0
 CLOSEDMSG:      .byte   "closed", 0
+        MIRROR_OFF
 
 ; Print A (low), X (high), 0-65535, in decimal.
 PRNUM:          stz     IV              ; IV = it as an integer value (tag
@@ -3429,12 +3900,15 @@ READN:          sta     RWCNT           ; RWCNT and CNT = the length
 @heap:          jsr     NEWSTR          ; more: straight into a new string
                                         ; (PTR1: the object, PTR2: where
                                         ; its CNT characters go)
-                lda     (PTR1)          ; R0 = it, with the tag its header
+                LDAPTR1         ; R0 = it, with the tag its header
                 jsr     SETR0           ; has (a long or short string)
                 lda     PTR2
                 sta     RWBUF
                 lda     PTR2 + 1
                 sta     RWBUF + 1
+.ifdef RAMBUILD
+                sta     RWAUX           ; (in the heap: nonzero)
+.endif
                 jmp     READBUF
 
 ; Close the one-shot file, if one is open, then argument 0, a string, as a ProDOS pathname in
@@ -3459,7 +3933,7 @@ GETPATHA:       pha
                 tay
 @char:          dey                     ; (from the last: Y is 64 or less)
                 bmi     @ok
-                lda     (SA),y
+                LDASA  
                 and     #$7F
                 cmp     #'a'
                 bcc     @put
@@ -3497,6 +3971,9 @@ ARGBYTES:       jsr     ARGR0
                 sta     RS,x
                 dex
                 bpl     @rs
+.ifdef RAMBUILD
+                dec     RWAUX           ; (in the heap: nonzero)
+.endif
 ARG1RTS:        rts
                 .assert SBL = SB + 2, error, "SB"
 
@@ -3551,11 +4028,35 @@ OPENF:          jsr     HMAKE           ; (R0 = the handle)
 @rts:           rts
 
 ; R0 = a string of the Y characters at A (low), X (MKSTR).
+.ifdef RAMBUILD
+; (RAMBUILD: the language makes strings from aux memory, so the bytes go
+; to aux memory's IN first; INSTR, the same from main memory's IN.)
+YSTR:           sta     HP
+                stx     HP + 1
+                tya
+                bra     TOIN
+INSTR:          ldx     #<IN
+                stx     HP
+                ldx     #>IN
+                stx     HP + 1
+TOIN:           pha
+                tay
+                beq     @make
+                lda     #<IN
+                sta     RP
+                lda     #>IN
+                sta     RP + 1
+                ldx     #$40            ; (to aux memory)
+                jsr     XCOPY
+@make:          pla
+                jmp     AINSTR          ; R0 = the A characters of IN
+.else
 YSTR:           sta     SA
                 stx     SA + 1
                 sty     SAL
                 stz     SAL + 1
                 jmp     MKSTR
+.endif
 
 ; RWBUF = IN (INBUF), and RWCNT = X (low), Y (SETRW): for READBUF or
 ; WRITEBUF.
@@ -3568,13 +4069,173 @@ INBUF:          stz     RWBUF           ; (<IN is 0)
 
 ; Read RWCNT bytes of the open file to RWBUF.  C set, with ProDOS error
 ; A, if it can't (at the file's end too).
-READBUF:        MLICALL M_READ, RWP
+READBUF:
+.ifdef RAMBUILD
+                lda     RWAUX
+                bne     AUXREAD
+.endif
+                MLICALL M_READ, RWP
                 rts
+.ifdef RAMBUILD
+; (RAMBUILD: with RWAUX nonzero, RWBUF is in the heap, aux memory, where
+; ProDOS can't reach: the bytes go through main memory's BOUNCE, up to
+; BOUNCEL at a time.  A read that gives fewer than it asked for ends there.
+; RWDONE is the total.  RWAUX is 0 after, as after CLOSE1.)
+AUXREAD:        jsr     RWSTART
+@loop:          jsr     RWCHUNK
+                beq     RWEND
+                MLICALL M_READ, RWP
+                bcs     RWERR
+                lda     RWDONE          ; nothing read: the end
+                ora     RWDONE + 1
+                beq     RWEND
+                lda     #<BOUNCE        ; to the heap
+                sta     HP
+                lda     #>BOUNCE
+                sta     HP + 1
+                lda     RWPOS
+                sta     RP
+                lda     RWPOS + 1
+                sta     RP + 1
+                lda     RWDONE
+                ldy     RWDONE + 1
+                ldx     #$40
+                jsr     COPYN
+                lda     RWDONE          ; all it asked for?
+                cmp     RWCNT
+                lda     RWDONE + 1
+                sbc     RWCNT + 1
+                php
+                jsr     RWNEXT
+                plp
+                bcs     @loop
+                bra     RWEND
+AUXWRITE:       jsr     RWSTART
+@loop:          jsr     RWCHUNK
+                beq     RWEND
+                lda     RWPOS           ; from the heap
+                sta     HP
+                lda     RWPOS + 1
+                sta     HP + 1
+                lda     #<BOUNCE
+                sta     RP
+                lda     #>BOUNCE
+                sta     RP + 1
+                lda     RWCNT
+                ldy     RWCNT + 1
+                ldx     #$80
+                jsr     COPYN
+                MLICALL M_WRITE, RWP
+                bcs     RWERR
+                jsr     RWNEXT
+                bra     @loop
+RWEND:          lda     RWTOT           ; RWDONE = the total
+                sta     RWDONE
+                lda     RWTOT + 1
+                sta     RWDONE + 1
+                clc
+RWERR:          stz     RWAUX
+                rts
+; RWPOS = RWBUF, RWLEFT = RWCNT, RWTOT = 0, RWBUF = BOUNCE.
+RWSTART:        ldx     #1
+@copy:          lda     RWBUF,x
+                sta     RWPOS,x
+                lda     RWCNT,x
+                sta     RWLEFT,x
+                stz     RWTOT,x
+                dex
+                bpl     @copy
+                stz     RWBUF           ; (<BOUNCE is 0)
+                lda     #>BOUNCE
+                sta     RWBUF + 1
+                rts
+; RWCNT = what is left, but at most BOUNCEL; Z set if nothing is.
+RWCHUNK:        lda     RWLEFT
+                cmp     #<BOUNCEL
+                lda     RWLEFT + 1
+                sbc     #>BOUNCEL
+                bcc     @left
+                stz     RWCNT           ; (<BOUNCEL is 0)
+                lda     #>BOUNCEL
+                sta     RWCNT + 1       ; (Z clear)
+                rts
+@left:          lda     RWLEFT + 1
+                sta     RWCNT + 1
+                lda     RWLEFT
+                sta     RWCNT
+                ora     RWCNT + 1
+                rts
+; Copy A (low), Y bytes from (HP) to (RP), X as for XCOPY.  HP and RP
+; move on.
+COPYN:          sta     T0
+                sty     T1
+@page:          lda     T1
+                beq     @last
+                ldy     #0              ; (256)
+                jsr     XCOPY           ; (keeps X)
+                inc     HP + 1
+                inc     RP + 1
+                dec     T1
+                bra     @page
+@last:          ldy     T0
+                beq     @rts
+                jmp     XCOPY
+@rts:           rts
+; RWDONE bytes moved: on that far.
+RWNEXT:         ldx     #0
+                jsr     @add            ; RWPOS
+                ldx     #RWTOT - RWPOS
+                jsr     @add            ; RWTOT
+                sec                     ; RWLEFT
+                lda     RWLEFT
+                sbc     RWDONE
+                sta     RWLEFT
+                lda     RWLEFT + 1
+                sbc     RWDONE + 1
+                sta     RWLEFT + 1
+                rts
+@add:           clc
+                lda     RWPOS,x
+                adc     RWDONE
+                sta     RWPOS,x
+                lda     RWPOS + 1,x
+                adc     RWDONE + 1
+                sta     RWPOS + 1,x
+                rts
+RWPOS:          .word   0               ; where in the heap
+RWTOT:          .word   0               ; how many moved so far
+RWLEFT:         .word   0               ; and how many are left
+RWAUX:          .byte   0               ; nonzero: RWBUF is in the heap
+.endif
 
 ; Write RWCNT bytes from RWBUF to the open file.  C set, with ProDOS
 ; error A, if it can't.
-WRITEBUF:       MLICALL M_WRITE, RWP
+WRITEBUF:
+.ifdef RAMBUILD
+                lda     RWAUX
+                beq     @main
+                jmp     AUXWRITE
+@main:
+.endif
+.ifdef RAMBUILD
+                lda     RWBUF + 1       ; a 1- or 2-character string, in
+                bne     @write          ; the value itself (R0), is in
+                ldx     RWBUF           ; aux zero page in the RAM build,
+                lda     0,x             ; where ProDOS can't see it: copy
+                sta     ZPCOPY          ; it to main memory
+                lda     1,x
+                sta     ZPCOPY + 1
+                lda     #<ZPCOPY
+                sta     RWBUF
+                lda     #>ZPCOPY
+                sta     RWBUF + 1
+@write:
+.endif
+                MLICALL M_WRITE, RWP
                 rts
+.ifdef RAMBUILD
+ZPCOPY:         .word   0
+.endif
 
 ; Close the one-shot file, if one is open (OKEND: and os.error() is 0,
 ; as after a success).  Handles' files stay open.  Its handle is no
@@ -3582,14 +4243,22 @@ WRITEBUF:       MLICALL M_WRITE, RWP
 ; handle stays in HADDR, as a dropped one does, for the collector to
 ; close (PLACE); otherwise it is forgotten.
 OKEND:          stz     OSERR
-CLOSE1:         ldx     ONEREF
+CLOSE1:
+.ifdef RAMBUILD
+                stz     RWAUX           ; (and RWBUF isn't the heap's)
+.endif
+                ldx     ONEREF
                 beq     @rts
                 MLICALL M_CLOSE, CLOSEP
                 ldx     ONEREF          ; (no longer the one-shot file,
                 stz     ONEREF          ; either way)
                 bcs     @rts
+.ifdef RAMBUILD
+                jsr     HFREE           ; (and its buffer)
+.else
                 stz     HADDRL,x
                 stz     HADDRH,x
+.endif
 @rts:           rts
 
 ; os.save's output routine (CSW): A, into IN, and the file when that is
@@ -3597,6 +4266,8 @@ CLOSE1:         ldx     ONEREF
 ; OCOL, the row's length so far, is the ROM's CAPCOL, as to.str's: the
 ; ROM's printer breaks the rows by it, as it does to.str's (ROWROOM,
 ; edit.s), so that to.val can read them back.  OUTRST sets it back to 0.
+; (RAMBUILD: CAPCOL is in aux memory, and this runs with main memory in:
+; OCOL is main memory's count, which it copies to CAPCOL.)
 SAVOUT:         pha
                 phx
                 phy
@@ -3606,6 +4277,12 @@ SAVOUT:         pha
                 stz     OCOL            ; a Return: a new row
                 dec     OCOL            ; (which the INC makes 0)
 @col:           inc     OCOL
+.ifdef RAMBUILD
+                ldx     OCOL            ; (the language's own: aux
+                sta     RAMWRTON        ; memory's)
+                stx     CAPCOL
+                sta     RAMWRTOFF
+.endif
                 ldx     WPOS            ; the character into IN
                 sta     IN,x
                 inx
@@ -3642,7 +4319,13 @@ LOWV    = $1110
 OSERR   = LOWV + 0                      ; the last error (os.error)
 OBASE   = LOWV + 1                      ; the fallback's argument (FAIL)
 WPOS    = LOWV + 2                      ; os.save: bytes in IN,
+.ifdef RAMBUILD
+OCOL    = LOWV + 3                      ; (the row's length so far, and
+                                        ; the ROM's CAPCOL, in aux memory,
+                                        ; with it: SAVOUT)
+.else
 OCOL    = CAPCOL                        ; (the row's length so far: the
+.endif
                                         ; ROM's, which breaks rows by it)
 ELEN    = LOWV + 6                      ; os.cat: a directory's entry
 EPB     = LOWV + 7                      ; length and entries per block,
@@ -3687,12 +4370,19 @@ SPP     = LOWV + 76                     ; goes, where this one goes, its
 SPS     = LOWV + 78                     ; size, the page of its end + 2,
 SPE     = LOWV + 80
 SHO     = LOWV + 81                     ; and how far it moves
+CPAUX   = LOWV + 4                      ; (RAMBUILD) os.copy: src in aux
 CPB     = LOWV + 63                     ; os.copy: b's part's start
 CPBL    = LOWV + 65                     ; and length
-LOWLEN  = 83                            ; (LOWV + 3, 4, 24, 56, 58, 61, 72
-                                        ; and 73 are free)
+LOWLEN  = 83                            ; (LOWV + 3 (RAMBUILD: OCOL), 4 (CPAUX), 24, 56, 58,
+                                        ; 61, 72 and 73 are free)
                 .assert LOWV + LOWLEN <= DSLOT, error, "LOWV"
 NPAGES          = >RUN                  ; (no block is at RUN or above)
+BLKLO           = $2000                 ; (RAMBUILD) the lowest block's
+BOUNCE          = $1400                 ; (RAMBUILD) main memory for the
+BOUNCEL         = $0C00                 ; heap's bytes on their way to or
+                                        ; from ProDOS, and gr's string
+                                        ; shapes (up to $1FFF, below the
+                                        ; blocks)
 USED:           .res    NPAGES          ; nonzero: page X is a block's
 
 ; The MLI calls' parameter lists, each starting with its number of
@@ -3745,6 +4435,70 @@ INFOAUX:        .word   0               ; aux type,
                 .word   0, 0, 0, 0      ; and dates and times
 PATHP:          .byte   1               ; DESTROY, SET_ and GET_PREFIX
                 .word   PATH
+.ifdef RAMBUILD
+; os.quit's end in the RAM build: put back what the loader took
+; (ramload.s): main memory's zero page, stack and language card,
+; ProDOS's in all; Reset; and /RAM, whose aux memory was the language's,
+; so it is formatted afresh, as the ProDOS Technical Reference Manual
+; says.  Then QUIT.  (In MIRROR, for room: it runs from main memory's
+; copy, which is in.)
+        MIRROR_ON
+RAMQUIT:        sta     ALTZPOFF        ; ProDOS's zero page and stack
+                ldx     MAINSP
+                txs
+                ldx     #2              ; Reset
+@soft:          lda     SOFTSV,x
+                sta     SOFTEV,x
+                dex
+                bpl     @soft
+                lda     RAMVEC + 1      ; /RAM's driver, if it had one
+                beq     @quit
+                sta     RAMDEV + 1
+                lda     RAMVEC
+                sta     RAMDEV
+                lda     RAMUNIT         ; and its place in the device
+                beq     @quit           ; list, if it had one
+                ldx     #3              ; its own part in aux memory, as
+@arg:           lda     @args,x         ; the loader kept it (RAMCHK):
+                sta     A1L,x           ; RAMSAVE's 512 bytes (A1L, A2L)
+                dex                     ; to $0200 (A4L)
+                bpl     @arg
+                stz     A4L
+                lda     #2
+                sta     A4L + 1
+                sec                     ; (to aux memory)
+                jsr     AUXMOVE
+                lda     RAMUNIT
+                inc     DEVCNT
+                ldx     DEVCNT
+                sta     DEVLST,x
+                and     #$F0            ; then FORMAT, to the driver, with
+                sta     $43             ; the language card's RAM in for
+                lda     #3              ; reading and writing, as ProDOS
+                sta     $42             ; calls it (the buffer: BOUNCE,
+                lda     #<BOUNCE        ; free now)
+                sta     $44
+                lda     #>BOUNCE
+                sta     $45
+                lda     LCRWRAM
+                lda     LCRWRAM
+                jsr     @drv
+                bit     ROMIN
+@quit:          jsr     $BF00           ; (ProDOS itself, not MLIX)
+                .byte   M_QUIT
+                .word   QUITP
+@drv:           jmp     (RAMDEV)
+@args:          .word   RAMSAVE, RAMSAVE + $1FF
+
+; What RAMGO (ramload.s) took, for os.quit to put back: /RAM's driver
+; (0 if none) and its entry in ProDOS's device list (0 if none), and
+; the Reset vector and its check byte.
+RAMVEC:         .word   0
+RAMUNIT:        .byte   0
+SOFTSV:         .res    3
+        MIRROR_OFF
+.endif
+
 QUITP:          .byte   4, 0            ; QUIT: the standard quit,
                 .word   0               ; with nothing else
                 .byte   0

@@ -16,7 +16,7 @@ ROM   := $(BUILD)/eden.rom
 CD    := $(BUILD)/mame/apple2ee/342-0304-a.e10
 EF    := $(BUILD)/mame/apple2ee/342-0303-a.e8
 
-.PHONY: all rom disk clean run run-nodisk rundisk test
+.PHONY: all rom disk ram runram testram testramc testramgs clean run run-nodisk rundisk test
 
 all: rom disk
 
@@ -87,6 +87,61 @@ $(DISK): $(SYS) tools/prodos.py $(DISKTXT) $(DISKBIN) $(PRODOS)
 	    $(foreach f,$(DISKBIN),--add $(shell echo $(basename $(notdir $(f))) | tr a-z A-Z)=$(f),06,0000)
 
 disk: $(DISK)
+
+# The RAM build (make ram): the whole language in the aux language card,
+# for a stock Enhanced //e or //c with 128K, loaded by its own EDEN.SYSTEM.
+# The language runs with aux memory switched in, its heap, data and value
+# stack there, and EDEN.SYSTEM in main memory, with memory blocks and
+# file buffers (ram.cfg, systemram.cfg, src/lang/ramio.s,
+# src/system/auxcalls.s, src/system/ramload.s).  The same sources,
+# assembled with RAMBUILD, into build/ram; make testram runs the tests on
+# it.
+RAMB := $(BUILD)/ram
+
+$(RAMB)/eden.o: src/lang/*.s src/include/*.inc
+	@mkdir -p $(RAMB)
+	$(CA65) $(CAFLAGS) -D RAMBUILD -I src/include -I src/lang -l $(RAMB)/eden.lst -o $@ src/lang/lang.s
+
+$(RAMB)/part.lce: $(RAMB)/eden.o ram.cfg
+	rm -f $(RAMB)/part.*
+	$(LD65) -C ram.cfg -o $(RAMB)/part -m $(RAMB)/eden.map -Ln $(RAMB)/eden.lbl $(RAMB)/eden.o
+
+$(RAMB)/rom.inc: $(RAMB)/part.lce tools/romsyms.py src/lang/zp.s src/lang/defs.s
+	$(PYTHON) tools/romsyms.py --prefix L_ $(RAMB)/eden.lbl $@ src/lang/zp.s src/lang/defs.s
+
+$(RAMB)/system.o: src/system/*.s src/lang/zp.s src/lang/defs.s $(RAMB)/rom.inc $(RAMB)/part.lce
+	$(CA65) $(CAFLAGS) -D RAMBUILD -I src/include -I src/lang -I $(RAMB) --bin-include-dir $(RAMB) -l $(RAMB)/system.lst -o $@ src/system/system.s
+
+$(RAMB)/eden.system: $(RAMB)/system.o systemram.cfg
+	$(LD65) -C systemram.cfg -o $@ -m $(RAMB)/system.map $<
+
+$(RAMB)/eden.po: $(RAMB)/eden.system tools/prodos.py $(DISKTXT) $(DISKBIN) $(PRODOS)
+	$(PYTHON) tools/prodos.py new $@ EDEN --boot $(PRODOS) --copy PRODOS --add EDEN.SYSTEM=$(RAMB)/eden.system,FF,2000 \
+	    $(foreach f,$(DISKTXT),--add $(shell echo $(notdir $(f)) | tr a-z A-Z)=$(f),04) \
+	    $(foreach f,$(DISKBIN),--add $(shell echo $(basename $(notdir $(f))) | tr a-z A-Z)=$(f),06,0000)
+
+ram: $(RAMB)/eden.po
+
+# The tests on the RAM build: the language's tests, and the disk's, on
+# the stock Enhanced //e.
+testram: ram
+	EDEN_TESTROMS=roms/stock EDEN_TESTDISK=$(RAMB)/eden.po EDEN_TESTBOOT=14 \
+	    EDEN_TESTRAM=1 scripts/testlang.sh
+
+# The same on a //c (MAME's apple2c, whose ROMs go in roms/apple2c).
+testramc: ram
+	EDEN_MACHINE=apple2c $(MAKE) testram
+
+# And on a IIgs (MAME's apple2gs, ROM 3, whose ROMs go in roms/apple2gs),
+# which takes longer to boot.
+testramgs: ram
+	EDEN_MACHINE=apple2gs EDEN_TESTROMS=roms/stock EDEN_TESTDISK=$(RAMB)/eden.po \
+	    EDEN_TESTBOOT=30 EDEN_TESTRAM=1 scripts/testlang.sh
+
+# The RAM build's disk on a stock Enhanced //e (MAME with only the stock
+# ROMs).
+runram: ram
+	EDEN_MAMEDIR=roms/stock scripts/mame.sh -flop1 $(RAMB)/eden.po
 
 run: rom
 	scripts/mame.sh

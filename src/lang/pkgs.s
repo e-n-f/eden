@@ -174,8 +174,30 @@ TKRTS:          rts                     ; (MSQRT's too)
 ; line into IN, with X its length; STRIP ends it with a zero and clears
 ; the characters' top bits.
 CINPUT:         jsr     GETLN1
+.ifdef RAMBUILD
+                jsr     INMAIN          ; (GETLN1's IN is main memory's)
+.endif
                 jsr     STRIP
                 txa                     ; (X: the length)
+.ifdef RAMBUILD
+; IN = main memory's IN (the language runs with aux memory in; this code
+; is in the language card, which RAMRD doesn't change).  Keeps A and X.
+        .pushseg
+        .segment "LANGM3"
+INMAIN:         pha
+                phx
+                ldx     #0
+@c:             sta     RAMRDOFF
+                lda     IN,x
+                sta     RAMRDON
+                sta     IN,x
+                inx
+                bne     @c
+                plx
+                pla
+                rts
+        .popseg
+.endif
 ; R0 = a string of the first A characters of IN.  (IN is $0200, a page
 ; start.)  MKSTR copies them to the heap, or inline.
 INSTR:          sta     SAL
@@ -417,6 +439,10 @@ SETCSW:         ldy     CSW
                 sty     SAVCSW
                 ldy     CSW + 1
                 sty     SAVCSW + 1
+.ifdef RAMBUILD
+                jsr     CSWWRAP         ; (what CSW points at for it:
+                                        ; ramio.s)
+.endif
                 sta     CSW
                 stx     CSW + 1
                 rts
@@ -444,6 +470,17 @@ OUTRST:         stz     CAPCOL          ; (no row is being captured)
                 sta     CSW
                 stz     SAVCSW + 1
 @rts:           rts
+
+.ifdef RAMBUILD
+; SETVID: output to the screen, as the Monitor's SETVID does, but with
+; CSW at SCREEN (ramio.s), which works with either the ROM or the
+; language in.  Keeps X and Y.
+SETVID:         lda     #<SCREEN
+                sta     CSW
+                lda     #>SCREEN
+                sta     CSW + 1
+                rts
+.endif
 
         .pushseg
         .segment "LANG"                 ; (for room)
@@ -594,13 +631,31 @@ STRR0:          jsr     R0STR
 ; code in RAM, which may call ProDOS, whose drivers need the slots'
 ; ROMs.)  ERROR switches the internal ROM out too.  DOMCALL (lists.s)
 ; calls this.
+.ifdef RAMBUILD
+; (RAMBUILD: a handler from $0400 up to MIRLO is EDEN.SYSTEM's, in main
+; memory: it runs with main memory switched in, ramio.s.  One in MIRROR
+; (MIRLO up: the string methods) runs with aux memory in, as the
+; language's own do.  Page 3's,
+; SIDXHK, goes to EDEN.SYSTEM's code in both memories.)
+MCALL:          lda     MH + 1
+                cmp     #>MIRLO
+                bcs     MHJMP           ; (the language's own, or MIRROR's)
+                cmp     #>SIDXHK + 1
+                bcc     MHJMP           ; (page 3: SIDXHK)
+                jsr     TOMAIN
+                jsr     MHJMP
+                jmp     TOAUX
+.else
 MCALL:          lda     MH + 1
                 and     #$F0
                 cmp     #$C0
                 bne     MHJMP
+.endif
 ; Call the routine at MH with the internal $Cxxx ROM switched in (and
 ; out again after, if it wasn't in before).  (COLLECT, value.s, too.)
-CXCALL:         lda     RDCXROM
+CXCALL:
+.ifndef RAMBUILD
+                lda     RDCXROM
                 pha
                 sta     SETCXROM
                 jsr     MHJMP
@@ -608,7 +663,14 @@ CXCALL:         lda     RDCXROM
                 bmi     MCRTS
                 sta     CLRCXROM
 MCRTS:          rts                     ; (STRR0's too)
-MHJMP:          jmp     (MH)
+.endif                                  ; (RAMBUILD: no $Cxxx ROM of
+MHJMP:          jmp     (MH)            ; ours to switch in)
+.ifdef RAMBUILD
+; COUT: print A through CSW, as the Monitor's COUT does.  (The Monitor's
+; is in the ROM, and CSW is reachable from either: ramio.s.)
+COUT:           jmp     (CSW)
+MCRTS:          rts                     ; (STRR0's)
+.endif
 
 ; ---------------------------------------------------------------------------
 ; hw
@@ -617,7 +679,12 @@ MHJMP:          jmp     (MH)
 ; 16 bits unsigned, so -1 is $FFFF; it is in R1 + 1, a pointer in zero
 ; page.)
 HPEEK:          jsr     ARGINT0
+.ifdef RAMBUILD
+                jsr     ROMPEEK         ; (the ROM's $D000-$FFFF, not the
+                                        ; language: ramio.s)
+.else
                 lda     (R1 + 1)
+.endif
 BYTER0:         ldx     #0              ; R0 = the byte A
                 jmp     SETINT
 
@@ -629,7 +696,13 @@ HPOKE:          lda     #1              ; the byte
                 pha
                 jsr     ARGINT0         ; R1 = the address
                 pla
+.ifdef RAMBUILD
+                sta     RAMWRTOFF       ; (main memory: ramio.s)
                 sta     (R1 + 1)
+                sta     RAMWRTON
+.else
+                sta     (R1 + 1)
+.endif
                 bra     HNULL           ; (HCALL's JMP ENULL)
 
         .pushseg
@@ -650,7 +723,11 @@ HPDL:           ldx     #4
 ; (HCGO jumps through the address in R1 + 1, so the machine code's RTS
 ; comes back after the JSR HCGO.)
 HCALL:          jsr     ARGINT0
+.ifdef RAMBUILD
+                jsr     ROMCALL         ; (with the ROM in, as under
+.else                                   ; Applesoft: ramio.s)
                 jsr     HCGO            ; (in the Monitor's block, for room)
+.endif
 HNULL:          jmp     ENULL           ; (gr's too: lores.s)
 
 ; con.write(a, b, …): strings as they are, anything else as the prompt

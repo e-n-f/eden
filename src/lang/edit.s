@@ -52,14 +52,8 @@ BASL    = $28                           ; the Monitor's pointer to the
 BASH    = $29                           ; cursor's row in screen memory
 BAS2L   = $2A                           ; (a second row pointer, the
 BAS2H   = $2B                           ; Monitor's, for scrolling)
-BASCALC = $FBC1                         ; BASL for row A
-VTAB    = $FC22                         ; BASL for row CV
-SCROLL  = $FC70                         ; scroll the screen up a row
-CLREOP  = $FC42                         ; clear to the end of the screen
-BELL    = $FF3A
 PCL     = $3A                           ; the Monitor's PC (for INSDS1)
 PCH     = $3B
-PRYX2   = $FD96                         ; a Return, then Y X in hex, '-'
 
 ; A branch to another segment (the segments here are next to each other
 ; in the ROM, but ca65 can't tell): the opcode, then the offset, which the
@@ -77,6 +71,86 @@ XBEQ    = $F0                           ; the branch opcodes, for XB
 XBNE    = $D0
 XBCC    = $90
 XBCS    = $B0
+; A row's memory, from here: the screen's, or an entry's row kept off
+; the screen, in the heap's free memory (EADDR).  SLDA keeps the flags
+; LDA gives, and SSTA keeps them all.  (RAMBUILD: the screen is main
+; memory's, while the language runs with aux memory in, and the heap is
+; aux memory's: SRDBASL and the others switch main memory in for the
+; screen, $0400-$07FF, only.  This code is in the language card, which
+; RAMRD and RAMWRT don't change.)
+.macro  SLDA    ptr
+.ifdef RAMBUILD
+                jsr     .ident(.concat("SRD", .string(ptr)))
+.else
+                lda     (ptr),y
+.endif
+.endmacro
+.macro  SSTA    ptr
+.ifdef RAMBUILD
+                jsr     .ident(.concat("SWR", .string(ptr)))
+.else
+                sta     (ptr),y
+.endif
+.endmacro
+.ifdef RAMBUILD
+        .pushseg
+        .segment "LANG2"
+SRDBASL:        php
+                lda     BASH
+                cmp     #$08            ; (the screen: below $0800)
+                bcs     @aux
+                plp
+                sta     RAMRDOFF
+                lda     (BASL),y
+                sta     RAMRDON
+                rts
+@aux:           plp
+                lda     (BASL),y
+                rts
+SRDBAS2L:       php
+                lda     BAS2H
+                cmp     #$08
+                bcs     @aux
+                plp
+                sta     RAMRDOFF
+                lda     (BAS2L),y
+                sta     RAMRDON
+                rts
+@aux:           plp
+                lda     (BAS2L),y
+                rts
+SWRBASL:        php
+                pha
+                lda     BASH
+                cmp     #$08
+                bcs     @aux
+                pla
+                sta     RAMWRTOFF
+                sta     (BASL),y
+                sta     RAMWRTON
+                plp
+                rts
+@aux:           pla
+                sta     (BASL),y
+                plp
+                rts
+SWRBAS2L:       php
+                pha
+                lda     BAS2H
+                cmp     #$08
+                bcs     @aux
+                pla
+                sta     RAMWRTOFF
+                sta     (BAS2L),y
+                sta     RAMWRTON
+                plp
+                rts
+@aux:           pla
+                sta     (BAS2L),y
+                plp
+                rts
+        .popseg
+.endif
 XBRA    = $80
 
         .segment "LANGD1"
@@ -136,21 +210,21 @@ EKINS:          tax                     ; X: the character
                 lda     CH
                 cmp     #EMAXW
                 bcs     @full           ; (the cursor in column 39)
-                lda     (BASL),y
+                SLDA    BASL
                 cmp     #SP
                 beq     @r
 @full:          jmp     EWRAP           ; the row is full
 @r:             dey                     ; move columns Y = 37 down to CH
                 cpy     CH              ; right one
                 bcc     @put
-                lda     (BASL),y
+                SLDA    BASL   
                 iny
-                sta     (BASL),y
+                SSTA    BASL   
                 dey
                 bra     @r
 @put:           txa
                 iny                     ; (Y was CH - 1)
-                sta     (BASL),y
+                SSTA    BASL   
 ; Right arrow.
 ; (Up to column EMAXW, one after the last a character can be in.)
 EKRIGHT:        lda     CH
@@ -299,7 +373,7 @@ ENROW:          lda     ELS
                 jsr     ELASTNS         ; leave out the spaces at the end
                 lda     #0              ; (column Y goes to IN - 1 + Y)
 @c:             sta     IN,y            ; (the 0 first, at the end)
-                lda     (BASL),y
+                SLDA    BASL   
                 and     #$7F
                 dey
                 bpl     @c              ; (column 0, the '>' or '+', is
@@ -416,11 +490,15 @@ ENEWROW:        jsr     EROOM           ; (C set: no room for more rows)
 ECLR:           jsr     BASCALC
                 ldy     #EMAXW
                 lda     #SP
-@c:             sta     (BASL),y        ; columns 39 down to 1
+@c:             SSTA    BASL           ; columns 39 down to 1
                 dey
                 bne     @c
                 txa
+.ifdef RAMBUILD
+                SSTA    BASL            ; column 0 (Y is 0)
+.else
                 sta     (BASL)          ; column 0
+.endif
                 rts
 
 ; Before Return runs the entry (ERUNIT): if more than 20 of its rows are
@@ -541,7 +619,7 @@ EINDENT:        stz     ETMP
 @next:          plp
                 bcc     @row
                 ldy     EF              ; the text's first character: a
-                lda     (BASL),y        ; closing bracket?
+                SLDA    BASL           ; closing bracket?
                 and     #$7F
                 jsr     EBRK
                 cpx     #3              ; (C clear if so)
@@ -590,7 +668,12 @@ EPRE:           dec     CV              ; (it printed nothing: ERUNIT)
                 beq     EPREOK          ; starts with '+'
                 txa
                 jsr     BASCALC
+.ifdef RAMBUILD
+                ldy     #0
+                SLDA    BASL
+.else
                 lda     (BASL)
+.endif
                 cmp     #'+' | $80
                 bne     @bad
                 dex
@@ -676,7 +759,7 @@ ECTRLE:         lda     ELAST
                 lda     ENB             ; (none below the screen, which
                 bne     EBEEPX          ; a run doesn't read)
                 jsr     ELASTNS         ; (BASL: its row)
-@c:             lda     (BASL),y        ; (column 0, '>', if it's empty)
+@c:             SLDA    BASL           ; (column 0, '>', if it's empty)
                 and     #$7F
                 cmp     #'.'
                 beq     @ok
@@ -775,7 +858,7 @@ ECLOSE:         pha                     ; (the key)
                 bne     @ins            ; some text before it
                 dey
                 beq     @ins            ; column 1
-                sta     (BASL),y        ; over the space before the cursor
+                SSTA    BASL           ; over the space before the cursor
                 jmp     EREIND          ; (which leaves C set)
 @ins:           clc
                 rts
@@ -843,7 +926,7 @@ EWRAP:          phx                     ; (the key)
 ; Y = the last column of row BASL with a character, or 0 (with Z set).
 ; (Z is clear when one is found.)
 ELASTNS:        ldy     #EMAXW
-@l:             lda     (BASL),y
+@l:             SLDA    BASL   
                 cmp     #SP
                 bne     @rts
                 dey
@@ -860,7 +943,7 @@ ETEXT:          jsr     ELASTNS
 EFIRST1:        ldy     #1
 EFIRST:         cpy     ELEND
                 bcs     @rts
-                lda     (BASL),y
+                SLDA    BASL   
                 cmp     #SP
                 bne     @rts
                 iny
@@ -903,10 +986,10 @@ EMOVE:          lda     ER
                 jsr     @mv
                 iny
                 bra     @u
-@mv:            lda     (BASL),y        ; column Y
-                sta     (BAS2L),y
+@mv:            SLDA    BASL           ; column Y
+                SSTA    BAS2L   
                 lda     #SP
-                sta     (BASL),y
+                SSTA    BASL   
 @rts:           rts
 
 ; ---------------------------------------------------------------------------
@@ -1001,8 +1084,8 @@ EPUSH:          jsr     BASCALC
                 bcs     ECHKR
                 inc     ENA,x
                 ldy     #EMAXW          ; BASL to BAS2 (C stays clear)
-@c:             lda     (BASL),y
-                sta     (BAS2L),y
+@c:             SLDA    BASL   
+                SSTA    BAS2L   
                 dey
                 bpl     @c
                 rts
@@ -1104,8 +1187,8 @@ ECPROWB:        jsr     BASCALC         ; BASL = row X
 ; Copy the 40 bytes at BAS2 to BASL.  (EPUSH has its own copy the other
 ; way.)
 ECOPY:          ldy     #EMAXW
-@c:             lda     (BAS2L),y
-                sta     (BASL),y
+@c:             SLDA    BAS2L   
+                SSTA    BASL   
                 dey
                 bpl     @c
                 rts

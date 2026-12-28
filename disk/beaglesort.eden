@@ -1,7 +1,7 @@
 {
   "class": {
     "words": (sorter) => {
-      return [for (26) [for (math.rnd(5) + 5) to.chr(math.rnd(26) + 65)].join()]
+      return [for (50) [for (math.rnd(5) + 5) to.chr(math.rnd(26) + 65)].join()]
     },
     "sort": (sorter) => {
       let as = sorter.words()
@@ -21,18 +21,14 @@
         a[x] = e
       }
       for (let x in 0, n) {
-        y = a[b[x]]
-        for (;;) {
-          if (bs[y] == "") {
-            bs[y] = as[x]
-            break
-          } else if (bs[y] > as[x]) {
+        for (y = a[b[x]]; bs[y] != ""; y += 1) {
+          if (bs[y] > as[x]) {
             let ts = bs[y]
             bs[y] = as[x]
             as[x] = ts
           }
-          y += 1
         }
+        bs[y] = as[x]
       }
       con.print(bs)
     }

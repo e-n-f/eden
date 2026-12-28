@@ -77,7 +77,11 @@ LOPT:           sta     LONX
                 pla
                 rts
 
+.ifdef RAMBUILD
+        .segment "LANG2"                ; (the RAM build's LANG is fuller)
+.else
         .segment "LANG"                 ; (for room)
+.endif
 
 ; A line from the current block (LOX, LOY) to y = A, x = Y, which becomes
 ; the current block, each of its blocks plotted.  It is EDEN.SYSTEM's

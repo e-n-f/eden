@@ -56,12 +56,22 @@ COLD:           ldx     #PKGEND - PKGTABS - 1
 COLDOS:         cld
                 ldx     #$FF            ; an empty 6502 stack
                 txs
-                lda     #<WARM          ; Reset comes back to the prompt
+.ifdef RAMBUILD
+RESETTO         = RESETV                ; (ramio.s: the language card
+.else                                   ; first)
+RESETTO         = WARM
+.endif
+                lda     #<RESETTO       ; Reset comes back to the prompt
                 sta     SOFTEV
-                lda     #>WARM
+                lda     #>RESETTO
                 sta     SOFTEV + 1
+.ifdef RAMBUILD
+                eor     #$A5            ; (the check byte the Monitor wants
+                sta     PWREDUP         ; for a warm Reset: the Monitor's
+.else                                   ; SETPWRC isn't in)
                 jsr     SETPWRC         ; (the check byte the Monitor wants
                                         ; for a warm Reset, PWREDUP)
+.endif
                 stz     SAVCSW + 1      ; (to.str isn't capturing output)
                 stz     ERUN            ; (nor is the editor running)
                                         ; (EDITF may hold anything at
@@ -359,11 +369,13 @@ EMPTY:          stz     VSP
 ;
 ; (EDEN.SYSTEM's FAIL, system.s, does the same for ProDOS's errors,
 ; ending with MSGERROR and EDERR as this does.)
-PRBL2           = $F94A                 ; the Monitor's: print X spaces
-                                        ; (kept: lang.cfg)
 ERROR:          cld
+.ifdef RAMBUILD
+                jsr     TOAUX           ; (the language's memory: ramio.s)
+.else
                 sta     CLRCXROM        ; (a math handler may have been
                                         ; running from the $Cxxx ROM)
+.endif
                 phx                     ; (keep the error number)
                 jsr     NORMAL          ; (normal text; to.str may have
                                         ; been printing)

@@ -10,8 +10,43 @@
 set -e
 cd "$(dirname "$0")/.."
 
+# EDEN_TESTROMS: the ROM set to run (default build/mame, Eden's ROM; the
+# RAM build, make ram, runs on roms/stock, the stock ROMs).  EDEN_TESTDISK:
+# the disk the disk tests boot (default build/eden.po).
+ROMS=${EDEN_TESTROMS:-build/mame}
+# EDEN_TESTBOOT: seconds to let the disk boot before typing (default 10;
+# the RAM build's EDEN.SYSTEM is bigger and takes longer).
+BOOT=${EDEN_TESTBOOT:-10}
+# EDEN_TESTRAM: set when testing the RAM build (make testram), whose heap
+# is laid out differently (a few results that show its layout differ).
+RAMB=${EDEN_TESTRAM:-}
+# The tests of the ROM alone, without EDEN.SYSTEM (or its memory use):
+# not for the RAM build, which is always on its disk.
+NODISK="string methods|collector, more than 24K|the mark stack overflows|os without a disk|gr without a disk"
+# Nor, in the RAM build, whose memory blocks and file buffers are never
+# in its heap (which is aux memory), the tests of how the heap makes room
+# for them.
+# EDEN_MACHINE (scripts/mame.sh): MAME's driver, apple2ee by default; on
+# apple2c (the RAM build on a //c) paddle 0 reads 0 with no joystick, and
+# the ROM's version byte ($FBC0) and IRQ vector ($FFFF) differ.
+# On apple2gs (a IIgs, ROM 3) the IRQ vector differs too; and MAME crashes
+# there when the screen goes from graphics back to text with -video none
+# (so it gets a video driver that draws nowhere), and its ADB keyboard
+# loses a key pressed again within about 0.2 seconds (so keys are slower).
+VIDEO="-video none"
+case "${EDEN_MACHINE:-apple2ee}" in
+apple2c)  PDL0=0; ROMID="0, 200" ;;
+apple2gs) PDL0=255; ROMID="224, 192"; VIDEO="-video soft"
+          export SDL_VIDEODRIVER=dummy EDEN_KEYTIME=${EDEN_KEYTIME:-0.2} ;;
+*)        PDL0=255; ROMID="224, 195" ;;
+esac
+INHEAP="os.bload moves its own file's buffer|memory blocks in the heap|memory blocks move objects|memory blocks step over blocks"
+
 screen() {
-    EDEN_MAMEDIR=build/mame EDEN_WAIT=3 EDEN_AFTER=${2:-2} \
+    if [ -n "$RAMB" ]; then             # (the RAM build: only on its disk)
+        diskscreen "$@"; return
+    fi
+    EDEN_MAMEDIR=$ROMS EDEN_WAIT=3 EDEN_AFTER=${2:-2} \
     EDEN_TYPE="$1" scripts/mame.sh -sl6 "" -video none -sound none \
         -nothrottle -autoboot_script scripts/screen.lua 2>/dev/null
 }
@@ -19,17 +54,29 @@ screen() {
 fail=0
 
 # The same, booting a copy of the language's ProDOS disk (make disk).
-DISK=build/eden.po
+DISK=${EDEN_TESTDISK:-build/eden.po}
 diskscreen() {
     cp "$DISK" build/test.po
-    EDEN_MAMEDIR=build/mame EDEN_WAIT=10 EDEN_AFTER=${2:-2} \
-    EDEN_TYPE="$1" scripts/mame.sh -flop1 build/test.po -video none \
+    EDEN_MAMEDIR=$ROMS EDEN_WAIT=$BOOT EDEN_AFTER=${2:-2} \
+    EDEN_TYPE="$1" scripts/mame.sh -flop1 build/test.po $VIDEO \
         -sound none -nothrottle -autoboot_script scripts/screen.lua 2>/dev/null
 }
 
 # check NAME TYPED EXPECTED [SECONDS]: EXPECTED is the screen between the
 # banner and the final prompt, SECONDS (default 2) after the typing ends.
+# skipped NAME: say SKIP and succeed if this build doesn't run test NAME.
+skipped() {
+    if [ -n "$RAMB" ] && printf "%s\n" "$NODISK" | tr '|' '\n' | grep -qxF "$1"; then
+        echo "SKIP: $1 (the ROM without a disk)"; return 0
+    fi
+    if [ -n "$RAMB" ] && printf "%s\n" "$INHEAP" | tr '|' '\n' | grep -qxF "$1"; then
+        echo "SKIP: $1 (blocks aren't in the aux heap)"; return 0
+    fi
+    return 1
+}
+
 check() {
+    if skipped "$1"; then return; fi
     out=$(${SCREEN:-screen} "$2" "$4" | sed -n '/^----- screen/,/^-\{18\}$/p' | grep -v '^-----' |
           sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')
     got=$(printf "%s\n" "$out" | sed '1,/^EDEN$/d' | sed '$d')
@@ -45,6 +92,7 @@ check() {
 # the last rows before the final prompt (for graphics, which move the
 # text window, so that the banner scrolls away).
 checktail() {
+    if skipped "$1"; then return; fi
     out=$(${SCREEN:-screen} "$2" "$4" | sed -n '/^----- screen/,/^-\{18\}$/p' | grep -v '^-----' |
           sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')
     n=$(printf "%s\n" "$3" | wc -l)
@@ -1297,7 +1345,7 @@ let s = "0123456789"
 for (let i = 0; i < 10; i += 1) {LBRACE}
 {WAIT}s += s {RBRACE}
 {WAIT9}to.str([s, s, s, s, s, s, s])
-{WAIT9}{WAIT9}let u = to.str([s, s])
+{WAIT9}{WAIT9}let u = to.str([s, t])
 {WAIT9}{WAIT9}{WAIT9}{WAIT9}u.length()
 let b = 246
 [for (let i in b, b + 6) u[i]].join()
@@ -1315,9 +1363,9 @@ let b = 246
 +  s += s }
 >to.str([s, s, s, s, s, s, s])
 ?too long error
->let u = to.str([s, s])
+>let u = to.str([s, t])
 >u.length()
-21065
+10940
 >let b = 246
 >[for (let i in b, b + 6) u[i]].join()
 "45\" +\n"' 10
@@ -2062,7 +2110,7 @@ hw.pdl(4)
 ?break error
 >
 >[hw.pdl(0), hw.pdl(3) < 256]
-[255, true]
+['"$PDL0"', true]
 >hw.pdl(4)
 ?bad quantity error'
 
@@ -2510,11 +2558,11 @@ for (let i in 5) {LBRACE} f(i) {RBRACE}
 {WAIT9}{WAIT9}{WAIT9}f(7)
 {WAIT9}let e = () => {LBRACE} if (true) {LBRACE}
 return to.val("1 +") {RBRACE} {RBRACE}
-e()
-to.val("[2, [3]]")
-let q = "to.val(to.str(x) + \"1\")"
-let h = to.val("(x) => " + q)
-h(41)
+{WAIT9}e()
+{WAIT6}to.val("[2, [3]]")
+{WAIT6}let q = "to.val(to.str(x) + \"1\")"
+{WAIT6}let h = to.val("(x) => " + q)
+{WAIT6}h(41)
 ' \
 '>f(7)
 [
@@ -3101,7 +3149,7 @@ for (let i = 0; i < 6; i += 1) {LBRACE}
 for (let i = 0; i < 200; i += 1) {LBRACE}
 {WAIT}g.push([i]) {RBRACE}
 {WAIT6}os.writefile("T9", s)
-{WAIT6}let h = os.open("T9")
+{WAIT9}{WAIT9}let h = os.open("T9")
 {WAIT6}let w = os.creat("T8")
 {WAIT6}let a = h.read(100)
 {WAIT6}w.write(a)
@@ -3461,6 +3509,23 @@ true
 ?wrong file type error
 >os.bload("T", null)
 ?type error' 6
+
+# The ROM's $D000-$FFFF, for hw.peek and hw.call, in the RAM build too:
+# the enhanced //e's ID byte at $FBC0 ($E0; a //c's is 0), the IRQ
+# vector's high byte ($C3; a //c's $C8, a IIgs's $C0), and the Monitor's
+# CROUT (a Return).
+check "hw and the ROM" 'let p = (a) => hw.peek(a)
+[p(64448), p(65535)]
+hw.call(64910)
+1
+' \
+'>let p = (a) => hw.peek(a)
+>[p(64448), p(65535)]
+['"$ROMID"']
+>hw.call(64910)
+
+>1
+1'
 
 # Ctrl-C stops printing: a list, item by item (ten copies of a 200-item
 # list), and a long string, character by character.
@@ -3833,6 +3898,42 @@ gr.draw(g,d,1,5)
 >gr.draw(g,d,1,5)
 ?arg count error' 6
 
+# A string table of any length (in the RAM build, only the shape drawn
+# is copied to main memory): shape 2 of 4K, past 4K into it, draws as
+# the same shape in a short table, and gives the same count.
+check "a long table of shapes" 'let g=gr.page(1)
+{WAIT6}gr.clear(g)
+{WAIT6}let t="\x12\x3F\x20\x64\x2D"
+t+="\x15\x36\x1E\x07\x00"
+let p="xxxxxxxx"
+for (let i=0;i<9;i+=1) {LBRACE}p+=p{RBRACE}
+{WAIT6}let s="\x02\x00\x06\x00\x08\x10"
+s+="\x2D\x00"+p+t
+{WAIT6}let u="\x01\x00\x04\x00"+t
+{WAIT6}let x=(s,n)=>gr.xdraw(g,s,n,9,50)
+{WAIT6}let f=(s,n)=>[x(s,n),g.x,g.y,x(s,n)]
+{WAIT6}[s.length(),f(s,2),f(u,1)]
+{WAIT6}gr.xdraw(g,s,3)
+' \
+'>let g=gr.page(1)
+>gr.clear(g)
+>let t="\x12\x3F\x20\x64\x2D"
+>t+="\x15\x36\x1E\x07\x00"
+>let p="xxxxxxxx"
+>for (let i=0;i<9;i+=1) {p+=p}
+>let s="\x02\x00\x06\x00\x08\x10"
+>s+="\x2D\x00"+p+t
+>let u="\x01\x00\x04\x00"+t
+>let x=(s,n)=>gr.xdraw(g,s,n,9,50)
+>let f=(s,n)=>[x(s,n),g.x,g.y,x(s,n)]
+>[s.length(),f(s,2),f(u,1)]
+[4114,
+  [12, 9, 52, 0],
+  [12, 9, 52, 0]
+]
+>gr.xdraw(g,s,3)
+?bad quantity error' 6
+
 # g.rot and g.scale are used when draw isn't given rot and scale (as
 # ROT= and SCALE= are kept); given, the arguments win.  os.read and
 # os.write take a slot, 0 to 7 but 3, in place of a path, and os.read
@@ -3894,8 +3995,8 @@ gr.page(2)
 {WAIT6}let j = 0
 for (let i = 0; i < 400; i += 1) {LBRACE}
 j = [i, i, i, i, i] {RBRACE}
-{WAIT9}{WAIT9}[k[49][1], p(243), k.length()]
-g = null; t = null
+{WAIT9}{WAIT9}{WAIT9}[k[49][1], p(243), k.length()]
+{WAIT9}g = null; t = null
 let h = gr.page(2)
 {WAIT9}[p(133), p(134), p(243), k[0][1]]
 ' \
@@ -4003,11 +4104,13 @@ true
 # bit 7 set, as PR#2 sends them, and echoes them on the screen (in
 # capitals, as its firmware does); the screen is the editor's again
 # after.
-if [ -f roms/apple2ee/341-0065-a.bin ]; then
+if [ "${EDEN_MACHINE:-apple2ee}" != apple2ee ]; then
+    echo "SKIP: os.write to a slot (only on the //e)"
+elif [ -f roms/apple2ee/341-0065-a.bin ]; then
 sscscreen() {
     cp "$DISK" build/test.po
     rm -f build/ssc.out
-    EDEN_MAMEDIR=build/mame EDEN_WAIT=10 EDEN_AFTER=${2:-2} \
+    EDEN_MAMEDIR=$ROMS EDEN_WAIT=$BOOT EDEN_AFTER=${2:-2} \
     EDEN_TYPE="$1" scripts/mame.sh -flop1 build/test.po -sl2 ssc \
         -sl2:ssc:rs232 null_modem -bitb build/ssc.out -video none \
         -sound none -nothrottle -autoboot_script scripts/screen.lua 2>/dev/null
@@ -4035,7 +4138,22 @@ else
     echo "SKIP: os on a disk ($DISK not built: make disk)"
 fi
 
-if python3 tools/romsum.py --check build/eden.rom; then
+# The RAM build's os.quit puts /RAM back (the language had its aux
+# memory): ProDOS's launcher (Bitsy Bye) can read the RAM disk's name
+# after Tab, and starts EDEN.SYSTEM again, which quits as well again.
+if [ -n "$RAMB" ]; then
+    got=$(diskscreen 'os.quit()\n{WAIT9}{RET}{WAIT9}{WAIT9}1 + 2\n{WAIT}os.quit()\n{WAIT9}{TAB}{WAIT9}' 3 |
+          grep -c '^S3,D2:/RAM$' || true)
+    if [ "$got" = 1 ]; then
+        echo "PASS: os.quit puts /RAM back"
+    else
+        echo "FAIL: os.quit puts /RAM back"; fail=1
+    fi
+fi
+
+if [ -n "$RAMB" ]; then
+    echo "SKIP: checksums (the RAM build changes no ROM)"
+elif python3 tools/romsum.py --check build/eden.rom; then
     echo "PASS: checksums"
 else
     echo "FAIL: checksums"; fail=1
