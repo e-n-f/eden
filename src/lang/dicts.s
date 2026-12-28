@@ -284,7 +284,19 @@ APPEND:         jsr     LENIDX
                 iny
                 lda     (PTR1),y
                 sbc     PTR2 + 1
-                bcs     @store          ; room
+                bcc     @grow           ; no room (room: on, untaken, so
+                                        ; that no branch the common path
+                                        ; takes can cross a page)
+@store:         jsr     ELEMAT
+                ldy     #2
+@copy:          lda     R0,y
+                sta     (PTR2),y
+                dey
+                bpl     @copy
+                inc     LEN
+                bne     @1
+                inc     LEN + 1
+@1:             jmp     SETLEN
 @grow:          jsr     TIMES3          ; SAL = the bytes to copy (IDX =
                 sta     SAL + 1         ; LEN; A = PTR2's high byte)
                 lda     PTR2
@@ -310,16 +322,7 @@ APPEND:         jsr     LENIDX
                 bcs     @mem
 @alloc:         jsr     NEWBLK
                 jsr     COPYV0          ; SAL bytes from SA to PTR2
-@store:         jsr     ELEMAT
-                ldy     #2
-@copy:          lda     R0,y
-                sta     (PTR2),y
-                dey
-                bpl     @copy
-                inc     LEN
-                bne     @1
-                inc     LEN + 1
-@1:             jmp     SETLEN
+                bra     @store
 @mem:           jmp     MEMERR
 
 ; ---------------------------------------------------------------------------

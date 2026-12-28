@@ -515,22 +515,6 @@ LOADF:          sta     INDEX
                 bne     @1
                 rts
 
-; Store the FAC in FSAVE (SAVEF), in the zero page at X (MOVMFZ), or at
-; X (low), Y.
-; 4 bytes, through INDEX.  Clobbers A and Y.
-SAVEF:          ldx     #FSAVE
-MOVMFZ:         ldy     #0
-; HOT: 2% of the time in float additions.  Measure before making it
-; slower (docs/implementation.md, "Speed").
-MOVMF:          stx     INDEX
-                sty     INDEX + 1
-                ldy     #3
-@1:             lda     X1,y
-                sta     (INDEX),y
-                dey
-                bpl     @1
-                rts
-
 ; Shift the FAC right until it is a 24-bit integer in M1 (X1 = $96), with
 ; the fraction in E (Z set if it is 0).  C set, and the FAC as it was, if it
 ; is less than 1/2 in size or more than 24 bits.  0 is left as it is,
@@ -605,6 +589,24 @@ FACINT:         lda     X1              ; (for speed: most floats have a
                 rts
 @no:            jsr     RESTF
 @frac:          clc
+                rts
+
+; Store the FAC in FSAVE (SAVEF), in the zero page at X (MOVMFZ), or at
+; X (low), Y.
+; 4 bytes, through INDEX.  Clobbers A and Y.  (Here, after FACINT, where
+; MOVMF's loop doesn't cross a page: after LOADF it did, which costs a
+; cycle each time round; check with the listing after moving it.)
+SAVEF:          ldx     #FSAVE
+MOVMFZ:         ldy     #0
+; HOT: 2% of the time in float additions.  Measure before making it
+; slower (docs/implementation.md, "Speed").
+MOVMF:          stx     INDEX
+                sty     INDEX + 1
+                ldy     #3
+@1:             lda     X1,y
+                sta     (INDEX),y
+                dey
+                bpl     @1
                 rts
 
 ; ---------------------------------------------------------------------------

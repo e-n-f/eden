@@ -26,7 +26,7 @@ Eden's packages works in the RAM build too. In plain Eden, a function of `os` or
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
 what to cut. The ROM language is about 12,000 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 96 bytes are free, in pieces (73 of them in
+ROM and the Monitor's free blocks; about 94 bytes are free, in pieces (71 of them in
 $D000–$F7FF). EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
@@ -825,7 +825,7 @@ there:
 
 | Where | Used | Free | What can go there |
 |---|---|---|---|
-| $D000–$F7FF | 10,167 | 73 | anything |
+| $D000–$F7FF | 10,169 | 71 | anything |
 | The internal $Cxxx ROM | 1,290 | 14 | the collector, and what `MCALL` switches it in for: methods and package functions |
 | The Monitor's and the disassembler's free blocks | 493 | 9 | small pieces at fixed addresses, mostly the editor |
 
