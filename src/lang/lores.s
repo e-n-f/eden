@@ -190,9 +190,6 @@ GCOLOR1:        ldx     #16
 LOPT0:          lda     #0
                 jmp     LOPT
 
-        .segment "LANGCE1"              ; (free now: LOBYTE0 is with
-                                        ; LOBYTE)
-
         .segment "LANGCE"
 ; A = argument A, a number from 0 to X - 1 (a float is floored first, as
 ; math.floor does), as ARGLT (pkgs.s) checks it once it is an integer:
