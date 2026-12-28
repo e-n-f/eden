@@ -27,8 +27,8 @@
 ; which falls into LISTINFO there.)
 
 ; Find key R1 in the dict at OBJ (LEN values), or (LFIND) the value R1 in
-; the list at OBJ.  C set if it is there, with IDX its position.  Uses R0
-; and T3.  (RFIND: the dict in R0.)
+; the list at OBJ.  C set if it is there, with IDX its position.  Uses R0,
+; T3, PTR1 and DFNS (below).  (RFIND: the dict in R0.)
 ; A linear search from the start, comparing with EQUAL (ops.s): keys are
 ; equal as for ==, and a name (TG_NAME) matches the string key with the
 ; same characters.  T3 is the step: 2 for a dict (only its keys), 1 for
@@ -49,15 +49,22 @@ LFIND:          lda     #1
 ; The values are read through PTR1, moved on 3 * T3 bytes each time,
 ; rather than found from IDX each time.  (SB and PTR1 stay put: nothing
 ; here allocates, R1 doesn't change, and only a heap string's view uses
-; PTR2, while it is made.)
+; PTR2, while it is made.)  Anything else is compared with EQUAL, each
+; value fetched by GETELEM (which uses PTR1 itself).  DFNS's bit 7 says
+; which: set if R1 isn't a string.  (DFNS is MSTEP, DOMCALL's, which is
+; done with by the time anything here runs: DMFIND doesn't call this,
+; and a handler doesn't read MSTEP.)
+DFNS            = MSTEP
                 jsr     VIEWR1B         ; SB = R1 (value.s)
-                bcs     @loop           ; not a string: EQUAL for each
+                ror     DFNS            ; (C set: not a string)
                 jsr     ELEMAT          ; PTR1 = value 0 (A = PTR2's low
                 sta     PTR1            ; byte, from ADDP2)
                 lda     PTR2 + 1
                 sta     PTR1 + 1
-@str:           jsr     IDXGE
+@top:           jsr     IDXGE           ; past the end: not there
                 bcs     @no
+                bit     DFNS
+                bmi     @other
                 ldy     #2              ; R0 = the value at PTR1
 @get:           lda     (PTR1),y
                 sta     R0,y
@@ -74,32 +81,27 @@ LFIND:          lda     #1
                 jsr     STRCMP          ; the same length: A = 0 if the
                 beq     @yes            ; same characters
                 jsr     VIEWR1B         ; (SB again)
-@snext:         jsr     @step
-                lda     T3              ; PTR1 += 3 * T3 (3 or 6)
+@snext:         lda     T3              ; PTR1 += 3 * T3 (3 or 6)
                 asl     a
                 adc     T3              ; (C clear from the ASL)
                 adc     PTR1            ; (and from that ADC)
                 sta     PTR1
-                bcc     @str
+                bcc     @next
                 inc     PTR1 + 1
-                bra     @str
-@lnext:         jsr     @step
-@loop:          jsr     IDXGE           ; past the end: not there
-                bcs     @no
-                jsr     GETELEM         ; R0 = key or element IDX
+@next:          lda     IDX             ; IDX += T3
+                clc
+                adc     T3
+                sta     IDX
+                bcc     @top
+                inc     IDX + 1
+                bra     @top
+@other:         jsr     GETELEM         ; R0 = key or element IDX
                 jsr     EQUAL
-                bne     @lnext
+                bne     @next
 @yes:           sec
                 rts
 @no:            clc
                 rts
-@step:          lda     IDX             ; IDX += T3
-                clc
-                adc     T3
-                sta     IDX
-                bcc     @rts
-                inc     IDX + 1
-@rts:           rts
 
 ; let name = value: name on the value stack, the value in R0.  The name
 ; mustn't be declared already, unless by this line, which a loop may run
@@ -282,7 +284,19 @@ APPEND:         jsr     LENIDX
                 iny
                 lda     (PTR1),y
                 sbc     PTR2 + 1
-                bcs     @store          ; room
+                bcc     @grow           ; no room (room: on, untaken, so
+                                        ; that no branch the common path
+                                        ; takes can cross a page)
+@store:         jsr     ELEMAT
+                ldy     #2
+@copy:          lda     R0,y
+                sta     (PTR2),y
+                dey
+                bpl     @copy
+                inc     LEN
+                bne     @1
+                inc     LEN + 1
+@1:             jmp     SETLEN
 @grow:          jsr     TIMES3          ; SAL = the bytes to copy (IDX =
                 sta     SAL + 1         ; LEN; A = PTR2's high byte)
                 lda     PTR2
@@ -308,16 +322,7 @@ APPEND:         jsr     LENIDX
                 bcs     @mem
 @alloc:         jsr     NEWBLK
                 jsr     COPYV0          ; SAL bytes from SA to PTR2
-@store:         jsr     ELEMAT
-                ldy     #2
-@copy:          lda     R0,y
-                sta     (PTR2),y
-                dey
-                bpl     @copy
-                inc     LEN
-                bne     @1
-                inc     LEN + 1
-@1:             jmp     SETLEN
+                bra     @store
 @mem:           jmp     MEMERR
 
 ; ---------------------------------------------------------------------------

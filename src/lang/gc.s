@@ -80,8 +80,10 @@
 ; The internal ROM must be switched in (SETCXROM) while any of it runs.
 
 ; GC: collect garbage.  It keeps T0-T3 for COLLECT's caller (on the 6502
-; stack, here rather than in COLLECT, value.s, for room); everything else
-; the collector uses is scratch.
+; stack, here rather than in COLLECT, value.s, for room), and makes CODEP
+; and TOKP offsets in the running code meanwhile (UNBASE and REBASE,
+; value.s: here too for room); everything else the collector uses is
+; scratch.
 ;
 ; First, the raw pointers: for each of OBJ, SA and SB (DTAB, X = 2 to 0),
 ; find the heap object it points into.  If there is one, DSLOT gets a
@@ -90,7 +92,10 @@
 ; looks at.
 ; HOT: 1.7% of the time in collecting with live data.  Measure before
 ; making it slower (docs/implementation.md, "Speed").
-GC:             ldx     #3              ; save T0-T3 on the 6502 stack
+GC:             jsr     UNBASE          ; (value.s: CODEP and TOKP as
+                                        ; offsets, for COLLECT, here for
+                                        ; room in LANG2)
+                ldx     #3              ; save T0-T3 on the 6502 stack
 @save:          lda     T0,x            ; (T3 first: T0 is on top)
                 pha
                 dex
@@ -253,7 +258,8 @@ GC:             ldx     #3              ; save T0-T3 on the 6502 stack
                 sta     T0 + 4,x        ; page 0 to T0 up to T3
                 inx
                 bne     @t
-                rts
+                jmp     REBASE          ; (value.s: CODEP and TOKP as
+                                        ; addresses again, for COLLECT)
 
 ; GV += GS: on to the next object.
 ; ADDGS: the same for the address at X (in page 0).  Keeps Y.
@@ -331,11 +337,15 @@ WALK:           sta     WVEC
                 jsr     START2          ; GV = the start of the heap
 @loop:          jsr     ATEND2
                 bcs     GSRTS
-                jsr     @call
+                jsr     WVCALL
                 jsr     GSIZE           ; GS, after the call
                 jsr     NEXTGV
                 bra     @loop
-@call:          jmp     (WVEC)
+
+        .pushseg
+        .segment "LANGCE1"              ; (for room)
+WVCALL:         jmp     (WVEC)
+        .popseg
 
 ; Call (GVEC) with GQ at each value of the object from GP to GE, if it is
 ; one that holds values (lists, dicts, closures and blocks of values).

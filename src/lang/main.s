@@ -325,17 +325,19 @@ STKCHK:         tsx
 PENVRTS:        rts
 
 ; End the line GETLN read (X long) with a zero, and clear the high bits.
-; Keeps X.
+; Keeps X; A is 0.
 ;
 ; GETLN leaves the characters with their high bit set, as the screen
 ; has them; the lexer wants plain ASCII.  Used by con.input (pkgs.s).
+; (An empty line goes all round IN's page, from IN[255] down: harmless,
+; as nothing past the line is kept there.)
 STRIP:          stz     IN,x            ; the terminator
                 phx
-@loop:          asl     IN,x            ; from the end down to IN[0]:
-                lsr     IN,x            ; bit 7 out, and a 0 in
-                dex
-                cpx     #$FF            ; (lines can be over 128)
-                bne     @loop           ; (so not BPL)
+@loop:          dex                     ; from the end down to IN[0]:
+                asl     IN,x            ; bit 7 out, and a 0 in
+                lsr     IN,x
+                txa                     ; (lines can be over 128, so not
+                bne     @loop           ; BPL)
                 plx
                 rts
 

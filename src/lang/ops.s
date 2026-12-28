@@ -69,18 +69,16 @@ COMPARE:        jsr     BOTHINT
                 ora     T0
                 bne     CMPGT
                 rts                     ; all zero: equal (A = 0)
-@notint:        jsr     BOTHNUM
-                bcs     @strings
-                jsr     LEFTRIGHT       ; floats
+@notint:        jsr     VIEW2           ; two strings?
+                bcc     STRCMP
+                jsr     LEFTRIGHT       ; else numbers (a type error if
+                                        ; either isn't one: VAL2FAC)
                 jsr     WFSUB           ; left - right
                 lda     M1              ; the sign of the mantissa
                 bmi     CMPLT
                 lda     X1              ; exponent 0: the FAC is 0 (and
                 bne     CMPGT           ; M1 too)
                 rts                     ; (A = 0)
-@strings:       jsr     VIEW2
-                bcs     TYPERR2
-                                        ; (on into STRCMP)
 ; Compare the strings at SA and SB, giving A as for COMPARE.  Uses up
 ; the views (and T0).  (COMPARE shares its endings: CMPGT, CMPLT and
 ; CMPEQ give A = 1, $FF and A as it is.)
@@ -281,7 +279,7 @@ PRQSTR:         jsr     QUOTE           ; (listing.s)
 ; Print the list or dict in R0: [a, b, …] or {k: v, …}.
 ; A dict's entries block is a list of values too, key then value, so the
 ; same loop prints both, an item or a key at a time: in a dict, after
-; the key it prints ": " and the value (PRDVAL), at the odd IDX.  The
+; the key it prints ": " and the value (MENTRY), at the odd IDX.  The
 ; opening bracket stays on the 6502 stack, to tell which it is and to
 ; print the closing one.  Each item is printed by PRVAL, recursively, so
 ; IDX and OBJ are saved on the 6502 stack around it, and the length is
@@ -329,13 +327,9 @@ PRLIST:         jsr     LISTINFO
                 ldy     #3              ; after it)
                 jsr     MEASURE         ; (C set: it doesn't fit)
 @sep:           jsr     COMMA           ; (C set: "," and a new row)
-@first:         jsr     PRITEM          ; the item or key
-                pla                     ; a dict: ": " and the value
-                pha
-                cmp     #'{'
-                bne     @next
-                jsr     PRDVAL          ; (IDX is now the value's)
-@next:          inc     IDX
+@first:         jsr     MENTRY          ; the item, or the key, ": " and
+                                        ; the value (IDX is now its)
+                inc     IDX
                 bne     @item
                 inc     IDX + 1
                 bra     @item
@@ -377,12 +371,12 @@ NESTQ:          ldy     #3              ; (the next element)
 
         .popseg
 
-; For MEASURE, from PRLIST: print item IDX of the list at OBJ, or if
-; it is a dict, key IDX, ": " and its value (PRDVAL: ": " and the value
-; after the key at IDX, from PRLIST too).  Each is printed as deep in
-; the 6502 stack as PRLIST prints it (PRVCHK checks the depth): a list's
-; item by a branch into PRITEM, a key by a JSR, and the value on into
-; PRITEM.
+; For PRLIST, and MEASURE from it: print item IDX of the list at OBJ, or
+; if it is a dict, key IDX, ": " and its value (PRDVAL: ": " and the
+; value after the key at IDX), leaving IDX at the value.  (A list's item
+; by a branch into PRITEM, a key by a JSR, and the value on into PRITEM:
+; so a key is printed 2 bytes deeper in the 6502 stack than an item or
+; a value, measuring or not, for PRVCHK.)
 MENTRY:         lda     (OBJ)           ; the header's type
                 cmp     #TG_DICT
                 bne     PRITEM          ; a list's item
@@ -392,7 +386,7 @@ PRDVAL:         lda     #':'
                 inc     IDX             ; (even: no carry)
                                         ; (on into PRITEM: the value)
 
-; Print item IDX of the list or dict at OBJ (PRLIST, MENTRY and PRDVAL).
+; Print item IDX of the list or dict at OBJ (MENTRY and PRDVAL).
 ; The item may be a list too: IDX and OBJ are kept on the 6502 stack
 ; meanwhile.
                 .assert OBJ = IDX + 2, error, "PRITEM saves IDX and OBJ as 4 bytes"

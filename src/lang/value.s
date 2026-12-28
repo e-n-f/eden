@@ -212,19 +212,17 @@ ALLOCH:         pha                     ; save the type
                 sta     (PTR1),y
                 bne     @byte
 @zeroed:        jsr     @here           ; PTR1 = the object again
-                clc                     ; and move HEAPNX past it
-                lda     T0
+                ldy     #1              ; write the header at PTR1: size
+                lda     T0              ; T0 (low), T1 (high), each added
+                sta     (PTR1),y        ; to HEAPNX as it goes, to move
+                clc                     ; HEAPNX past it
                 adc     HEAPNX
                 sta     HEAPNX
-                lda     T1
-                adc     HEAPNX + 1
-                sta     HEAPNX + 1
-                ldy     #1              ; write the header at PTR1: size
-                lda     T0              ; T0 (low), T1 (high),
-                sta     (PTR1),y
                 iny
                 lda     T1
                 sta     (PTR1),y
+                adc     HEAPNX + 1
+                sta     HEAPNX + 1
                 pla                     ; and the type (which is returned
                 sta     (PTR1)          ; in A)
                 rts
@@ -261,20 +259,19 @@ FITS:           lda     HEAPNX
 ; Collect garbage, with the internal $Cxxx ROM switched in.  Everything
 ; may move, the running code's block too: CODEP and TOKP, which point
 ; into it, are offsets in it while the collector runs (UNBASE), and
-; addresses in it again after (REBASE), from CODEBV's new address.
-; Keeps T0-T3 (GC saves them, in the internal ROM, where there is room).
+; addresses in it again after (REBASE), from CODEBV's new address (GC
+; calls both, in the internal ROM, where there is room).
+; Keeps T0-T3 (GC saves them, in the internal ROM too).
 ; GC itself is in the internal $Cxxx ROM (segment LANGCX), which is only
 ; visible while SETCXROM is on; CXCALL (pkgs.s) puts the switch back as
 ; it was, since a caller (a math handler, through MCALL) may already be
 ; running there.  (It calls through MH, the method handler, which nothing
 ; reads once the handler has been called.)
-COLLECT:        jsr     UNBASE
-                lda     #<GC
+COLLECT:        lda     #<GC
                 sta     MH
                 lda     #>GC
                 sta     MH + 1
                 jsr     CXCALL
-                jsr     REBASE
                 jmp     (GCHOOK)        ; (an RTS, or EDEN.SYSTEM's
                                         ; MEMHOOK: it must keep T0-T3)
 
@@ -438,8 +435,8 @@ SETRTS:         rts                     ; (INTCHK's too)
 ; is a type error.
 ;
 ; (The operators are here, among the routines they use, so that those
-; are in a branch's reach: ADDC falls into INTCHK, and the others branch
-; to FLOATOP and CONCAT.)
+; are in a branch's reach: ADDC falls into INTCHK, OPMUL and OPDIV into
+; FLOATOP, and the others branch to FLOATOP and CONCAT.)
 
 ; a + b: integers, floats, or two strings (joined).
 OPADD:          jsr     BOTHINT
@@ -482,22 +479,6 @@ OPSUB:          jsr     BOTHINT
                 bpl     @not
                 sec                     ; a + ~b + 1
                 bra     ADDC
-
-; a * b and a / b: always in floating point (FAC2VAL makes a whole
-; result an integer again, so 6 / 2 is 3).  APPLY comes to each with X
-; already FLOATOP's 4 or 6 (its OPTAB offset); OPMUL sets it, for
-; math.floor's call (pkgs.s), but OPDIV has only APPLY's.
-; (FLOATOP checks that both are numbers itself: anything else is a type
-; error there, VAL2FAC.)
-OPMUL:          ldx     #4
-OPDIV:          bra     FLOATOP
-
-; Not two integers: two strings are joined, anything else must be two
-; numbers.
-ADDSTR:         jsr     VIEW2           ; two strings?
-                ldx     #0              ; (if not, FLOATOP's +)
-                bcs     FLOATOP
-                bra     CONCAT
 
 ; Make a string value in R0 from the view SA.
 MKSTR:          stz     SBL             ; (SB empty: nothing to add)
@@ -544,6 +525,21 @@ SETR0:          sta     R0
                 sta     R0 + 2
                 rts
 
+; Not two integers: two strings are joined, anything else must be two
+; numbers (FLOATOP's +, X = 0, skipping OPMUL's LDX with a $2C: a BIT of
+; $04A2, the screen).
+ADDSTR:         jsr     VIEW2           ; two strings?
+                ldx     #0              ; (if not, FLOATOP's +)
+                bcc     CONCAT
+                .byte   $2C             ; (skip the LDX)
+; a * b and a / b: always in floating point (FAC2VAL makes a whole
+; result an integer again, so 6 / 2 is 3).  APPLY comes to each with X
+; already FLOATOP's 4 or 6 (its OPTAB offset); OPMUL sets it, for
+; math.floor's call (pkgs.s), but OPDIV has only APPLY's.
+; (FLOATOP checks that both are numbers itself: anything else is a type
+; error there, VAL2FAC.)
+OPMUL:          ldx     #4
+OPDIV:                                  ; (on into FLOATOP)
 ; Do a floating-point operation on R0 and R1: X is 0 (+), 2 (-), 4 (*)
 ; or 6 (/).  The result goes in R0 (FAC2VAL, which it falls into).  (Both
 ; must be numbers: VAL2FAC gives a type error otherwise.)
@@ -672,12 +668,6 @@ BOTHINT:        lda     R0
                 lda     R1
                 bra     ISINT
 
-; C clear if both R0 and R1 are numbers.  (R1's is checked by falling
-; into ISNUM.)
-BOTHNUM:        lda     R0
-                jsr     ISNUM
-                bcs     ISRTS
-                lda     R1
 ; C clear if the tag in A is a number (ISINT: an integer, 0 or $FF).
 ; Keeps X and Y.
 ISNUM:          cmp     #TG_FLOAT

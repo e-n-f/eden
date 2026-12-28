@@ -58,10 +58,8 @@ LISTER:
                 bcc     @plain          ; ( [, and a function's ( (PROP
                                         ; has T_FUNC as "(" too)
 ; A block's "{", and a new row, or "{ }" if it is empty.
-                ldx     T3              ; a space after an operand
-                beq     @b1
-                jsr     PRSP
-@b1:            lda     #'{'
+                jsr     OPSP            ; a space after an operand
+                lda     #'{'
                 jsr     PRCH
                 lda     (CODEP)         ; (the next token, not read yet)
                 cmp     #T_ENDBLK
@@ -216,6 +214,11 @@ LTOKN           = @tok                  ; (for LFIT; here, after the
                                         ; last @ label in LISTER)
 LISTFROM        = LTOKN - 29            ; (@nosp: T3 = 0, then @loop)
 
+; OPSP: a space if after an operand (T3 nonzero).  Clobbers A.
+OPSP:           ldx     T3
+                bne     PRSP
+                rts
+
 ; Print A and a space (PRCHSP), a space (PRSP), a '"' (QUOTE, for
 ; PRQSTR, ops.s), or character A (PRCH, high bit clear).  (PRSP's $2C
 ; skips QUOTE's LDA, as a BIT of $22A9, in RAM.)
@@ -244,6 +247,27 @@ PRCH:           ora     #$80
                 lsr     INVFLG          ; and back
                 rts
 @out:           jmp     COUT
+
+; Print a space, then (PROP) operator or punctuation token A, from the
+; lexer's table.
+; LEXOPS (lex.s) has 3-byte entries: two characters (the second 0 if
+; none) and the token; the first entry with token A is used.  The token
+; must be there.  Clobbers X.
+PROPSP:         pha
+                jsr     PRSP
+                pla
+PROP:           ldx     #0
+@find:          cmp     LEXOPS + 2,x
+                beq     @found
+                inx
+                inx
+                inx
+                bra     @find
+@found:         lda     LEXOPS,x        ; the first character
+                jsr     PRCH
+                lda     LEXOPS + 1,x    ; and the second, if any
+                bne     PRCH            ; (here, after PRCH, so that the
+                rts                     ; branch reaches it)
 
 ; Print ", ", for PRLIST (ops.s); or with C set, "," and a new row
 ; (LBREAK), as the next item doesn't fit on this one.  A Return after a ,
@@ -406,36 +430,13 @@ LOPENS:         .byte   T_LB, T_FUNC, T_LP, T_LBRACE, T_BLOCK
 
         .popseg
 
-; Print a space, then (PROP) operator or punctuation token A, from the
-; lexer's table.
-; LEXOPS (lex.s) has 3-byte entries: two characters (the second 0 if
-; none) and the token; the first entry with token A is used.  The token
-; must be there.  Clobbers X.
-PROPSP:         pha
-                jsr     PRSP
-                pla
-PROP:           ldx     #0
-@find:          cmp     LEXOPS + 2,x
-                beq     @found
-                inx
-                inx
-                inx
-                bra     @find
-@found:         lda     LEXOPS,x        ; the first character
-                jsr     PRCH
-                lda     LEXOPS + 1,x    ; and the second, if any
-                beq     LRTS
-                jmp     PRCH
-
 ; List token A, a literal (N_INT to N_GR), a name or a keyword, after a
 ; space if after an operand (T3).  Clobbers X, Y, T0, R0, SA, SAL and the
 ; FAC.  SA, SAL are first made a view of a string's or name's text
 ; (ESTRVIEW, whatever the token: it only reads at TOKP).
 LWORD:          pha
-                ldx     T3
-                beq     @1
-                jsr     PRSP
-@1:             jsr     ESTRVIEW        ; (a string's or name's text: a
+                jsr     OPSP
+                jsr     ESTRVIEW        ; (a string's or name's text: a
                 pla                     ; length, then the characters)
                 cmp     #T_NAME
                 bne     @lit

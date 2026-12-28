@@ -532,7 +532,7 @@ PRIMARY:        lda     TOK
                 bne     @fnq
 @expr:          jsr     NEXT
                 jsr     EXPR1
-                jmp     EXPRP
+                bra     EXPRP
 @fnq:           ldy     LEXP
 @par:           lda     IN,y            ; names, commas and spaces
                 iny

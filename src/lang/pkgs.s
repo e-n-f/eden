@@ -769,7 +769,7 @@ CWRITE:         lda     #0
 TCODE:          jsr     STRARG0
                 jsr     GETCH0
                 bcs     CXFCERR         ; ("": illegal quantity)
-                jmp     BYTER0
+CXBYTE:         jmp     BYTER0          ; (gr.scrn's too: GSCRN, lores.s)
 CXFCERR:        jmp     FCERR
 
 ; to.chr(code): the 1-character string.  (Here, by to.code, for room.)
