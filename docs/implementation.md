@@ -942,7 +942,7 @@ keeps aux's either way.
 | $0200–$03FF | `IN`, page 3 and `PKGRAM`, as in the ROM | `IN` for `GETLN` and ProDOS; page 3's memory blocks ($0300–$033F) |
 | $0400–$07FF | Unused | The screen |
 | $0800–$1EFF | `CODEBUF`, the parser's tables and the collector's, as in the ROM | `RAMSAVE` ($0800–$09FF: /RAM's driver's aux part, kept); EDEN.SYSTEM's variables (`LOWV`, $1110); `BOUNCE` ($1400–$1FFF) |
-| $1F00–$AFFF | The heap, and the value stack down from $B000 | Memory blocks and file buffers ($2000–$8DFF), EDEN.SYSTEM's resident code ($8E00–$AFFF) |
+| $1F00–$AFFF | The heap, and the value stack down from $B000 | Memory blocks and file buffers ($2000–$89FF), EDEN.SYSTEM's resident code ($8A00–$AFFF) |
 | $B000–$BBFF | `MIRROR` | `MIRROR` (the same) |
 | $BC00–$BEFF | `ramio.s` | `ramio.s` (the same) |
 | $BF00–$BFFF | | ProDOS's global page |
@@ -1050,6 +1050,36 @@ none, so a program without one pays nothing. The collector's calls to
 `ASHMOVE`'s routines go through thunks too (`ASHVALH`, `ASHOBJH`).
 `MEMHOOK` marks `AUSED` afresh after each collection, as `USED`, and
 sets `GPASS` back for `APLACE`.
+
+**Double hi-res.** `GCTXP` (`gr.s`) checks a context's `"aux"` too
+(`GDBL`, `dhgr.s`): an aux block of the page's aux half sets `DFLAG`'s
+bit 7, and then the hi-res routines go to `dhgr.s`'s from their
+start: `HPOSN` to `DPOSN` once it has the row (`HNDX` is the byte
+column, 0–79, `HMASK` the bit and `DPHASE` x mod 4), `GDOT` to `DDOT`,
+`LRUD2` (shapes) to `DLRUD`, `gr.clear` to `DCLEAR` and `gr.show` to
+`DSHOW`. `LFTRT` is a `JMP` that `GDBL` points at the hi-res one or at
+`DLFTRT`. Byte column c of a row is aux memory's for even c, main
+memory's for odd, at the row's address + c / 2: `DWR` writes aux memory
+with `RAMWRT` on (`STA` only, with nothing of EDEN.SYSTEM's touched
+meanwhile), and `DRD` reads it through `DAUXRD`, in `MIRROR`. Colour
+cells (`GCTXC`, `SNAPX`, `GLINEC`, `GELL2` and `ECELL`, as for hi-res)
+are 4 dots, and `DDOT` plots a whole cell; `DLFTRT` moves two dots for
+each of `GLINE`'s moves across in cell mode, which come in pairs.
+
+Showing it needs 80-column video (`SET80VID`), and with that on the
+firmware's text routines take the screen as 80 columns and switch
+`80STORE` on to reach its aux half, which would turn the language's
+switching of memory upside down. So the language's `COUT` (`pkgs.s`)
+turns 80-column video off while it prints, and `FWMAIN` (`ramio.s`)
+goes to main memory through `FWIN`, a `JMP` at `MIRLO` (`math.s`) to
+`DFWIN`, which does the same for the firmware's routines, `FWBACK`
+puts it back through `FWOUT` (`DFWOUT`), and while it is off the
+keyboard's `KSW` is `DKEYIN`, which waits for a key with it on and so
+with the picture shown. `con.text`, `gr.lores` and `gr.show` of a hi-res
+page turn 80-column video and `DHIRES` off, and Reset 80-column video
+(`RESETV`; the firmware's Reset turns `DHIRES` off). For room, `CSWWRAP`
+moved from `ramio.s` to the language card (`pkgs.s`), and the resident
+part starts at $8A00.
 
 **The rest.** The editor reads and writes its rows through `SLDA` and
 `SSTA` (`edit.s`), which switch main memory in for one access to the

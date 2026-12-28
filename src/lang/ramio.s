@@ -97,7 +97,7 @@ FWMAIN:         php
                 sta     $0107,x
                 lda     RDRAMRD         ; which memory was in
                 sta     $0108,x
-                jsr     TOMAIN
+                jsr     FWIN            ; (TOMAIN, and 40 columns: dhgr.s)
                 plx
                 pla
                 plp
@@ -105,6 +105,7 @@ FWMAIN:         php
 FWBACK:         php
                 pha
                 phx
+                jsr     FWOUT           ; (as video was: dhgr.s)
                 tsx                     ; X, A, P, then RDRAMRD
                 lda     $0104,x
                 bpl     @main
@@ -229,32 +230,6 @@ SLOTW1:
                 rts
 @go:            jmp     (SLTGT)
 
-; For SETCSW (pkgs.s): A (low), X = an output routine; gives what CSW
-; points at for it: a routine in the language card through LCWRAP, a
-; card's through SLOTW, one in main memory through MAINW (but this
-; code's own as it is).
-CSWWRAP:        cpx     #$D0
-                bcs     @lc
-                cpx     #$C1
-                bcs     @slot
-                cpx     #>FWT
-                bcs     @rts            ; (this code's)
-                ldy     #MNTGT - TGTS
-                jsr     SETTGT
-                lda     #<MAINW
-                ldx     #>MAINW
-                rts
-@slot:          ldy     #SLTGT - TGTS
-                jsr     SETTGT
-                lda     #<SLOTW
-                ldx     #>SLOTW
-                rts
-@lc:            sta     LCTGT
-                stx     LCTGT + 1
-                lda     #<LCWRAP
-                ldx     #>LCWRAP
-@rts:           rts
-
 ; A ProDOS call: "jsr MLIX / .byte call / .word parameters", as for MLI
 ; itself, from the language's aux zero page and stack.  The call is
 ; copied into @call, and made with main zero page and stack (MAINSP, kept
@@ -311,7 +286,8 @@ ROMCALL:        sta     ROMIN
 @go:            jmp     (R1 + 1)
 
 ; Reset (SOFTEV): the //e switches ALTZP off and the language card to the
-; ROM; switch them back, and go to the prompt.
+; ROM; switch them back, and 40-column video (gr.show's double hi-res),
+; and go to the prompt.
 ; The language runs with RAMRD and RAMWRT on: its data, the heap and
 ; the value stack are aux memory.  The screen is main memory's
 ; (80STORE is off, so that PAGE2 shows page 2): what uses it runs with
@@ -320,6 +296,8 @@ ROMCALL:        sta     ROMIN
 ; so it runs whichever is read.
 RESETV:         sta     ALTZPON
                 sta     LCBANK1
+                sta     CLR80VID        ; (double hi-res's: the //e's
+                                        ; Reset turns DHIRES off)
                 jsr     AUXIN           ; (from here, the aux copy)
                 jmp     WARM
 

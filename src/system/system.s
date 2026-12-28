@@ -128,7 +128,7 @@ RP      = $8C                           ; a run or a gap (or XCOPY's
 .endif                                  ; language)
 
 .ifdef RAMBUILD
-RUN     = $8E00
+RUN     = $8A00
 RUNEND  = MIRLO                         ; (MIRROR's memory, systemram.cfg)
 .else
 RUN     = $9800

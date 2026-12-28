@@ -128,6 +128,15 @@ TXTCLR  = $C050                         ; graphics
 FULSET  = $C052                         ; graphics on the whole screen
 MIXSET  = $C053                         ; four rows of text at the bottom
 LORES   = $C056                         ; lo-res
+CLR80VID = $C00C                        ; 40-column video
+SET80VID = $C00D                        ; 80-column video (double hi-res)
+DHIRESON = $C05E                        ; (AN3 off) double hi-res
+DHIRESOFF = $C05F                       ; (AN3 on) single hi-res
+IOUDISON = $C07E                        ; (the //c's: $C05E-F are DHIRES)
+RD80VID = $C01F                         ; bit 7 set: 80-column video
+FWIN    = MIRLO                         ; (RAMBUILD) EDEN.SYSTEM's DFWIN and
+FWOUT   = MIRLO + 3                     ; DFWOUT, for FWMAIN and FWBACK
+                                        ; (ramio.s; dhgr.s)
 KBD     = $C000                         ; the last key; bit 7 set: not
                                         ; yet taken
 KBDSTRB = $C010                         ; take it (clears KBD's bit 7)

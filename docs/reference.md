@@ -776,15 +776,31 @@ Everything above, Extended Eden's packages included, works the same, except:
   `n`, 1 or 2: hi-res page `n`'s memory in both main and aux memory ($2000–$3FFF, or
   $4000–$5FFF). It is `gr.page(n)`'s context, whose `"mem"` is the main memory half,
   with `"aux"` too, a block of the aux memory half (printed as `<8192 aux bytes at
-  8192>`; no function reads or writes it yet). That half is the heap's memory: while
+  8192>`). That half is the heap's memory: while
   the context is kept, the heap goes round it, as Extended Eden's heap goes round its
   blocks, moving any objects there out of its way when the page is made, so the heap
   has 8K less. If the page can't be had (a block or another double page has it, or
   there is no room to move the objects), it is a `?memory in use error`;
-  `gr.dpage(n, f)` gives `f` instead. Nothing shows or draws it yet: `gr.show` and the
-  hi-res functions, given the context, show and draw on its main memory half as on
-  an ordinary hi-res page.
-- **Memory blocks** are in main memory, from $2000 up to $8DFF, or in page 3's free
+  `gr.dpage(n, f)` gives `f` instead.
+
+  Given the context, `gr.show` shows double hi-res, on the whole screen (and
+  `con.text`, `gr.lores`, `gr.show` of another page and Reset go back), and the hi-res
+  functions (`gr.clear`, `gr.hplot`, `gr.hto`, `gr.xplot`, `gr.hoval`, `gr.xoval`,
+  `gr.hscrn`, `gr.draw`, `gr.xdraw`) draw on it, 560 dots across: x is 0–559, and y
+  0–191. Its colours are 16, `"hcolor"` 0–15, in lo-res's order: 0 black, 1 magenta,
+  2 dark blue, 3 purple, 4 dark green, 5 grey, 6 medium blue, 7 light blue, 8 brown,
+  9 orange, 10 grey, 11 pink, 12 green, 13 yellow, 14 aqua and 15 white. Each is a
+  pattern of 4 dots: the dot at x is on in colour c if bit x mod 4 of c is set (so
+  white has all four, and orange, 9, the first and last). Lines and ovals in colours
+  1–14 (but for `xplot` and `xoval`) are drawn on the 140 colour cells, x = 4k to
+  4k + 3, as hi-res's are on its 2-dot cells: each cell they pass through gets the
+  colour's 4 dots, so a line or oval is one cell thick and keeps its colour (`"x"`
+  is still the x given). Black, white, `xplot` and `xoval` draw on single dots (white
+  and black can draw 560-dot detail), as do shapes, each dot set as the colour's
+  pattern has it there; `gr.xdraw` and `gr.draw` count collisions as on hi-res.
+  `gr.hscrn` gives one dot. While the picture is shown, text printed goes to the
+  text screen, unseen, as with any graphics on the whole screen.
+- **Memory blocks** are in main memory, from $2000 up to $89FF, or in page 3's free
   bytes, $0300–$033F. A block outside those is a `?memory in use error`.
 - **Open files.** Each open file's 1K buffer is 4 pages of main memory's free pages,
   outside the heap. If no 4 pages are free, opening a file collects garbage (which
