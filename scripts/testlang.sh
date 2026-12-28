@@ -20,7 +20,6 @@ BOOT=${EDEN_TESTBOOT:-10}
 # EDEN_TESTRAM: set when testing the RAM build (make testram), whose heap
 # is laid out differently (a few results that show its layout differ).
 RAMB=${EDEN_TESTRAM:-}
-if [ -n "$RAMB" ]; then HEAPEND=71; else HEAPEND=76; fi
 # The tests of the ROM alone, without EDEN.SYSTEM (or its memory use):
 # not for the RAM build, which is always on its disk.
 NODISK="string methods|collector, more than 24K|the mark stack overflows|os without a disk|gr without a disk"
@@ -2011,6 +2010,26 @@ checktail "editor, long entries, splitting" 'let s = 0\n{WAIT}{LBRACE} s += 100\
 +  s += 23
 +  s += 24' 3
 
+# The editor keeps an entry's rows off the screen in the heap's free
+# memory, and nothing collects while they are kept.  Here the heap is
+# full to the top (out of memory, on a small list) and then all garbage
+# (k = null): the prompt collects before the next entry, so its second
+# row has room.
+checktail "editor, room after out of memory" 'let k = null
+for (let i = 0; i < 9999; i += 1) {LBRACE} k = [k] {RBRACE}
+{WAIT9}{WAIT9}{WAIT9}k = null
+{WAIT9}{WAIT9}[11111, 22222, 33333, 44444, 55555, 66666, 77777]
+{WAIT9}1 + 2
+' \
+'>k = null
+>[11111, 22222, 33333, 44444, 55555,
++  66666, 77777]
+[11111, 22222, 33333, 44444, 55555,
+  66666, 77777
+]
+>1 + 2
+3' 4
+
 check "package errors" 'let con = 1
 {^X}to.foo(1)
 to.int(1)
@@ -2539,11 +2558,11 @@ for (let i in 5) {LBRACE} f(i) {RBRACE}
 {WAIT9}{WAIT9}{WAIT9}f(7)
 {WAIT9}let e = () => {LBRACE} if (true) {LBRACE}
 return to.val("1 +") {RBRACE} {RBRACE}
-e()
-to.val("[2, [3]]")
-let q = "to.val(to.str(x) + \"1\")"
-let h = to.val("(x) => " + q)
-h(41)
+{WAIT9}e()
+{WAIT6}to.val("[2, [3]]")
+{WAIT6}let q = "to.val(to.str(x) + \"1\")"
+{WAIT6}let h = to.val("(x) => " + q)
+{WAIT6}h(41)
 ' \
 '>f(7)
 [
@@ -3314,6 +3333,34 @@ m.pow(-2,0.5)
 >m.pow(-2,0.5)
 ?bad quantity error' 3
 
+# Colour cells: a steep green line from an even x lights the odd dot of
+# each cell (none of its dots on the 280-dot walk), a violet dot at an
+# odd x lights the even one, though g.x keeps the x given, and white is
+# on the dots as before.  A violet line from 0 to 279 lights all 140
+# cells' even dots: bytes of $55 and $2A (the first, second and last).
+checktail "gr colour cells" 'let g=gr.page(1)
+gr.clear(g)
+g.hcolor=1
+g.hplot(100,0,102,30)
+let a=[hw.peek(8206)]
+gr.clear(g)
+g.hcolor=2
+g.hplot(101,0)
+a.push(hw.peek(8206))
+a.push(g.x)
+gr.clear(g)
+g.hcolor=3
+g.hplot(101,0)
+a.push(hw.peek(8206))
+gr.clear(g)
+g.hcolor=2
+g.hplot(0,0,279,0)
+a.push(hw.peek(8192)+hw.peek(8193)+hw.peek(8231))
+a
+' \
+'>a
+[8, 4, 101, 8, 169]'
+
 # gr: a centred line, with diagonal steps, and the same drawn back; xplot
 # inverting it (its start once) and back; an ellipse, and xoval
 # taking it off (its top once); clearing to a colour; xdraw's
@@ -3863,10 +3910,10 @@ for (let i=0;i<9;i+=1) {LBRACE}p+=p{RBRACE}
 {WAIT6}let s="\x02\x00\x06\x00\x08\x10"
 s+="\x2D\x00"+p+t
 {WAIT6}let u="\x01\x00\x04\x00"+t
-let x=(s,n)=>gr.xdraw(g,s,n,9,50)
-let f=(s,n)=>[x(s,n),g.x,g.y,x(s,n)]
-[s.length(),f(s,2),f(u,1)]
-gr.xdraw(g,s,3)
+{WAIT6}let x=(s,n)=>gr.xdraw(g,s,n,9,50)
+{WAIT6}let f=(s,n)=>[x(s,n),g.x,g.y,x(s,n)]
+{WAIT6}[s.length(),f(s,2),f(u,1)]
+{WAIT6}gr.xdraw(g,s,3)
 ' \
 '>let g=gr.page(1)
 >gr.clear(g)
@@ -3931,7 +3978,9 @@ os.write(8,"x")
 # page.  The heap steps over the block at $5000 when it is full below it;
 # a block over objects moves them up past it (gr.page(2) after the
 # others are given up).  The first gr.page(2), $4000-$5FFF, overlaps the
-# block at $5000, which is memory in use.
+# block at $5000, which is memory in use.  (After the loop of j's the
+# heap ends a few pages below that block, and the prompt collects, for
+# the editor's room: so it ends at page 71.)
 checktail "memory blocks in the heap" 'let p = (a) => hw.peek(a)
 let g = gr.page(1)
 {WAIT9}os.bsave(g.mem, "PIC")
@@ -3965,7 +4014,7 @@ let h = gr.page(2)
 >for (let i = 0; i < 400; i += 1) {
 +  j = [i, i, i, i, i] }
 >[k[49][1], p(243), k.length()]
-["t199", '"$HEAPEND"', 50]
+["t199", 71, 50]
 >g = null; t = null
 >let h = gr.page(2)
 >[p(133), p(134), p(243), k[0][1]]
@@ -3999,7 +4048,7 @@ check "memory blocks step over blocks" 'let g = gr.page(1)
 {WAIT9}{WAIT9}g = null
 let t = os.bload("pic", 16384)
 {WAIT9}let k = []
-for (let i = 0; i < 540; i += 1) {LBRACE}
+for (let i = 0; i < 530; i += 1) {LBRACE}
 k.push([i, "s" + to.str(i)]) {RBRACE}
 {WAIT9}{WAIT9}{WAIT9}gr.page(1)
 {WAIT9}k = [for (let x in 200, k) x]
@@ -4007,7 +4056,7 @@ k.push([i, "s" + to.str(i)]) {RBRACE}
 {WAIT9}g = gr.page(1)
 {WAIT9}{WAIT9}let s = 0
 for (let x in k) {LBRACE} s += f(x) {RBRACE}
-{WAIT9}{WAIT9}[s, k[339][1], hw.peek(134)]
+{WAIT9}{WAIT9}[s, k[329][1], hw.peek(134)]
 ' \
 '>let g = gr.page(1)
 >os.bsave(g.mem, "PIC")
@@ -4015,7 +4064,7 @@ true
 >g = null
 >let t = os.bload("pic", 16384)
 >let k = []
->for (let i = 0; i < 540; i += 1) {
+>for (let i = 0; i < 530; i += 1) {
 +  k.push([i, "s" + to.str(i)]) }
 >gr.page(1)
 ?memory in use error
@@ -4024,8 +4073,8 @@ true
 >g = gr.page(1)
 >let s = 0
 >for (let x in k) { s += f(x) }
->[s, k[339][1], hw.peek(134)]
-[125630, "s539", 96]' 6
+>[s, k[329][1], hw.peek(134)]
+[120285, "s529", 96]' 6
 
 check "memory blocks share no page" 'os.writefile("T", "abc")
 {WAIT9}let h=gr.page(1)

@@ -128,10 +128,10 @@ RP      = $8C                           ; a run or a gap (or XCOPY's
 .endif                                  ; language)
 
 .ifdef RAMBUILD
-RUN     = $9400
+RUN     = $9300
 RUNEND  = MIRLO                         ; (MIRROR's memory, systemram.cfg)
 .else
-RUN     = $9900
+RUN     = $9800
 RUNEND  = $BF00                         ; (ProDOS's global page)
 .endif
                 .assert <IN = 0, error, "IN"
