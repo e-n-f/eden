@@ -766,3 +766,32 @@ element before the `join`. The
 `for` comprehension with a range could have a string form, `'for (…) c'`
 for a string, as `[…]` is for a list; `join` does the same with one
 word and no new syntax.
+
+## Colour lines on cells, and a flood fill kept in history
+
+Green, violet, orange and blue light only one dot of each pair, so a
+line in one of them drawn on the 280 dots (as Applesoft draws it, through
+the colour's pattern) lights only the dots of its walk that happen to be
+the colour's: a steep green line at an even x has a gap as tall as the
+step. Lines and ovals in those colours are walked on the 140 colour
+cells (pairs of dots, 2k and 2k + 1) instead, lighting the colour's dot
+of each cell they pass through, so they are solid and one cell thick.
+It is about 160 bytes of EDEN.SYSTEM, so its code starts a page lower,
+at $9800, and Extended Eden's heap is 30.25K.
+
+This came from a flood fill, which needs it: a fill working on cells
+leaks through a colour line drawn on dots (a model of Eden's drawing,
+checked against it byte for byte, leaked out of about 95% of random
+colour polygons and ovals) and out of none drawn on cells. Plotting the
+colour's dot of each cell that the dot walk passes through closed the
+gaps too, but lights some cells on two rows, thickening lines up and
+down; walking the cells keeps them thin.
+
+**The fill itself was left out.** `gr.hfill(g, x, y)` and `gr.fill(x,
+y)` were built and tested (a span fill on the cells, about 730 bytes,
+2.5 seconds for a whole screen), but with no use for them yet they
+weren't worth 1K of the heap. They are commit 02d0c03, on the branch
+`e-n-f/fill`, to bring back if they are wanted (for pictures stored as
+drawing commands, say). Shape fills (an oval's or a convex polygon's
+rows, written a byte at a time) would be smaller and faster, but fill
+only shapes, not areas already on the screen.

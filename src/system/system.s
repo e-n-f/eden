@@ -131,7 +131,7 @@ RP      = $8C                           ; a run or a gap (or XCOPY's
 RUN     = $8E00
 RUNEND  = MIRLO                         ; (MIRROR's memory, systemram.cfg)
 .else
-RUN     = $9900
+RUN     = $9800
 RUNEND  = $BF00                         ; (ProDOS's global page)
 .endif
                 .assert <IN = 0, error, "IN"
