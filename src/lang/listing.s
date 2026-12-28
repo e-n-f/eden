@@ -58,10 +58,8 @@ LISTER:
                 bcc     @plain          ; ( [, and a function's ( (PROP
                                         ; has T_FUNC as "(" too)
 ; A block's "{", and a new row, or "{ }" if it is empty.
-                ldx     T3              ; a space after an operand
-                beq     @b1
-                jsr     PRSP
-@b1:            lda     #'{'
+                jsr     OPSP            ; a space after an operand
+                lda     #'{'
                 jsr     PRCH
                 lda     (CODEP)         ; (the next token, not read yet)
                 cmp     #T_ENDBLK
@@ -215,6 +213,11 @@ LISTER:
 LTOKN           = @tok                  ; (for LFIT; here, after the
                                         ; last @ label in LISTER)
 LISTFROM        = LTOKN - 29            ; (@nosp: T3 = 0, then @loop)
+
+; OPSP: a space if after an operand (T3 nonzero).  Clobbers A.
+OPSP:           ldx     T3
+                bne     PRSP
+                rts
 
 ; Print A and a space (PRCHSP), a space (PRSP), a '"' (QUOTE, for
 ; PRQSTR, ops.s), or character A (PRCH, high bit clear).  (PRSP's $2C
@@ -432,10 +435,8 @@ PROP:           ldx     #0
 ; FAC.  SA, SAL are first made a view of a string's or name's text
 ; (ESTRVIEW, whatever the token: it only reads at TOKP).
 LWORD:          pha
-                ldx     T3
-                beq     @1
-                jsr     PRSP
-@1:             jsr     ESTRVIEW        ; (a string's or name's text: a
+                jsr     OPSP
+                jsr     ESTRVIEW        ; (a string's or name's text: a
                 pla                     ; length, then the characters)
                 cmp     #T_NAME
                 bne     @lit
