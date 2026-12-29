@@ -79,6 +79,15 @@
 ; LANGCX ($C4C8), LANGC8A ($C800), LANGC8 ($C9A8) and LANGCF ($CF37).
 ; The internal ROM must be switched in (SETCXROM) while any of it runs.
 
+; GV and GF to the start of the heap.  (Here, before GC, where its
+; loops' branches stay within their pages: check after moving either.)
+START2:         stz     GV              ; (HEAPLO is a page start)
+                stz     GF
+                lda     #>HEAPLO
+                sta     GV + 1
+                sta     GF + 1
+                rts
+
 ; GC: collect garbage.  It keeps T0-T3 for COLLECT's caller (on the 6502
 ; stack, here rather than in COLLECT, value.s, for room), and makes CODEP
 ; and TOKP offsets in the running code meanwhile (UNBASE and REBASE,
@@ -645,14 +654,6 @@ CALLGV:         jmp     (GVEC)          ; (and call the routine)
 
 
         .segment "LANGCX"
-
-; GV and GF to the start of the heap.
-START2:         stz     GV              ; (HEAPLO is a page start)
-                stz     GF
-                lda     #>HEAPLO
-                sta     GV + 1
-                sta     GF + 1
-                rts
 
         .segment "LANGCF"
 

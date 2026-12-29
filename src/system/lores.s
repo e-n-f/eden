@@ -1,31 +1,13 @@
 ; ---------------------------------------------------------------------------
-; gr in the ROM: lo-res graphics without EDEN.SYSTEM (docs/reference.md,
-; "gr").  gr.lores, gr.color, gr.plot, gr.scrn and gr.mix, as
-; EDEN.SYSTEM's gr has them (which uses these same handlers: its table,
-; src/system/gr.s, points at them), so that a program draws the same
-; either way.  Hi-res, gr.oval and the rest come with EDEN.SYSTEM.
+; gr's lo-res: gr.lores, gr.color, gr.plot, gr.scrn and gr.mix
+; (docs/reference.md, "gr").  gr.oval is gr.s's.  (These were in the ROM
+; for a time; they came back here to make room there for the 80-column
+; editor.)
 ;
-; Lo-res is the Monitor's, which is still in the ROM: SETGR, PLOT and
-; SCRN, on text page 1 ($0400-$07FF), so it takes none of the heap.
-; Lines are EDEN.SYSTEM's (GLINE, gr.s), for lo-res's coordinates, which
-; fit in a byte.
-
-        .segment "LANG"                 ; (the table with the others)
-
-; gr's table without EDEN.SYSTEM (PKGTABS, pkgs.s), as the others are.
-GRTABR:         .byte   5, "lores", 0, 0
-                .word   GLORES
-                .byte   5, "color", 1, 1
-                .word   GCOLOR1
-                .byte   4, "plot", 2, 255
-                .word   GPLOT
-                .byte   4, "scrn", 2, 2
-                .word   GSCRN
-                .byte   3, "mix", 1, 1
-                .word   GMIX
-                .byte   0
-
-        .segment "LANG2"
+; Lo-res is the Monitor's: SETGR, PLOT and SCRN, on text page 1
+; ($0400-$07FF), so it takes none of the heap.  Lines are GLINE's walk
+; (gr.s), in bytes, which lo-res's coordinates allow.  Included in gr.s,
+; in the resident part.
 
 ; gr.lores(): lo-res (Applesoft's GR) on page 1 with four rows of text,
 ; cleared to black.  The text window becomes rows 20-23, with the cursor
@@ -33,31 +15,44 @@ GRTABR:         .byte   5, "lores", 0, 0
 ; for GR.)
 GLORES:
 .ifdef RAMBUILD
-                jsr     DBLOFF          ; (not double hi-res)
+                sta     CLR80VID        ; (not double hi-res: dhgr.s)
+                sta     DHIRESOFF
 .endif
                 bit     LORES
                 bit     LOWSCR
                 jsr     SETGR
-                bra     HNULL           ; (hw.call's JMP ENULL, pkgs.s)
-
-.ifdef RAMBUILD
-; The RAM build's gr.dpage shows double hi-res (EDEN.SYSTEM's gr.show):
-; 80-column video and DHIRES.  Text and lo-res switch both off.
-DBLOFF:         sta     CLR80VID
-                sta     DHIRESOFF
-                rts
-.endif
+LONULL:         jmp     ENULL
 
 ; gr.mix(b): four rows of text below the graphics (true), or none
 ; (false; anything else is a type error, as for con.inverse).
-GMIX:           jsr     BOOLARG0        ; C_FALSE 1 or C_TRUE 2
-                tax
-                bit     FULSET - C_FALSE,x ; (MIXSET is FULSET + 1)
-                bra     HNULL
+                .assert C_TRUE = C_FALSE + 1 && C_FALSE = 1, error, "GMIX"
+                .assert MIXSET = FULSET + 1, error, "GMIX"
+GMIX:           jsr     ARG0R0
+                lda     R0
+                cmp     #TG_CONST
+                bne     @type
+                ldx     R0 + 1          ; 1 or 2, less 1
+                dex
+                cpx     #2
+                bcs     @type
+                bit     FULSET,x
+                bra     LONULL
+@type:          jmp     TYPERR
 
-; gr.plot's, from its entry GPLOT (in the $Cxxx ROM, below), so with that
-; ROM switched in, as LOPT needs.
-GPLOTX:         lda     NARGS
+; gr.color(c): the lo-res colour, 0-15.
+GCOLOR1:        lda     #0
+                ldx     #16
+                jsr     GBYTE
+                jsr     SETCOL
+                bra     LONULL
+
+; gr.scrn(x, y): the lo-res colour there.
+GSCRN:          jsr     LOPT0           ; A = y, Y = x
+                jsr     SCRN
+                jmp     BYTER0          ; R0 = it, 0-15
+
+; gr.plot(x, y, x2, y2, …): a block, then lines to each point after it.
+GPLOT:          lda     NARGS
                 lsr     a
                 bcs     @argerr
                 jsr     LOPT0
@@ -68,32 +63,27 @@ GPLOTX:         lda     NARGS
                 inc     a
                 inc     a
                 cmp     NARGS
-                beq     HNULL           ; (no more points)
+                beq     LONULL          ; (no more points)
                 jsr     LOPT
                 bra     @line
 @argerr:        jmp     ARGSERR
 
 ; Arguments A and A + 1 (LOPT0: 0 and 1) as a point: A = y (0-47), Y = x
-; (0-39), as PLOT and SCRN take them, and LONX = A.  y is checked first, then x: an illegal quantity
-; error if either is off the screen.  Only with the internal $Cxxx ROM
-; switched in (LOBYTE and LOPT0 are there).
+; (0-39), as PLOT and SCRN take them, and LONX = A.  y is checked first,
+; then x: an illegal quantity error if either is off the screen.  (GBYTE
+; keeps LOX and LOY, which a line goes on from.)
+LOPT0:          lda     #0
 LOPT:           sta     LONX
                 inc     a
                 ldx     #48
-                jsr     LOBYTE          ; y
+                jsr     GBYTE           ; y
                 pha
                 lda     LONX
                 ldx     #40
-                jsr     LOBYTE          ; x
+                jsr     GBYTE           ; x
                 tay
                 pla
                 rts
-
-.ifdef RAMBUILD
-        .segment "LANG2"                ; (the RAM build's LANG is fuller)
-.else
-        .segment "LANG"                 ; (for room)
-.endif
 
 ; A line from the current block (LOX, LOY) to y = A, x = Y, which becomes
 ; the current block, each of its blocks plotted.  It is EDEN.SYSTEM's
@@ -162,45 +152,3 @@ LOLINE:         ldx     #1
                 ror     LOQD
 @rts:           rts
                 .assert LODX - LOX = 2 && LODY - LOY = 2, error, "LOLINE"
-
-; ---------------------------------------------------------------------------
-; gr's handlers that take numbers start in free bytes of the internal
-; $Cxxx ROM, so that MCALL (pkgs.s) switches it in for all of the call:
-; LOBYTE can then call FLOOR (math's, which is there too) as it is.
-; (Lo-res and the soft switches are the same either way.)
-
-        .segment "LANGC8"
-GPLOT:          jmp     GPLOTX          ; gr.plot(x, y, x2, y2, …)
-
-        .segment "LANGCX"
-; gr.scrn(x, y): the lo-res colour there.
-GSCRN:          jsr     LOPT0           ; A = y, Y = x
-                jsr     SCRN
-                bra     CXBYTE          ; R0 = it, 0-15 (BYTER0: TCODE's
-                                        ; JMP, pkgs.s, in this segment)
-
-        .segment "LANGCF"
-; gr.color(c): the lo-res colour, 0-15.
-GCOLOR1:        ldx     #16
-                jsr     LOBYTE0
-                jsr     SETCOL
-                bra     CNULL           ; (con.inverse's JMP ENULL, pkgs.s)
-
-        .segment "LANGC84"
-LOPT0:          lda     #0
-                jmp     LOPT
-
-        .segment "LANGCE"
-; A = argument A, a number from 0 to X - 1 (a float is floored first, as
-; math.floor does), as ARGLT (pkgs.s) checks it once it is an integer:
-; an illegal quantity error if it is out of range (a negative number is
-; 65536 more, so it is too), and a type error if it isn't a number, or
-; is a float too big to be an integer.
-LOBYTE0:        lda     #0              ; (the first argument)
-LOBYTE:         dex                     ; (the most it may be)
-                phx
-                jsr     ARGR0           ; R0 = the argument
-                jsr     FLOOR
-                jsr     R0TOR1          ; R1 = it, as an integer (a type
-                jsr     R1INT           ; error if it isn't one)
-                jmp     ARGLTR1         ; (the check)

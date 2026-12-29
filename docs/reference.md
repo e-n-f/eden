@@ -7,12 +7,11 @@ Eden comes in three forms:
 
 - **Eden** is in the ROM, in place of Applesoft, and is there whenever the machine
   starts without booting a disk: the language, its editor, and the packages `con`,
-  `hw`, `to`, a small `math`, and `gr`'s lo-res graphics. The sections before
-  "Extended Eden" describe this (with Extended Eden's smaller heap under "Memory",
-  and lo-res with the rest of `gr`, under "gr").
+  `hw`, `to` and a small `math`. The sections before
+  "Extended Eden" describe this (with Extended Eden's smaller heap under "Memory").
 - **Extended Eden** is Eden with EDEN.SYSTEM loaded from its ProDOS disk (`make
-  disk`), which adds the package `os` (files), the rest of `gr` (hi-res graphics and
-  lo-res ellipses), and the rest of `math`. It takes about 8K of the heap for itself and ProDOS, and a hi-res page that
+  disk`), which adds the packages `os` (files) and `gr` (lo-res and hi-res graphics), and the
+  rest of `math`. It takes about 8K of the heap for itself and ProDOS, and a hi-res page that
   `gr` draws on takes 8K more while it is in use. See "Extended Eden" below.
 - **The RAM build** is Extended Eden for a stock Enhanced //e or //c with 128K, or a
   IIgs, with no new ROM: its disk (`make ram`) loads the whole language into the aux language
@@ -26,7 +25,7 @@ Eden's packages works in the RAM build too. In plain Eden, a function of `os` or
 
 Byte counts are the ROM a feature costs, from the assembler listing, to help decide
 what to cut. The ROM language is about 12,000 bytes, in $D000–$F7FF, the internal $Cxxx
-ROM and the Monitor's free blocks; about 94 bytes are free, in pieces (71 of them in
+ROM and the Monitor's free blocks; about 350 bytes are free, in pieces (282 of them in
 $D000–$F7FF). EDEN.SYSTEM is in
 RAM, so its size doesn't count against that.
 
@@ -433,7 +432,6 @@ package doesn't have (`math.foo()`); either prints the name first, as for a vari
 | `con.get()` | waits for one key and gives it as a one-character string, without showing it or waiting for Return (GET). Return is `to.chr(13)`, the arrows 8, 21, 10 and 11, Delete 127; Ctrl-C stops the program, as it does anywhere |
 | `con.get(t)` | as `con.get()`, but waits at most `t` seconds (0 to 655.35, to a hundredth) and gives null if no key comes: `con.get(0)` gives a key already typed, or null without waiting. A negative `t` is a bad quantity error. Extended Eden only |
 | `con.inverse(b)` | prints in inverse text from now on if `b` is true, normal if false (INVERSE, NORMAL); gives null. Every prompt and error message goes back to normal |
-| `gr.lores()`, `gr.color(c)`, `gr.plot(x, y, …)`, `gr.scrn(x, y)`, `gr.mix(b)` | lo-res graphics (GR, COLOR=, PLOT and lines, SCRN, and mixed or full screen): see "gr", under "Extended Eden", which has the rest of `gr` |
 | `os.new()` | forgets every global variable and goes straight back to the prompt, as BASIC's NEW: the rest of the entry isn't run, and what only the globals held is freed. The one `os` function without EDEN.SYSTEM (see "os", below) |
 | `hw.peek(address)` | the byte at that address |
 | `hw.poke(address, byte)` | stores the byte; a value over 255 is an bad quantity error |
@@ -494,10 +492,10 @@ of memory). When a new value doesn't fit, a garbage collector tidies the heap, w
 pause of about 2 seconds:
 
 - **Eden:** about 40K: $1F00 up to the value stack, which grows down from $C000.
-- **Extended Eden:** 30.25K: $1F00 up to the value stack, which grows down from $9800,
+- **Extended Eden:** 30K: $1F00 up to the value stack, which grows down from $9700,
   less any memory blocks (below), and about 1.25K for each open file (a file an `os`
   function opens and closes in one call too, while it runs). EDEN.SYSTEM takes
-  $9800–$BEFF and ProDOS $BF00 up.
+  $9700–$BEFF and ProDOS $BF00 up.
 - **The RAM build:** 36.25K: $1F00 up to the value stack, which grows down from $B000,
   in aux memory. Memory blocks and open files' buffers are in main memory, so they
   don't take from it.
@@ -683,10 +681,6 @@ precise.
 
 ### gr
 
-The lo-res functions (`gr.lores`, `gr.color`, `gr.plot`, `gr.scrn` and `gr.mix`) are
-in the ROM, so plain Eden has them too, and they work the same in both; the rest of
-`gr` is EDEN.SYSTEM's.
-
 Hi-res is Wozniak's routines from the Programmer's Aid #1 manual (the ones Applesoft
 uses), with some changes: a line is Bresenham's, centred, with one dot in each column or row
 along its length and none at its corners (every dot within half a dot of the true line, and
@@ -825,8 +819,8 @@ there:
 
 | Where | Used | Free | What can go there |
 |---|---|---|---|
-| $D000–$F7FF | 10,169 | 71 | anything |
-| The internal $Cxxx ROM | 1,290 | 14 | the collector, and what `MCALL` switches it in for: methods and package functions |
+| $D000–$F7FF | 9,958 | 282 | anything |
+| The internal $Cxxx ROM | 1,245 | 59 | the collector, and what `MCALL` switches it in for: methods and package functions |
 | The Monitor's and the disassembler's free blocks | 493 | 9 | small pieces at fixed addresses, mostly the editor |
 
 Some features can't be cut without cutting the language:
@@ -862,7 +856,6 @@ These are the parts that could go, with the ROM they would free and what would b
 | Ctrl-E | 110 | $D000 | no way to edit a function but typing it again |
 | Tab, and `}` indenting its row (`ECLOSE`, `EREIND`, and `ECTRL` for the control keys) | 100 | $D000 | rows indented by hand: Delete and Space |
 | Packages: the mechanism and argument checks | 97 | $D000 | (needed for any package) |
-| `gr`'s lo-res (`lores`, `color`, `plot` with its lines, `scrn`, `mix`) | ~257 | ~214 in $D000, ~43 in $Cxxx | no graphics without EDEN.SYSTEM but `hw.poke` and `hw.call` |
 | `math` (`floor`, `ceil`, `rnd`, `sqrt`) | 242 | 85 in $D000, the rest $Cxxx | |
 | `math.rnd` | 87 | 48 in $D000 | |
 | `math.sqrt` | 58 | $Cxxx | |

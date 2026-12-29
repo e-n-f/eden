@@ -240,12 +240,11 @@ PRJOIN:         jsr     R0STR
         .segment "LANG2"
 
 ; The packages' tables, copied to PKGRAM by COLD, with the value stack's
-; top (VSTOPH) and the hooks (defs.s).  gr is empty here, and os has
-; only os.new (OSTABR): the .system file has the rest.
+; top (VSTOPH) and the hooks (defs.s).  gr is empty here (NOTAB, lex.s),
+; and os has only os.new (OSTABR): the .system file has the rest.
 ; One word for each package, gr ($0A, C_GR) to con ($0F, C_CON), as
-; DOMCALL indexes them: (constant - C_GR) * 2.  Without EDEN.SYSTEM, gr
-; has only lo-res (GRTABR, lores.s), and os only os.new: any other gr.f
-; or os.f is an unknown method.  Then
+; DOMCALL indexes them: (constant - C_GR) * 2.  Without EDEN.SYSTEM, any
+; gr.f, or os.f but os.new, is an unknown method.  Then
 ; VSTOPH's starting value, $C0 (the value stack ends at $C000), and the
 ; hooks' (defs.s): COLLECT ends in an RTS, PRVAL prints anything else as
 ; a function, s.indexOf and any method METHTAB hasn't are no method
@@ -253,7 +252,7 @@ PRJOIN:         jsr     R0STR
 ; there is nothing for the heap to step over: HOLEHK and PLACEHK are
 ; code in page 3 that does nothing (an object that doesn't fit below
 ; HEAPLIM, $FF, doesn't fit at all).
-PKGTABS:        .word   GRTABR, OSTABR, MATHTAB, TOTAB, HWTAB, CONTAB ; C_GR …
+PKGTABS:        .word   NOTAB, OSTABR, MATHTAB, TOTAB, HWTAB, CONTAB ; C_GR …
                 .byte   >VSTOP
                 .word   ISRTS, PRFN
                 jmp     NOMETH          ; (SIDXHK)
@@ -525,7 +524,7 @@ ARGLT0:         lda     #0
 ARGLT:          dex                     ; (the most it may be)
                 phx
                 jsr     ARGINT          ; R1 + 1, R1 + 2: 16 bits unsigned
-ARGLTR1:        pla                     ; (LOBYTE, lores.s: R1 that)
+                pla
                 ldx     R1 + 2
                 bne     FCERR1
                 cmp     R1 + 1          ; C clear: the argument is more
@@ -592,7 +591,8 @@ CHOME:          jsr     HOME
 ; bottom row (Applesoft's TEXT, after gr's graphics).  Gives null.
 CTEXT:
 .ifdef RAMBUILD
-                jsr     DBLOFF          ; (not double hi-res: lores.s)
+                sta     CLR80VID        ; (not double hi-res: EDEN.SYSTEM's
+                sta     DHIRESOFF       ; dhgr.s)
 .endif
                 bit     LOWSCR
                 jsr     SETTXT          ; (the window: all 24 rows)
@@ -742,7 +742,7 @@ HCALL:          jsr     ARGINT0
 .else                                   ; Applesoft: ramio.s)
                 jsr     HCGO            ; (in the Monitor's block, for room)
 .endif
-HNULL:          jmp     ENULL           ; (gr's too: lores.s)
+HNULL:          jmp     ENULL
 
 ; con.write(a, b, …): strings as they are, anything else as the prompt
 ; would print it.  Gives null.  (With A the argument's number, 0 up,
@@ -769,7 +769,7 @@ CWRITE:         lda     #0
 TCODE:          jsr     STRARG0
                 jsr     GETCH0
                 bcs     CXFCERR         ; ("": illegal quantity)
-CXBYTE:         jmp     BYTER0          ; (gr.scrn's too: GSCRN, lores.s)
+                jmp     BYTER0
 CXFCERR:        jmp     FCERR
 
 ; to.chr(code): the 1-character string.  (Here, by to.code, for room.)
@@ -945,10 +945,10 @@ HCGO:           jmp     (R1 + 1)
 
 ; R1 = argument A (ARGINT0: the first), as an unsigned 16-bit integer.
 ; (INTX: a type error if it isn't an integer; a negative one becomes its
-; low 16 bits, so -1 is 65535.)  R1INT: R1 itself (LOBYTE, lores.s).
+; low 16 bits, so -1 is 65535.)
 ARGINT0:        lda     #0
 ARGINT:         jsr     GETARG
-R1INT:          ldx     #R1
+                ldx     #R1
                 jmp     INTX
 
         .segment "LANGM3"
