@@ -13,12 +13,8 @@
 ; cleared to black.  The text window becomes rows 20-23, with the cursor
 ; on the bottom one.  (The Monitor's SETGR does all but the first two, as
 ; for GR.)
-GLORES:
-.ifdef RAMBUILD
-                sta     CLR80VID        ; (not double hi-res: dhgr.s)
-                sta     DHIRESOFF
-.endif
-                bit     LORES
+GLORES:         jsr     GNOT80          ; (not 80 columns, nor double
+                bit     LORES           ; hi-res)
                 bit     LOWSCR
                 jsr     SETGR
 LONULL:         jmp     ENULL

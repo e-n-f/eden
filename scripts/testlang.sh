@@ -2216,6 +2216,53 @@ hw.peek(49178)>127
 >hw.peek(49178)>127
 true'
 
+# 80 columns (con.text(80)): the editor's rows are 80 wide, Ctrl-E's
+# listing and printing break rows at 80, con.at reaches column 79, and a
+# syntax error's ^ is under its place, to fix.
+checktail "80 columns" 'con.text(80)
+[1111, 2222, 3333, 4444, 5555, 6666, 7777, 8888, 9999, 1111, 2222, 3333, 4444, 5555, 6666, 7777]
+let g = (x) => {LBRACE} if (x > 255) {LBRACE} return "a much longer string than forty columns" {RBRACE} {RBRACE}
+g{^E}{WAIT1}{UP}{UP}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{RIGHT}{DEL}{DEL}{DEL}{DEL}{DEL}{DEL}{DEL}{DEL}{DEL}{DEL}{DEL}{DEL}{DEL}{DEL}{DEL}{DEL}{DEL}{DEL}{DEL}{DEL}{DEL}{DEL}{DOWN}{DOWN}{DOWN}{RET}{WAIT1}con.at(79,17);con.write("ab");con.at()
+[g(256), con.text(60)]
+[g(256), [1, 2,, 3]]
+{WAIT}{DEL}{DOWN}
+' \
+'  5555, 6666, 7777
+]
+>let g = (x) => { if (x > 255) {
++    return "a much longer string than forty columns" } }
+>g = (x) => {
++  if (x > 255) {
++    return "a much longelumns"
++  }
++}
+>con.at(79,17);con.write("ab");con.at()
+
+
+
+
+                                                                               a
+b[1, 18]
+>[g(256), con.text(60)]
+?bad quantity error
+>[g(256), [1, 2, 3]]
+["a much longelumns",
+  [1, 2, 3]
+]'
+
+# con.text() keeps the width con.text(w) set last (con.text(40) clears
+# the screen).
+checktail "con.text(w)" 'con.text(80)
+hw.poke(49232,0)
+con.text();con.at(79);x=con.at()
+con.text(40)
+hw.poke(49232,0)
+con.text();[x, hw.peek(49183) > 127]
+' \
+'[
+  [79, 23], false
+]'
+
 check "os without a disk" '[os, con]
 os.readfile("x")
 ' \
@@ -3634,7 +3681,7 @@ check "memory block copy, a page" 'let p1 = gr.page(1)
 {WAIT9}let p2 = gr.page(2)
 {WAIT9}gr.clear(p1); gr.hplot(p1, 0, 0, 279, 191); gr.clear(p2)
 {WAIT9}p2.mem.copy(0, p1.mem)
-let n = 0; let same = true
+{WAIT}let n = 0; let same = true
 for (let i = 0; i < 8192; i += 64) {LBRACE} let v = hw.peek(16384 + i); same = same && v == hw.peek(8192 + i); if (v != 0) {LBRACE} n += 1 {RBRACE} {RBRACE}
 {WAIT9}[same, n]
 ' \

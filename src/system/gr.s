@@ -80,7 +80,6 @@ KH      = SHAPEH
 ; are in zp.s, as the language uses some of them too.)
 TXTSET  = $C051                         ; text
 LOPAGE  = $C054                         ; page 1
-HIPAGE  = $C055                         ; page 2
 HIRESSW = $C057
 
 WNDTOP  = $22
@@ -803,12 +802,12 @@ HWHERE:         lda     HBASH           ; y & 7: HBASH's bits 2-4
 ; text window becomes those rows, 20-23, with the cursor on the bottom
 ; one, as Applesoft's HGR does), or page 2 on the whole screen (as HGR2).
 GSHOW:          jsr     GCTXP
+                jsr     GNOT80
 .ifdef RAMBUILD
                 bit     DFLAG
                 bpl     @h
                 jmp     DSHOW           ; (double hi-res: dhgr.s)
-@h:             sta     CLR80VID        ; (or single)
-                sta     DHIRESOFF
+@h:
 .endif
                 bit     HIRESSW         ; (reading a soft switch sets
                 bit     TXTCLR          ; it)
@@ -823,6 +822,19 @@ GSHOW:          jsr     GCTXP
 @p2:            bit     HIPAGE
                 bit     FULSET
 @null:          jmp     ENULL
+
+; Graphics: not 80-column text (con.text(80)), with its window 40 wide
+; again (the editor's rows are WNDWDTH wide, and the firmware's text
+; routines keep it 80 with 80-column video on), nor double hi-res (which
+; DSHOW turns back on).
+GNOT80:         sta     STOR80OFF
+                sta     CLR80VID
+.ifdef RAMBUILD
+                sta     DHIRESOFF
+.endif
+                lda     #40
+                sta     WNDWDTH
+                rts
 
 ; gr.lores, gr.mix, gr.color, gr.plot and gr.scrn.
         .include "lores.s"
@@ -1271,7 +1283,7 @@ GLINEC:         pha
                 and     #$20
                 bne     @cell
                 pla
-                jmp     GLINE
+                bra     GLINE           ; (in reach, for room)
 @cell:          stx     HSCALE
                 sty     COLLSN
 .ifdef RAMBUILD

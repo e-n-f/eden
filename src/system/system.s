@@ -485,9 +485,13 @@ OSMSGS:         .byte   $27
 FAILMSG:        jsr     OUTRST          ; as ERROR does
                                         ; (put CSW back if to.str or
                                         ; os.save had taken it)
-                lda     CH
+                lda     CH              ; (in 80 columns the firmware
+                bne     @cr             ; leaves CH 0, and the column in
+                bit     RD80COL         ; its OURCH: con.text, pkgs.s)
+                bpl     @col0
+                lda     OURCH
                 beq     @col0
-                jsr     CROUT           ; (start a new row)
+@cr:            jsr     CROUT           ; (start a new row)
 @col0:          lda     #'?'
                 jsr     PRCH
                 ldx     #OSMSGS - OSWORDS
@@ -1779,7 +1783,7 @@ CONTAB2:        .byte   5, "print", 0, 255
                 .word   CGETT
                 .byte   7, "inverse", 1, 1
                 .word   CINV
-                .byte   4, "text", 0, 0
+                .byte   4, "text", 0, 1
                 .word   CTEXT
                 .byte   6, "clreol", 0, 0
                 .word   CCLREOL
@@ -3935,7 +3939,7 @@ READF:          jsr     GETPATH
                 bne     @long           ; (64K or more)
                 lda     EOF             ; read all of it
                 ldx     EOF + 1
-                jmp     READN
+                bra     READN
 @rts:           rts
 @long:          jsr     CLOSE1
                 jmp     LONGERR

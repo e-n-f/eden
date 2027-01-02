@@ -321,12 +321,16 @@ DCLEAR:         ldx     #0              ; dot
 ; a key (RDKEY, GETLN), the keyboard's input routine KEYIN is reached
 ; through DKEYIN, which waits with 80 columns on, the picture shown.
 ; (This runs with main memory in, but DFWIN's first two instructions,
-; in MIRROR, below.)  All keep A, X, Y and the flags.
+; in MIRROR, below.)  All keep A, X, Y and the flags.  80-column text
+; (con.text(80)) has 80-column video and 80STORE on: the firmware's
+; routines are left to do their 80 columns.
 DFWIN1:         php
                 pha
                 stz     D80
                 bit     RD80VID
                 bpl     @x
+                bit     RD80COL         ; (80-column text, with 80STORE:
+                bmi     @x              ; the firmware's, as it is)
                 sta     CLR80VID
                 dec     D80             ; ($FF: put it back)
                 lda     KSW + 1

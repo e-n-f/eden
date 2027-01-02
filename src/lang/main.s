@@ -74,6 +74,7 @@ RESETTO         = WARM
 .endif
                 stz     SAVCSW + 1      ; (to.str isn't capturing output)
                 stz     ERUN            ; (nor is the editor running)
+                stz     E80             ; (con.text(): 40 columns)
                                         ; (EDITF may hold anything at
                                         ; power-on: harmless.  LOOP
                                         ; halves it twice before the
@@ -127,15 +128,25 @@ LOOP:           ldx     #$FF            ; drop whatever was on the 6502
 ; variables.  (A heap that full of live objects is then collected at
 ; each prompt, a pause, but it would be at most allocations anyway.)
 ; Only for a new entry (ERUN clear): this LOOP also comes before an
-; entry is parsed, while its rows are kept.
+; entry is parsed, while its rows are kept.  And always before Ctrl-E's
+; run (EDITF $42): its entry is one row, with none kept, and the listing
+; after it may need room for many (EROOM, for Return in it), which
+; garbage, as of a file os.load read, may be taking.
+                lda     EDITF
+                cmp     #$42
+                beq     @gc             ; (Ctrl-E)
                 lda     ERUN
                 bne     @edit
                 lda     HEAPNX + 1
                 adc     #4
                 jsr     ECHKA
                 bcc     @edit           ; (room)
-                jsr     COLLECT
-@edit:          jsr     EGETLN          ; edit an entry (edit.s), then
+@gc:            jsr     COLLECT
+@edit:          jsr     ECOL            ; (CH: the cursor's column)
+                ldx     WNDWDTH         ; (the editor's rows: as wide as
+                dex                     ; the window, 40 or 80, less 1)
+                stx     EMAX
+                jsr     EGETLN          ; edit an entry (edit.s), then
 ; check it as it is tokenized into CODEBUF, then evaluate it from the
 ; tokens.  PARSING is $81 for an entry from the editor.  (EGETLN only
 ; returns once the entry is to run: while it is being edited, Return
@@ -172,7 +183,7 @@ LOOP:           ldx     #$FF            ; drop whatever was on the 6502
                 beq     @quiet          ; (lists.s)
                 jsr     PRVAL           ; print the value (ops.s)
                 jsr     CROUT
-@quiet:         bra     LOOP
+@quiet:         jmp     LOOP
 
 ; The zero-page bytes LOOP clears.
 LOOPZ:          .byte   PARSING         ; (running, not parsing)
@@ -381,8 +392,8 @@ ERROR:          cld
                 phx                     ; (keep the error number)
                 jsr     NORMAL          ; (normal text; to.str may have
                                         ; been printing)
-                lda     CH              ; start a new row if the cursor
-                beq     @col0           ; isn't at its start
+                jsr     ECOL            ; start a new row if the cursor
+                beq     @col0           ; isn't at its start (CH)
                 jsr     CROUT
 @col0:          ldy     #MSGQ - MSGS    ; "?"
                 bit     PARSING         ; (not for to.val's string)

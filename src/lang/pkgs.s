@@ -46,7 +46,7 @@ CONTAB:         .byte   5, "print", 0, 255
                 .word   CGET
                 .byte   7, "inverse", 1, 1
                 .word   CINV
-                .byte   4, "text", 0, 0
+                .byte   4, "text", 0, 1
                 .word   CTEXT
                 .byte   0
 ; os without EDEN.SYSTEM: os.new() only (EDEN.SYSTEM's OSTAB has it too).
@@ -532,13 +532,15 @@ ARGLT:          dex                     ; (the most it may be)
                 lda     R1 + 1
                 rts
 
-; con.at(x, y): the cursor to column x (0 to 39) of row y (0 to 23), for
+; con.at(x, y): the cursor to column x (0 to 39, or 79 in 80 columns:
+; WNDWDTH - 1) of row y (0 to 23), for
 ; the next output; con.at(x): to column x of its row.  Gives null.
 ; con.at(): where the cursor is, as a list [x, y].
 ; (Both are checked before the cursor moves.)
-CAT:            lda     NARGS
+CAT:            jsr     ECOL            ; (CH: the cursor's column)
+                lda     NARGS
                 beq     @pos
-                ldx     #40
+                ldx     WNDWDTH         ; (40, or 80)
                 jsr     ARGLT0          ; x
                 pha
                 lda     NARGS
@@ -587,17 +589,6 @@ CGET:           jsr     RDKEY           ; (with the cursor shown)
 CHOME:          jsr     HOME
                 bra     CNULL
 
-; con.text(): text on the whole screen, page 1, with the cursor on the
-; bottom row (Applesoft's TEXT, after gr's graphics).  Gives null.
-CTEXT:
-.ifdef RAMBUILD
-                sta     CLR80VID        ; (not double hi-res: EDEN.SYSTEM's
-                sta     DHIRESOFF       ; dhgr.s)
-.endif
-                bit     LOWSCR
-                jsr     SETTXT          ; (the window: all 24 rows)
-                bra     CNULL
-
 ; con.inverse(b): print what follows in inverse (true) or normal (false)
 ; text.  Gives null.  Inverse switches the //e's alternate character set
 ; on (ALTCHARSET), which has inverse lowercase where the primary set has
@@ -612,6 +603,55 @@ CINV:           jsr     BOOLARG0        ; C_FALSE or C_TRUE
 @set:           stx     INVFLG
 CNULL:          jmp     ENULL
 
+        .popseg
+
+        .pushseg
+        .segment "LANG"                 ; (for room)
+; con.text(): text on the whole screen, page 1, with the cursor on the
+; bottom row (Applesoft's TEXT, after gr's graphics), in the width the
+; last con.text(w) chose (40 at first).  con.text(40) and con.text(80):
+; that width from now on, and the screen cleared.  Gives null.
+; 80 columns is the //e's 80-column firmware's: 80-column video, and
+; 80STORE on, so that HIPAGE switches in aux memory's half of the text
+; page (the even columns), the window 80 wide (SETTXT sees the video),
+; and its mode byte as its own start (PR#3) leaves it, so that each of
+; its routines takes CH as its own OURCH when CH has changed.  CV is its
+; OURCV.  The editor (edit.s, SCOL) and the rest read the width from the
+; window (WNDWDTH).  gr's graphics switch 80STORE and the video off
+; again (EDEN.SYSTEM).
+CTEXT:          lda     NARGS
+                beq     @text
+                ldx     #81
+                jsr     ARGLT0          ; 40 or 80
+                cmp     #80
+                beq     @w              ; (C set: 80)
+                cmp     #40
+                bne     @fcerr
+                clc
+@w:             ror     E80             ; (bit 7: 80)
+@text:          bit     LOWSCR
+                sta     STOR80OFF
+                sta     CLR80VID
+.ifdef RAMBUILD
+                sta     DHIRESOFF       ; (not double hi-res: EDEN.SYSTEM's
+.endif                                  ; dhgr.s)
+                bit     E80
+                bpl     @40
+                sta     STOR80ON
+                sta     SET80VID
+                sta     SETALT          ; (the alternate set, as PR#3: the
+                                        ; firmware's cursor is its
+                                        ; character in inverse, lowercase
+                                        ; too, which the primary set has
+                                        ; as flashing)
+                lda     #1
+                sta     MODE80
+@40:            jsr     SETTXT          ; (the window: all 24 rows)
+                lda     NARGS
+                beq     @null
+                jsr     HOME
+@null:          jmp     ENULL
+@fcerr:         jmp     FCERR
         .popseg
 
 FCERR1:         jmp     FCERR
@@ -678,6 +718,8 @@ MHJMP:          jmp     (MH)            ; ours to switch in)
 ; EDEN.SYSTEM's dhgr.s.)
 COUT:           bit     RD80VID
                 bpl     @go
+                bit     RD80COL         ; (but not for 80-column text, with
+                bmi     @go             ; 80STORE: con.text(80))
                 sta     CLR80VID
                 jsr     @go
                 sta     SET80VID

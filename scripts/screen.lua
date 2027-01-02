@@ -8,6 +8,7 @@
 --                 in braces:
 --                   {LEFT} {RIGHT} {UP} {DOWN} {ESC} {DEL} {TAB} {RET}
 --                   {CAPS}     Caps Lock
+--                   {^RESET}   Control-Reset
 --                   {^X}       control + letter
 --                   {OA-LEFT}  Open-Apple + key, {SA-...} Solid-Apple + key
 --                   {WAIT}     pause half a second; {WAIT9}, 9 seconds
@@ -52,7 +53,7 @@ local named = {
     LEFT = { "←", "Left Arrow" }, RIGHT = { "→", "Right Arrow" },
     UP = { "↑", "Up Arrow" }, DOWN = { "↓", "Down Arrow" }, ESC = { "Esc" },
     DEL = { "Backspace", "Delete" }, TAB = { "Tab" }, RET = { "Return" },
-    CAPS = { "Caps Lock" },
+    CAPS = { "Caps Lock" }, RESET = { "RESET", "Reset" },
 }
 local shift = field("Left Shift", "Shift")
 local control = field("Control")

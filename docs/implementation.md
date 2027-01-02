@@ -94,10 +94,10 @@ From the linker's map (`build/eden.map`):
 
 | Where | Used | Free |
 |---|---|---|
-| $D000–$F7FF (with the entry points at $E000) | 9,958 | 282 |
-| The internal $Cxxx ROM: the collector, most of `math`, `length`, `pop`, and some package handlers | 1,245 | 59 |
-| The Monitor's and the disassembler's free blocks: the editor and more | 493 | 9 |
-| **All** | **11,696** | **350** |
+| $D000–$F7FF (with the entry points at $E000) | 10,222 | 18 |
+| The internal $Cxxx ROM: the collector, most of `math`, `length`, `pop`, and some package handlers | 1,237 | 67 |
+| The Monitor's and the disassembler's free blocks: the editor and more | 497 | 5 |
+| **All** | **11,956** | **90** |
 
 The floating point is about 2,400 bytes of it. `docs/reference.md`
 ("What each feature costs") estimates what each feature costs, and
@@ -114,8 +114,8 @@ card's RAM are not. (The RAM build uses them: see "The RAM build".)
 | $00–$01 | The collector's mark stack pointer (`GSP`): the Monitor uses these only while it boots |
 | $02–$14 | The interpreter: the value registers `R0`–`R2`, `SKIPN`, `math.rnd`'s state (`RNDS`, $0C–$0D), `TOKP`, `IV`; the collector's `GV` |
 | $15–$1F | EDEN.SYSTEM's `gr` (lo-res's `LOX`, `LOY`, a line's state and `LONX` are $15–$1C), which keeps nothing there between calls |
-| $20–$4F | The Monitor. ProDOS uses $3A–$4F as scratch, so nothing kept between calls may be there. The collector borrows A1–A4 ($3C–$43) and $4C–$4D, and `gr` uses $26–$27 as Applesoft does |
-| $50–$87 | The interpreter (Applesoft's old zero page): `ENV`, `FENV`, the method and loop state, `HEAPLIM` and `VSFLR` ($85, $86: the heap's and the value stack's limits at memory blocks), `LISTV` and `LISTK` ($83, $84: `LISTK` is `LISTV + 1`); the running code (`CODEBV`, `CODEBLK`, `FRAMEV`) at $60–$62 and $65–$66; the collector's `GTAG` and `GQ` at $67–$69 and `fp.s`'s `INDEX` at $5E. EDEN.SYSTEM's `MP` (a memory block, or its heap walk) and `HP` (its hooks' pointer) at $88–$8B. The editor's `ENA` and `ENB` at $8E–$8F (and the lister's `LDEP` and `LBLK` at $EB–$EC, `LHB` at $6F and `LHF` at $F6). `JOINF` at $54 (bit 7 set while `to.str`'s capture is `join`'s). `LROWS` at $59 and `CODEPG` at $5B. `MSP` at $5A, the stack pointer of the lister's `MEASURE` (and its `MLIM` at $BC), and `QCNT` at $63, `PRQSTR`'s count of the characters before it asks `QSPLIT`. The editor's `EWB` at $64, `EINDENT`'s last place to wrap a row. A few bytes are free ($87, and $EA elsewhere; EDEN.SYSTEM uses $8C–$8D) |
+| $20–$4F | The Monitor. ProDOS uses $3A–$4F as scratch, so nothing kept between calls may be there. The collector borrows A1–A4 ($3C–$43) and $4C–$4D, the editor A1 ($3C–$3D, `SCP`: its address of a screen column), and `gr` uses $26–$27 as Applesoft does |
+| $50–$87 | The interpreter (Applesoft's old zero page): `ENV`, `FENV`, the method and loop state, `HEAPLIM` and `VSFLR` ($85, $86: the heap's and the value stack's limits at memory blocks), `LISTV` and `LISTK` ($83, $84: `LISTK` is `LISTV + 1`); the running code (`CODEBV`, `CODEBLK`, `FRAMEV`) at $60–$62 and $65–$66; the collector's `GTAG` and `GQ` at $67–$69 and `fp.s`'s `INDEX` at $5E. EDEN.SYSTEM's `MP` (a memory block, or its heap walk) and `HP` (its hooks' pointer) at $88–$8B. The editor's `ENA` and `ENB` at $8E–$8F (and the lister's `LDEP` and `LBLK` at $EB–$EC, `LHB` at $6F and `LHF` at $F6). `JOINF` at $54 (bit 7 set while `to.str`'s capture is `join`'s). `LROWS` at $59 and `CODEPG` at $5B. `MSP` at $5A, the stack pointer of the lister's `MEASURE` (and its `MLIM` at $BC), and `QCNT` at $63, `PRQSTR`'s count of the characters before it asks `QSPLIT`. The editor's `EWB` at $64, `EINDENT`'s last place to wrap a row, `EMAX` at $87 (a row's last column, 39 or 79) and `EDLT` at $EA (`EMOVE`'s offset). EDEN.SYSTEM uses $8C–$8D |
 | $90–$AD | The floating point (`fp.s`); $A0, $A2, $AA and $AB in it are free |
 | $AE–$B0 | Free |
 | $B1–$C6 | The parser's brackets, the editor, the lister and `to.val` |
@@ -123,7 +123,7 @@ card's RAM are not. (The RAM build uses them: see "The RAM build".)
 | $D0–$FF | The interpreter: pointers, string views, the value stack pointer, the heap's next free byte, the lexer, scratch; `GOVF` at $FF |
 | $0100–$01FF | The 6502 stack. `FOUT` builds a number's text at its bottom. Nesting stops with `too complex` well before it fills: with $40 left while running, $28 while parsing (`STKCHK`) |
 | $0200–$02FF | `IN`: the row being lexed, or a line `con.input` or `os.gets(slot)` reads (or keys `os.read(slot, n)` does), or what `to.str` captures |
-| $0340–$034E | `indexOf`'s saved views, `to.str`'s capture state, the parser's `BBASE` and `SDEPTH` ($034A–$034C are free) |
+| $0340–$034E | `indexOf`'s saved views, `to.str`'s capture state, the parser's `BBASE` and `SDEPTH`, and `E80` at $034A (bit 7: `con.text`'s width is 80) ($034B–$034C are free) |
 | $0350–$036C | `PKGRAM`: the six packages' tables, then `VSTOPH` and the hooks: `GCHOOK`, `PRHOOK`, `SIDXHK` (a string's `indexOf`), `METHHK` (a list's or string's method `METHTAB` hasn't), and the heap's for memory blocks, `HOLEHK` and `PLACEHK` (copied from the ROM by `COLD`, or put there by EDEN.SYSTEM) |
 | $0400–$07FF | Text page 1: the screen, which is also the editor's text |
 | $0800–$0FFF | `CODEBUF`: the tokens of the entry being parsed and run (the limit on one entry; `to.val`'s code goes in the heap) |
@@ -180,7 +180,7 @@ Ctrl-Reset comes back to. An entry goes through it like this:
    An entry longer than the screen keeps its rows off the screen in
    the free memory just above the heap: `ENA` rows above the screen and
    `ENB` below, the nth above at `HEAPNX` + 80n and the nth below 40
-   bytes after it (`EADDR`). Nothing allocates while an entry is edited
+   bytes after it (`EADDR`; twice that in 80 columns). Nothing allocates while an entry is edited
    or checked, so that memory stays free until it runs; `EROOM` checks
    there is room below `HEAPLIM` and the value stack. Nor may anything
    collect, since a collection moves `HEAPNX`, so `LOOP` collects before
@@ -188,6 +188,11 @@ Ctrl-Reset comes back to. An entry goes through it like this:
    pages (`ECHK`'s test), while nothing but the variables refers to
    anything: garbage up to the top of the heap would otherwise leave no
    room for the entry's second row, and typing in a full row would beep.
+   `LOOP` also collects before every Ctrl-E run, whose entry is one
+   row with none kept: its listing may need room for many rows (in 80
+   columns, 160 bytes each for `EROOM`), which garbage, such as the
+   text of a file `os.load` read, would otherwise keep, and Return in
+   the listing would do nothing.
    (With the heap that full of live objects, or ending within 4 pages
    below a memory block, each prompt collects, which takes a time in
    proportion to the live objects.)
@@ -197,6 +202,32 @@ Ctrl-Reset comes back to. An entry goes through it like this:
    (`EVROW`). Return runs the entry only on its last row, so `ENB` is 0
    when it runs, and `EPRERUN` scrolls it so that a syntax error's
    message can't scroll its rows off the top.
+
+   **80 columns.** `con.text(80)` (`CTEXT`, `pkgs.s`) sets `E80` and
+   turns on `80STORE`, 80-column video and the alternate character
+   set (the firmware's cursor is its character in inverse, and the
+   primary set has flashing characters for inverse lowercase), and
+   sets the 80-column firmware's mode byte, as PR#3 would; the Monitor's text routines
+   then print through the firmware, which keeps the window 80 wide
+   (`WNDWDTH`), and Eden's `CSW` stays `COUT1`. The editor's rows are
+   `WNDWDTH` wide: `LOOP` sets `EMAX`, a row's last column, from it
+   before each entry, and everything that knew a row was 40 columns
+   reads `EMAX` or `WNDWDTH`. Every screen access goes through
+   `SLDA` and `SSTA` (`SRDBASL` and so on): with `80STORE` on
+   (`RD80COL`), column c is byte c / 2 of the row, in aux memory
+   (`PAGE2` on) for an even c and main memory for an odd one. Whole
+   rows, which move when a row opens or closes, are copied faster
+   (`ECOPY`): from one screen row to another, 40 bytes at a time in a
+   loop of their own, in 80 columns the aux half and then the main
+   half; a row kept off the screen a column at a time. The
+   firmware keeps its own cursor column, `OURCH`, in a screen hole,
+   and leaves `CH` 0 after printing or reading a key; it takes a `CH`
+   set since (one that isn't `OLDCH`) as the column. `ECOL` makes all
+   three the column, and the editor calls it around `RDKEY`
+   (`EKEY`) and before reading `CH` (`ROWROOM`, `LOOP`, `ERROR`,
+   `con.at`). Graphics turn `80STORE` and 80-column video off, and
+   `con.text()` turns them back on when `E80` says 80; the //e's Reset
+   turns them off itself.
 2. **Checking.** `LOOP` calls `EGETLN` again, which now puts the first
    row in `IN` and returns. `PSTART` sets `PARSING` and `SKIPN`, and
    `LINE` (`stmt.s`) goes through the whole entry: each time it asks
@@ -1068,10 +1099,13 @@ Showing it needs 80-column video (`SET80VID`), and with that on the
 firmware's text routines take the screen as 80 columns and switch
 `80STORE` on to reach its aux half, which would turn the language's
 switching of memory upside down. So the language's `COUT` (`pkgs.s`)
-turns 80-column video off while it prints, and `FWMAIN` (`ramio.s`)
+turns 80-column video off while it prints (unless `80STORE` is on:
+that is `con.text(80)`'s 80-column text, which the firmware prints as
+its own), and `FWMAIN` (`ramio.s`)
 goes to main memory through `FWIN`, a `JMP` at `MIRLO` (`math.s`) to
 `DFWIN`, which does the same for the firmware's routines, `FWBACK`
-puts it back through `FWOUT` (`DFWOUT`), and while it is off the
+puts it back through `FWOUT` (`DFWOUT`) (both only with `80STORE`
+off), and while it is off the
 keyboard's `KSW` is `DKEYIN`, which waits for a key with it on and so
 with the picture shown. `con.text`, `gr.lores` and `gr.show` of a hi-res
 page turn 80-column video and `DHIRES` off, and Reset 80-column video
@@ -1082,7 +1116,10 @@ part starts at $8A00.
 **The rest.** The editor reads and writes its rows through `SLDA` and
 `SSTA` (`edit.s`), which switch main memory in for one access to the
 screen, $0400–$07FF, and leave aux memory in for an entry's rows kept
-off the screen, in the heap's free memory.
+off the screen, in the heap's free memory. In 80 columns `80STORE`
+chooses the screen's memory there as `PAGE2` says, whatever `RAMRD`
+and `RAMWRT` say, so they only set `PAGE2` (and the language has
+nothing else in aux memory's $0400–$07FF).
 `hw.peek` and `hw.call` (`ROMPEEK`, `ROMCALL`) run with the ROM and main
 memory in, as under Applesoft, and `hw.poke` writes main memory.
 `con.input` copies its line from main memory's `IN`, where `GETLN` put
