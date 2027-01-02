@@ -479,8 +479,7 @@ ECLR:           jsr     BASCALC
                 dey
                 bne     @c
                 txa
-                SSTA    BASL            ; column 0 (Y is 0)
-                rts
+                jmp     SWRBASL         ; column 0 (Y is 0: SSTA BASL)
 
 
 ; A = screen row A, counted from the entry's first row (ENEXTL, EINDENT;
@@ -897,14 +896,18 @@ EWRAP:          phx                     ; (the key)
 ; Row helpers.  BASL is the row they work on.
 
 ; Y = the last column of row BASL with a character, or 0 (with Z set).
-; (Z is clear when one is found.)
+; (Z is clear when one is found.)  (In the disassembler's space, for
+; room.)
+        .pushseg
+        .segment "LANGD2"
 ELASTNS:        ldy     EMAX
-@l:             SLDA    BASL   
+@l:             SLDA    BASL
                 cmp     #SP
                 bne     @rts
                 dey
                 bne     @l
 @rts:           rts
+        .popseg
 
 ; ELEND = one past the last column of row BASL with a character (1 if
 ; it is empty), then EFIRST1.
@@ -998,8 +1001,10 @@ EPRERUN:        lda     ELAST
                 bra     EPRERUN
 @rts:           rts
 
-; (BRK in the Monitor prints the PC with this, the disassembler's;
-; here for room.)
+; (BRK in the Monitor prints the PC with this, the disassembler's, in
+; the disassembler's own place.)
+        .pushseg
+        .segment "LANGD1"
 ; The Monitor's BRK handler calls INSDS1 ($F882 before) to print the
 ; address of the BRK, and patches.s points it here.  This one prints
 ; only a Return, the address in hex and a '-' (PRYX2), with none of the
@@ -1008,7 +1013,10 @@ EPRERUN:        lda     ELAST
 INSDS1:         ldx     PCL
                 ldy     PCH
                 jmp     PRYX2
+        .popseg
 
+        .pushseg
+        .segment "LANG"                 ; (for room)
 ; A key for EDLOOP: RDKEY, with BASL the cursor's row, and the cursor's
 ; column in CH before and after (ECOL).
 EKEY:           jsr     ECOL
@@ -1018,6 +1026,7 @@ EKEY:           jsr     ECOL
                 jsr     ECOL
                 pla
                 rts
+        .popseg
 
 ; A = CH = the cursor's column, with Z set if it is 0.  In 80 columns
 ; (80STORE on: con.text(80)) the firmware keeps the column as OURCH, and
@@ -1221,9 +1230,35 @@ ECPROW:         jsr     BASCALC         ; (keeps X and Y)
 ECPROWB:        jsr     BASCALC         ; BASL = row X
 ; Copy the 40 bytes at BAS2 to BASL.  (EPUSH has its own copy the other
 ; way.)
-ECOPY:          ldy     EMAX
-@c:             SLDA    BAS2L   
-                SSTA    BASL   
+; A row on the screen (BAS2 below $0800) is copied as it lies in
+; memory, 40 bytes at a time: in 80 columns the aux memory half (the
+; even columns), then the main memory half.  A row kept off the screen
+; is copied a column at a time, through SLDA and SSTA.
+ECOPY:          lda     BAS2H
+                cmp     #$08
+                bcs     @slow           ; (off the screen)
+.ifdef RAMBUILD
+                sta     RAMRDOFF        ; (the screen: main memory's, or
+                sta     RAMWRTOFF       ; 80STORE's)
+.endif
+                bit     RD80COL
+                bpl     @half           ; (40 columns: all of it)
+                sta     HIPAGE          ; aux memory's half,
+                jsr     @half
+                sta     LOWSCR          ; then main memory's
+@half:          ldy     #39
+@h:             lda     (BAS2L),y
+                sta     (BASL),y
+                dey
+                bpl     @h
+.ifdef RAMBUILD
+                sta     RAMRDON         ; (aux memory again: harmless
+                sta     RAMWRTON        ; after the first half)
+.endif
+                rts
+@slow:          ldy     EMAX
+@c:             SLDA    BAS2L
+                SSTA    BASL
                 dey
                 bpl     @c
                 rts

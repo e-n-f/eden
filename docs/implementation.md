@@ -94,10 +94,10 @@ From the linker's map (`build/eden.map`):
 
 | Where | Used | Free |
 |---|---|---|
-| $D000–$F7FF (with the entry points at $E000) | 10,205 | 35 |
+| $D000–$F7FF (with the entry points at $E000) | 10,215 | 25 |
 | The internal $Cxxx ROM: the collector, most of `math`, `length`, `pop`, and some package handlers | 1,237 | 67 |
-| The Monitor's and the disassembler's free blocks: the editor and more | 477 | 25 |
-| **All** | **11,919** | **127** |
+| The Monitor's and the disassembler's free blocks: the editor and more | 497 | 5 |
+| **All** | **11,949** | **97** |
 
 The floating point is about 2,400 bytes of it. `docs/reference.md`
 ("What each feature costs") estimates what each feature costs, and
@@ -210,7 +210,11 @@ Ctrl-Reset comes back to. An entry goes through it like this:
    reads `EMAX` or `WNDWDTH`. Every screen access goes through
    `SLDA` and `SSTA` (`SRDBASL` and so on): with `80STORE` on
    (`RD80COL`), column c is byte c / 2 of the row, in aux memory
-   (`PAGE2` on) for an even c and main memory for an odd one. The
+   (`PAGE2` on) for an even c and main memory for an odd one. Whole
+   rows, which move when a row opens or closes, are copied faster
+   (`ECOPY`): from one screen row to another, 40 bytes at a time in a
+   loop of their own, in 80 columns the aux half and then the main
+   half; a row kept off the screen a column at a time. The
    firmware keeps its own cursor column, `OURCH`, in a screen hole,
    and leaves `CH` 0 after printing or reading a key; it takes a `CH`
    set since (one that isn't `OLDCH`) as the column. `ECOL` makes all
