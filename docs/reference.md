@@ -821,7 +821,7 @@ there:
 
 | Where | Used | Free | What can go there |
 |---|---|---|---|
-| $D000–$F7FF | 10,215 | 25 | anything |
+| $D000–$F7FF | 10,222 | 18 | anything |
 | The internal $Cxxx ROM | 1,237 | 67 | the collector, and what `MCALL` switches it in for: methods and package functions |
 | The Monitor's and the disassembler's free blocks | 497 | 5 | small pieces at fixed addresses, mostly the editor |
 

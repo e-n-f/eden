@@ -94,10 +94,10 @@ From the linker's map (`build/eden.map`):
 
 | Where | Used | Free |
 |---|---|---|
-| $D000–$F7FF (with the entry points at $E000) | 10,215 | 25 |
+| $D000–$F7FF (with the entry points at $E000) | 10,222 | 18 |
 | The internal $Cxxx ROM: the collector, most of `math`, `length`, `pop`, and some package handlers | 1,237 | 67 |
 | The Monitor's and the disassembler's free blocks: the editor and more | 497 | 5 |
-| **All** | **11,949** | **97** |
+| **All** | **11,956** | **90** |
 
 The floating point is about 2,400 bytes of it. `docs/reference.md`
 ("What each feature costs") estimates what each feature costs, and
@@ -188,6 +188,11 @@ Ctrl-Reset comes back to. An entry goes through it like this:
    pages (`ECHK`'s test), while nothing but the variables refers to
    anything: garbage up to the top of the heap would otherwise leave no
    room for the entry's second row, and typing in a full row would beep.
+   `LOOP` also collects before every Ctrl-E run, whose entry is one
+   row with none kept: its listing may need room for many rows (in 80
+   columns, 160 bytes each for `EROOM`), which garbage, such as the
+   text of a file `os.load` read, would otherwise keep, and Return in
+   the listing would do nothing.
    (With the heap that full of live objects, or ending within 4 pages
    below a memory block, each prompt collects, which takes a time in
    proportion to the live objects.)
