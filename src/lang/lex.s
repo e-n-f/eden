@@ -351,11 +351,11 @@ LEX:            ldy     LEXP
 @two:           iny
 @one:           iny                     ; Y: past the operator
                 lda     LEXOPS + 2,x    ; the token
-; An arithmetic or bitwise operator followed by '=' is the compound
-; assignment op= (the operator's token ORed with T_OPEQ).
-@op:            cmp     #N_ADD          ; + - * / & | ^ then =
+; An arithmetic operator followed by '=' is the compound assignment op=
+; (the operator's token ORed with T_OPEQ).
+@op:            cmp     #N_ADD          ; + - * / then =
                 bcc     LEXSET
-                cmp     #N_BXOR + 1
+                cmp     #N_DIV + 1
                 bcs     LEXSET
                 ldx     IN,y
                 cpx     #'='
@@ -459,11 +459,9 @@ LEXOPS:          .byte   ".", 0, T_DOT, "(", 0, T_LP, ")", 0, T_RP
                 .byte   "<=", N_LE, "<", 0, N_LT
                 .byte   ">=", N_GE, ">", 0, N_GT
                 .byte   "!=", N_NE, "!", 0, N_NOT
-                .byte   "&&", N_AND, "&", 0, N_BAND
-                .byte   "||", N_OR, "|", 0, N_BOR
+                .byte   "&&", N_AND, "||", N_OR
                 .byte   "?", 0, T_QUEST, ";", 0, T_SEMI
-                .byte   "*", 0, N_MUL, "/", 0, N_DIV, "^", 0, N_BXOR
-                .byte   "~", 0, N_BNOT
+                .byte   "*", 0, N_MUL, "/", 0, N_DIV
                 .byte   "(", 0, T_FUNC  ; (for PROP only: after "(")
 LEXOPSE:        .byte   0               ; (the end, below 'a': IDENT)
                 .assert KWTAB = LEXOPSE + 1, error, "IDENT, PRKW: KWTAB after LEXOPS's 0"

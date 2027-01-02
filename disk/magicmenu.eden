@@ -13,16 +13,17 @@
     "ident": (m) => {
       "The computer identifier: ProDOS's machine ID byte, $BF98.  Its bit 7 is set"
       "for a IIe or later, bit 3 for a IIc, bit 1 for an 80-column card, and bits"
-      "4 and 5 for 128K."
+      "4 and 5 for 128K.  (bit(n): whether the bit worth n is set.)"
       let b = hw.peek(49048)
-      m.aiie = (b & 128) != 0
+      let bit = (n) => math.floor(b / n) - 2 * math.floor(b / (2 * n)) == 1
+      m.aiie = bit(128)
       if (!m.aiie) {
         m.kind = "II or II+."
-      } else if ((b & 8) != 0) {
+      } else if (bit(8)) {
         m.kind = "IIc."
-      } else if ((b & 2) == 0) {
+      } else if (!bit(2)) {
         m.kind = "IIe."
-      } else if ((b & 48) == 48) {
+      } else if (bit(16) && bit(32)) {
         m.kind = "IIe with a Memory-Expansion Card."
       } else {
         m.kind = "IIe with an 80-Column Card."

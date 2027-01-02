@@ -132,9 +132,6 @@ SEND:           bit     RD80COL         ; (80 columns: main memory's
 ; SCP = the address of column Y of the row at (0,X), switching in the
 ; memory it is in.  Uses A and Y.
 SCOL:           tya
-                ldy     1,x
-                cpy     #$08            ; (the screen: below $0800)
-                bcs     @add
                 bit     RD80COL
                 bpl     @40
                 lsr     a               ; 80 columns: byte Y / 2, in aux
@@ -354,7 +351,8 @@ EMORE:          ldx     #$FF            ; (C clear: EMORE)
 ; set.
 ENROW:          lda     ELS
                 inc     ELS
-                jsr     EVROW
+                jsr     EVROW           ; (C clear: a kept row, in IN)
+                bcc     @done
                 jsr     ELASTNS         ; leave out the spaces at the end
                 lda     #0              ; (column Y goes to IN - 1 + Y)
 @c:             sta     IN,y            ; (the 0 first, at the end)
@@ -363,7 +361,7 @@ ENROW:          lda     ELS
                 dey
                 bpl     @c              ; (column 0, the '>' or '+', is
                                         ; read but not stored)
-                stz     LEXP
+@done:          stz     LEXP
                 jsr     VTAB            ; (BASL back for printing)
                 sec
 ENROWR:         rts                     ; (ENEXTL's, with C clear)
@@ -418,8 +416,7 @@ EDAGAIN:        lda     CV              ; the entry ends three rows up
 ; ERUN set (EGRUN).
 EGETLN:         lda     ERUN
                 bne     EGRUN
-                stz     ENA             ; no rows off the screen yet
-                stz     ENB
+                jsr     EFREE           ; no rows off the screen yet
                 lda     CH              ; a new entry: on a row of its own,
                 beq     @col0           ; above the bottom one
                 jsr     CROUT
@@ -647,7 +644,8 @@ EPRE:           dec     CV              ; (it printed nothing: ERUNIT)
 @bad:
 EPREBAD:        jsr     BELL            ; (the value stays printed, and a
                 jmp     LOOP            ; new prompt goes below it)
-EPREOK:         jmp     ENOMSG
+EPREOK:         stz     EDITF           ; (editing again: ALLOCH may
+                jmp     ENOMSG          ; collect)
 
         .segment "LANG2"
 
@@ -1051,63 +1049,96 @@ ECOL:           bit     RD80COL
 @ch:            lda     CH
                 rts
 
-; BASL = the entry's row A, counted from its first.  Uses X and BAS2.
+; The rows off the screen.  Each is a heap object of its own, a block
+; of values (TG_BLK), so the collector moves it like any other:
+;
+;       +0  TG_BLK, size    the header
+;       +3  link            the row kept before it on the same side (a
+;                           TG_BLK value), or an integer for none
+;       +6  text            the row's columns from 0 up to the last that
+;                           isn't a space, with the high bits cleared,
+;                           then a 0, and 0s to a multiple of 3
+;
+; The text reads to the collector as values whose tags are characters,
+; below $80, which it doesn't follow.  EUP is the last row kept above the
+; screen and EDN the last below it (the nearest the screen): each is a
+; stack, ENA and ENB rows deep, and one of the collector's roots
+; (ROOTLO, gc.s).  EFREE lets them go, at each new entry and once an
+; entry has been checked, so the heap has their memory back.
+
+; BAS2 = the last row kept above the screen (X = 0) or below it (X = 3).
+ETOP:           lda     EUP + 1,x
+                sta     BAS2L
+                lda     EUP + 2,x
+                sta     BAS2H
+                rts
+
+; BAS2 += 6: from a kept row to its text.
+E6:             lda     BAS2L
+                clc
+                adc     #6
+                sta     BAS2L
+                bcc     @rts
+                inc     BAS2H
+@rts:           rts
+
+; No rows off the screen (a new entry, COLD, and an entry that has been
+; checked: main.s).
+EFREE:          stz     ENA
+                stz     ENB
+                stz     EUP             ; (tag 0: an integer, which the
+                stz     EDN             ; collector doesn't follow)
+                rts
+
+; The entry's row A, counted from its first, for ENROW: on the screen,
+; BASL = it, with C set; above it, its text from column 1 and its 0 into
+; IN, with C clear and Y = $FF.
 EVROW:          cmp     ENA
                 bcc     @above
                 sbc     ENA             ; (C set) on the screen
                 clc
                 adc     ETOPR
-                jmp     BASCALC
-@above:         ldx     #0
-                jsr     EADDR
-                sta     BASL
-                sty     BASH
+                jsr     BASCALC
+                sec
                 rts
-
-; BAS2 = where row A above the screen (X = 0) or below it (X = 1) is
-; kept: HEAPNX + (EMAX + 1) * (2 * A + X), a row being EMAX + 1 bytes
-; (40 or 80).  It is in A (low) and Y (high) too.
-; Uses X.
-EADDR:          cpx     #1              ; (C = X)
-                rol     a
-                tax
-                lda     HEAPNX
-                ldy     HEAPNX + 1
-                inx
-@add:           dex
-                beq     @done
-                sec                     ; (+ EMAX + 1)
-                adc     EMAX
-                bcc     @add
-                iny
-                bra     @add
-@done:          sta     BAS2L
-                sty     BAS2H
+; (It is ENA - 1 - A rows down the stack.)
+@above:         eor     #$FF            ; ENA - 1 - A (C clear)
+                adc     ENA
+                pha
+                ldx     #0
+                jsr     ETOP
+                plx
+@down:          dex
+                bmi     @text
+                ldy     #5              ; the link's address
+                lda     (BAS2L),y
+                pha
+                dey
+                lda     (BAS2L),y
+                sta     BAS2L
+                pla
+                sta     BAS2H
+                bra     @down
+@text:          jsr     E6
+                ldy     #0
+@c:             iny
+                lda     (BAS2L),y
+                sta     IN - 1,y
+                bne     @c
+                ldy     #$FF            ; (as the screen's leaves it:
+                clc                     ; EINDENT)
                 rts
 
 ; C set if there is no room for another row in the entry: if it has 120
-; rows, or if the heap's free memory doesn't reach past where the last
-; would be kept, if all of them were off the screen (each side's rows
-; then fit, however they are shared).
+; rows.
 EROOM:          lda     ELAST           ; the rows: above and on the
                 jsr     EVOF            ; screen,
                 sec
                 adc     ENB             ; and below
                 cmp     #120
-                bcs     ECHKR
-                ldx     #1
-                jsr     EADDR
-; C set if the row at BAS2 (40 or 80 bytes) isn't free heap: they must end on a page
-; below HEAPLIM (where a memory block may start), and RESERVE below the
-; value stack, as ALLOCH's would.  (By pages, to be simple.)  Y is BAS2H
-; (EADDR leaves it so).
-ECHK:           tya
-ECHKA:          inc     a               ; (LOOP: A = BAS2H)
-                cmp     HEAPLIM
-                bcs     ECHKR
-                adc     #>RESERVE
-                cmp     VSP + 1
-ECHKR:          rts
+                rts
+
+EFULL:          jmp     EPREBAD         ; (EPUSH's)
 
 ; The entry's first row on the screen goes above it, and ETOPR down one
 ; (the screen is left as it is).
@@ -1115,34 +1146,64 @@ EPUSHT:         lda     ETOPR
                 inc     ETOPR
                 ldx     #0
 ; Keep screen row A as the last above the screen (X = 0) or below it (X =
-; 1).  C set if there was no room (EROOM checks before a row is added,
-; so only Ctrl-E's listing, ESTASH, can run out).
-EPUSH:          jsr     BASCALC
+; 3): a new object, allocated as any other (so with no room, out of
+; memory; and ALLOCH doesn't collect while Ctrl-E's listing is printed).
+; At most 120 on a side: past that, beep and give up the entry, as EPRE
+; gives up a listing, with a new prompt below it (EPREBAD).
+EPUSH:          jsr     BASCALC         ; (keeps X)
                 lda     ENA,x
                 cmp     #120
-                bcs     ECHKR           ; (C set: full)
+                bcs     EFULL
                 phx
-                jsr     EADDR
-                jsr     ECHK
+                jsr     ELASTNS         ; Y = the text's last column
+                iny                     ; the size: 6, and 3 for each 3
+                lda     #6              ; of the Y + 2 bytes of the text
+                clc                     ; and its 0
+@size:          adc     #3
+                dey
+                dey
+                dey
+                bpl     @size
+                sta     T0
+                stz     T1
+                lda     #TG_BLK
+                jsr     ALLOCH          ; PTR1 = it
                 plx
-                bcs     ECHKR
                 inc     ENA,x
-                ldy     EMAX            ; BASL to BAS2 (C stays clear)
-@c:             SLDA    BASL   
-                SSTA    BAS2L   
+                lda     PTR1 + 1        ; it becomes the last, and links to
+                pha                     ; the one before
+                lda     PTR1
+                pha
+                lda     #TG_BLK
+                pha
+                ldy     #3
+@link:          lda     EUP,x
+                sta     (PTR1),y
+                pla
+                sta     EUP,x
+                inx
+                iny
+                cpy     #6
+                bne     @link
+                lda     PTR1            ; BAS2 = its text
+                sta     BAS2L
+                lda     PTR1 + 1
+                sta     BAS2H
+                jsr     E6
+                jsr     ELASTNS
+@c:             SLDA    BASL
+                and     #$7F
+                sta     (BAS2L),y
                 dey
                 bpl     @c
                 rts
 
 ; Ctrl-E's listing (EPRE) is about to scroll the screen up (LBREAK): the
 ; entry's first row goes up one, and if it is at the top it goes above
-; the screen.  With no room for it, EPRE gives up (EPREBAD: a beep, and
-; the rest isn't listed).  (While editing, EROOM has made sure of room.)
+; the screen.  With no room for it, EPRE gives up (EFULL).
 ESTASH:         lda     ETOPR
                 bne     @up
                 jsr     EPUSHT
-                bcc     @up
-                jmp     EPREBAD
 @up:            dec     ETOPR
                 rts
 
@@ -1163,8 +1224,8 @@ ESCRUP:         jsr     ESTASH
                 dec     CV
 ESCRUR:         rts
 EMKBEL:         dec     ELAST           ; (A: row 22)
-                ldx     #1
-                bra     EPUSH
+                ldx     #3
+                jmp     EPUSH
 
 ; Up from the cursor's row (EKUP, EJOIN): if it is the screen's first of
 ; the entry, the row above comes back (EPULLUP), or, with none, beep and
@@ -1209,15 +1270,30 @@ EKDNX:          lda     ENB
 ; one out, and EKDNX made room.)
 EPULLDN:        inc     ELAST
                 lda     ELAST
-                ldx     #1
-; Take the last row above the screen (X = 0) or below it (X = 1) back,
+                ldx     #3
+; Take the last row above the screen (X = 0) or below it (X = 3) back,
 ; into screen row A.  BASL is that row after.
-EPOP:           pha
-                dec     ENA,x
-                lda     ENA,x
-                jsr     EADDR
-                pla                     ; (on in ECPROW: BASL = row A,
-                bra     ECPROWB         ; and BAS2 to BASL)
+EPOP:           dec     ENA,x
+                pha
+                jsr     ETOP            ; BAS2 = it
+                ldy     #3              ; the one it links to is the last
+@link:          lda     (BAS2L),y
+                sta     EUP,x
+                inx
+                iny
+                cpy     #6
+                bne     @link
+                jsr     E6              ; its text
+                pla
+                ldx     #SP             ; row A all spaces (Y = 0 after)
+                jsr     ECLR
+@c:             lda     (BAS2L),y       ; then the text, up to its 0
+                beq     @rts
+                ora     #$80
+                SSTA    BASL
+                iny
+                bra     @c
+@rts:           rts
 
 ; Copy row A to row X.  BASL is row X after.
 ; (All 40 columns, column 0 too.  BAS2 is row A.)  Keeps X.
@@ -1228,15 +1304,10 @@ ECPROW:         jsr     BASCALC         ; (keeps X and Y)
                 sta     BAS2H
                 txa
 ECPROWB:        jsr     BASCALC         ; BASL = row X
-; Copy the 40 bytes at BAS2 to BASL.  (EPUSH has its own copy the other
-; way.)
-; A row on the screen (BAS2 below $0800) is copied as it lies in
-; memory, 40 bytes at a time: in 80 columns the aux memory half (the
-; even columns), then the main memory half.  A row kept off the screen
-; is copied a column at a time, through SLDA and SSTA.
-ECOPY:          lda     BAS2H
-                cmp     #$08
-                bcs     @slow           ; (off the screen)
+; Copy the screen row at BAS2 to BASL, as it lies in memory, 40 bytes
+; at a time: in 80 columns the aux memory half (the even columns), then
+; the main memory half.
+ECOPY:
 .ifdef RAMBUILD
                 sta     RAMRDOFF        ; (the screen: main memory's, or
                 sta     RAMWRTOFF       ; 80STORE's)
@@ -1255,12 +1326,6 @@ ECOPY:          lda     BAS2H
                 sta     RAMRDON         ; (aux memory again: harmless
                 sta     RAMWRTON        ; after the first half)
 .endif
-                rts
-@slow:          ldy     EMAX
-@c:             SLDA    BAS2L
-                SSTA    BASL
-                dey
-                bpl     @c
                 rts
 
 ; The rows after row A, to ELAST, move down one (from the last up), and

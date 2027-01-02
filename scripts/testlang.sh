@@ -138,29 +138,6 @@ check "integer range" '65535+1\n65535 + 1 - 1\n-65536\n-65536 - 1\n-(-65536)\n6/
 >1e38*10
 ?overflow error'
 
-# Bitwise operators are signed, on the 24-bit two's complement integers
-# are kept in (as JavaScript's are on 32 bits): ~5 is -6.  Anything but
-# an integer is a type error.
-check "bitwise" '255 & 15\n~0\n32768 | 3\n-1 & 255\n6 ^ 3\n[~5, ~-1, -1 | 0, 40000 ^ -1]\n[~65535, 65535 & -1, 2.0 & 3]\n1.5 & 1\n~"a"\n' \
-'>255 & 15
-15
->~0
--1
->32768 | 3
-32771
->-1 & 255
-255
->6 ^ 3
-5
->[~5, ~-1, -1 | 0, 40000 ^ -1]
-[-6, 0, -1, -40001]
->[~65535, 65535 & -1, 2.0 & 3]
-[-65536, 65535, 2]
->1.5 & 1
-?type error
->~"a"
-?type error'
-
 check "comparison and logic" '1<2 && 2<3\n1==1.0\n"a"<"b"\n"ab"=="ab"\n1=="1"\n3>2 ? "yes" : "no"\n!(1>2)\n' \
 '>1<2 && 2<3
 true
@@ -177,15 +154,13 @@ false
 >!(1>2)
 true'
 
-check "precedence" '10-4-3\n2+3*4-1\n(2+3)*4\n1|2^3&4\n1<2==true\nfalse ? 1 : true ? 2 : 3\n' \
+check "precedence" '10-4-3\n2+3*4-1\n(2+3)*4\n1<2==true\nfalse ? 1 : true ? 2 : 3\n' \
 '>10-4-3
 3
 >2+3*4-1
 13
 >(2+3)*4
 20
->1|2^3&4
-3
 >1<2==true
 true
 >false ? 1 : true ? 2 : 3
@@ -770,7 +745,7 @@ check "for in a list, if and errors" 'let m = [[1, 2], [3]]
 # for in a dict literal: the body is a key and value.
 check "for in a dict" 'let d = {LBRACE}for (let k in "ab") k: k{RBRACE}
 d
-{WAIT}let e = {LBRACE}"z": 0,\nfor (let i = 0; i < 4; i += 1)\nif ((i & 1) == 0) i: [i, -i]{RBRACE}
+{WAIT}let e = {LBRACE}"z": 0,\nfor (let i = 0; i < 4; i += 1)\nif (i != 1 && i != 3) i: [i, -i]{RBRACE}
 e
 {WAIT}[for (let x in [1, 2])\n({LBRACE}for (let y in [x]) y: x{RBRACE})]
 ' \
@@ -779,7 +754,7 @@ e
 {"a": "a", "b": "b"}
 >let e = {"z": 0,
 +  for (let i = 0; i < 4; i += 1)
-+  if ((i & 1) == 0) i: [i, -i]}
++  if (i != 1 && i != 3) i: [i, -i]}
 >e
 {"z": 0,
   0: [0, 0],
@@ -2080,65 +2055,6 @@ true
 >1 + 1
 2' 4
 
-# con.at moves the cursor (both checked before it moves); con.at()
-# gives [x, y].  con.get gives one key without a Return (the q, then an
-# empty entry for the Return typed after it); Ctrl-C at con.get stops
-# the program (and the Return after it is an empty entry too).  hw.pdl(0) with no paddles reads 255.
-check "cursor, keys and paddles" 'con.at(5);con.write("x");con.at()
-con.at(40,0)
-con.at(0,24)
-con.at(-1)
-con.print(to.code(con.get()))
-q
-con.get()
-{^C}
-[hw.pdl(0), hw.pdl(3) < 256]
-hw.pdl(4)
-' \
-'>con.at(5);con.write("x");con.at()
-     x[6, 3]
->con.at(40,0)
-?bad quantity error
->con.at(0,24)
-?bad quantity error
->con.at(-1)
-?bad quantity error
->con.print(to.code(con.get()))
-113
->
->con.get()
-?break error
->
->[hw.pdl(0), hw.pdl(3) < 256]
-['"$PDL0"', true]
->hw.pdl(4)
-?bad quantity error'
-
-# con.inverse: inverse uppercase is $00-$3F, and lowercase $60-$7F in
-# the alternate character set, which it switches on (bit 7 of $C01E).
-# It lasts until the prompt (the Q after it is normal, $D1), and an
-# error message is normal text.
-# con.home clears the screen.
-checktail "inverse and home" 'let c=con
-let s="Ab1"
-c.home();c.inverse(true);c.write(s)
-let p=(a)=>hw.peek(a)
-[p(1024),p(1025),p(1026),p(49182)>127]
-c.write("Q");p(p(40)+256*p(41))
-c.inverse(true);c.at(99)
-c.inverse(1)
-' \
-'Ab1
->let p=(a)=>hw.peek(a)
->[p(1024),p(1025),p(1026),p(49182)>127]
-[1, 98, 49, true]
->c.write("Q");p(p(40)+256*p(41))
-Q209
->c.inverse(true);c.at(99)
-?bad quantity error
->c.inverse(1)
-?type error'
-
 # Typing in a full row wraps it after its last , ; ( [ or { outside a
 # string, indented as Return would, the cursor moving with the text after
 # the break, or staying before it.
@@ -2205,6 +2121,90 @@ fzzzzzzz(1)
 >fzzzzzzz(1)
 2'
 
+check "os without a disk" '[os, con]
+os.readfile("x")
+' \
+'>[os, con]
+[os, con]
+>os.readfile("x")
+readfile
+?unknown name error'
+
+check "gr without a disk" '[gr, os]
+gr.page(1)
+gr.lores()
+' \
+'>[gr, os]
+[gr, os]
+>gr.page(1)
+page
+?unknown name error
+>gr.lores()
+lores
+?unknown name error'
+
+if [ -f "$DISK" ]; then
+SCREEN=diskscreen
+# (con.at is EDEN.SYSTEM's in the ROM build: these need the disk.)
+# con.at moves the cursor (both checked before it moves); con.at()
+# gives [x, y].  con.get gives one key without a Return (the q, then an
+# empty entry for the Return typed after it); Ctrl-C at con.get stops
+# the program (and the Return after it is an empty entry too).  hw.pdl(0) with no paddles reads 255.
+check "cursor, keys and paddles" 'con.at(5);con.write("x");con.at()
+con.at(40,0)
+con.at(0,24)
+con.at(-1)
+con.print(to.code(con.get()))
+q
+con.get()
+{^C}
+[hw.pdl(0), hw.pdl(3) < 256]
+hw.pdl(4)
+' \
+'>con.at(5);con.write("x");con.at()
+     x[6, 3]
+>con.at(40,0)
+?bad quantity error
+>con.at(0,24)
+?bad quantity error
+>con.at(-1)
+?bad quantity error
+>con.print(to.code(con.get()))
+113
+>
+>con.get()
+?break error
+>
+>[hw.pdl(0), hw.pdl(3) < 256]
+['"$PDL0"', true]
+>hw.pdl(4)
+?bad quantity error'
+
+# con.inverse: inverse uppercase is $00-$3F, and lowercase $60-$7F in
+# the alternate character set, which it switches on (bit 7 of $C01E).
+# It lasts until the prompt (the Q after it is normal, $D1), and an
+# error message is normal text.
+# con.home clears the screen.
+checktail "inverse and home" 'let c=con
+let s="Ab1"
+c.home();c.inverse(true);c.write(s)
+let p=(a)=>hw.peek(a)
+[p(1024),p(1025),p(1026),p(49182)>127]
+c.write("Q");p(p(40)+256*p(41))
+c.inverse(true);c.at(99)
+c.inverse(1)
+' \
+'Ab1
+>let p=(a)=>hw.peek(a)
+>[p(1024),p(1025),p(1026),p(49182)>127]
+[1, 98, 49, true]
+>c.write("Q");p(p(40)+256*p(41))
+Q209
+>c.inverse(true);c.at(99)
+?bad quantity error
+>c.inverse(1)
+?type error'
+
 # con.text: graphics off (49232 is TXTCLR; 49178 reads bit 7 set for
 # text), and the cursor on the bottom row (so [0, 23] is printed there,
 # away from its entry).
@@ -2263,30 +2263,6 @@ con.text();[x, hw.peek(49183) > 127]
   [79, 23], false
 ]'
 
-check "os without a disk" '[os, con]
-os.readfile("x")
-' \
-'>[os, con]
-[os, con]
->os.readfile("x")
-readfile
-?unknown name error'
-
-check "gr without a disk" '[gr, os]
-gr.page(1)
-gr.lores()
-' \
-'>[gr, os]
-[gr, os]
->gr.page(1)
-page
-?unknown name error
->gr.lores()
-lores
-?unknown name error'
-
-if [ -f "$DISK" ]; then
-SCREEN=diskscreen
 # Lo-res (EDEN.SYSTEM's lores.s): a row, a column, a diagonal with no block at its
 # corners and one up and to the left, across the column (floats
 # floored, as by math.floor), gr.mix (49179 reads bit 7 set for mixed), and range,
@@ -2908,7 +2884,7 @@ check "many sorts after a disk call" 'let qsort = os.load("QSORT")
 for (let r = 0; r < 4; r += 1) {LBRACE}
 let v = []
 for (let i = 0; i < 100; i += 1) {LBRACE}
-v.push((i * 37) & 127) {RBRACE}
+v.push(math.rnd(128)) {RBRACE}
 qsort(v, 0, 100)
 for (let i = 1; i < 100; i += 1) {LBRACE}
 if (v[i] < v[i - 1]) {LBRACE} b += 1 {RBRACE} {RBRACE}
@@ -2919,7 +2895,7 @@ con.write(r, ":", b, " ") {RBRACE}
 >for (let r = 0; r < 4; r += 1) {
 +  let v = []
 +  for (let i = 0; i < 100; i += 1) {
-+    v.push((i * 37) & 127) }
++    v.push(math.rnd(128)) }
 +  qsort(v, 0, 100)
 +  for (let i = 1; i < 100; i += 1) {
 +    if (v[i] < v[i - 1]) { b += 1 } }
