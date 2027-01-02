@@ -639,6 +639,11 @@ CTEXT:          lda     NARGS
                 bpl     @40
                 sta     STOR80ON
                 sta     SET80VID
+                sta     SETALT          ; (the alternate set, as PR#3: the
+                                        ; firmware's cursor is its
+                                        ; character in inverse, lowercase
+                                        ; too, which the primary set has
+                                        ; as flashing)
                 lda     #1
                 sta     MODE80
 @40:            jsr     SETTXT          ; (the window: all 24 rows)

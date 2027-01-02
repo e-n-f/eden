@@ -428,7 +428,7 @@ package doesn't have (`math.foo()`); either prints the name first, as for a vari
 | `con.at()` | where the cursor is, as a list `[x, y]` (POS, and the row too) |
 | `con.home()` | clears the screen, with the cursor at the top left (HOME); gives null |
 | `con.text()` | text on the whole screen, after graphics, with the cursor on the bottom row (TEXT); gives null. The text is as wide as `con.text(w)` set it last: 40 columns, unless it was 80 |
-| `con.text(w)` | text `w` columns wide, 40 or 80, on the whole screen, cleared, with the cursor at the top (TEXT, and PR#3 for 80, with the //e's 80-column firmware printing); gives null. Any other `w` is a bad quantity error. 80 columns needs an 80-column card in the //e's auxiliary slot (a //c and a IIgs have their own); graphics (`gr.lores`, `gr.show`) and Reset go back to 40 columns, and `con.text()` back to 80 (where text printed below the graphics, in 40 columns, comes back jumbled: `con.home()` clears it) |
+| `con.text(w)` | text `w` columns wide, 40 or 80, on the whole screen, cleared, with the cursor at the top (TEXT, and PR#3 for 80, with the //e's 80-column firmware printing, and the alternate character set, as `con.inverse(true)` chooses, so that the cursor shows lowercase in inverse); gives null. Any other `w` is a bad quantity error. 80 columns needs an 80-column card in the //e's auxiliary slot (a //c and a IIgs have their own); graphics (`gr.lores`, `gr.show`) and Reset go back to 40 columns, and `con.text()` back to 80 (where text printed below the graphics, in 40 columns, comes back jumbled: `con.home()` clears it) |
 | `con.clreol()` | clears the cursor's row from the cursor to its end (the Monitor's CLREOL); the cursor stays where it is. Gives null. Extended Eden only |
 | `con.clreop()` | clears the screen from the cursor to its end: the rest of the cursor's row and every row below it (the Monitor's CLREOP, `CALL -958`); the cursor stays where it is. Gives null. Extended Eden only |
 | `con.get()` | waits for one key and gives it as a one-character string, without showing it or waiting for Return (GET). Return is `to.chr(13)`, the arrows 8, 21, 10 and 11, Delete 127; Ctrl-C stops the program, as it does anywhere |
@@ -821,7 +821,7 @@ there:
 
 | Where | Used | Free | What can go there |
 |---|---|---|---|
-| $D000–$F7FF | 10,202 | 38 | anything |
+| $D000–$F7FF | 10,205 | 35 | anything |
 | The internal $Cxxx ROM | 1,237 | 67 | the collector, and what `MCALL` switches it in for: methods and package functions |
 | The Monitor's and the disassembler's free blocks | 477 | 25 | small pieces at fixed addresses, mostly the editor |
 
@@ -868,7 +868,7 @@ These are the parts that could go, with the ROM they would free and what would b
 | `con.get` | 23 | $D000 | `hw.peek(49152)` and `hw.poke(49168, 0)` |
 | `hw.pdl` | 21 | $D000 | |
 | `con.home` | 15 | $D000 | `hw.call(64600)` |
-| `con.text` (and 40 or 80 columns) | 62 | $D000 | `hw.peek(49236)` and `hw.call(64313)`, in 40 columns only |
+| `con.text` (and 40 or 80 columns) | 65 | $D000 | `hw.peek(49236)` and `hw.call(64313)`, in 40 columns only |
 | The editor in 80 columns (`SLDA` and `SSTA`'s screen access, `ECOL`, and the row width `EMAX`) | ~180 | $D000 | 40 columns only |
 | `for` in list and dict literals | 78 | $D000 | `push` in a loop, or setting keys in a loop |
 | Classes (`"class"` in `d.f(x)`) | 74 | $D000 | `gr.hplot(g, …)` only; a dict's functions aren't passed the dict |
