@@ -98,10 +98,12 @@ In the editor:
   space stays, between the words it separates.
 - The editor works in 40 columns, or in 80 after `con.text(80)` (below), with rows as
   wide as the screen. It keeps the entry's last row above the bottom of the
-  screen, scrolling up as rows are added. An entry can be longer than the screen: the
-  rows scrolled off it are kept in the free memory above the heap, 80 bytes for each
-  row on the screen or off it (160 in 80 columns), up to 120 rows. With no room for another row, Return
-  beeps.
+  screen, scrolling up as rows are added. An entry can be longer than the screen, up
+  to 120 rows: the rows scrolled off it are kept in the heap, each as long as its
+  text (without the spaces at its end) and 7 to 9 bytes more, and let go when the
+  entry runs. Keeping one may collect garbage first, a pause in which keys typed are
+  lost; if there is still no room, it is an out of memory error, with the entry left
+  on the screen above a new prompt.
 
 How the rows read:
 
@@ -239,14 +241,11 @@ From tightest to loosest:
 
 | Precedence | Operators | Notes |
 |---|---|---|
-| unary | `-x` `!x` `~x` | `!` needs a boolean; `~x` is `-x - 1`, so `~5` is -6 |
+| unary | `-x` `!x` | `!` needs a boolean |
 | 12 | `*` `/` | there is no `%`: write `a - b * math.floor(a / b)`, or `math.mod(a, b)` in Extended Eden |
 | 11 | `+` `-` | `+` also joins two strings |
 | 9 | `<` `>` `<=` `>=` | numbers, or strings (by character code) |
 | 8 | `==` `!=` | |
-| 7 | `&` | bitwise, on integers, which are signed (17-bit two's complement), as in JavaScript: `-1 & 255` is 255, `-1 \| 0` is -1. Anything else, a float included, is a type error |
-| 6 | `^` | bitwise exclusive or |
-| 5 | `\|` | bitwise or |
 | 4 | `&&` | booleans only; right side only if needed |
 | 3 | `\|\|` | booleans only; right side only if needed |
 | 1 | `c ? a : b` | `c` must be a boolean |
@@ -271,7 +270,7 @@ string gives a one-character string.
 | `expr` | evaluates; the line's last one is printed |
 | `let x = expr` | declares a variable (it needs a value: `let x = null`) |
 | `x = expr` | assigns to a variable, element or field |
-| `x op= expr` | `+= -= *= /= &= \|= ^=` |
+| `x op= expr` | `+= -= *= /=` |
 | `if (c) { … }` | with optional `else { … }` or `else if …` |
 | `for (init; cond; step) { … }` | every part optional; `cond` must be boolean |
 | `for (x in c) { … }` | over a list's values, a string's characters or a dict's keys; `let x` also allowed |
@@ -398,7 +397,6 @@ no method or type error.
 | Type | Works with | Type error |
 |---|---|---|
 | integer, float | arithmetic `+ - * /`, unary `-`, comparison `< > <= >=`, `==`; as an index (if whole) | `.length()` and other methods |
-| integer | bitwise `& \| ^ ~` (signed) | bitwise on a float (a whole float in the integer range is already an integer) |
 | string | `+` joins two strings; `+=`; `< > <= >=` by character code; `==`; `s[i]` (a one-character string); `length()`, `indexOf()` (finds a substring), `slice()`, `split()`, `toUpperCase()`, `toLowerCase()`, `repeat()`, `padStart()`, `padEnd()` (all but `length()` Extended Eden only); `for (c in s)` gives each character as a one-character string | `-`, `*` (`repeat()` repeats), assigning `s[i] = …` (strings can't be changed) |
 | list | `l[i]` and `l[i] = …`; `length()`, `push()`, `pop()`, `indexOf()`, `join()`; `for (x in l)` gives each value; `==` (same list only) | `+` (no joining), `<` and the other comparisons |
 | dict | `d[k]`, `d.k`, and assigning to either; `for (k in d)` gives each key, in the order added (removing one moves the last into its place); assigning null removes a key; `==` (same dict only); `d.f(x)` calls the function in field `f`, or its class's (`d.class.f(d, x)`) | methods such as `length()` |
@@ -424,8 +422,8 @@ package doesn't have (`math.foo()`); either prints the name first, as for a vari
 | `con.print(a, b, …)` | prints each value with nothing between, then a Return; strings without quotes, anything else as the prompt prints it; gives null |
 | `con.write(a, b, …)` | the same without the Return |
 | `con.input()` | reads a line from the keyboard and gives it as a string (print a prompt first with `con.write`) |
-| `con.at(x, y)`, `con.at(x)` | moves the cursor to column `x` (0–39, or 0–79 in 80 columns) of row `y` (0–23), or of its own row, for what is printed next (HTAB and VTAB, counting from 0); gives null. Either out of range is a bad quantity error, and the cursor stays put |
-| `con.at()` | where the cursor is, as a list `[x, y]` (POS, and the row too) |
+| `con.at(x, y)`, `con.at(x)` | moves the cursor to column `x` (0–39, or 0–79 in 80 columns) of row `y` (0–23), or of its own row, for what is printed next (HTAB and VTAB, counting from 0); gives null. Either out of range is a bad quantity error, and the cursor stays put. Extended Eden only (without the disk: `hw.poke(36, x)`, and `hw.poke(37, y)` then `hw.call(64546)`, the Monitor's VTAB) |
+| `con.at()` | where the cursor is, as a list `[x, y]` (POS, and the row too). Extended Eden only (without the disk: `[hw.peek(36), hw.peek(37)]`, in 40 columns) |
 | `con.home()` | clears the screen, with the cursor at the top left (HOME); gives null |
 | `con.text()` | text on the whole screen, after graphics, with the cursor on the bottom row (TEXT); gives null. The text is as wide as `con.text(w)` set it last: 40 columns, unless it was 80 |
 | `con.text(w)` | text `w` columns wide, 40 or 80, on the whole screen, cleared, with the cursor at the top (TEXT, and PR#3 for 80, with the //e's 80-column firmware printing, and the alternate character set, as `con.inverse(true)` chooses, so that the cursor shows lowercase in inverse); gives null. Any other `w` is a bad quantity error. 80 columns needs an 80-column card in the //e's auxiliary slot (a //c and a IIgs have their own); graphics (`gr.lores`, `gr.show`) and Reset go back to 40 columns, and `con.text()` back to 80 (where text printed below the graphics, in 40 columns, comes back jumbled: `con.home()` clears it) |
@@ -821,8 +819,8 @@ there:
 
 | Where | Used | Free | What can go there |
 |---|---|---|---|
-| $D000–$F7FF | 10,222 | 18 | anything |
-| The internal $Cxxx ROM | 1,237 | 67 | the collector, and what `MCALL` switches it in for: methods and package functions |
+| $D000–$F7FF | 10,192 | 48 | anything |
+| The internal $Cxxx ROM | 1,239 | 65 | the collector, and what `MCALL` switches it in for: methods and package functions |
 | The Monitor's and the disassembler's free blocks | 497 | 5 | small pieces at fixed addresses, mostly the editor |
 
 Some features can't be cut without cutting the language:
@@ -863,7 +861,6 @@ These are the parts that could go, with the ROM they would free and what would b
 | `math.sqrt` | 58 | $Cxxx | |
 | `to.keys` and `os.new` | 123 | mostly $Cxxx | no way to list a dict's keys, or to list or forget the globals but a cold start |
 | `to.str` (with output capture, of any length, rows broken for `to.val`, and `plain`) | ~236 | $D000 | |
-| `con.at` (and the range check `hw.pdl` shares) | 80 | $D000 | no HTAB, VTAB or POS but `hw.poke` and `hw.peek` of 36 and 37 (`con.at(x, y)` also sets the row's address) |
 | `con.inverse` (with lowercase in `PRCH`, and the resets) | 55 | $D000 | no inverse text |
 | `con.get` | 23 | $D000 | `hw.peek(49152)` and `hw.poke(49168, 0)` |
 | `hw.pdl` | 21 | $D000 | |
@@ -875,7 +872,6 @@ These are the parts that could go, with the ROM they would free and what would b
 | Classes (`"class"` in `d.f(x)`) | 74 | $D000 | `gr.hplot(g, …)` only; a dict's functions aren't passed the dict |
 | `hw` | 71 | $D000 | no way to reach the machine without EDEN.SYSTEM |
 | Quoted strings in printing (`PRQSTR`) | 69 | $D000 | strings print raw, ambiguous in lists |
-| Bitwise `& \| ^ ~` | ~55 | $D000 | (`<<` and `>>` went, for block scope; multiply or divide by a power of 2) |
 | Compound assignment `op=` | ~50 | $D000 | `x = x + 1` |
 | Escapes in strings (`\x` is 29 of them) | 45 | $D000 | |
 | A key set to null is removed (`DDEL`) | 41 | $D000 | keys can't be removed from a dict |
@@ -887,8 +883,11 @@ These are the parts that could go, with the ROM they would free and what would b
 | `to.chr` and `to.code` | 23 | $Cxxx | |
 | Negative indexes | ~20 | $D000 | |
 
-Gone already, for room: hex literals (about 120; `\x` escapes stay), `??` (22) and
-`<<` and `>>`. Removing a feature also removes its keyword or operator from the lexer, a
+Gone already, for room: hex literals (about 120; `\x` escapes stay), `??` (22),
+`<<` and `>>`, and the bitwise operators `& | ^ ~` (about 55, for the editor's rows
+off the screen as heap objects: `math.floor` does the work, as in
+`math.floor(b / 8) - 2 * math.floor(b / 16)` for the bit worth 8). `con.at` (80) moved
+to EDEN.SYSTEM at the same time. Removing a feature also removes its keyword or operator from the lexer, a
 few bytes more. A feature that isn't needed without the disk could also move to
 EDEN.SYSTEM through a hook in page 3, as a string's `indexOf` did: it would then work
 only with the disk.

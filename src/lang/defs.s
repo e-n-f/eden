@@ -134,14 +134,14 @@ N_OS     = $0C
 N_GR     = $0D
 N_LITEND = N_GR + 1                     ; (literals are N_INT to N_GR)
 N_NOT    = $0E                          ; !e
-N_BNOT   = $0F                          ; ~e
+N_BNOT   = $0F                          ; (was ~e: never lexed now)
 N_ADD    = $10                          ; binary operators, in this order
 N_SUB    = $11                          ; (and unary minus)
 N_MUL    = $12
 N_DIV    = $13
 N_BAND   = $14                          ; (% was $14: it went for the
 N_BOR    = $15                          ; for in list literals)
-N_BXOR   = $16
+N_BXOR   = $16                          ; (& | ^ went for room: not lexed)
 N_EQ     = $17
 N_NE     = $18
 N_LT     = $19
@@ -186,7 +186,7 @@ T_RETURN = $48                          ; (a keyword too)
 T_ARROW  = $49                          ; =>
 T_FUNC   = $4A                          ; the ( of a function: locals,
                                         ; parameters, length (2 bytes)
-T_OPEQ   = $40                          ; ORed with N_ADD-N_BXOR: += … ^=
+T_OPEQ   = $40                          ; ORed with N_ADD-N_DIV: += … /=
                                         ; (tokens $50-$56)
 
 ; Error numbers: the index of the message in MSGS (main.s), which PRMSG

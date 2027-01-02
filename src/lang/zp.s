@@ -348,9 +348,12 @@ GR      = $40                           ; the object a value points to
 GF      = A4L                           ; where the next live object goes
 GTAG    = $67                           ; a thread: the tag, then
 GQ      = $68                           ; the value being looked at
-ENA     = $8E                           ; the editor (edit.s): how many of
-ENB     = $8F                           ; the entry's rows are above the
+ENA     = $AB                           ; the editor (edit.s): how many of
+ENB     = ENA + 3                       ; the entry's rows are above the
                                         ; screen's, and how many below
+                                        ; (3 apart, as EUP and EDN are:
+                                        ; ENA,x and EUP,x go together;
+                                        ; free bytes of fp.s's)
 HEAPLIM = $85                           ; the heap's objects must end
                                         ; below this page: $FF, or the
                                         ; page before the next memory
@@ -367,6 +370,7 @@ NEWA    = $4C                           ; where the object at GV goes
 ;   $1000-$10FF  SCOPES: while parsing, the names of the locals
 ;   $1100-$110F  FBASE: while parsing, where each function's names start
 ;   $1180-$1196  the collector's variables (DSLOT to GT)
+;   $1197-$119C  the editor's rows off the screen (EUP, EDN): roots
 ;   $1200-$1EFF  MSTK: the collector's mark stack
 ;   $1F00-...    HEAPLO: the heap, growing up, and
 ;   ...-$BFFF    the value stack, growing down from VSTOPH's page
@@ -399,6 +403,10 @@ GVEC    = GS + 2                        ; what to do with each value
                                         ; of an object or root,
 WVEC    = GVEC + 2                      ; and each object in the heap;
 GT      = WVEC + 2                      ; and scratch (2 bytes)
+EUP     = GT + 2                        ; the editor's rows off the screen
+EDN     = EUP + 3                       ; (edit.s): the last kept above it
+                                        ; and below it, values the
+                                        ; collector sees as roots (ROOTLO)
 HEAPLO  = $1F00                         ; the heap, upwards from here
 .ifdef RAMBUILD
 VSTOP   = FWT                           ; value stack, downwards from here

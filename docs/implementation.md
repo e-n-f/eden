@@ -30,7 +30,7 @@ Eden is 65C02 assembly for ca65. The language is one assembly,
 | `funcs.s` | Functions: parsing them, closures, calls, `return`, finding variables |
 | `expr.s` | Expressions: one routine both checks and evaluates them |
 | `value.s` | The value stack, the heap allocator, strings, numbers and the arithmetic operators, type checks |
-| `ops.s` | The bitwise and comparison operators, and printing values |
+| `ops.s` | The comparison operators, and printing values |
 | `lists.s` | Lists, indexing, and methods (`length`, `push`, `pop`, `indexOf`, `join`'s entry) |
 | `dicts.s` | Dicts, variables and assignment |
 | `pkgs.s` | The packages `con`, `hw`, `to` and the ROM's `math`; `join`, which is `to.str`'s capture |
@@ -94,10 +94,10 @@ From the linker's map (`build/eden.map`):
 
 | Where | Used | Free |
 |---|---|---|
-| $D000–$F7FF (with the entry points at $E000) | 10,222 | 18 |
-| The internal $Cxxx ROM: the collector, most of `math`, `length`, `pop`, and some package handlers | 1,237 | 67 |
+| $D000–$F7FF (with the entry points at $E000) | 10,192 | 48 |
+| The internal $Cxxx ROM: the collector, most of `math`, `length`, `pop`, and some package handlers | 1,239 | 65 |
 | The Monitor's and the disassembler's free blocks: the editor and more | 497 | 5 |
-| **All** | **11,956** | **90** |
+| **All** | **11,928** | **118** |
 
 The floating point is about 2,400 bytes of it. `docs/reference.md`
 ("What each feature costs") estimates what each feature costs, and
@@ -115,9 +115,9 @@ card's RAM are not. (The RAM build uses them: see "The RAM build".)
 | $02–$14 | The interpreter: the value registers `R0`–`R2`, `SKIPN`, `math.rnd`'s state (`RNDS`, $0C–$0D), `TOKP`, `IV`; the collector's `GV` |
 | $15–$1F | EDEN.SYSTEM's `gr` (lo-res's `LOX`, `LOY`, a line's state and `LONX` are $15–$1C), which keeps nothing there between calls |
 | $20–$4F | The Monitor. ProDOS uses $3A–$4F as scratch, so nothing kept between calls may be there. The collector borrows A1–A4 ($3C–$43) and $4C–$4D, the editor A1 ($3C–$3D, `SCP`: its address of a screen column), and `gr` uses $26–$27 as Applesoft does |
-| $50–$87 | The interpreter (Applesoft's old zero page): `ENV`, `FENV`, the method and loop state, `HEAPLIM` and `VSFLR` ($85, $86: the heap's and the value stack's limits at memory blocks), `LISTV` and `LISTK` ($83, $84: `LISTK` is `LISTV + 1`); the running code (`CODEBV`, `CODEBLK`, `FRAMEV`) at $60–$62 and $65–$66; the collector's `GTAG` and `GQ` at $67–$69 and `fp.s`'s `INDEX` at $5E. EDEN.SYSTEM's `MP` (a memory block, or its heap walk) and `HP` (its hooks' pointer) at $88–$8B. The editor's `ENA` and `ENB` at $8E–$8F (and the lister's `LDEP` and `LBLK` at $EB–$EC, `LHB` at $6F and `LHF` at $F6). `JOINF` at $54 (bit 7 set while `to.str`'s capture is `join`'s). `LROWS` at $59 and `CODEPG` at $5B. `MSP` at $5A, the stack pointer of the lister's `MEASURE` (and its `MLIM` at $BC), and `QCNT` at $63, `PRQSTR`'s count of the characters before it asks `QSPLIT`. The editor's `EWB` at $64, `EINDENT`'s last place to wrap a row, `EMAX` at $87 (a row's last column, 39 or 79) and `EDLT` at $EA (`EMOVE`'s offset). EDEN.SYSTEM uses $8C–$8D |
-| $90–$AD | The floating point (`fp.s`); $A0, $A2, $AA and $AB in it are free |
-| $AE–$B0 | Free |
+| $50–$87 | The interpreter (Applesoft's old zero page): `ENV`, `FENV`, the method and loop state, `HEAPLIM` and `VSFLR` ($85, $86: the heap's and the value stack's limits at memory blocks), `LISTV` and `LISTK` ($83, $84: `LISTK` is `LISTV + 1`); the running code (`CODEBV`, `CODEBLK`, `FRAMEV`) at $60–$62 and $65–$66; the collector's `GTAG` and `GQ` at $67–$69 and `fp.s`'s `INDEX` at $5E. EDEN.SYSTEM's `MP` (a memory block, or its heap walk) and `HP` (its hooks' pointer) at $88–$8B. $8E–$8F are free (the lister's `LDEP` and `LBLK` at $EB–$EC, `LHB` at $6F and `LHF` at $F6). `JOINF` at $54 (bit 7 set while `to.str`'s capture is `join`'s). `LROWS` at $59 and `CODEPG` at $5B. `MSP` at $5A, the stack pointer of the lister's `MEASURE` (and its `MLIM` at $BC), and `QCNT` at $63, `PRQSTR`'s count of the characters before it asks `QSPLIT`. The editor's `EWB` at $64, `EINDENT`'s last place to wrap a row, `EMAX` at $87 (a row's last column, 39 or 79) and `EDLT` at $EA (`EMOVE`'s offset). EDEN.SYSTEM uses $8C–$8D |
+| $90–$AD | The floating point (`fp.s`); $A0, $A2 and $AA in it are free, and $AB is the editor's `ENA` |
+| $AE–$B0 | The editor's `ENB` at $AE (`ENA` is $AB, in `fp.s`'s free bytes, 3 below it, as `EDN` is 3 above `EUP`); $AF–$B0 free |
 | $B1–$C6 | The parser's brackets, the editor, the lister and `to.val` |
 | $C7–$CF | EDEN.SYSTEM: `gr`'s point, colour and shape state ($C7–$C8 are free) |
 | $D0–$FF | The interpreter: pointers, string views, the value stack pointer, the heap's next free byte, the lexer, scratch; `GOVF` at $FF |
@@ -129,7 +129,7 @@ card's RAM are not. (The RAM build uses them: see "The RAM build".)
 | $0800–$0FFF | `CODEBUF`: the tokens of the entry being parsed and run (the limit on one entry; `to.val`'s code goes in the heap) |
 | $1000–$110F | The parser's tables: where each local's name is in the code (`SCOPES`) and where each nested function's names start (`FBASE`) |
 | $1110–$117F | Free in Eden; EDEN.SYSTEM keeps most of its variables there (`LOWV`), which its loader zeroes |
-| $1180–$11FF | The collector's variables |
+| $1180–$11FF | The collector's variables ($1180–$1196), and the editor's rows off the screen, `EUP` and `EDN` ($1197–$119C), which are roots |
 | $1200–$1EFF | The collector's mark stack: 1,664 object addresses |
 | $1F00–$BFFF | The heap, growing up from $1F00 (`HEAPLO`), and the value stack, growing down from `VSTOPH` × 256: $C000, or $9800 with EDEN.SYSTEM, whose memory is $9800–$BEFF. With EDEN.SYSTEM, memory blocks (a page `gr` draws on, or a file `os.bload` loaded) may be anywhere from $2000 up, and the heap goes round them |
 
@@ -178,24 +178,21 @@ Ctrl-Reset comes back to. An entry goes through it like this:
    within a row and moves rows to open or close one. When Return asks
    for the entry to run, the editor sets `ERUN` and goes back to `LOOP`.
    An entry longer than the screen keeps its rows off the screen in
-   the free memory just above the heap: `ENA` rows above the screen and
-   `ENB` below, the nth above at `HEAPNX` + 80n and the nth below 40
-   bytes after it (`EADDR`; twice that in 80 columns). Nothing allocates while an entry is edited
-   or checked, so that memory stays free until it runs; `EROOM` checks
-   there is room below `HEAPLIM` and the value stack. Nor may anything
-   collect, since a collection moves `HEAPNX`, so `LOOP` collects before
-   a new entry (`ERUN` clear) if the free memory is short of about 4
-   pages (`ECHK`'s test), while nothing but the variables refers to
-   anything: garbage up to the top of the heap would otherwise leave no
-   room for the entry's second row, and typing in a full row would beep.
-   `LOOP` also collects before every Ctrl-E run, whose entry is one
-   row with none kept: its listing may need room for many rows (in 80
-   columns, 160 bytes each for `EROOM`), which garbage, such as the
-   text of a file `os.load` read, would otherwise keep, and Return in
-   the listing would do nothing.
-   (With the heap that full of live objects, or ending within 4 pages
-   below a memory block, each prompt collects, which takes a time in
-   proportion to the live objects.)
+   the heap, each an object of its own: a block of values (`TG_BLK`)
+   whose first value links to the row kept before it on the same side,
+   and whose others are the row's text, columns 0 up to the last that
+   isn't a space, with the high bits cleared, then a 0 (and 0s to a
+   multiple of 3). The collector reads the text as values with tags
+   below $80, which it doesn't follow. `EUP` is the last row kept above
+   the screen and `EDN` the last below it, two stacks `ENA` and `ENB`
+   deep, and both are roots (`ROOTLO`). `EPUSH` allocates a row with
+   `ALLOCH`, so it may collect; `EFREE` lets them all go at a new entry
+   and once an entry has been checked, before it runs. Only Ctrl-E's
+   listing (`EPRE`) can't collect, since the lister has pointers into
+   the code it lists that the collector wouldn't move: `ALLOCH` doesn't
+   collect while `EDITF` is $43, and `LOOP` collects before each Ctrl-E
+   run instead, so the listing has all the free memory there is.
+   Nothing else allocates while an entry is edited or checked.
    Scrolling copies a
    row between the screen and there (`EPUSH`, `EPOP`); the lexer and
    `EDERR` count rows from the entry's first, above the screen or not
@@ -219,7 +216,7 @@ Ctrl-Reset comes back to. An entry goes through it like this:
    rows, which move when a row opens or closes, are copied faster
    (`ECOPY`): from one screen row to another, 40 bytes at a time in a
    loop of their own, in 80 columns the aux half and then the main
-   half; a row kept off the screen a column at a time. The
+   half. The
    firmware keeps its own cursor column, `OURCH`, in a screen hole,
    and leaves `CH` 0 after printing or reading a key; it takes a `CH`
    set since (one that isn't `OLDCH`) as the column. `ECOL` makes all
@@ -538,8 +535,9 @@ again for each piece, keeping only an offset into the string
 (`SPLITP`): a string of 2 characters or fewer is held in its register,
 not on the heap, and making a piece changes `R0`.
 
-**The screen and keyboard** (`con.at`, `con.home`, `con.text`,
-`con.get`, `con.inverse`, `hw.pdl`) are the Monitor's: `CH` and `CV`
+**The screen and keyboard** (`con.at`, EDEN.SYSTEM's in the ROM build,
+`con.home`, `con.text`, `con.get`, `con.inverse`, `hw.pdl`) are the
+Monitor's: `CH` and `CV`
 and `VTAB`, `HOME`, `SETTXT`, `RDKEY` and `PREAD`. Inverse is the Monitor's `INVFLG` ($32),
 the mask `COUT1` puts each character through: $3F for inverse. That
 leaves small letters as the primary character set's inverse symbols,
@@ -1115,8 +1113,8 @@ part starts at $8A00.
 
 **The rest.** The editor reads and writes its rows through `SLDA` and
 `SSTA` (`edit.s`), which switch main memory in for one access to the
-screen, $0400–$07FF, and leave aux memory in for an entry's rows kept
-off the screen, in the heap's free memory. In 80 columns `80STORE`
+screen, $0400–$07FF, and leave aux memory in after it, for an entry's
+rows kept off the screen, which are heap objects. In 80 columns `80STORE`
 chooses the screen's memory there as `PAGE2` says, whatever `RAMRD`
 and `RAMWRT` say, so they only set `PAGE2` (and the language has
 nothing else in aux memory's $0400–$07FF).
@@ -1270,13 +1268,6 @@ bytes).
   first, then divides 1 by it, so `math.pow(2, -200)` is an overflow
   error rather than 0, and `math.pow(0.5, -200)` a div by zero error
   rather than an overflow.
-* The editor keeps the rows of an entry that are off the screen, and
-  the row a wrap adds, in the free memory at `HEAPNX` (`EROOM`), and
-  nothing collects garbage before an entry is edited. So when garbage
-  fills the heap nearly to the value stack, or to a block above
-  `HEAPNX` (a RAM build's double hi-res page, say), typing in a full
-  row beeps rather than wrapping it, until something collects. The
-  beeps also take time in which keys typed are lost.
 
 Fixed after they were found while commenting the code (`make test` has
 a test for each): `&&` and `||` skipping a right side that starts with

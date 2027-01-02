@@ -533,10 +533,10 @@ DTAB:           .byte   OBJ, SA, SB
 ; code block), which are the first NZROOTS, in zero page, and then the
 ; three values in DSLOT, in DSLOT's page (ROOTS works out the high byte).
 ROOTLO:         .byte   R0, R1, R2, ENV, FENV, CODEBV
-                .byte   <DSLOT, <(DSLOT + 3), <(DSLOT + 6)
-NROOTS          = 9
+                .byte   <DSLOT, <(DSLOT + 3), <(DSLOT + 6), <EUP, <EDN
+NROOTS          = 11
 NZROOTS         = 6
-                .assert >DSLOT = >(DSLOT + 8), error, "ROOTS: DSLOT's page"
+                .assert >DSLOT = >(EDN + 2), error, "ROOTS: DSLOT's page"
 
 ; ---------------------------------------------------------------------------
 ; In the internal $C800 ROM, which the internal $Cxxx switch also shows.

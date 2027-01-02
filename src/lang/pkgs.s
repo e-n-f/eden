@@ -38,8 +38,10 @@ CONTAB:         .byte   5, "print", 0, 255
                 .word   CWRITE
                 .byte   5, "input", 0, 0
                 .word   CINPUT
+.ifdef RAMBUILD                         ; (the ROM's: EDEN.SYSTEM's)
                 .byte   2, "at", 0, 2
                 .word   CAT
+.endif
                 .byte   4, "home", 0, 0
                 .word   CHOME
                 .byte   3, "get", 0, 0
@@ -532,6 +534,9 @@ ARGLT:          dex                     ; (the most it may be)
                 lda     R1 + 1
                 rts
 
+.ifdef RAMBUILD
+; (In the ROM, con.at is EDEN.SYSTEM's, for room: system.s has the same
+; code.  The 128K build has room for it here.)
 ; con.at(x, y): the cursor to column x (0 to 39, or 79 in 80 columns:
 ; WNDWDTH - 1) of row y (0 to 23), for
 ; the next output; con.at(x): to column x of its row.  Gives null.
@@ -564,6 +569,7 @@ CAT:            jsr     ECOL            ; (CH: the cursor's column)
                 ldy     #4              ; element 1's
                 sta     (PTR2),y
                 rts
+.endif
 
         .pushseg
         .segment "LANGCF"               ; (for room: a handler there runs

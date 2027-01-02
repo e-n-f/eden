@@ -179,7 +179,7 @@ PUSHV:          jsr     IFRUN
 ; APPLY: binary operator A (N_ADD to N_GE): the left operand on top of
 ; the value stack (popped), the right in R0.  The handler is called with
 ; the left operand in R0 and the right in R1, and X = its offset in
-; OPTAB (OPBIT tells & | ^ apart by it); it leaves the result in R0.
+; OPTAB; it leaves the result in R0.
 ; && and || never come here (EXPR's @short).
 ; HOT: 1.5% of the time in a counting loop (2% in a loop in a function).
 ; Measure before making it slower (docs/implementation.md, "Speed").
@@ -193,8 +193,8 @@ APPLY:          jsr     IFRUN
                 jmp     (OPTAB,x)
 
 ; OPTAB: the operator handlers (ops.s), indexed by 2 * (token - N_ADD).
-OPTAB:          .word   OPADD, OPSUB, OPMUL, OPDIV, OPBIT, OPBIT
-                .word   OPBIT, OPEQ, OPNE, OPLT, OPGT, OPLE, OPGE
+OPTAB:          .word   OPADD, OPSUB, OPMUL, OPDIV, TYPERR, TYPERR
+                .word   TYPERR, OPEQ, OPNE, OPLT, OPGT, OPLE, OPGE
 
 ; COMMAQ: if the current token is a comma, go on to the next one, with Z
 ; set.  Otherwise Z clear and nothing read.
@@ -205,7 +205,7 @@ COMMAQ:         lda     TOK
                 lda     #0
 @rts:           rts
 
-; UNARY: unary operators (- ! ~), then a primary expression and any
+; UNARY: unary operators (- !), then a primary expression and any
 ; [index], .name, .method(args) or (args) after it (POSTFIX).  The
 ; operand of a unary operator is itself a unary expression, so postfix
 ; operators bind tighter (-a[0] is -(a[0])), and unary ones tighter
@@ -214,9 +214,9 @@ COMMAQ:         lda     TOK
 ; HOT: 2% of the time in a counting loop, and 1% or more in every
 ; benchmark profiled.  Measure before making it slower
 ; (docs/implementation.md, "Speed").
-; The operator is told by the token less N_NOT: 0 for !, 1 for ~ and 3
-; for -; anything else (2 is N_ADD) is no unary operator.  (POSTFIX
-; reads TOK again.)
+; The operator is told by the token less N_NOT: 0 for !, and 3 for -;
+; anything else (2 is N_ADD; 1, N_BNOT, was ~, which is never lexed now)
+; is no unary operator.  (POSTFIX reads TOK again.)
                 .assert N_BNOT = N_NOT + 1 && N_SUB = N_NOT + 3, error, "UNARY"
 UNARY:          jsr     STKCHK          ; leave room on the 6502 stack
                 lda     TOK             ; (C set: STKCHK returns only
@@ -231,9 +231,8 @@ UNARY:          jsr     STKCHK          ; leave room on the 6502 stack
                 jsr     UNARY           ; R0 = the operand
                 pla
                 jsr     IFRUN
-                lsr     a               ; 0 (!): C clear; 1 (~): C set and
-                bcc     NOTR0           ; A 0; 3 (-): C set and A 1
-                beq     BNOTR0
+                lsr     a               ; 0 (!): C clear; 3 (-): C set
+                bcc     NOTR0
 ; NEGR0: R0 = -R0, as 0 - R0 (OPSUB: integers, floats, or a type error).
 NEGR0:          jsr     R0TOR1          ; 0 - R0
                 stz     R0
@@ -247,15 +246,6 @@ NOTR0:          jsr     BOOLR0
                 eor     #C_FALSE ^ C_TRUE
                 sta     R0 + 1
                 rts
-
-; BNOTR0: R0 = ~R0, as R0 ^ -1 (OPBIT, ops.s: an integer, or a type
-; error), so ~5 is -6 and ~-1 is 0.
-BNOTR0:         lda     #$FF            ; R1 = -1: all three bytes $FF
-                sta     R1
-                sta     R1 + 1
-                sta     R1 + 2
-                ldx     #(N_BXOR - N_ADD) * 2
-                jmp     OPBIT
 
 ; ARGS: (args), at the '(': each argument is evaluated and pushed on the
 ; value stack, first first.  A = how many, plus 1 (the count includes
@@ -329,12 +319,12 @@ POSTFIX:        lda     STMTOK          ; may this be assigned to?
                 beq     @in
                 cmp     #T_ASSIGN
                 beq     @assign
-; op= tokens are T_OPEQ + N_ADD to T_OPEQ + N_BXOR (+= to ^=), above
+; op= tokens are T_OPEQ + N_ADD to T_OPEQ + N_DIV (+= to /=), above
 ; T_ASSIGN, so C is set for them; a token below T_ASSIGN (C clear) is
 ; taken one further down, which leaves it out of that range all the same.
-        .assert T_OPEQ + N_ADD > T_ASSIGN && 255 - (T_OPEQ + N_ADD) > N_BXOR - N_ADD, error, "POSTFIX's op="
+        .assert T_OPEQ + N_ADD > T_ASSIGN && 255 - (T_OPEQ + N_ADD) > N_DIV - N_ADD, error, "POSTFIX's op="
                 sbc     #T_OPEQ + N_ADD
-                cmp     #N_BXOR - N_ADD + 1
+                cmp     #N_DIV - N_ADD + 1
                 bcc     @assign
 @fetch:         pla                     ; the kind
                 jsr     FETCH           ; R0 = the value

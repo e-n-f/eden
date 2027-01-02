@@ -75,9 +75,6 @@ Inline integers are 24-bit two's complement numbers: `HH LL` are bits
   `$FF`; otherwise it is converted to a float.
 * The whole 0–65535 range fits, so `hw.peek`, `hw.poke` and `hw.call`
   take addresses as written.
-* The bitwise operators work on all 3 bytes alike. The top byte of two
-  integers is `$00` or `$FF`, and so is the result's, so it is always
-  an integer: they are signed, as in JavaScript.
 * There are no heap integers.
 
 ## Floats
@@ -322,7 +319,8 @@ The value registers `R0`–`R2`, the global and current environments
 (`ENV`, `FENV`), the code block being run (`CODEBV`), every value on the
 value stack, and the environment and code block saved in each call's
 frame there (the frames are found from `FRAMEV`, each of which saved
-the one before). Also `OBJ`, `SA` and `SB`,
+the one before). The editor's rows off the screen, `EUP` and `EDN`
+(`edit.s`). Also `OBJ`, `SA` and `SB`,
 pointers that the list and string code holds across an allocation,
 which may point into the middle of an object: the collector finds the
 object each one is in (a walk of the heap), keeps it alive, and moves

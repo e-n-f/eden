@@ -73,7 +73,8 @@ RESETTO         = WARM
                                         ; for a warm Reset, PWREDUP)
 .endif
                 stz     SAVCSW + 1      ; (to.str isn't capturing output)
-                stz     ERUN            ; (nor is the editor running)
+                stz     ERUN            ; (nor is the editor running,
+                jsr     EFREE           ; and it keeps no rows)
                 stz     E80             ; (con.text(): 40 columns)
                                         ; (EDITF may hold anything at
                                         ; power-on: harmless.  LOOP
@@ -120,28 +121,16 @@ LOOP:           ldx     #$FF            ; drop whatever was on the 6502
                 sta     FENV            ; (FENV = null: LOOPZ clears its
                                         ; payload)
                 jsr     FORGET          ; (nor OBJ, SA and SB: pkgs.s)
-; Room for the editor: it keeps an entry's rows that are off the screen
-; in the heap's free memory, at HEAPNX (edit.s), and nothing may collect
-; while they are kept, so if the free memory is short of 4 pages or so
-; (ECHK's test, for an address 4 pages past HEAPNX: a dozen rows above
-; and below), collect now, while nothing refers to anything but the
-; variables.  (A heap that full of live objects is then collected at
-; each prompt, a pause, but it would be at most allocations anyway.)
-; Only for a new entry (ERUN clear): this LOOP also comes before an
-; entry is parsed, while its rows are kept.  And always before Ctrl-E's
-; run (EDITF $42): its entry is one row, with none kept, and the listing
-; after it may need room for many (EROOM, for Return in it), which
-; garbage, as of a file os.load read, may be taking.
+; Ctrl-E's run (EDITF $42): collect first.  The listing after it keeps
+; the rows that scroll off the screen in the heap, as the editor does
+; (edit.s), but can't collect while it prints (it has pointers into the
+; code it lists), so it has only what is free when it starts.  Its entry
+; is one row, with none kept, and nothing refers to anything but the
+; variables.
                 lda     EDITF
                 cmp     #$42
-                beq     @gc             ; (Ctrl-E)
-                lda     ERUN
                 bne     @edit
-                lda     HEAPNX + 1
-                adc     #4
-                jsr     ECHKA
-                bcc     @edit           ; (room)
-@gc:            jsr     COLLECT
+                jsr     COLLECT
 @edit:          jsr     ECOL            ; (CH: the cursor's column)
                 ldx     WNDWDTH         ; (the editor's rows: as wide as
                 dex                     ; the window, 40 or 80, less 1)
@@ -162,6 +151,8 @@ LOOP:           ldx     #$FF            ; drop whatever was on the 6502
                 jsr     PSTART
                 beq     LOOP            ; nothing on the line
                 jsr     LINE            ; check all of it (SKIPN = 1)
+                jsr     EFREE           ; (its rows' text isn't needed
+                                        ; now: edit.s)
                 ldy     #L_LEN + 1      ; what let may set again
                 lda     (ENV + 1),y     ; LETBASE = the global dict's
                 sta     LETBASE         ; count (its L_LEN value's low and

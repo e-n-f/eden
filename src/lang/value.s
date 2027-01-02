@@ -182,18 +182,23 @@ ADDP2:          clc
 ; header and the rest zero (so its values are integers); it is at PTR1.
 ; Returns the type in A.  Keeps T0-T3 and PTR2 (which mustn't point into
 ; anything that can move: see gc.s).  Uses X and Y.
-; It tries at HEAPNX (past memory blocks it doesn't fit below: @try); if
+; It tries at HEAPNX (past memory blocks it doesn't fit below: ATRY); if
 ; there is no room it collects and tries again, and if there is still no
-; room it is an out of memory error.
+; room it is an out of memory error.  But while Ctrl-E's listing is
+; printed (EDITF $43), which has pointers into the code it lists that
+; the collector wouldn't move, it doesn't collect (edit.s, EPUSH).
 ; HOT: 4% of the time in making garbage (4% in collecting with live
 ; data).  Measure before making it slower (docs/implementation.md,
 ; "Speed").
 ALLOCH:         pha                     ; save the type
-                jsr     @try
+                jsr     ATRY
                 bcc     @fits
+                lda     EDITF           ; (C set if it is $43)
+                cmp     #$43
+                beq     @full
                 jsr     COLLECT
-                jsr     @try
-                bcs     MEMERR
+                jsr     ATRY
+@full:          bcs     MEMERR
 ; Zero the new object, whole pages first and then the T0 bytes left.
 @fits:          jsr     @here
                 lda     #0
@@ -231,12 +236,13 @@ ALLOCH:         pha                     ; save the type
                 lda     HEAPNX + 1
                 sta     PTR1 + 1
                 rts
-; C clear if the object fits at HEAPNX.  If it doesn't, HOLEHK (defs.s)
-; may step HEAPNX past the memory block above it (C clear: try again).
-@try:           jsr     FITS
+; C clear if the object (T0, T1 bytes) fits at HEAPNX.  If it doesn't,
+; HOLEHK (defs.s) may step HEAPNX past the memory block above it (C
+; clear: try again).  (The editor's EPUSH tries first, too.)
+ATRY:           jsr     FITS
                 bcc     @rts
                 jsr     HOLEHK
-                bcc     @try
+                bcc     ATRY
 @rts:           rts
 ; C clear if T0, T1 more bytes fit in the heap: ending below page HEAPLIM
 ; (before the next memory block), and leaving RESERVE for the value

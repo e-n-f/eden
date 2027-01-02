@@ -1810,6 +1810,42 @@ CCLREOL:        jsr     CLREOL
 CCLREOP:        jsr     CLREOP
                 jmp     ENULL
 
+.ifndef RAMBUILD
+; con.at(x, y): the cursor to column x (0 to 39, or 79 in 80 columns:
+; WNDWDTH - 1) of row y (0 to 23), for the next output; con.at(x): to
+; column x of its row.  Gives null.  con.at(): where the cursor is, as a
+; list [x, y].  (Both are checked before the cursor moves.)
+; (Here for the ROM's room; the 128K build's language has it, as CAT in
+; pkgs.s, and this table lists that one.)
+CAT:            jsr     ECOL            ; (CH: the cursor's column)
+                lda     NARGS
+                beq     @pos
+                ldx     WNDWDTH         ; (40, or 80)
+                jsr     ARGLT0          ; x
+                pha
+                lda     NARGS
+                dec     a               ; (A = 1, for y, if not 0)
+                beq     @x              ; only x
+                ldx     #24
+                jsr     ARGLT
+                sta     CV
+                jsr     VTAB            ; (BASL for the row)
+@x:             pla
+                sta     CH
+                jmp     ENULL
+@pos:           lda     #2              ; a list of two integers (0 until
+                sta     CNT             ; set: tag 0 and a 0 payload)
+                stz     CNT + 1
+                jsr     NEWLIST
+                lda     CH
+                ldy     #1              ; element 0's low byte
+                sta     (PTR2),y
+                lda     CV
+                ldy     #4              ; element 1's
+                sta     (PTR2),y
+                rts
+.endif
+
 ; hw.sleep(n): wait about n seconds, to a hundredth (n 0 to 655.35; a
 ; negative n is an illegal quantity error, and a bigger one a type error,
 ; from GINTR0), or until Ctrl-C, a break error (CHKBRK).  Gives null.
