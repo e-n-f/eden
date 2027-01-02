@@ -94,10 +94,10 @@ From the linker's map (`build/eden.map`):
 
 | Where | Used | Free |
 |---|---|---|
-| $D000–$F7FF (with the entry points at $E000) | 10,202 | 38 |
+| $D000–$F7FF (with the entry points at $E000) | 10,205 | 35 |
 | The internal $Cxxx ROM: the collector, most of `math`, `length`, `pop`, and some package handlers | 1,237 | 67 |
 | The Monitor's and the disassembler's free blocks: the editor and more | 477 | 25 |
-| **All** | **11,916** | **130** |
+| **All** | **11,919** | **127** |
 
 The floating point is about 2,400 bytes of it. `docs/reference.md`
 ("What each feature costs") estimates what each feature costs, and
@@ -199,8 +199,10 @@ Ctrl-Reset comes back to. An entry goes through it like this:
    message can't scroll its rows off the top.
 
    **80 columns.** `con.text(80)` (`CTEXT`, `pkgs.s`) sets `E80` and
-   turns on `80STORE` and 80-column video, and sets the 80-column
-   firmware's mode byte as PR#3 would; the Monitor's text routines
+   turns on `80STORE`, 80-column video and the alternate character
+   set (the firmware's cursor is its character in inverse, and the
+   primary set has flashing characters for inverse lowercase), and
+   sets the 80-column firmware's mode byte, as PR#3 would; the Monitor's text routines
    then print through the firmware, which keeps the window 80 wide
    (`WNDWDTH`), and Eden's `CSW` stays `COUT1`. The editor's rows are
    `WNDWDTH` wide: `LOOP` sets `EMAX`, a row's last column, from it
